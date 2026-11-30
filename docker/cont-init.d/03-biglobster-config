@@ -30,6 +30,7 @@
 #      the main profile and downgrade the auditor's own poll to a 6h safety
 #      net (event-driven replaces most of the 10-min polling cost).
 #   7. Log egress reachability for OpenRouter / HuggingFace.
+#   8. Reconnect the BigLobster phone over adb (HERMES_PHONE_ADB_ADDR).
 #
 # Never fatal: a non-zero exit from a cont-init script aborts container
 # boot, so every step is guarded and the script always exits 0.
@@ -1052,5 +1053,32 @@ echo "[03-biglobster] Egress openrouter.ai: $(curl -sf --max-time 5 -o /dev/null
 # Probe the real router endpoint (/v1/models returns 200 without auth); the
 # bare root 404s by design, which made the old check a false negative.
 echo "[03-biglobster] Egress router.huggingface.co: $(curl -sf --max-time 5 -o /dev/null -w '%{http_code}' https://router.huggingface.co/v1/models 2>/dev/null || echo FAIL)"
+
+# --- 8: BigLobster phone over adb (non-fatal) ---
+# A container restart drops the adb link, and phone-harness only reconnects over
+# mDNS, which does not cross Tailscale — the phone stays invisible until one
+# `adb connect` runs. HOME="$HERMES_HOME" is what makes the key in .android/ that
+# the phone already authorized visible, so no approval dialog appears. Never
+# fatal and capped at 20s: a phone that is off must not hold boot.
+# HERMES_PHONE_ADB_ADDR (host:port) comes from the Coolify env; unset = skip.
+if [ -z "${HERMES_PHONE_ADB_ADDR:-}" ]; then
+    echo "[03-biglobster] HERMES_PHONE_ADB_ADDR not set — phone adb connect skipped"
+else
+    case "$HERMES_PHONE_ADB_ADDR" in
+        *[!A-Za-z0-9.:_-]*)
+            # Never echo the value: it is attacker-shaped input at this point.
+            echo "[03-biglobster] HERMES_PHONE_ADB_ADDR malformed — phone adb connect skipped"
+            ;;
+        *)
+            if ! command -v adb >/dev/null 2>&1; then
+                echo "[03-biglobster] adb not installed — phone adb connect skipped"
+            else
+                out=$(as_hermes env HOME="$HERMES_HOME" timeout 20 \
+                    adb connect "$HERMES_PHONE_ADB_ADDR" 2>&1) || true
+                echo "[03-biglobster] Phone adb connect $HERMES_PHONE_ADB_ADDR: $out"
+            fi
+            ;;
+    esac
+fi
 
 exit 0
