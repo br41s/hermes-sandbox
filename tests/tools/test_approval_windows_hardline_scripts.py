@@ -264,7 +264,9 @@ def test_bare_cr_runs_scan_in_linear_time(command):
     # A bare CR starts a PowerShell statement; a run of them must not make each CR rescan the rest of the run.
     start = time.perf_counter()
     assert not detect_hardline_command(command)[0]
-    assert time.perf_counter() - start < 2
+    # fork: 10 s, not upstream's 2 s: ~0.5 s on a dev Mac, over 2 s on the fork's ubuntu-latest runners
+    # (upstream sizes for Blacksmith). A per-CR rescan of these runs still lands far above 10 s.
+    assert time.perf_counter() - start < 10
 
 
 @pytest.mark.parametrize("cmd", [

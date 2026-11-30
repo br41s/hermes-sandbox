@@ -228,7 +228,10 @@ class TestPowerShellPositionalScriptAndAbbreviatedSwitches:
     def test_repeated_launcher_words_scan_in_linear_time(self, command):
         start = time.perf_counter()
         assert not _is_dangerous(command)
-        assert time.perf_counter() - start < 2, command[:30]
+        # fork: 10 s, not upstream's 2 s. The scan is linear (2n/n ~= 2.0) at ~0.35 s on a dev Mac but
+        # ~2.1 s on the fork's ubuntu-latest runners (upstream sizes for Blacksmith); a quadratic rescan
+        # of these 3,000-word runs still lands far above 10 s.
+        assert time.perf_counter() - start < 10, command[:30]
 
 
 class TestDriveLetterRoots:
