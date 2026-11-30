@@ -7,6 +7,8 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 
@@ -320,8 +322,17 @@ def test_broken_jsonld_names_the_block():
     assert "bloque 2" in findings[0][1]
 
 
-def test_deeply_nested_jsonld_is_a_finding_not_a_crash():
-    findings = mod.check_jsonld(f"{SITE}/a", {"jsonld": ["[" * 100000 + "]" * 100000]})
+def test_deeply_nested_jsonld_is_a_finding_not_a_crash(monkeypatch):
+    # Whether 100k-deep JSON raises depends on the C stack (Python 3.14 checks stack size, not a
+    # depth counter): RecursionError on macOS, parsed on the Linux CI runners. Never a crash.
+    deep = {"jsonld": ["[" * 100000 + "]" * 100000]}
+    assert mod.check_jsonld(f"{SITE}/a", deep) in ([], [(f"jsonld:invalido:{SITE}/a", ANY)])
+
+    def too_deep(_block):
+        raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+
+    monkeypatch.setattr(mod, "json", SimpleNamespace(loads=too_deep))
+    findings = mod.check_jsonld(f"{SITE}/a", deep)
     assert [fp for fp, _line in findings] == [f"jsonld:invalido:{SITE}/a"]
     assert "RecursionError" in findings[0][1]
 
