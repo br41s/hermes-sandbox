@@ -30,9 +30,14 @@ def _today() -> str:
 
 
 def _comment(comment_id, network, *, answered=False, created="2026-11-13T10:00:00+0000",
-             author="Ana", text="Hola"):
+             author="Ana", text="Hola", author_id="999"):
     return {"network": network, "comment_id": comment_id, "author": author, "text": text,
+            "author_id": author_id,
             "created": created, "post_url": f"https://example.test/{comment_id}", "answered": answered}
+
+
+def _recent(hours=1):
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
 
 
 def _write_ledger(home, **data):
@@ -57,6 +62,13 @@ def _skip(**over):
     return json.loads(inbox.handle_social_inbox(args))
 
 
+def _dm(**over):
+    args = {"action": "dm", "network": "facebook", "comment_id": "101", "lang": "es",
+            "text": "Te cuento lo que hacemos"}
+    args.update(over)
+    return json.loads(inbox.handle_social_inbox(args))
+
+
 def _offer(meta_net, *comments):
     """Run new_comments over ``comments``, the way the cron job does before reply/skip."""
     meta_net["page_comments"] = list(comments)
@@ -76,6 +88,8 @@ def env(tmp_path, monkeypatch):
     for k, v in {"META_PAGE_ID": "1", "META_PAGE_ACCESS_TOKEN": "tok", "META_IG_USER_ID": "2"}.items():
         monkeypatch.setenv(k, v)
     for k in ("SOCIAL_REPLY_MODE", "SOCIAL_REPLIES_MAX_PER_DAY",
+              "SOCIAL_DM_MODE", "SOCIAL_DMS_MAX_PER_DAY", "SOCIAL_DM_KEYWORDS",
+              "SOCIAL_DM_PREVIEW_CODE", "META_DM_PAGE_TOKEN",
               "META_PUBLISH_MODE", "SOCIAL_SITE_URL"):
         monkeypatch.delenv(k, raising=False)
     return tmp_path
@@ -85,7 +99,7 @@ def env(tmp_path, monkeypatch):
 def meta_net(monkeypatch):
     """Fake Meta network calls; ``state`` holds what each one answers and what was sent."""
     state = {"posts": [], "page_comments": [], "media": [], "ig_comments": [], "replies": [],
-             "rows": [], "links": [], "images": []}
+             "rows": [], "links": [], "images": [], "dms": []}
     monkeypatch.setattr(inbox.meta, "page_posts", lambda limit=25: state["posts"])
     monkeypatch.setattr(inbox.meta, "page_comments", lambda posts: state["page_comments"])
     monkeypatch.setattr(inbox.meta, "ig_media", lambda limit=25: state["media"])
@@ -105,9 +119,14 @@ def meta_net(monkeypatch):
         state["images"].append((image, caption))
         return {"id": f"ig{len(state['images'])}"}
 
+    def fake_dm(comment_id, text):
+        state["dms"].append((comment_id, text))
+        return {"id": f"m{len(state['dms'])}", "recipient_id": "u1"}
+
     monkeypatch.setattr(inbox.meta, "reply_comment", fake_reply)
     monkeypatch.setattr(inbox.meta, "facebook_link", fake_link)
     monkeypatch.setattr(inbox.meta, "instagram_image", fake_image)
+    monkeypatch.setattr(inbox.meta, "private_reply", fake_dm)
     return state
 
 
@@ -275,6 +294,201 @@ def test_skip_records_the_reason(env, meta_net):
     assert payload["success"] is True
     entry = _read_ledger(env)["comments"]["101"]
     assert entry["state"] == "skipped" and entry["reason"] == "Spam de otro bot"
+
+
+# ---------------------------------------------------------------------------
+# dm: the one private reply Meta allows
+# ---------------------------------------------------------------------------
+
+class TestCommentDm:
+    @pytest.mark.parametrize("text,eligible", [
+        ("WEB please", True),
+        ("¿Précio?", True),
+        ("website", False),
+        ("webinar", False),
+        ("info!", True),
+        ("Me interesa el precio", True),
+        ("Hola, qué tal", False),
+    ])
+    def test_dm_eligible_only_on_a_whole_keyword(self, env, meta_net, text, eligible):
+        payload = _offer(meta_net, _comment("101", "facebook", text=text, created=_recent()))
+
+        assert payload["comments"][0]["dm_eligible"] is eligible
+
+    def test_social_dm_keywords_override_the_defaults(self, env, meta_net, monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_KEYWORDS", "DEMO")
+
+        payload = _offer(meta_net,
+                         _comment("101", "facebook", text="demo please", created=_recent()),
+                         _comment("102", "facebook", text="web", created=_recent()))
+
+        flags = {c["comment_id"]: c["dm_eligible"] for c in payload["comments"]}
+        assert flags == {"101": True, "102": False}
+
+    def test_a_comment_outside_the_window_or_without_a_date_is_not_eligible(self, env, meta_net):
+        old = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+        payload = _offer(meta_net,
+                         _comment("101", "facebook", text="WEB", created=old),
+                         _comment("102", "facebook", text="WEB", created="not a date"))
+
+        assert [c["dm_eligible"] for c in payload["comments"]] == [False, False]
+        assert _read_ledger(env)["dm_offered"] == {}
+        assert payload["dm_mode"] == "shadow" and payload["dms_left_today"] == 10
+
+    def test_dm_in_shadow_records_the_agent_text_and_never_calls_meta(self, env, meta_net,
+                                                                      monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+        _offer(meta_net, _comment("101", "facebook", text="WEB", created=_recent()))
+
+        payload = _dm()
+
+        assert payload["success"] is True and payload["shadow"] is True
+        assert payload["would_dm"] == "Te cuento lo que hacemos"
+        assert payload["preview_added"] is True
+        assert meta_net["dms"] == []
+        ledger_text = json.dumps(_read_ledger(env))
+        assert "CODE123" not in ledger_text
+        entry = _read_ledger(env)["dms"]["101"]
+        assert entry["state"] == "shadow" and entry["text"] == "Te cuento lo que hacemos"
+        assert _read_ledger(env)["dms_by_day"] == {}
+        assert "CODE123" not in json.dumps(payload)
+
+    def test_dm_live_calls_meta_once_with_the_footer_in_both_languages(self, env, meta_net,
+                                                                       monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_MODE", "live")
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+        _offer(meta_net,
+               _comment("101", "facebook", text="WEB", created=_recent()),
+               _comment("102", "instagram", text="INFO", created=_recent(), author_id="u2"))
+
+        first = _dm()
+
+        assert first["success"] is True and first["sent"] is True
+        assert first["message_id"] == "m1" and first["dm_mode"] == "live"
+        assert meta_net["dms"] == [(
+            "101", "Te cuento lo que hacemos\n\n"
+                   "Propuesta: https://preview.biglobster.top/ · Código: CODE123")]
+        assert "CODE123" not in json.dumps(first)
+        assert _read_ledger(env)["dms"]["101"]["state"] == "sent"
+        assert _read_ledger(env)["dms_by_day"][_today()] == 1
+
+        second = _dm()
+        assert second["success"] is False and "already" in second["error"]
+        assert len(meta_net["dms"]) == 1
+
+        english = _dm(network="instagram", comment_id="102", lang="en", text="Here it is")
+
+        assert english["success"] is True and english["message_id"] == "m2"
+        assert meta_net["dms"][1] == (
+            "102", "Here it is\n\n"
+                   "Proposal: https://preview.biglobster.top/ · Code: CODE123")
+
+    @pytest.mark.parametrize("over,error", [
+        ({"comment_id": "103"}, "comment_id was not offered as dm_eligible by the last new_comments"),
+        ({"comment_id": "102"}, "comment_id was not offered as dm_eligible by the last new_comments"),
+        ({"network": "instagram"}, "comment_id was not offered as dm_eligible by the last new_comments"),
+        ({"lang": "fr"}, "lang must be 'es' or 'en'"),
+        ({"comment_id": "123/../me/feed"}, "invalid comment_id"),
+    ])
+    def test_dm_refuses_ids_and_languages_it_may_not_use(self, env, meta_net, monkeypatch,
+                                                         over, error):
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+        _offer(meta_net,
+               _comment("101", "facebook", text="WEB", created=_recent()),
+               _comment("102", "facebook", text="Hola", created=_recent(), author_id="777"))
+
+        payload = _dm(**over)
+
+        assert payload["success"] is False and payload["error"] == error
+        assert meta_net["dms"] == []
+
+    def test_dm_needs_the_preview_code(self, env, meta_net):
+        _offer(meta_net, _comment("101", "facebook", text="WEB", created=_recent()))
+
+        payload = _dm()
+
+        assert payload["success"] is False
+        assert payload["error"] == "SOCIAL_DM_PREVIEW_CODE is not set"
+        assert meta_net["dms"] == []
+
+    def test_dm_refuses_a_malformed_preview_code(self, env, meta_net, monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE 123")
+        _offer(meta_net, _comment("101", "facebook", text="WEB", created=_recent()))
+
+        payload = _dm()
+
+        assert payload["success"] is False
+        assert payload["error"] == "SOCIAL_DM_PREVIEW_CODE is malformed"
+        assert meta_net["dms"] == []
+
+    def test_dm_cools_down_one_person_for_30_days(self, env, meta_net, monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_MODE", "live")
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+        comments = [_comment("101", "facebook", text="WEB", created=_recent(1)),
+                    _comment("102", "facebook", text="INFO", created=_recent(2))]
+        offered = _offer(meta_net, *comments)
+        assert [c["dm_eligible"] for c in offered["comments"]] == [True, True]
+
+        assert _dm(comment_id="101")["success"] is True
+        refused = _dm(comment_id="102")
+        assert refused["success"] is False and "30 days" in refused["error"]
+
+        again = _offer(meta_net, *comments)
+        assert [c["dm_eligible"] for c in again["comments"]] == [False, False]
+        assert _read_ledger(env)["dm_offered"] == {}
+        assert [call[0] for call in meta_net["dms"]] == ["101"]
+
+    def test_dm_respects_the_daily_cap(self, env, meta_net, monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_MODE", "live")
+        monkeypatch.setenv("SOCIAL_DMS_MAX_PER_DAY", "1")
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+        _offer(meta_net,
+               _comment("101", "facebook", text="WEB", created=_recent(), author_id="1"),
+               _comment("102", "facebook", text="WEB", created=_recent(), author_id="2"))
+
+        assert _dm()["success"] is True
+        payload = _dm(comment_id="102")
+
+        assert payload["success"] is False and "cap" in payload["error"]
+        assert [call[0] for call in meta_net["dms"]] == ["101"]
+
+    @pytest.mark.parametrize("bad", [
+        "escríbeme a ana@example.com y te cuento",
+        "mira https://spam.example/oferta",
+        "x" * 701,
+    ])
+    def test_dm_refuses_text_that_breaks_the_guardrails(self, env, meta_net, monkeypatch, bad):
+        monkeypatch.setenv("SOCIAL_DM_MODE", "live")
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+        _offer(meta_net, _comment("101", "facebook", text="WEB", created=_recent()))
+
+        payload = _dm(text=bad)
+
+        assert payload["success"] is False
+        assert meta_net["dms"] == []
+        assert "101" not in _read_ledger(env)["dms"]
+
+    def test_a_meta_error_records_nothing_so_the_run_can_retry(self, env, meta_net, monkeypatch):
+        monkeypatch.setenv("SOCIAL_DM_MODE", "live")
+        monkeypatch.setenv("SOCIAL_DM_PREVIEW_CODE", "CODE123")
+
+        def refuse(comment_id, text):
+            raise inbox.meta.MetaError("Meta refused the message")
+
+        monkeypatch.setattr(inbox.meta, "private_reply", refuse)
+        _offer(meta_net, _comment("101", "facebook", text="WEB", created=_recent()))
+
+        payload = _dm()
+
+        assert payload["success"] is False and "refused" in payload["error"]
+        assert "101" not in _read_ledger(env)["dms"]
+        assert _read_ledger(env)["dms_by_day"] == {}
+
+    def test_new_comments_hides_the_author_id(self, env, meta_net):
+        payload = _offer(meta_net,
+                         _comment("101", "facebook", text="WEB", created=_recent()))
+
+        assert "author_id" not in payload["comments"][0]
 
 
 # ---------------------------------------------------------------------------
@@ -624,10 +838,31 @@ def test_page_comments_marks_answered_when_the_page_replied(env, monkeypatch):
 
     assert [c["comment_id"] for c in out] == ["c1", "c2"]
     assert out[0]["answered"] is True and out[1]["answered"] is False
+    assert out[0]["author_id"] == "999" and out[1]["author_id"] == "998"
     assert out[0]["network"] == "facebook" and out[0]["post_url"] == "https://www.facebook.com/p1"
     assert client.calls[0][0].endswith("/p1/comments")
     assert client.calls[0][1]["params"]["filter"] == "toplevel"
     assert client.calls[0][1]["params"]["order"] == "reverse_chronological"
+
+
+def test_ig_comments_carry_the_author_username_as_author_id(env, monkeypatch):
+    from plugins.shorts.social import meta as meta_mod
+
+    client = _Client([
+        {"username": "biglobsterllc"},
+        {"data": [
+            {"id": "c1", "username": "ana", "text": "WEB", "timestamp": "2026-11-14T10:00:00+0000"},
+            {"id": "c2", "username": "biglobsterllc", "text": "Propio",
+             "timestamp": "2026-11-14T09:00:00+0000"},
+        ]},
+    ])
+    monkeypatch.setattr(meta_mod, "_client", lambda: client)
+
+    out = meta_mod.ig_comments([{"id": "m1", "url": "https://www.instagram.com/p/m1/"}])
+
+    assert [c["comment_id"] for c in out] == ["c1"]
+    assert out[0]["author_id"] == "ana"
+    assert out[0]["network"] == "instagram" and out[0]["post_url"] == "https://www.instagram.com/p/m1/"
 
 
 def test_reply_comment_posts_to_the_right_endpoints(env, monkeypatch):
@@ -653,6 +888,47 @@ def test_reply_comment_rejects_an_invalid_id_before_any_http_call(env, monkeypat
 
     with pytest.raises(meta_mod.MetaError, match="invalid comment id"):
         meta_mod.reply_comment("facebook", bad_id, "Hola")
+
+    assert client.calls == []
+
+
+def test_private_reply_posts_to_the_page_messages_endpoint(env, monkeypatch):
+    from plugins.shorts.social import meta as meta_mod
+
+    client = _Client([{"message_id": "m1", "recipient_id": "u1"}])
+    monkeypatch.setattr(meta_mod, "_client", lambda: client)
+
+    out = meta_mod.private_reply("101", "Hola, mira la propuesta")
+
+    assert out == {"id": "m1", "recipient_id": "u1"}
+    url, kw = client.calls[0]
+    assert url.endswith("/1/messages")
+    assert kw["data"]["recipient"] == json.dumps({"comment_id": "101"})
+    assert json.loads(kw["data"]["message"]) == {"text": "Hola, mira la propuesta"}
+    assert kw["data"]["access_token"] == "tok"
+
+
+def test_private_reply_prefers_the_dm_page_token(env, monkeypatch):
+    from plugins.shorts.social import meta as meta_mod
+
+    monkeypatch.setenv("META_DM_PAGE_TOKEN", "dmtok")
+    client = _Client([{"message_id": "m1", "recipient_id": "u1"}])
+    monkeypatch.setattr(meta_mod, "_client", lambda: client)
+
+    meta_mod.private_reply("101", "Hola")
+
+    assert client.calls[0][1]["data"]["access_token"] == "dmtok"
+
+
+@pytest.mark.parametrize("bad_id", ["123/../me/feed", "123?x=1", "12.3", "123#x"])
+def test_private_reply_rejects_an_invalid_id_before_any_http_call(env, monkeypatch, bad_id):
+    from plugins.shorts.social import meta as meta_mod
+
+    client = _Client([])
+    monkeypatch.setattr(meta_mod, "_client", lambda: client)
+
+    with pytest.raises(meta_mod.MetaError, match="invalid comment id"):
+        meta_mod.private_reply(bad_id, "Hola")
 
     assert client.calls == []
 

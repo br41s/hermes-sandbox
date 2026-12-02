@@ -17,6 +17,8 @@ the Instagram professional account is linked to the Facebook Page:
                             instagram_manage_insights, read_insights for the
                             comments and metrics jobs that follow
     META_IG_USER_ID         the Instagram professional account id
+    META_DM_PAGE_TOKEN      optional Page token used only by private_reply
+                            (falls back to META_PAGE_ACCESS_TOKEN)
     META_GRAPH_VERSION      default v23.0
     META_PUBLISH_MODE       ``live`` posts to Meta; anything else is shadow
                             mode (decide and report, post nothing)
@@ -31,6 +33,7 @@ if processing outlasts the budget, the container id is returned as
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import subprocess
@@ -383,6 +386,7 @@ def page_comments(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 answered = any(str((reply.get("from") or {}).get("id")) == page for reply in replies)
                 out.append({"network": "facebook", "comment_id": comment.get("id"),
                             "author": author.get("name") or "", "text": comment.get("message") or "",
+                            "author_id": str(author.get("id") or ""),
                             "created": comment.get("created_time"), "post_url": post.get("url"),
                             "answered": answered})
     return out
@@ -448,6 +452,7 @@ def ig_comments(media: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 answered = any(reply.get("username") == me for reply in replies)
                 out.append({"network": "instagram", "comment_id": comment.get("id"),
                             "author": comment.get("username") or "", "text": comment.get("text") or "",
+                            "author_id": comment.get("username") or "",
                             "created": comment.get("timestamp"), "post_url": item.get("url"),
                             "answered": answered})
     return out
@@ -472,6 +477,22 @@ def reply_comment(network: str, comment_id: str, text: str) -> dict[str, Any]:
                                  data={"message": text, "access_token": _token()}),
                      f"reply to {network} comment")
     return {"id": body.get("id")}
+
+
+def private_reply(comment_id: str, text: str) -> dict[str, Any]:
+    """Send the one private reply Meta allows to the author of a comment (either network)."""
+    if not COMMENT_ID.fullmatch(comment_id):
+        raise MetaError("invalid comment id")
+    if not configured():
+        raise MetaError("Meta is not configured (META_PAGE_ID / META_PAGE_ACCESS_TOKEN)")
+    page = env("META_PAGE_ID")
+    token = env("META_DM_PAGE_TOKEN") or _token()
+    with _client() as client:
+        body = _json(client.post(f"{graph()}/{page}/messages", data={
+            "recipient": json.dumps({"comment_id": comment_id}),
+            "message": json.dumps({"text": text}, ensure_ascii=False),
+            "access_token": token}), "private reply to comment")
+    return {"id": body.get("message_id"), "recipient_id": body.get("recipient_id")}
 
 
 # ---------------------------------------------------------------------------
