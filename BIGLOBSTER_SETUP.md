@@ -434,9 +434,27 @@ Schedule `0 8,11,14,17,20 * * *` Bangkok time. Each run:
    `SOCIAL_REPLIES_MAX_PER_DAY` (15) a day, the YouTube-reply text checks, and
    only to comment ids the last `new_comments` offered: comment text is
    untrusted.
+4. `dm` (comment → DM, since 2026-12-02): a comment with a keyword
+   (`SOCIAL_DM_KEYWORDS`, default `WEB,INFO,PRECIO,PRICE`, whole word, accents
+   and case ignored) comes back `dm_eligible`, and the agent sends that person
+   Meta's one private reply (personal answer + pricing page), then answers in
+   public. The tool appends `https://preview.biglobster.top/` and its code
+   (`SOCIAL_DM_PREVIEW_CODE`, the same value as the biglobster app's
+   `PREVIEW_ACCESS_CODE`); the code never reaches the ledger or the report.
+   Rails: one per comment, one per person per 30 days, inside Meta's 7-day
+   window, `SOCIAL_DMS_MAX_PER_DAY` (10), shadow until `SOCIAL_DM_MODE=live`.
+   Replies to the DM land in Chatwoot (Messenger/Instagram inboxes), where the
+   lead bot answers. The call is `POST /{page}/messages` with
+   `recipient.comment_id` for both networks, with `META_DM_PAGE_TOKEN`. That
+   token must come from the **BigLobster Chat** app (live, App Review), not
+   from `hermes-connect`, which is unpublished and can only message people
+   with a role on it. Without it the tool falls back to `META_PAGE_ACCESS_TOKEN`
+   (test accounts only).
 
 Env (Coolify app): `SOCIAL_REPLY_MODE`, optional
-`SOCIAL_REPLIES_MAX_PER_DAY`, `SOCIAL_SITE_URL`. It reuses `META_*`; none of it
+`SOCIAL_REPLIES_MAX_PER_DAY`, `SOCIAL_SITE_URL`, and for the DMs
+`SOCIAL_DM_MODE`, `SOCIAL_DM_PREVIEW_CODE`, `META_DM_PAGE_TOKEN`, optional
+`SOCIAL_DMS_MAX_PER_DAY`, `SOCIAL_DM_KEYWORDS`. It reuses `META_*`; none of it
 goes in `INJECT`. Ledger: `/opt/data/workspace/social/ledger.json`.
 
 ## Other content jobs after the 2026-11-01 demotion

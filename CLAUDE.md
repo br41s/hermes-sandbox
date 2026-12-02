@@ -655,7 +655,9 @@ it writes from. Sold to a client without one it goes quiet on every run.
   "Community — BigLobster" job and its `social_inbox` tool (`plugins/social/`,
   `BIGLOBSTER_SETUP.md`). Replies are drafts until `SOCIAL_REPLY_MODE=live`; comment text is
   untrusted, so the tool answers only ids it just offered and keeps its own ledger. The daily
-  metrics table arrives in the Community report by Telegram.
+  metrics table arrives in the Community report by Telegram. Since 2026-12-02 a keyword comment
+  (WEB, INFO…) also gets Meta's one private reply (`dm`, shadow until `SOCIAL_DM_MODE=live`); it
+  needs `META_DM_PAGE_TOKEN` from the BigLobster Chat app, because `hermes-connect` is unpublished.
 - **The GEO Scout delivers to Telegram only.** Its exclusion list is the hand-kept
   `exclusiones.md` in its workdir (since 2026-11-17, Buzz fleet retired).
   `offsite-geo/geo-scout.prompt` is shared with rented tenants.
