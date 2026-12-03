@@ -3,6 +3,7 @@ import webhookRouter from "./webhook.js";
 import { registrySize } from "./registry.js";
 import { knowledgeCacheState } from "./knowledge.js";
 import { openRouterState } from "./health.js";
+import { followUpState, startFollowUpSweeper } from "./followup.js";
 
 const app = express();
 
@@ -12,6 +13,7 @@ app.get("/health", (req, res) => {
     registrySize: registrySize(),
     knowledgeCacheState: knowledgeCacheState(),
     ...openRouterState(),
+    followUps: followUpState(),
   });
 });
 
@@ -20,4 +22,5 @@ app.use("/webhook", webhookRouter);
 const port = Number(process.env.PORT || 8090);
 app.listen(port, () => {
   console.log(`whatsapp-lead-bot listening on :${port}`);
+  startFollowUpSweeper();
 });

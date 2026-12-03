@@ -11,6 +11,8 @@
  *   - POST /conversations/{id}/toggle_status      (open/pending/resolved/snoozed)
  *   - POST /conversations/{id}/custom_attributes  (lead + bot bookkeeping)
  *   - POST /conversations/{id}/labels             (e.g. "needs-attention")
+ *   - GET  /conversations?status=pending&page=N   (follow-up sweep listing)
+ *   - GET  /inboxes                              (inbox -> channel type)
  *
  * If Chatwoot's actual behaviour differs from this on the live instance,
  * trust the live API over this comment and fix the client -- this was
@@ -82,6 +84,39 @@ export async function sendMessage(accountId, conversationId, content) {
     body: { content, message_type: "outgoing" },
     accountId,
   });
+}
+
+// Same endpoint as sendMessage, but the message is a private note: it is
+// only visible inside Chatwoot, never delivered to the lead. Used by the
+// follow-up sweep in shadow mode.
+export async function sendPrivateNote(accountId, conversationId, content) {
+  return chatwootRequest(`${conversationPath(accountId, conversationId)}/messages`, {
+    method: "POST",
+    body: { content, message_type: "outgoing", private: true },
+    accountId,
+  });
+}
+
+// Conversation list for the follow-up sweep. Bot tokens are refused list
+// endpoints (same "not authorized for bots" as the transcript), so this
+// reads with the integration user's token. Chatwoot nests the page under
+// `data.data`; older versions expose `data.payload`, hence the fallback.
+export async function listConversations(accountId, { status = "pending", page = 1 } = {}) {
+  const data = await chatwootRequest(
+    `/api/v1/accounts/${accountId}/conversations?status=${encodeURIComponent(status)}&page=${page}`,
+    { auth: "user" },
+  );
+  return data?.data?.payload || data?.payload || [];
+}
+
+// Inbox id -> channel type (`Channel::Whatsapp`, `Channel::FacebookPage`,
+// `Channel::Instagram`, `Channel::WebWidget`, ...). Also a bot-refused
+// endpoint, so it reads as the integration user.
+export async function listInboxes(accountId) {
+  const data = await chatwootRequest(`/api/v1/accounts/${accountId}/inboxes`, {
+    auth: "user",
+  });
+  return data?.payload || [];
 }
 
 // Fresh read of the conversation, used right before sending a reply to

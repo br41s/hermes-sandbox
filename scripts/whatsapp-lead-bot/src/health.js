@@ -14,3 +14,28 @@ export function recordOpenRouterOutcome(ok) {
 export function openRouterState() {
   return { lastOpenRouterCallAt, lastOpenRouterCallOk };
 }
+
+// Follow-up sweeper state, for the same reason as the OpenRouter fields:
+// /health needs it, and followup.js is the only writer. `enabled`, `mode`
+// and `accounts` come from the config and are composed in followup.js, so
+// this module never has to import the sweeper (no health -> followup cycle).
+let followUpRunning = false;
+let lastFollowUpSweepAt = null;
+let lastFollowUpSweepSummary = null;
+
+export function setFollowUpRunning(value) {
+  followUpRunning = Boolean(value);
+}
+
+export function recordFollowUpSweep({ at, summary }) {
+  lastFollowUpSweepAt = at;
+  lastFollowUpSweepSummary = summary;
+}
+
+export function followUpSweepSnapshot() {
+  return {
+    running: followUpRunning,
+    lastSweepAt: lastFollowUpSweepAt,
+    lastSweepSummary: lastFollowUpSweepSummary,
+  };
+}
