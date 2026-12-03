@@ -104,7 +104,11 @@ def spawn_hermes(fh: FakeHome, args: list[str], *, extra_env: dict[str, str] | N
 
 
 def kill_tagged(tag: str) -> None:
-    """SIGKILL every live process carrying ``OAUTH_E2E_TAG=<tag>`` (this test's tree only)."""
+    """SIGKILL every live process carrying ``OAUTH_E2E_TAG=<tag>`` (this test's tree only).
+
+    The conftest live-system guard refuses os.kill on PIDs reparented out of the test's
+    subtree. The tag proves they are ours, so fall back to a pidfd signal (also immune to
+    PID reuse), as ``tests/e2e/core/chaos/_helpers.py::kill_tagged`` does."""
     needle = f"{TAG_VAR}={tag}".encode()
     me = os.getpid()
     for entry in os.listdir("/proc"):
@@ -120,6 +124,20 @@ def kill_tagged(tag: str) -> None:
                 os.kill(int(entry), signal.SIGKILL)  # windows-footgun: ok — Linux-gated suite (/proc scan)
             except OSError:
                 pass
+            except RuntimeError:
+                pidfd_open = getattr(os, "pidfd_open", None)  # absent on some Python builds
+                if pidfd_open is None:
+                    continue
+                try:
+                    pidfd = pidfd_open(int(entry))
+                except OSError:
+                    continue
+                try:
+                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                except OSError:
+                    pass
+                finally:
+                    os.close(pidfd)
 
 
 def wait_until(pred: Callable[[], Any], timeout: float, what: str, interval: float = 0.05) -> Any:
