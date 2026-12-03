@@ -21,7 +21,8 @@ Lanes:
   the end-to-end suites. The classifier still says which suites a diff
   touches (``_E2E_LANES``, the ``run-e2e`` label), but ci.yaml's ``detect``
   gate forces these lanes off on pull requests and pushes to main: the E2E
-  suites run only on a release run or a manual dispatch.
+  suites run only on a release run or a manual dispatch. Fork: the fork's ci.yml does
+  read ``e2e`` on pull requests (see the fork note below ``_E2E_LANES``).
 * ``frontend``    — TS typecheck matrix + desktop build + the WhatsApp lead bot tests.
 * ``desktop``     — fork: the apps/desktop leg of that matrix (~20 min on a
   4-core runner). The fork ships no desktop app and has no commits there, so
@@ -606,6 +607,10 @@ def _with_package_inits(paths: tuple[str, ...]) -> tuple[str, ...]:
 
 for _lane in ("e2e_upgrade", "e2e_desktop_update"):
     _E2E_LANES[_lane] = _with_package_inits(_E2E_LANES[_lane])
+# fork: the fork's ci.yml runs the Python e2e job on a pull request only when this lane is on, and on
+# every push to main. Upstream keeps e2e for release runs, which the fork does not have, so a PR also
+# starts it when it touches what the core suites drive and the fork changes most.
+_E2E_LANES["e2e"] = (*_E2E_LANES["e2e"], "gateway/", "cron/", "tui_gateway/")
 # The upgrade journeys are their own lane; editing one does not start ``e2e``.
 # The update suite shares apps/desktop/e2e/ with the core suite but not its specs.
 _E2E_LANE_EXCLUDES = {
@@ -894,6 +899,9 @@ def main() -> int:
     out = "\n".join([
         *(f"{key}={str(value).lower()}" for key, value in lanes.items()),
         f"ci_review_files={json.dumps(ci_review_files(files))}",  # fork
+        # fork: scripts/ci/select_tests.py picks the test files a PR can affect from this list.
+        # [] (a push, or the compare cap) makes it run the whole suite.
+        f"changed_files={json.dumps(files)}",
     ])
     if dest := os.environ.get("GITHUB_OUTPUT"):
         with open(dest, "a", encoding="utf-8") as fh:

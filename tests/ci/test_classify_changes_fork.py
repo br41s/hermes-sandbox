@@ -81,5 +81,50 @@ def test_main_emits_the_ci_review_files_output(monkeypatch, capsys):
 
 def test_fork_lanes_reach_the_composite_action():
     action = (Path(__file__).resolve().parents[2] / ".github/actions/detect-changes/action.yml").read_text()
-    for lane in ("desktop", "mcp_catalog", "ci_review", "ci_review_files"):
+    for lane in ("desktop", "mcp_catalog", "ci_review", "ci_review_files", "changed_files"):
         assert f"steps.classify.outputs.{lane} }}}}" in action, lane
+
+
+@pytest.mark.parametrize("path,e2e", [
+    ("gateway/run.py", True),
+    ("cron/scheduler.py", True),
+    ("tui_gateway/server.py", True),
+    ("plugins/social/inbox.py", False),
+    ("tools/file_tools.py", False),
+    ("tests/gateway/test_run.py", False),
+])
+def test_fork_e2e_paths_start_the_e2e_lane(path, e2e):
+    # ci.yml runs the e2e job on a PR only when this lane is on.
+    assert classify([path])["e2e"] is e2e
+
+
+@pytest.mark.parametrize("stdin,expected", [
+    ("plugins/social/inbox.py\nREADME.md\n", ["plugins/social/inbox.py", "README.md"]),
+    ("new/name.py\told/name.py\n", ["new/name.py", "old/name.py"]),  # a rename lists both sides
+    ("", []),  # a push: select_tests.py reads [] as "run everything"
+])
+def test_main_emits_the_changed_files_output(monkeypatch, capsys, stdin, expected):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("EVENT_NAME", raising=False)
+    monkeypatch.setattr(_mod.sys, "stdin", __import__("io").StringIO(stdin))
+    monkeypatch.setattr(_mod, "pull_request_labels", list)
+    assert _mod.main() == 0
+    assert f"changed_files={json.dumps(expected)}" in capsys.readouterr().out.splitlines()
+
+
+def test_ci_wires_selection_and_the_e2e_gate_into_the_test_workflow():
+    yaml = pytest.importorskip("hermes_yaml")
+    workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+    ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    tests = yaml.safe_load((workflows / "tests.yml").read_text(encoding="utf-8"))
+    assert set(ci["detect"]["outputs"]) >= {"e2e", "changed_files"}
+    assert set(ci["tests"]["with"]) >= {"e2e", "changed_files"}
+    # A push must keep the full run: changed_files is passed on pull requests only.
+    assert "pull_request" in ci["tests"]["with"]["changed_files"]
+    inputs = (tests.get("on") or tests[True])["workflow_call"]["inputs"]  # YAML 1.1 reads `on:` as True
+    assert inputs["e2e"]["default"] is True and inputs["changed_files"]["default"] == ""
+    assert tests["jobs"]["e2e"]["if"] == "inputs.e2e"
+    select = next(s for s in tests["jobs"]["generate"]["steps"] if "select_tests.py" in s.get("run", ""))
+    # PR filenames are untrusted: they reach the selector through env, never inline in the script.
+    assert select["env"]["CHANGED_FILES"] == "${{ inputs.changed_files }}"
+    assert "inputs.changed_files" not in select["run"]

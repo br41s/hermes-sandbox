@@ -47,6 +47,8 @@ jobs:
       docker_meta: ${{ steps.classify.outputs.docker_meta }}
       mcp_catalog: ${{ steps.classify.outputs.mcp_catalog }}
       ci_review: ${{ steps.classify.outputs.ci_review }}
+      e2e: ${{ steps.classify.outputs.e2e }}
+      changed_files: ${{ steps.classify.outputs.changed_files }}
       event_name: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,6 +71,11 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       slice_count: 8
+      # Fork: a pull request runs only the test files its diff can affect
+      # (scripts/ci/select_tests.py) and runs e2e only when the e2e lane is on.
+      # A push leaves changed_files empty and the e2e lane on: main runs everything.
+      e2e: ${{ needs.detect.outputs.e2e == 'true' }}
+      changed_files: ${{ needs.detect.outputs.event_name == 'pull_request' && needs.detect.outputs.changed_files || '' }}
     secrets: inherit
 
   lint:

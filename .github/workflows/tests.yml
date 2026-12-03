@@ -7,6 +7,15 @@ on:
         description: Number of parallel test slices
         type: number
         default: 8
+      # fork: change-scoped PR runs. Both defaults keep the full run.
+      e2e:
+        description: Run the e2e job (ci.yml passes the classifier's e2e lane; on for every push)
+        type: boolean
+        default: true
+      changed_files:
+        description: JSON list of the PR's changed files; empty runs every test file
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -23,6 +32,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      slice_count: ${{ steps.matrix.outputs.slice_count }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,14 +49,37 @@ jobs:
           restore-keys: |
             test-durations-
 
+      - name: Select the test files this change can affect
+        # fork: scripts/ci/select_tests.py follows imports from the changed files to the tests that
+        # reach them, and answers "full" whenever it cannot be sure. A selector failure also means
+        # the full suite: a bug here must cost time, never coverage. The file list arrives through
+        # env, never inline: PR filenames are untrusted input.
+        env:
+          CHANGED_FILES: ${{ inputs.changed_files }}
+        run: |
+          if ! python3 scripts/ci/select_tests.py --out selected_tests.txt \
+              --full-slices '${{ inputs.slice_count }}' > selection.json; then
+            echo "::warning::test selector failed, running the full suite"
+            echo '{"mode": "full", "reason": "selector failed"}' > selection.json
+          fi
+          cat selection.json
+
       - name: Generate test slices
         id: matrix
         run: |
-          MATRIX=$(python3 scripts/run_tests_parallel.py --generate-slices ${{ inputs.slice_count }})
+          read -r mode slices < <(python3 -c 'import json; s = json.load(open("selection.json")); print(s["mode"], s.get("slices", 0))')
+          if [ "$mode" = "selected" ] && [ -s selected_tests.txt ]; then
+            MATRIX=$(python3 scripts/run_tests_parallel.py --generate-slices "$slices" --files-from selected_tests.txt)
+            echo "::notice::Change-scoped run: $(wc -l < selected_tests.txt) test files on $slices slice(s). Main runs the full suite after merge."
+          else
+            slices='${{ inputs.slice_count }}'
+            MATRIX=$(python3 scripts/run_tests_parallel.py --generate-slices "$slices")
+          fi
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "slice_count=$slices" >> "$GITHUB_OUTPUT"
 
   test:
-    name: Run tests slice ${{ matrix.slice.index }}/${{ inputs.slice_count }}
+    name: Run tests slice ${{ matrix.slice.index }}/${{ needs.generate.outputs.slice_count }}
     needs: generate
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -84,7 +117,7 @@ jobs:
           test-environment: 'true'
           prune-python-cache: true
 
-      - name: Run tests (slice ${{ matrix.slice.index }}/${{ inputs.slice_count }})
+      - name: Run tests (slice ${{ matrix.slice.index }}/${{ needs.generate.outputs.slice_count }})
         # Per-file isolation via scripts/run_tests.sh: each test file runs
         # in its own freshly-spawned `python -m pytest <file>` subprocess
         # with bounded parallelism. No xdist, no shared workers, no
@@ -156,6 +189,10 @@ jobs:
           key: test-durations-${{ github.run_id }}
 
   e2e:
+    # fork: a PR runs e2e only when the classifier's e2e lane is on (tests/e2e, the shared test
+    # harness, persistence/sqlite, gateway/, cron/, tui_gateway/, or the run-e2e label). Every push
+    # to main runs it.
+    if: inputs.e2e
     runs-on: ubuntu-latest
     # v2026.9.24's core e2e suites (tenancy, chaos, delivery, history, sqlite) take ~6 min
     # per-file in parallel; the old single-process run hit the 15-minute limit at 35%.

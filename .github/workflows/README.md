@@ -179,6 +179,13 @@ GET and the commit 404s.
 There are no `paths:` filters: CI starts on every PR. The `detect` job
 decides what runs.
 
+> **Fork (`br41s/hermes-sandbox`, `ci.yml`):** no release gate. A push to `main` runs every
+> lane, e2e included. On a pull request, `tests.yml` runs only the test files the diff can
+> affect: `scripts/ci/select_tests.py` follows imports from the changed files, and falls back
+> to the whole suite on harness, dependency or CI changes, on deletions, or when the selection
+> exceeds 40% of suite time. The `e2e` job runs on a PR only when the classifier's `e2e`
+> lane is on: upstream's paths plus `gateway/`, `cron/` and `tui_gateway/`, or the `run-e2e` label.
+
 ### The `detect` job and lanes
 
 `detect` runs `.github/actions/detect-changes`, which feeds the changed files
