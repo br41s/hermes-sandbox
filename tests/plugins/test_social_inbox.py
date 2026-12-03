@@ -845,6 +845,20 @@ def test_page_comments_marks_answered_when_the_page_replied(env, monkeypatch):
     assert client.calls[0][1]["params"]["order"] == "reverse_chronological"
 
 
+def test_page_comments_keeps_a_comment_once_when_a_reel_is_listed_twice(env, monkeypatch):
+    from plugins.shorts.social import meta as meta_mod
+
+    comment = {"id": "post_c1", "from": {"id": "999", "name": "Ana"}, "message": "WEB",
+               "created_time": "2026-12-03T06:49:56+0000"}
+    client = _Client([{"data": [comment]}, {"data": [comment]}])
+    monkeypatch.setattr(meta_mod, "_client", lambda: client)
+
+    out = meta_mod.page_comments([{"id": "post", "url": "https://www.facebook.com/post"},
+                                  {"id": "video", "url": "https://www.facebook.com/reel/video"}])
+
+    assert [c["comment_id"] for c in out] == ["post_c1"]
+
+
 def test_ig_comments_carry_the_author_username_as_author_id(env, monkeypatch):
     from plugins.shorts.social import meta as meta_mod
 
