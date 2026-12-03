@@ -363,11 +363,16 @@ def page_posts(limit: int = 25) -> list[dict[str, Any]]:
 
 
 def page_comments(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Top-level comments on ``posts``; ``answered`` once the Page itself replied."""
+    """Top-level comments on ``posts``; ``answered`` once the Page itself replied.
+
+    A Reel is listed both as a published post and as a video, and both return the
+    same comments, so each comment id is kept once.
+    """
     if not configured():
         raise MetaError("Meta is not configured (META_PAGE_ID / META_PAGE_ACCESS_TOKEN)")
     page = str(env("META_PAGE_ID"))
     out: list[dict[str, Any]] = []
+    seen: set[str] = set()
     with _client() as client:
         for post in posts:
             try:
@@ -380,8 +385,9 @@ def page_comments(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue
             for comment in body.get("data") or []:
                 author = comment.get("from") or {}
-                if str(author.get("id")) == page:
+                if str(author.get("id")) == page or comment.get("id") in seen:
                     continue
+                seen.add(comment.get("id"))
                 replies = (comment.get("comments") or {}).get("data") or []
                 answered = any(str((reply.get("from") or {}).get("id")) == page for reply in replies)
                 out.append({"network": "facebook", "comment_id": comment.get("id"),
