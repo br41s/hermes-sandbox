@@ -85,6 +85,9 @@ outputs:
   ci_review_files:
     description: JSON list of CI-sensitive files changed by the pull request.
     value: ${{ steps.classify.outputs.ci_review_files }}
+  changed_files:
+    description: Fork - JSON list of the pull request's changed files ([] on push or at the compare cap), for scripts/ci/select_tests.py.
+    value: ${{ steps.classify.outputs.changed_files }}
 
 runs:
   using: composite

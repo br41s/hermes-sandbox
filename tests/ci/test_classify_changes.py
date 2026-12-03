@@ -477,7 +477,10 @@ CASES = {
 
 @pytest.mark.parametrize("files,expected", CASES.values(), ids=CASES.keys())
 def test_classify(files, expected):
-    # fork: the fork's own lanes are pinned in test_classify_changes_fork.py.
+    # fork: the fork's own lanes are pinned in test_classify_changes_fork.py, and so are its extra
+    # e2e paths (gateway/, cron/, tui_gateway/), layered here over upstream's expectation.
+    expected = {**expected, "e2e": expected["e2e"] or any(
+        f.startswith(("gateway/", "cron/", "tui_gateway/")) for f in files)}
     assert {k: v for k, v in classify(files).items() if k not in _FORK_LANES} == expected
 
 
