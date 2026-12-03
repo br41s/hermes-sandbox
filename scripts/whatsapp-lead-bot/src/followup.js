@@ -271,22 +271,32 @@ async function handleConversation({ accountId, entry, conversation, channelType,
       console.error(`follow-up mark failed account=${accountId} conversation=${conversation.id}: ${err.message}`);
     }
   } else {
+    // Claim first, like live: a note posted before a lost mark would be
+    // re-posted (and re-alerted) by every sweep left in the window.
+    try {
+      await deps.chatwoot.setCustomAttributes(accountId, conversation.id, {
+        followup_at: new Date(now).toISOString(),
+        followup_mode: "shadow",
+      });
+    } catch (err) {
+      summary.errors += 1;
+      countReason(summary, "claim_failed");
+      console.error(`follow-up claim failed account=${accountId} conversation=${conversation.id}: ${err.message}`);
+      return;
+    }
     try {
       await deps.chatwoot.sendPrivateNote(
         accountId,
         conversation.id,
         "📝 Seguimiento automático (borrador, NO enviado al cliente):\n\n" + out.reply,
       );
+      summary.shadow += 1;
     } catch (err) {
-      // A failed draft must not stop the bookkeeping or the alert.
+      // Claimed, so never retried; the Telegram alert below still carries the draft.
       summary.errors += 1;
+      countReason(summary, "note_failed");
       console.error(`follow-up note failed account=${accountId} conversation=${conversation.id}: ${err.message}`);
     }
-    summary.shadow += 1;
-    await deps.chatwoot.setCustomAttributes(accountId, conversation.id, {
-      followup_at: new Date(now).toISOString(),
-      followup_mode: "shadow",
-    });
   }
 
   Promise.resolve(

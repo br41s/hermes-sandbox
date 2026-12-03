@@ -261,6 +261,8 @@ function makeDeps(overrides = {}) {
       },
       sendPrivateNote: async (...args) => {
         calls.sendPrivateNote.push(args);
+        calls.events.push("note");
+        if (overrides.sendPrivateNote) await overrides.sendPrivateNote(...args);
       },
       setCustomAttributes: async (...args) => {
         calls.setCustomAttributes.push(args);
@@ -306,6 +308,39 @@ test("sweep: shadow posts a private note, marks shadow and never sends to the le
   assert.equal(attrs.followup_at, new Date(NOW).toISOString());
   assert.equal(summary.shadow, 1);
   assert.equal(summary.sent, 0);
+});
+
+test("sweep: shadow claims before posting the note", async () => {
+  const { deps, calls } = makeDeps();
+  await runFollowUpSweep({ now: NOW, config: config(), deps });
+  assert.deepEqual(calls.events, ["attrs:shadow", "note", "notify"]);
+});
+
+test("sweep: shadow posts no note when the claim cannot be written", async () => {
+  const { deps, calls } = makeDeps({
+    setCustomAttributes: async () => {
+      throw new Error("claim boom");
+    },
+  });
+  const summary = await runFollowUpSweep({ now: NOW, config: config(), deps });
+  assert.equal(calls.sendPrivateNote.length, 0);
+  assert.equal(calls.notify.length, 0);
+  assert.equal(summary.reasons.claim_failed, 1);
+  assert.equal(summary.shadow, 0);
+});
+
+test("sweep: a failed shadow note is counted as an error, not a draft, and never re-posted", async () => {
+  const { deps, calls } = makeDeps({
+    sendPrivateNote: async () => {
+      throw new Error("note boom");
+    },
+  });
+  const first = await runFollowUpSweep({ now: NOW, config: config(), deps });
+  assert.equal(first.shadow, 0);
+  assert.equal(first.reasons.note_failed, 1);
+  const second = await runFollowUpSweep({ now: NOW + 15 * 60 * 1000, config: config(), deps });
+  assert.equal(calls.sendPrivateNote.length, 1);
+  assert.equal(second.due, 0);
 });
 
 test("sweep: live claims before sending, then marks live and notifies", async () => {
