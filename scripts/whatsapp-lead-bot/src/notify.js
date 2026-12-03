@@ -59,14 +59,28 @@ async function sendMessage(token, body) {
   return { ok: res.ok && data.ok !== false, status: res.status, description: data.description || "" };
 }
 
-// Returns true when an alert went out. A thread that no longer exists
-// (topic deleted) must not swallow the alert: retry in the group root.
-export async function notifyHandoff(entry, details) {
+// Pure, exported for tests. Shadow posts a draft (a private note, nothing
+// reaches the lead); live announces the message that did.
+export function followUpAlertText({ companyName, channel, mode, draft, conversationUrl }) {
+  const live = mode === "live";
+  const prefix = live ? "📨" : "📝";
+  const label = live ? "seguimiento enviado" : "seguimiento (borrador, no enviado)";
+  const quote = String(draft || "").trim();
+  const lines = [
+    `${prefix} <b>${escapeHtml(companyName || "Cliente")}</b> · ${escapeHtml(channel || "chat")} · ${label}`,
+  ];
+  if (quote) lines.push(`«${escapeHtml(quote.length > MAX_QUOTE ? quote.slice(0, MAX_QUOTE) + "…" : quote)}»`);
+  if (conversationUrl) lines.push(`➡️ <a href="${escapeHtml(conversationUrl)}">Ver en Chatwoot</a>`);
+  return lines.join("\n");
+}
+
+// Shared delivery: the customer's forum topic, falling back to the group
+// root when that topic was deleted, and never throwing at the caller.
+async function deliverToCustomer(entry, text, describe) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = entry?.telegram?.chatId;
   if (!token || !chatId) return false;
   const threadId = entry.telegram.threadId;
-  const text = handoffAlertText({ companyName: entry.companyName, ...details });
   const base = { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true };
   try {
     let r = await sendMessage(token, threadId ? { ...base, message_thread_id: threadId } : base);
@@ -78,10 +92,24 @@ export async function notifyHandoff(entry, details) {
       console.error(`telegram alert failed for ${entry.companyName}: ${r.status} ${r.description}`);
       return false;
     }
-    console.log(`telegram alert sent for ${entry.companyName} (${details.reason}, topic ${threadId || "root"})`);
+    console.log(`telegram alert sent for ${entry.companyName} (${describe}, topic ${threadId || "root"})`);
     return true;
   } catch (err) {
     console.error(`telegram alert failed for ${entry.companyName}: ${err.message}`);
     return false;
   }
+}
+
+// Returns true when an alert went out. A thread that no longer exists
+// (topic deleted) must not swallow the alert: retry in the group root.
+export async function notifyHandoff(entry, details) {
+  const text = handoffAlertText({ companyName: entry?.companyName, ...details });
+  return deliverToCustomer(entry, text, details.reason);
+}
+
+// Same delivery and error handling as notifyHandoff: a failed follow-up
+// alert must never break the sweep.
+export async function notifyFollowUp(entry, details) {
+  const text = followUpAlertText({ companyName: entry?.companyName, ...details });
+  return deliverToCustomer(entry, text, `seguimiento ${details.mode}`);
 }
