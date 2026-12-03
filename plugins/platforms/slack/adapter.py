@@ -49,7 +49,7 @@ from gateway.platforms._shared import (
     platform_gate_env as _scoped_gate_env, request_never_left, send_error
 )
 from gateway.platforms.base_log_safety import safe_url_for_log
-from gateway.platforms.helpers import MessageDeduplicator, clarify_text_with_choices, inline_document_text
+from gateway.platforms.helpers import MessageDeduplicator, clarify_text_with_choices, continuation_start, inline_document_text
 from plugins.platforms.slack.adapter_config_readers import (
     _extra_or_env_channel_set_getter, _extra_or_env_flag_getter)
 from gateway.platforms.base import (
@@ -2492,7 +2492,8 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                 # Same server-side seal the native task-card stream hits on a long turn
                 # (see _slack_error_is's other caller above): the sealed message is a
                 # regular message now, so reopen a fresh stream in the same thread seeded
-                # with ONLY the text past the sealed message (the prefix is already visible);
+                # with ONLY the text past the sealed message, starting at the word the seal
+                # cut through so that word is not split across the two messages (#124219);
                 # ``sent`` keeps the full segment so later deltas still diff correctly. One
                 # reopen per frame; a second rejection propagates as a real failure, same as
                 # the task-card twin.
@@ -2500,7 +2501,8 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                     "[Slack] Native draft stream %s expired (message_not_in_streaming_state); "
                     "reopening a fresh stream for chat %s", stream["ts"], chat_id)
                 return await self._start_stream(
-                    client, stream_key, draft_id, text, metadata, base=len(sent))
+                    client, stream_key, draft_id, text, metadata,
+                    base=continuation_start(text, len(sent)))
             stream["sent"] = text
             return SendResult(success=True, message_id=stream["ts"])
         except Exception as e:  # pragma: no cover - network/API errors
