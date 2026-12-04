@@ -54,6 +54,10 @@ Signals:
     The dump runs from host cron, which no cron store records.
   * OpenRouter keys refused, exhausted or under 20% of their cap — every key in the main
     and profile .env files, asked of OpenRouter's own key endpoint.
+  * The BigLobster phone unreachable, on a flat battery or out of `/data` — one
+    `adb connect` + `get-state`, a battery dump and a `/data` `df` against
+    `HERMES_PHONE_ADB_ADDR` each hour; the connect also heals a link a Tailscale
+    blip dropped.
 
 Output behaviour (matches the configured policy):
   * new incidents found            -> print brief(s)   (delivered)
@@ -73,7 +77,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
@@ -83,6 +86,9 @@ from incidents.app_drift import app_drift_incidents
 from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
                               _fetch_deploy_compare, _now, _parse_iso)
+from incidents.disk_space import (DISK_ALERT_PERCENT, DISK_MIN_FREE_GB,
+                                  disk_space_incidents)
+from incidents.phone_health import phone_health_incidents
 
 HEARTBEAT_HOURS = 24
 CRON_FAILURE_WINDOW_HOURS = 26  # a failure stays "current" until the job runs again
@@ -1233,56 +1239,6 @@ def openrouter_budget_incidents(*, records: Optional[list[tuple]] = None,
     return out
 
 
-DISK_ALERT_PERCENT = 85.0  # used share of the HERMES_HOME volume that starts a brief
-DISK_MIN_FREE_GB = 12  # two nightly hermes-backup zips (~6 GB each) must still fit
-
-
-def disk_space_incidents(*, usage: Optional[tuple] = None,
-                         in_deployment: Optional[bool] = None,
-                         now: Optional[datetime] = None) -> list[Incident]:
-    """Raise when the HERMES_HOME volume is filling up.
-
-    ``gateway/disk_status.py`` grades the same volume for ``/api/status``, but its
-    tiers wait until write failures are near (< 4 GB free), and nothing alerted
-    on it. By 2026-10-21 the volume held 93 GB of 118: ~10 GB of Gap Hunter clones
-    nobody deleted, plus 17 GB of local backup zips. A brief here comes early
-    enough to clean up. One per day while it lasts: the id carries the date.
-
-    ``usage`` is ``(total_bytes, free_bytes)``, injected by tests. Outside the
-    deployment (laptop, CI) the disk is not ours: return [].
-    """
-    now = now or _now()
-    if usage is None:
-        if in_deployment is None:
-            in_deployment = _BUILD_SHA_FILE.parent.is_dir()
-        if not in_deployment:
-            return []
-        try:
-            from hermes_constants import get_hermes_home
-            du = shutil.disk_usage(get_hermes_home())
-        except Exception:
-            return []
-        usage = (du.total, du.free)
-    total, free = usage
-    if not total:
-        return []
-    used_pct = (1 - free / total) * 100.0
-    free_gb = free / 1024 ** 3
-    if used_pct < DISK_ALERT_PERCENT and free_gb >= DISK_MIN_FREE_GB:
-        return []
-    return [Incident(
-        id=f"disk-space:{now.strftime('%Y-%m-%d')}",
-        kind="disk_space",
-        title=f"Hermes volume {used_pct:.0f}% full ({free_gb:.1f} GB free)",
-        detail=(f"used: {used_pct:.1f}% of {total / 1024 ** 3:.0f} GB, free: {free_gb:.1f} GB\n"
-                f"threshold: {DISK_ALERT_PERCENT:.0f}% used or under {DISK_MIN_FREE_GB} GB free\n"
-                "The nightly backup writes a ~6 GB zip; under that it fails."),
-        handoff=("in the Hermes container: `du -xsh /opt/data/* | sort -h | tail` and "
-                 "`du -sh /opt/data/backups/* /opt/data/tmp`; stray clones and old zips "
-                 "are the usual cause (ops/backup-full.sh keeps 2 locally)"),
-    )]
-
-
 def checkout_drift_incidents(path: Optional[Path] = None) -> list[Incident]:
     """Read the site-checkout drift signal and surface each one.
 
@@ -2000,6 +1956,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
           volume_backup: Optional[list[Incident]] = None,
           openrouter_budget: Optional[list[Incident]] = None,
           disk_space: Optional[list[Incident]] = None,
+          phone_health: Optional[list[Incident]] = None,
           state_path: Optional[Path] = None,
           dry_run: bool = False, ledger_path: Optional[Path] = None,
           modes_path: Optional[Path] = None) -> str:
@@ -2029,6 +1986,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
     ob = (openrouter_budget if openrouter_budget is not None
           else openrouter_budget_incidents(now=now))
     ds = disk_space if disk_space is not None else disk_space_incidents(now=now)
+    ph = phone_health if phone_health is not None else phone_health_incidents(now=now)
 
     # Dependency advisories are handled apart from the other signals because
     # they need two things none of the others do: a baseline (the standing
@@ -2063,7 +2021,8 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + prompt_drift_incidents(jobs)
                  + runaway_incidents(now=now)
                  + list(lf) + list(bc) + list(cd) + list(dd) + list(ad) + list(jl)
-                 + list(ue) + list(lb) + list(sd) + list(vb) + list(ob) + list(ds))
+                 + list(ue) + list(lb) + list(sd) + list(vb) + list(ob) + list(ds)
+                 + list(ph))
     new = [i for i in incidents if i.id not in seen] + da_new
 
     incident_text = ""
