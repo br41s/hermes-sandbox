@@ -7,6 +7,7 @@ tests pin the watcher's earlier threshold and its once-a-day brief.
 
 Hermetic: injected usage and clock; the real disk is never read.
 """
+import shutil
 from datetime import datetime, timedelta, timezone, UTC
 
 import incidents.sweep as sw
@@ -43,7 +44,7 @@ def test_outside_the_deployment_the_disk_is_not_read(monkeypatch):
     def boom(_):
         raise AssertionError("must not read the disk outside the deployment")
 
-    monkeypatch.setattr(sw.shutil, "disk_usage", boom)
+    monkeypatch.setattr(shutil, "disk_usage", boom)
     assert disk_space_incidents(in_deployment=False, now=NOW) == []
 
 

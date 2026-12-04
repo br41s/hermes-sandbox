@@ -55,6 +55,21 @@ docker exec <c> /usr/bin/env PATH=/usr/local/bin:/usr/bin:/bin \
    Confirm the phone's fingerprint matches the volume key:
    `cut -d' ' -f1 adbkey.pub | base64 -d | md5sum`.
 
+## Health alert
+
+The hourly incident sweep (`incidents/phone_health.py`) runs against `HERMES_PHONE_ADB_ADDR`: an
+`adb connect` + `get-state`, a `dumpsys battery` and a `df /data`, once an hour. The `adb connect`
+each hour also heals a link a Tailscale blip dropped.
+
+- `phone-offline:<date>` — `get-state` did not answer `device` (`offline`, `unauthorized`, a
+  timeout). Work through the Runbook from step 1.
+- `phone-battery-low:<date>` — the phone is at or below 30% and nothing is charging it. Plug it
+  into a charger by USB; if it runs flat, the link is lost until someone does.
+- `phone-storage:<date>` — `/data` is under 10% free. Free space on the phone: screen
+  recordings and app caches are the usual cause.
+
+Each id carries the UTC date, so a standing condition is one brief per day, not one per sweep.
+
 ## Samsung quirks
 
 - **Auto Blocker** (Settings → Security and privacy) makes every adb service fail with
@@ -62,6 +77,10 @@ docker exec <c> /usr/bin/env PATH=/usr/local/bin:/usr/bin:/bin \
 - Turning Auto Blocker off also switches USB debugging off and hides Developer options; show them
   again with Build number ×7 in About phone → Software information.
 - The "USB charging only" notification is harmless for adb over TCP.
+- Reboot sources switched off (2026-12-04): Auto restart after 3 days locked
+  (`settings put secure inactivity_restart 0`), Device care → Auto optimization → Restart when needed / Restart on
+  schedule (both off), automatic system updates (`ota_disable_automatic_update=1`). A power cut or a manual
+  reboot still needs USB.
 - Samsung requires a secure screen lock for an always-on VPN, so always-on Tailscale is not set.
   Instead, Tailscale's battery usage is set to **Unrestricted**.
 
