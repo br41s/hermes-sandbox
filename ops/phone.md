@@ -36,6 +36,17 @@ any cron job that reads untrusted text (comments, web pages) could drive the pho
 To revoke an "always", delete that line from `/opt/data/config.yaml`; the gateway re-reads the
 allowlist on every check, so no restart is needed.
 
+## Who may drive the phone
+
+Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (today
+only the Explorador, see `BIGLOBSTER_SETUP.md`). Boot scopes the plugin out of every profile's
+cron default by listing it in `known_plugin_toolsets.cron` and never in `platform_toolsets.cron`,
+so an unattended job without its own list does not get `phone_exec`. An unattended job runs phone
+scripts without the approval prompt because Coolify sets `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=1`,
+the plugin's classifier auto-run (a heuristic, bypassable check — see
+`plugin-catalog/phone-harness.yaml`; the variable belongs to the external plugin, so it is not
+in this repo).
+
 ## Runbook
 
 All pod commands run as hermes:

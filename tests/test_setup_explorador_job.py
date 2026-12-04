@@ -1,0 +1,55 @@
+"""The Explorador setup script on a hermetic home: dry run, create, re-run, board."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from cron.jobs import list_jobs
+from hermes_cli import kanban_db as kb
+from scripts import setup_explorador_job as setup
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch) -> Path:
+    home = tmp_path / ".hermes"
+    home.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    # Boards resolve through the shared kanban root, not the profile home.
+    monkeypatch.setenv("HERMES_KANBAN_HOME", str(home))
+    return home
+
+
+def _jobs() -> list[dict]:
+    return [j for j in list_jobs(include_disabled=True) if j.get("name") == setup.JOB_NAME]
+
+
+def test_dry_run_creates_nothing(home):
+    assert setup.main(["--dry-run"]) == 0
+    assert _jobs() == []
+    assert not kb.board_exists(setup.BOARD_SLUG)
+
+
+def test_a_real_run_creates_one_job_with_the_exact_toolsets_and_prompt(home):
+    assert setup.main([]) == 0
+    [job] = _jobs()
+    assert job["enabled_toolsets"] == setup.TOOLSETS
+    assert job["prompt_source"] == setup.PROMPT_SOURCE
+    assert job["prompt"] == (setup.REPO_ROOT / setup.PROMPT_SOURCE).read_text(
+        encoding="utf-8-sig").strip()
+    assert job["schedule_display"] == setup.DEFAULT_SCHEDULE
+    assert job["deliver"] == "telegram"
+
+
+def test_a_second_run_updates_instead_of_duplicating(home):
+    assert setup.main([]) == 0
+    [first] = _jobs()
+    assert setup.main([]) == 0
+    [second] = _jobs()
+    assert second["id"] == first["id"]
+
+
+def test_the_board_exists_after_the_run(home):
+    assert setup.main([]) == 0
+    assert kb.board_exists(setup.BOARD_SLUG)
