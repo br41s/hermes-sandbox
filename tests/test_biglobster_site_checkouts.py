@@ -97,7 +97,7 @@ def test_git_calls_bounded_by_timeout(boot_text: str) -> None:
     """Boot is never blocked by a stalled clone/fetch/pull (cont-init runs
     before s6 starts the dashboard)."""
     s = _section6b(boot_text)
-    assert "timeout 300 git clone" in s
+    assert "timeout 900 git clone" in s
     assert "timeout 120 git -C" in s
 
 
@@ -111,7 +111,7 @@ def test_never_fatal(boot_text: str) -> None:
 def test_writes_run_as_hermes(boot_text: str) -> None:
     """Checkouts must land hermes-owned, like the rest of the script."""
     s = _section6b(boot_text)
-    assert "as_hermes timeout 300 git clone" in s
+    assert "as_hermes timeout 900 git clone" in s
 
 
 def test_dirty_tracked_file_is_self_healed_only_when_not_ahead(boot_text: str) -> None:

@@ -661,6 +661,11 @@ if [ -d "$HERMES_HOME/profiles" ]; then
                 # helper supply the token transparently. Idempotent + non-fatal.
                 HOME="$HERMES_HOME" as_hermes git -C "$target" remote set-url origin \
                     "https://github.com/$repo.git" 2>/dev/null || true
+                if [ -f "$target/.git/shallow" ]; then
+                    echo "[03-biglobster] Unshallowing $repo (one-time; isolated cron checkouts need full history)"
+                    HOME="$HERMES_HOME" as_hermes timeout 900 git -C "$target" fetch --quiet --unshallow origin 2>&1 \
+                        || echo "[03-biglobster] Warning: unshallow failed/timed out for $repo (non-fatal; retried next boot)"
+                fi
                 echo "[03-biglobster] Pulling $repo"
                 # A cron job (e.g. Content Gap Hunter) can leave this clone on a
                 # feature branch after opening a PR. --ff-only then fails with
@@ -673,8 +678,14 @@ if [ -d "$HERMES_HOME/profiles" ]; then
                 HOME="$HERMES_HOME" as_hermes timeout 120 git -C "$target" pull --ff-only --quiet 2>&1 \
                     || echo "[03-biglobster] Warning: git pull failed/timed out for $repo (non-fatal)"
             else
-                echo "[03-biglobster] Cloning $repo (depth 1)"
-                HOME="$HERMES_HOME" as_hermes timeout 300 git clone --depth=1 \
+                # Why full clones, not shallow ones: a shallow source makes git
+                # ignore `clone --local` in cron/fork_ext/isolated_checkout.py,
+                # so each isolated cron checkout copies every object (~955 MB /
+                # 735k for the auditor's hermes-sandbox) and blows its 300 s
+                # timeout; the run fails closed and the GitHub auditor skips
+                # reviews (8 aborted runs, 2026-12-03/04).
+                echo "[03-biglobster] Cloning $repo"
+                HOME="$HERMES_HOME" as_hermes timeout 900 git clone \
                     "https://github.com/$repo.git" "$target" 2>&1 \
                     || echo "[03-biglobster] Warning: git clone failed/timed out for $repo (non-fatal)"
             fi
@@ -719,6 +730,11 @@ for ckdir in biglobster-seo biglobster-gaphunter biglobster-infographic biglobst
         # Normalize to a tokenless remote (same rationale as section 6).
         HOME="$HERMES_HOME" as_hermes git -C "$target" remote set-url origin \
             "https://github.com/$BIGLOBSTER_SITE_REPO.git" 2>/dev/null || true
+        if [ -f "$target/.git/shallow" ]; then
+            echo "[03-biglobster] Unshallowing $ckdir (one-time; isolated cron checkouts need full history)"
+            HOME="$HERMES_HOME" as_hermes timeout 900 git -C "$target" fetch --quiet --unshallow origin 2>&1 \
+                || echo "[03-biglobster] Warning: unshallow failed/timed out for $ckdir (non-fatal; retried next boot)"
+        fi
         echo "[03-biglobster] Refreshing site checkout $ckdir"
         # Ensure each tree is back on main and current at boot, WITHOUT a hard
         # reset: `checkout main` keeps non-conflicting untracked files (e.g. a
@@ -764,8 +780,9 @@ for ckdir in biglobster-seo biglobster-gaphunter biglobster-infographic biglobst
         HOME="$HERMES_HOME" as_hermes timeout 120 git -C "$target" pull --ff-only --quiet 2>&1 \
             || echo "[03-biglobster] Warning: git pull failed/timed out for $ckdir (non-fatal)"
     else
-        echo "[03-biglobster] Cloning $BIGLOBSTER_SITE_REPO → $ckdir (depth 1)"
-        HOME="$HERMES_HOME" as_hermes timeout 300 git clone --depth=1 \
+        # Same reason as section 6: never shallow (see the comment above its clone).
+        echo "[03-biglobster] Cloning $BIGLOBSTER_SITE_REPO → $ckdir"
+        HOME="$HERMES_HOME" as_hermes timeout 900 git clone \
             "https://github.com/$BIGLOBSTER_SITE_REPO.git" "$target" 2>&1 \
             || echo "[03-biglobster] Warning: git clone failed/timed out for $ckdir (non-fatal)"
     fi
