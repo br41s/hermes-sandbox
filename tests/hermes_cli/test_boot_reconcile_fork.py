@@ -191,6 +191,41 @@ def test_langfuse_is_enabled_only_with_both_keys():
     assert br.reconcile_cfg(cfg, "main", both) is False
 
 
+# ── phone-harness: off for cron unless a job names it ──────────────────────────
+
+
+def test_cron_phone_toolset_is_added_as_known_when_missing():
+    cfg: dict = {}
+    assert br.ensure_cron_phone_toolset(cfg) is True
+    assert cfg["known_plugin_toolsets"] == {"cron": ["phone-harness"]}
+    assert "platform_toolsets" not in cfg
+
+
+def test_cron_phone_toolset_appends_once_and_leaves_other_platforms_alone():
+    cfg = {"known_plugin_toolsets": {"cron": ["social"], "telegram": ["phone-harness"]}}
+    assert br.ensure_cron_phone_toolset(cfg) is True
+    assert cfg["known_plugin_toolsets"] == {
+        "cron": ["social", "phone-harness"], "telegram": ["phone-harness"]}
+    assert br.ensure_cron_phone_toolset(cfg) is False
+    assert cfg["known_plugin_toolsets"]["cron"] == ["social", "phone-harness"]
+
+
+def test_cron_phone_toolset_already_present_is_unchanged():
+    cfg = {"known_plugin_toolsets": {"cron": ["phone-harness", "social"]}}
+    assert br.ensure_cron_phone_toolset(cfg) is False
+    assert cfg["known_plugin_toolsets"]["cron"] == ["phone-harness", "social"]
+
+
+def test_reconcile_cfg_scopes_phone_harness_out_of_cron_for_main_and_profiles():
+    main: dict = {}
+    assert br.reconcile_cfg(main, "main", {}, profiles_src=Path("/nonexistent")) is True
+    assert "phone-harness" in main["known_plugin_toolsets"]["cron"]
+    assert "phone-harness" not in (main.get("platform_toolsets") or {}).get("cron", [])
+    prof: dict = {}
+    br.reconcile_cfg(prof, "biglobster", {})
+    assert "phone-harness" in prof["known_plugin_toolsets"]["cron"]
+
+
 def test_models_default_fallback_and_the_auditor_exemption():
     environ = {"HERMES_DEFAULT_MODEL": "def/m", "HERMES_FALLBACK_MODEL": "fb/m"}
     cfg = {"model": "old/m", "fallback_model": {"model": "def/m"}}

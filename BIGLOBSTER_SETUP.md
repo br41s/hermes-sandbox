@@ -457,6 +457,39 @@ Env (Coolify app): `SOCIAL_REPLY_MODE`, optional
 `SOCIAL_DMS_MAX_PER_DAY`, `SOCIAL_DM_KEYWORDS`. It reuses `META_*`; none of it
 goes in `INJECT`. Ledger: `/opt/data/workspace/social/ledger.json`.
 
+## Explorador — BigLobster (autonomous agent; since 2026-12-04)
+
+One cron job in the default store, no workdir, prompt
+`explorador/explorador.prompt`, created by `scripts/setup_explorador_job.py`
+(run as `hermes`; `--dry-run` first). Schedule `0 9,13,17,21 * * *` Bangkok
+time, delivered to Telegram. Each run picks its own mix of three missions:
+presence (find directories, marketplaces, communities and groups where
+BigLobster's clients are, and register or join as BigLobster), success cases
+(similar businesses that grew with agents, automation or content, and what is
+worth copying here), and trends (viral videos, shorts and posts in the niche,
+each with a concrete action for a BigLobster agent). Everything it finds lives
+on the kanban board `explorador` at https://hermes.biglobster.top/kanban:
+findings are cards, Brais's comments and moves are the approvals, and the run
+report goes to Telegram.
+
+Toolsets: `web`, `browser`, `vision`, `memory`, `kanban`, `skills`, `todo` and
+the `phone-harness` plugin toolset, plus `no_mcp`: a per-job list is an
+allowlist and cron otherwise merges every enabled MCP server into it. The phone
+is scoped out of every profile's cron default on boot
+(`known_plugin_toolsets.cron`), so only a job that names `phone-harness` in its
+own `enabled_toolsets` gets `phone_exec` — today only the Explorador.
+
+```sh
+.venv/bin/python3 scripts/setup_explorador_job.py --dry-run
+.venv/bin/python3 scripts/setup_explorador_job.py
+```
+
+The setup script creates the board but does not select it, on purpose: making it
+current would move every other board user too. A job has no env field, so its
+kanban tools resolve the board as: the call's `board=` argument, else
+`HERMES_KANBAN_BOARD`, else `<root>/kanban/current`, else `default`. The prompt
+therefore tells the agent to pass `board: "explorador"` on every `kanban_*` call.
+
 ## Other content jobs after the 2026-11-01 demotion
 
 All prompt-only, so they reach the jobs only through `sync-prompt`:

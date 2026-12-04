@@ -659,6 +659,27 @@ def _section(cfg: dict, name: str) -> dict:
     return cfg[name]
 
 
+def ensure_cron_phone_toolset(cfg: dict) -> bool:
+    """Keep ``phone-harness`` known-but-off for cron: plugin toolsets are on by default.
+
+    ``hermes_cli/tools_config.py::_enabled_plugin_toolsets`` enables a plugin toolset unless it
+    is listed in ``known_plugin_toolsets.<platform>`` and absent from the saved
+    ``platform_toolsets.<platform>`` list. Listing it under cron only — never in
+    ``platform_toolsets`` — leaves it off for cron jobs with no per-job ``enabled_toolsets``,
+    while a job that names ``phone-harness`` there still gets it.
+    """
+    known = cfg.get("known_plugin_toolsets")
+    if not isinstance(known, dict):
+        known = cfg["known_plugin_toolsets"] = {}
+    cron = known.get("cron")
+    if not isinstance(cron, list):
+        cron = known["cron"] = []
+    if "phone-harness" in cron:
+        return False
+    cron.append("phone-harness")
+    return True
+
+
 def reconcile_cfg(
     cfg: dict,
     label: str,
@@ -901,6 +922,9 @@ def reconcile_cfg(
         # rebuilt above is routed the same boot).
         if reconcile_profile_routes(cfg, served):
             changed = True
+    # Every profile's cron default must not reach the phone: only a job that names
+    # phone-harness in its own enabled_toolsets does (see ensure_cron_phone_toolset).
+    changed = ensure_cron_phone_toolset(cfg) or changed
     return changed
 
 
