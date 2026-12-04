@@ -44,6 +44,11 @@ Signals:
   * Products down — one GET per public address in ``SITE_PROBES`` (FinView, SocialAgenda,
     FlyWell, ChatMemo, BigLobster, ...; FinView's API every 3h); two failures 20s apart
     are a brief, one a day.
+  * A Coolify app behind its branch — the host cron writes ``coolify-apps.json``
+    (``ops/coolify-apps-snapshot.sh``, every 10 min), and each git-deployed app is
+    compared ``deployed_commit...branch`` on GitHub. Only files the app watches count,
+    a manual app gets a grace window, and a settled auto-deploy app that is still
+    behind means its auto-deploy did not fire.
   * The host's nightly volume dump not landing — the newest dated folder in
     ``hermesdrive:/VolumeBackups`` must be under 50h old and hold every Postgres dump.
     The dump runs from host cron, which no cron store records.
@@ -70,10 +75,14 @@ import json
 import os
 import shutil
 import sys
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 from typing import List, Optional
+
+from incidents.app_drift import app_drift_incidents
+from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
+                              Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
+                              _fetch_deploy_compare, _now, _parse_iso)
 
 HEARTBEAT_HOURS = 24
 CRON_FAILURE_WINDOW_HOURS = 26  # a failure stays "current" until the job runs again
@@ -86,27 +95,6 @@ UNCLEAN_EXIT_WINDOW_HOURS = 26  # older records are history, not news (the log i
 _SEEN_CAP = 2000
 _BLOCKED_CAP = 500  # cap on retained blocked-commit signal lines
 _WATCHER_USER_AGENT = "Mozilla/5.0 (compatible; hermes-incident-watcher)"
-
-
-@dataclass
-class Incident:
-    id: str          # stable dedup key
-    kind: str        # "cron" | "langfuse"
-    title: str
-    detail: str      # human-facing body of the brief — PRESENTATION, not input
-    handoff: str     # how to hand it to Claude Code for a proposed fix
-    # The raw failure text on its own, for machines. ``detail`` renders the same
-    # text with context glued around it (``when: <iso>\nerror: ...``), and
-    # remediation.registry used to pattern-match that blob — which meant an
-    # ISO-8601 microsecond field containing "401"/"403" tripped the hard-fault
-    # veto and a real transient failure silently stopped classifying. Defaulted
-    # so producers with no distinct error text need no change; matchers fall
-    # back to ``detail`` when it is empty.
-    error: str = ""
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _state_path() -> Path:
@@ -139,16 +127,6 @@ def _load_state(path: Path) -> dict:
 def _save_state(path: Path, state: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state, indent=2), encoding="utf-8")
-
-
-def _parse_iso(value: Optional[str]) -> Optional[datetime]:
-    if not value:
-        return None
-    try:
-        ts = datetime.fromisoformat(value)
-    except (ValueError, TypeError):
-        return None
-    return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts
 
 
 def _within(iso: Optional[str], hours: int, now: datetime) -> bool:
@@ -1524,13 +1502,11 @@ DEP_ROLLUP_THRESHOLD = 6  # more new packages than this in one sweep -> one roll
 # undeployed. See tasks/deploy-automation-plan.md, "Half 1 (revised)", for why
 # this is a signal rather than an auto-deploy.
 
-DEPLOY_DRIFT_GRACE_HOURS = 6  # a same-day merge-then-deploy is not drift
 # Paths a deploy cannot change the behaviour of. Deliberately TIGHT: under-
 # filtering costs one unnecessary alert, over-filtering costs a missed deploy.
 # `*.md` is NOT here — skill SKILL.md and AGENTS.md are read by the runtime —
 # and neither is `.prompt`, which is the whole subject of Half 2.
 _DEPLOY_INERT_PREFIXES = (".github/", "tasks/", "tests/")
-_BUILD_SHA_FILE = Path("/opt/hermes/.hermes_build_sha")
 
 
 def _deploy_drift_blind(reason: str, detail: str, *,
@@ -1554,49 +1530,6 @@ def _deploy_drift_blind(reason: str, detail: str, *,
         handoff=("check the deploy-drift detector in incidents/sweep.py — "
                  "run `scripts/deploy.sh --status` by hand meanwhile"),
     )
-
-
-def _fetch_deploy_compare(repo: str, base: str, token: str) -> Optional[dict]:
-    """``base...main`` from the compare API.
-
-    Three outcomes, and the difference is the point:
-      * dict — the API answered.
-      * None — transient (network, timeout, 5xx). Stay quiet; the next sweep is
-               an hour away.
-      * raise DependencyAlertBlind — refused (401/403/404). Never self-heals,
-               so it must surface rather than become a reassuring silence.
-
-    One call. ``files`` comes back as the AGGREGATE diff across the range, not
-    per-commit; a per-commit breakdown would cost one request per commit, which
-    is the wrong shape for an hourly sweep.
-    """
-    import urllib.error
-    import urllib.request
-
-    url = f"https://api.github.com/repos/{repo}/compare/{base}...main"
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    # The repo is public, so compare needs no credential; a token only buys
-    # rate limit. Unauthenticated is 60/h per egress IP, and this is one call
-    # an hour.
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read().decode())
-    except urllib.error.HTTPError as exc:
-        if exc.code in _BLIND_STATUSES:
-            detail = f"compare {base}...main"
-            if not token and (exc.headers or {}).get("X-RateLimit-Remaining") == "0":
-                detail += (" — unauthenticated rate limit (60/h per IP) is spent; "
-                           "set HERMES_DEPLOY_DRIFT_GITHUB_TOKEN")
-            raise DependencyAlertBlind(exc.code, detail) from exc
-        return None
-    except Exception:
-        return None
 
 
 def _read_build_sha(path: Optional[Path] = None) -> str:
@@ -1770,26 +1703,6 @@ def _dep_alert_packages(alert: dict) -> list[tuple]:
             if pair not in out:
                 out.append(pair)
     return out
-
-
-class DependencyAlertBlind(Exception):
-    """The alerts API refused us, and will keep refusing until someone acts.
-
-    Distinct from a network blip on purpose. A transient failure resolves
-    itself and deserves silence; a 401/403/404 is a standing condition that
-    makes the whole signal report "nothing new" forever while the queue grows
-    behind it. That is indistinguishable from healthy, which is how the
-    auditor judge went twelve weeks without running.
-    """
-
-    def __init__(self, status: int, detail: str = ""):
-        self.status = status
-        self.detail = detail
-        super().__init__(f"HTTP {status}: {detail}")
-
-
-# HTTP statuses that mean "someone must change something", not "try again".
-_BLIND_STATUSES = {401, 403, 404}
 
 
 def _fetch_dependency_alerts(repo: str, token: str) -> Optional[list[dict]]:
@@ -2078,6 +1991,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
           blocked: Optional[list[Incident]] = None,
           checkout_drift: Optional[list[Incident]] = None,
           deploy_drift: Optional[list[Incident]] = None,
+          app_drift: Optional[list[Incident]] = None,
           judge_liveness: Optional[list[Incident]] = None,
           dependency_alerts: Optional[list[Incident]] = None,
           unclean_exits: Optional[list[Incident]] = None,
@@ -2106,6 +2020,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
     bc = blocked if blocked is not None else blocked_commit_incidents()
     cd = checkout_drift if checkout_drift is not None else checkout_drift_incidents()
     dd = deploy_drift if deploy_drift is not None else deploy_drift_incidents(now=now)
+    ad = app_drift if app_drift is not None else app_drift_incidents(now=now)
     jl = judge_liveness if judge_liveness is not None else judge_liveness_incidents(now=now)
     ue = unclean_exits if unclean_exits is not None else unclean_exit_incidents(now=now)
     lb = laptop_backup if laptop_backup is not None else laptop_backup_incidents(now=now)
@@ -2147,7 +2062,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + cron_stale_incidents(jobs, now=now)
                  + prompt_drift_incidents(jobs)
                  + runaway_incidents(now=now)
-                 + list(lf) + list(bc) + list(cd) + list(dd) + list(jl)
+                 + list(lf) + list(bc) + list(cd) + list(dd) + list(ad) + list(jl)
                  + list(ue) + list(lb) + list(sd) + list(vb) + list(ob) + list(ds))
     new = [i for i in incidents if i.id not in seen] + da_new
 

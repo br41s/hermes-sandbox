@@ -101,6 +101,29 @@ Two scripts, two homes:
 - **Coolify also uploads the three Postgres databases to R2** (`vps-db-backups`, 03:00 UTC,
   30 days). It does not cover the volumes above, and the watcher does not read it.
 
+## Coolify app drift (every git-deployed app)
+
+Every git-deployed app on the host (Lead Bot, biglobster-web, FlyWell, SocialAgenda,
+grow-shop, bl-site-package, ...) can fall behind its branch unnoticed — the Lead Bot sat a
+month behind in December 2026 because its auto-deploy never fired. A host cron snapshots
+Coolify's Postgres (read-only, no env vars or secrets) into
+`/data/hermes/opt-data/incidents/coolify-apps.json`; the watcher (`app_drift_incidents`)
+compares each app's `deployed_commit...branch` on GitHub, counting only files the app
+watches. Hermes never holds a Coolify credential.
+
+Install by hand on the host: copy `ops/coolify-apps-snapshot.sh` to `/root/`, `chmod 700`
+it, and create `/etc/cron.d/coolify-apps-snapshot` with the `SHELL`/`PATH` header from
+`/etc/cron.d/backup-volumes` plus `*/10 * * * * root /root/coolify-apps-snapshot.sh`. Check
+with `ssh netcup-nue 'head -c 300 /data/hermes/opt-data/incidents/coolify-apps.json'`.
+
+Private repos (biglobster, FlyWell, SocialAgenda, experiencianatural-home) need
+`HERMES_DEPLOY_DRIFT_GITHUB_TOKEN` (fine-grained, Contents: read) on the Hermes app, else a
+daily `app-drift-blind:api-404`.
+
+**Auto-deploy needs the app's Git source to be the `br41s-coolify` GitHub App**: an app
+created as "Public GitHub" (`source_id=0`, no `repository_project_id`) never matches a push
+webhook (`app/Http/Controllers/Webhook/Github.php`), so its auto-deploy silently never runs.
+
 ## Server access
 
 `ssh netcup-nue` (`62.83.91.62`, Debian 13) logs in as root with the key `~/.ssh/netcup-nue`
