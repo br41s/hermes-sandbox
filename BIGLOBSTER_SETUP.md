@@ -237,7 +237,10 @@ To add repos for a new profile: create `docker/profiles/<name>/repos.txt` (one `
 | `/opt/data/checkouts/biglobster-translation` | `br41s/biglobster` | Translation Engineer cron (job `e197e33b0f00`) |
 
 Each is an independent clone (separate `.git`, index, `HEAD`, and locally pinned
-`user.email=hermes@agent.local`). Section 6b clones on first boot, then on every
+`user.email=hermes@agent.local`). Boot clones these repos in full (never shallow):
+`git clone --local` cannot hardlink from a shallow source, and the full object copy
+timed out the auditor's isolated checkouts (2026-12-03/04).
+Section 6b clones on first boot, then on every
 boot normalizes the remote to tokenless HTTPS, fetches, `checkout main`, and
 `pull --ff-only` — never a hard reset, so untracked artifacts (e.g. a cover image
 mid-run) survive. This replaces the old single shared working tree that collided
