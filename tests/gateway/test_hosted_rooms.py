@@ -17,6 +17,7 @@ from gateway.hosted_room_policy_checkpoint import HostedRoomPolicyCheckpoint
 from persistence.core.errors import PersistenceError
 from persistence.sqlite.gateway import _hosted_rooms_schema as backend_schema
 from persistence.sqlite.gateway import hosted_rooms as backend_rooms
+from persistence.sqlite.gateway._hosted_store import HostedFiles
 from persistence_assembly import open_persistence, profile_scope
 from persistence.gateway.hosted_rooms import (
     AuthorityConflictError, AuthoritySupersededError, EventConflictError, HostedRoomError, HostedTaskIdentity, RoomConflictError, RoomHistoryExpiredError, RoomNotFoundError)
@@ -1042,20 +1043,35 @@ def test_policy_sync_cannot_recreate_projection_after_room_pruning(
         now=11,
     )
     checkpoint = HostedRoomPolicyCheckpoint(handle, placement="profile")
-    original_read = backend_rooms.read_events_page
+    original_read_page = backend_rooms.read_events_page
+    original_hosted_read = HostedFiles._hosted_read
+    page_read: list[bool] = []
+    pruned: list[bool] = []
 
-    def read_then_prune(*args, **kwargs):
-        page = original_read(*args, **kwargs)
-        _disband(handle, room_id="room-1", now=20)
-        rooms.prune_disbanded_rooms(
-            handle, placement="profile",
-            now=20 + rooms.DISBANDED_ROOM_RETENTION_SECONDS + 1,
-        )
-        return page
+    def read_page(*args, **kwargs):
+        page_read.append(True)
+        return original_read_page(*args, **kwargs)
 
-    monkeypatch.setattr(backend_rooms, "read_events_page", read_then_prune)
+    def prune_after_the_page_read(self, placement, fn):
+        # The prune lands after the page read returns and before the sync applies it: a write
+        # inside the read callback would deadlock on the writer lock in DELETE journal mode
+        # (SQLite builds with the WAL-reset bug), and a concurrent prune cannot land inside
+        # such a read anyway.
+        result = original_hosted_read(self, placement, fn)
+        if page_read and not pruned:
+            pruned.append(True)
+            _disband(handle, room_id="room-1", now=20)
+            rooms.prune_disbanded_rooms(
+                handle, placement="profile",
+                now=20 + rooms.DISBANDED_ROOM_RETENTION_SECONDS + 1,
+            )
+        return result
+
+    monkeypatch.setattr(backend_rooms, "read_events_page", read_page)
+    monkeypatch.setattr(HostedFiles, "_hosted_read", prune_after_the_page_read)
     with pytest.raises(RoomNotFoundError, match="not found"):
         checkpoint.sync(room_id="room-1", latest_seq=1)
+    assert pruned, "the prune never ran: the sync did not read a page"
     with sqlite3.connect(db) as conn:
         for table in (
             "hosted_room_policy_cursors",
