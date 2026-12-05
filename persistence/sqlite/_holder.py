@@ -1344,6 +1344,10 @@ class StoreHolder:
         sites return their reference instead of leaking it.
         """
         if self._shared_registry_owned:
+            if sys.is_finalizing():
+                # At interpreter exit the import below cannot succeed, and it can block forever on
+                # the global import lock held by a daemon thread frozen mid-import.
+                return
             from persistence.sqlite._registry import release
             release(self)
             return
