@@ -475,6 +475,25 @@ on the kanban board `explorador` at https://hermes.biglobster.top/kanban:
 findings are cards, Brais's comments and moves are the approvals, and the run
 report goes to Telegram.
 
+Approval tiers (prompt § LÍMITES, since 2026-12-05): LOW (register, join,
+fill our own listing, free sign-up forms, follow, drafts) and MEDIUM (a
+helpful non-promotional reply in a group we belong to, at most 3 a day and 1
+per group; accept group invites; free trials without a card; asking a directory
+to list BigLobster through its contact form or one short email to its listing
+address, with one reminder after a week at most) run without asking and are reported under
+HECHO, MEDIUM marked «auto-aprobado (media)». HIGH (payments, DMs or emails to
+people for anything but a listing request, posting on BigLobster's own pages, changing existing accounts, Brais's
+personal data, offer/product changes, anything irreversible or uncertain) goes
+to `review`. Columns: `ready` is the agent's own to-do, `review` waits for
+Brais, `blocked` needs him. `triage` no longer splits cards: boot forces
+`kanban.auto_decompose: false` on main and every profile, because on
+2026-12-04 the auto-decomposer turned an Explorador card into tasks for the
+default and biglobster profiles, whose workers acted without this prompt's
+limits (one registered BigLobster on agentes.ai through the browser). Cards are assigned
+to `explorador`, which is not a profile, so the dispatcher never spawns a
+worker for them; its "ready with no worker" diagnostic on these cards is
+expected.
+
 Toolsets: `web`, `browser`, `vision`, `memory`, `kanban`, `skills`, `todo` and
 the `phone-harness` plugin toolset, plus `no_mcp`: a per-job list is an
 allowlist and cron otherwise merges every enabled MCP server into it. The phone

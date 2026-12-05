@@ -151,6 +151,11 @@ OVERRIDES = {
     # skill write (foreground or background) is staged under <HERMES_HOME>/pending/skills/ and
     # applied only when approved (`/skills approval`). Forced so a profile cannot opt out.
     ("skills", "write_approval"): True,
+    # Triage never auto-decomposes (owner, 2026-12-05). Upstream's default (True) split an
+    # Explorador card moved to `triage` into tasks for the default and biglobster profiles,
+    # whose dispatcher workers acted outside the Explorador's limits (one registered BigLobster
+    # on agentes.ai). Read fresh on every dispatcher tick (gateway/kanban_watchers_common.py).
+    ("kanban", "auto_decompose"): False,
 }
 
 # Forced on every NAMED profile, never on main (stage 3 step 5, ops/multiplex-stage3-plan.md).

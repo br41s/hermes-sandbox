@@ -60,8 +60,10 @@ docker exec <c> /usr/bin/env PATH=/usr/local/bin:/usr/bin:/bin \
    `offline`). On the host, `tailscale status` must list `galaxy-a07`.
 2. **After a container restart.** Automatic: section 8 runs `adb connect` at boot. Manual
    fallback: `adb connect <ip>:5555`.
-3. **After a phone reboot.** tcpip mode is lost. Plug the phone into a computer by USB, run
-   `adb tcpip 5555`, unplug the cable, then reconnect from the pod (step 2).
+3. **After a phone reboot.** Tailscale comes back on its own (always-on VPN), but tcpip mode is
+   lost. Plug the phone into a computer by USB, run `adb tcpip 5555`, unplug the cable, then
+   reconnect from the pod (step 2). `Connection refused` from the pod means Tailscale is up and only
+   this step is missing.
 4. **`unauthorized`.** Unlock the phone, tick "Always allow from this computer" and tap Allow.
    Confirm the phone's fingerprint matches the volume key:
    `cut -d' ' -f1 adbkey.pub | base64 -d | md5sum`.
@@ -92,8 +94,15 @@ Each id carries the UTC date, so a standing condition is one brief per day, not 
   (`settings put secure inactivity_restart 0`), Device care → Auto optimization → Restart when needed / Restart on
   schedule (both off), automatic system updates (`ota_disable_automatic_update=1`). A power cut or a manual
   reboot still needs USB.
-- Samsung requires a secure screen lock for an always-on VPN, so always-on Tailscale is not set.
-  Instead, Tailscale's battery usage is set to **Unrestricted**.
+- Tailscale reconnects by itself (2026-12-05, verified across a reboot). Samsung's UI asks for a
+  screen lock before it will set an always-on VPN, and a lock would block the agent, so it was set
+  over adb instead: `settings put secure always_on_vpn_app com.tailscale.ipn` and
+  `settings put secure always_on_vpn_lockdown 0` (lockdown off, so traffic still flows while the
+  tunnel is down). Android reads them at boot; the boot log shows
+  `[LockdownAlwaysOn] Mode changed: lockdown=false alwaysOn=true`. Check with
+  `dumpsys vpn_management | grep -i always`. Backup: the Modes and Routines routine
+  "Tailscale reconnect" (Specific time 08:30, every 4 hours → Tailscale's **Connect** action, which
+  reconnects without bringing the app over the screen). Tailscale's battery usage is **Unrestricted**.
 
 ## Known limits
 
