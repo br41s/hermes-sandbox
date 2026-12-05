@@ -71,6 +71,11 @@ from ._schema import (
 # Pre-split logger identity so log filtering/capture is unchanged.
 logger = logging.getLogger("hermes_state")
 
+# Every StoreHolder that finished opening, so the exit hook can close the private ones before finalization.
+# Weak: tracking never keeps an abandoned handle alive. The lock guards add() against the hook's snapshot.
+_open_holders: "weakref.WeakSet[StoreHolder]" = weakref.WeakSet()
+_open_holders_lock = threading.Lock()
+
 T = TypeVar("T")
 
 # Back off from read-only opens after one fails: not per query, but short enough that
@@ -400,6 +405,8 @@ class StoreHolder:
                 # Test-isolation runs only (gated inside the helper): register
                 # for the suite-level leak sweep in tests/conftest.py.
                 _register_test_instance(self)
+                with _open_holders_lock:
+                    _open_holders.add(self)
 
     def _open_writer(self) -> None:
         """Writable open: preflight, zero-byte quarantine, connect + schema (one in-place repair of a
@@ -1342,12 +1349,19 @@ class StoreHolder:
         the final release (#90837). This prevents one caller's close from tearing down the writer connection
         that other callers in the same process are still using — while still letting legacy ``close()`` call
         sites return their reference instead of leaking it.
+        During interpreter finalization it does nothing (see the guard below): the exit hooks close handles first.
         """
+        if sys.is_finalizing():
+            # Every lock below may be held forever by a daemon thread frozen mid-write, and the shared
+            # branch's import by one frozen mid-import. Handles still open here are closed by the exit
+            # hooks first; one opened after them is left to process exit (see _TrackingMixin.__del__).
+            # A known-lost WAL generation on a runtime that cannot disable SQLite's close-time
+            # checkpoint is still pinned, so teardown can never checkpoint it (no lock taken).
+            conn = self.__dict__.get("_conn")
+            if conn is not None and self._db_wal_generation_lost and self._retire_connection is not None:
+                self._pin_connection(conn)
+            return
         if self._shared_registry_owned:
-            if sys.is_finalizing():
-                # At interpreter exit the import below cannot succeed, and it can block forever on
-                # the global import lock held by a daemon thread frozen mid-import.
-                return
             from persistence.sqlite._registry import release
             release(self)
             return
@@ -1654,3 +1668,22 @@ class StoreHolder:
     def _drain_token_queue_at_exit(self) -> None:
         with contextlib.suppress(Exception):  # never fatal at interpreter shutdown
             self._stop_token_writer()
+
+
+def _close_private_holders_at_exit() -> None:
+    """``atexit`` hook: close every private holder still open, before finalization.
+
+    Registry-shared holders are the registry's (its own exit hook runs ``close_all()``). ``close()`` runs in
+    full here, so the quarantine, lost-WAL-generation and checkpoint rules apply as on any explicit close."""
+    with _open_holders_lock:
+        holders = list(_open_holders)
+    for holder in holders:
+        if holder._shared_registry_owned or holder.__dict__.get("_conn") is None:
+            continue
+        try:
+            holder.close()
+        except Exception:  # health: allow BLE001 -- an exit hook must never raise; the failure is logged
+            logger.warning("Closing a state.db holder at exit failed (%s)", holder.db_path, exc_info=True)
+
+
+atexit.register(_close_private_holders_at_exit)

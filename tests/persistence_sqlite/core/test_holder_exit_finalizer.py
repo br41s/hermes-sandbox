@@ -3,7 +3,7 @@
 A registry-shared ``StoreHolder`` releases its refcount by importing
 ``persistence.sqlite._registry``. At interpreter exit that import cannot succeed (``sys.meta_path``
 is already None) and, while a frozen daemon thread holds the import lock, it blocks forever, so the
-process never exits. Private holders do close at exit and must keep doing so.
+process never exits. Private holders are closed at exit by the holder module's atexit hook, before finalization.
 """
 
 import os
@@ -92,4 +92,5 @@ def test_unclosed_shared_holder_does_not_deadlock_exit(tmp_path):
 def test_unclosed_private_holder_still_closes_at_exit(tmp_path):
     result = _run_child(_PRIVATE_CLOSE, tmp_path / "state.db", tmp_path)
     assert result.returncode == 0, result.stderr
-    assert "closed finalizing=True open=False" in result.stdout
+    assert "closed finalizing=False open=False" in result.stdout, result.stdout
+    assert "finalizing=True" not in result.stdout, result.stdout
