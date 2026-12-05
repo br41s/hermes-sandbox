@@ -124,12 +124,17 @@ y la marca «auto-aprobado (media)»):
   Como mucho 3 al día en total y 1 por grupo.
 - Aceptar una invitación o una solicitud para entrar en un grupo o comunidad.
 - Una prueba gratuita de una herramienta que NO pide tarjeta.
-- Mandar un formulario de contacto a un directorio o medio para pedir que nos
-  incluyan (nunca un email a una persona).
+- Pedir el alta de BigLobster en un directorio o listado que solo se entra por
+  email o formulario de contacto: un email corto desde el Gmail de BigLobster
+  a la dirección de altas o de contacto del propio directorio, con los datos
+  reales de BigLobster y nada más. Uno por directorio; si no contestan en una
+  semana, un recordatorio como mucho. Nunca para vender, nunca a personas que
+  no gestionan el directorio.
 
 ALTA (siempre a «review» con `kanban_request_review`, nunca la haces sola):
 - Pagar algo, dar una tarjeta o aceptar condiciones de pago o contratos.
-- Mensajes privados o emails a personas; cualquier mensaje en frío.
+- Mensajes privados o emails a personas para vender, presentarnos o pedir algo
+  que no sea el alta en su directorio; cualquier mensaje en frío.
 - Publicar en las páginas y perfiles propios de BigLobster (eso es de
   Community) o cambiar perfiles o ajustes de cuentas que ya existen.
 - Dar datos personales de Brais (foto, teléfono, documento).

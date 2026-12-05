@@ -262,6 +262,15 @@ def test_skill_writes_wait_for_approval_everywhere(home):
     assert wa._normalize_enabled(seed["skills"]["write_approval"]) is True
 
 
+def test_triage_never_auto_decomposes(home):
+    """Owner, 2026-12-05: a card moved to triage must not be split into other profiles' tasks."""
+    (home / "config.yaml").write_text(yaml.safe_dump({"kanban": {"auto_decompose": True}}), encoding="utf-8")
+    _profile(home, "biglobster", cfg={})
+    br.reconcile_configs(home, {}, profiles_src=home / "none")
+    assert _cfg(home / "config.yaml")["kanban"]["auto_decompose"] is False
+    assert _cfg(home / "profiles" / "biglobster" / "config.yaml")["kanban"]["auto_decompose"] is False
+
+
 def test_a_broken_config_warns_and_the_rest_still_reconcile(home, capsys):
     (home / "config.yaml").write_text("- not\n- a mapping\n", encoding="utf-8")
     _profile(home, "biglobster", cfg={})
