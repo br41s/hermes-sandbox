@@ -26,10 +26,14 @@ Lifecycle rules:
   can escape while any handle for that path is still inside checkpoint/WAL-unlink.
 - Maintenance callers borrow handles with a temporary registry reference instead of
   iterating an unpinned snapshot.
+- At interpreter exit an ``atexit`` hook runs ``close_all()``, before finalization: a shared
+  connection left open until finalization emits a ResourceWarning that can block forever on
+  the warnings lock held by a frozen daemon thread.
 """
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import os
@@ -350,6 +354,21 @@ def close_all() -> int:
             generation.retired = True
             generation.db._closed_by_close_all = True
     return _teardown_swept_generations(generations, teardown_barriers, active_teardowns)
+
+
+def _close_all_at_exit() -> None:
+    """``atexit`` hook: close every shared holder while imports and daemon threads still work.
+
+    Each holder goes through its normal ``close()``, so the quarantine and lost-WAL-generation rules apply
+    exactly as at gateway shutdown. A holder acquired after this hook ran is left to ``StoreHolder.close``'s
+    finalizing guard."""
+    try:
+        close_all()
+    except Exception:  # health: allow BLE001 -- an exit hook must never raise; the failure is logged
+        logger.warning("Closing the shared state.db holders at exit failed", exc_info=True)
+
+
+atexit.register(_close_all_at_exit)
 
 
 def close_all_under(directory: str | Path) -> int:

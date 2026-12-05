@@ -50,6 +50,14 @@ async def owner(tmp_path, monkeypatch):
 
     yield SimpleNamespace(authority=authority, active=active, submit=submit, release=release)
     release.set()
+    task = authority.sessions['chat'].task
+    try:
+        if task is not None:
+            await asyncio.wait_for(task, 5)
+    finally:
+        # An unclosed store is finalized at interpreter exit, where its __del__ can deadlock on the
+        # import lock held by a daemon thread.
+        store.close_all_db_handles()
 
 
 @pytest.mark.asyncio
