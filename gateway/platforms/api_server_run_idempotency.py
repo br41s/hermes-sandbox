@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from gateway.hosted_room_peer import MAX_STATUS_GRANT_TTL_SECONDS
-from sqlite_support import add_column_if_missing
+from sqlite_support import ExitSafeConnection, add_column_if_missing
 
 
 # Keep the extracted store's log records on the API server logger.
@@ -75,7 +75,7 @@ class RunIdempotencyStore:
                 db_path = ":memory:"
         self._db_path = None if db_path == ":memory:" else db_path
         try:
-            self._conn = sqlite3.connect(db_path, check_same_thread=False, timeout=30)
+            self._conn = sqlite3.connect(db_path, check_same_thread=False, timeout=30, factory=ExitSafeConnection)
         except Exception as exc:
             # Docker may create the container object before `docker run` fails to start it (e.g. exit code
             # 125 when the daemon isn't ready, or a timeout mid-pull). That orphan is left in "Created"
@@ -84,7 +84,7 @@ class RunIdempotencyStore:
             logger.warning(
                 "Run idempotency storage is unavailable; falling back to "
                 "process memory, so replay will not survive a restart: %s", exc)
-            self._conn = sqlite3.connect(":memory:", check_same_thread=False)
+            self._conn = sqlite3.connect(":memory:", check_same_thread=False, factory=ExitSafeConnection)
             self._db_path = None
         from sqlite_support import apply_wal_with_fallback
         apply_wal_with_fallback(self._conn, db_label="runs_idempotency.db")

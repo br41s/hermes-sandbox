@@ -25,6 +25,7 @@ from urllib.parse import quote
 from agent.memory_provider import MemoryProvider, spawn_context_thread
 from agent.secret_scope import get_secret
 from agent.file_safety import raise_if_read_blocked
+from sqlite_support import ExitSafeConnection
 from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
@@ -201,7 +202,8 @@ class _WriteQueue:
     def _get_conn(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            conn = self._local.conn = sqlite3.connect(str(self._db_path), timeout=30, check_same_thread=False)
+            conn = self._local.conn = sqlite3.connect(
+                str(self._db_path), timeout=30, check_same_thread=False, factory=ExitSafeConnection)
             conn.row_factory = sqlite3.Row
             with self._connections_lock:
                 self._connections.add(conn)

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from persistence.core.admin import SessionRecoveryError, SessionRecoverySafetyError, SessionRecoverySourceError
+from sqlite_support import ExitSafeConnection
 
 from .._holder import StoreHolder
 from .._schema_ddl import FTS_STORAGE_VERSION, SCHEMA_VERSION
@@ -209,7 +210,7 @@ def _count_rows(conn: sqlite3.Connection, table: str) -> int:
 
 def _connect(path: Path) -> sqlite3.Connection:
     """Autocommit connection with a short busy timeout (source snapshot or fresh output)."""
-    return sqlite3.connect(str(path), isolation_level=None, timeout=1.0)
+    return sqlite3.connect(str(path), isolation_level=None, timeout=1.0, factory=ExitSafeConnection)
 
 
 @contextmanager

@@ -28,7 +28,7 @@ from persistence.sqlite._state.common import (
     FTS_REBUILD_DEFERRAL_KEY, path_is_under, stat_db_file_identity as _stat_db_file_identity
 )
 from persistence.sqlite._state.lockguard import own_descriptors
-from sqlite_support import is_zeroed_sqlite_file
+from sqlite_support import ExitSafeConnection, is_zeroed_sqlite_file
 
 # Tests pin the "hermes_state" logger name.
 logger = logging.getLogger("hermes_state")
@@ -720,6 +720,7 @@ def _connect_tracked_db(path, tracking_path=None, **kwargs):
     except ImportError:
         logger.debug("hermes_cli.sqlite_safe_read unavailable; opening %s untracked "
                      "(byte-probe guard inactive in this install)", path)
+        kwargs.setdefault("factory", ExitSafeConnection)
         return sqlite3.connect(str(path), **kwargs)
     # Open through THIS module's sqlite3.connect so tests patching this module's sqlite3.connect keep control.
     return connect_tracked(path, tracking_path=tracking_path, connect_fn=sqlite3.connect, **kwargs)

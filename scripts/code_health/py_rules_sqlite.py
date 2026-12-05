@@ -1,7 +1,7 @@
-"""HX015: a raw ``sqlite3.connect`` on the session store (registered in ``py_rules.CHECKERS``).
+"""HX015: a raw ``sqlite3.connect`` on the session store; HX018: a raw one kept beyond its function.
 
-``hermes_cli.sqlite_safe_read.has_live_connection()`` / ``offline_file_access()`` decide when raw
-byte I/O on a live ``state.db`` is safe, and they only see connections opened through
+HX015 — ``hermes_cli.sqlite_safe_read.has_live_connection()`` / ``offline_file_access()`` decide when
+raw byte I/O on a live ``state.db`` is safe, and they only see connections opened through
 ``connect_tracked`` (closing any raw fd on the file cancels the process's POSIX locks on it).
 
 The target is judged textually, so the rule is a heuristic: a ``sqlite3.connect`` call is flagged
@@ -15,6 +15,14 @@ in as a callable). A ``read_only_db_uri`` over some other database (kanban) is f
 waiver. The commonest spellings of the store are among the misses: ``DEFAULT_DB_PATH``,
 ``_default_db_path()``, ``session_db.db_path``. Those limits are why this rule is advisory; the
 matcher stays textual on purpose.
+
+HX018 — a connection kept beyond its function (an attribute, a subscript slot or a returned value)
+is finalized during interpreter teardown if it is still open. On CPython 3.13+ sqlite3's finalizer
+emits a ``ResourceWarning``, which takes the warnings lock first; a daemon thread frozen by
+finalization while holding that lock hangs the process forever. The check is structural, not
+dataflow: an attribute/subscript assignment, a ``return`` of the call, or a local ``Name`` that the
+same scope returns. A local never returned, a call inside ``closing(...)``, a ``yield``ed
+connection and any call passing ``factory=`` are not flagged.
 """
 
 from __future__ import annotations
@@ -88,3 +96,49 @@ def _visit(scope: ast.AST, inherited: set[str]) -> Iterator[int]:
 
 def untracked_state_connect(tree: ast.Module, ctx: Ctx) -> Iterable[int]:
     return _visit(tree, set())
+
+
+def _is_connect(node: ast.AST | None) -> bool:
+    return isinstance(node, ast.Call) and _call_name(node) == _CONNECT
+
+
+def _has_factory(call: ast.Call) -> bool:
+    return any(kw.arg == "factory" for kw in call.keywords)
+
+
+def _returned_names(own: list[ast.AST]) -> set[str]:
+    return {node.value.id for node in own
+            if isinstance(node, ast.Return) and isinstance(node.value, ast.Name)}
+
+
+def _targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
+    return node.targets if isinstance(node, ast.Assign) else [node.target]
+
+
+def _kept_beyond(node: ast.AST, returned: set[str]) -> bool:
+    """Whether the connection ``node`` evaluates is stored on an object or handed back to the caller."""
+    if isinstance(node, ast.Return):
+        return _is_connect(node.value) and not _has_factory(node.value)
+    if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+        return False
+    value = node.value
+    if not _is_connect(value) or _has_factory(value):
+        return False
+    targets = _targets(node)
+    if any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets):
+        return True
+    return any(isinstance(t, ast.Name) and t.id in returned for t in targets)
+
+
+def _visit_exit_unsafe(scope: ast.AST) -> Iterator[int]:
+    own = list(_own(scope))
+    returned = _returned_names(own)
+    for node in own:
+        if _kept_beyond(node, returned):
+            yield node.value.lineno  # type: ignore[union-attr]
+        if isinstance(node, _SCOPES):
+            yield from _visit_exit_unsafe(node)
+
+
+def exit_unsafe_connect(tree: ast.Module, ctx: Ctx) -> Iterable[int]:
+    return _visit_exit_unsafe(tree)
