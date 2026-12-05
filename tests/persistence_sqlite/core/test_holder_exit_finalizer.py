@@ -24,6 +24,9 @@ go, held = threading.Event(), threading.Event()
 
 
 def _at_exit():
+    # The registry's own atexit hook (registered later, so it ran first) closed the holder: acquire again, as a
+    # daemon thread touching the store after that hook would, so finalization still meets an unclosed holder.
+    _registry.acquire(Path(sys.argv[1]))
     go.set()
     if held.wait(10):
         print("import lock held", flush=True)
