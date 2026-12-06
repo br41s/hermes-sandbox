@@ -491,6 +491,16 @@ instead for those).
 
 Never conclude an agent skipped a step from `agent.log` alone. Pull the trace.
 
+## Running tests locally
+
+Use `scripts/run_tests.sh <paths>` (or `just test`), the runner CI uses. It runs each file in
+the checkout's test environment from `pm/lock.json` (CPython 3.14.9, SQLite 3.53.1, WAL like CI
+and production). Never `.venv/bin/python -m pytest` or one pytest process over many files: the
+repo `.venv` has a WAL-reset-vulnerable SQLite (Hermes falls back to DELETE) and no `aiohttp`,
+and one process leaks module state between files. On 871 files that was 108 failed + 13 errors
+against 15 + 1. The tests that fail on macOS only, with why, are listed in
+`ops/local-tests.md`; any other local failure is real until shown otherwise.
+
 ## Secrets
 
 **No-agent cron scripts never see `GITHUB_TOKEN` or `GH_TOKEN`.** The runner strips
@@ -699,6 +709,7 @@ it writes from. Sold to a client without one it goes quiet on every run.
 - `shorts/STUDIO.md` — BigLobster shorts pipeline; `shorts/CHECKLIST.md` — the manual checklist, revised
 - `ops/model-watch.md` — weekly model check (OpenRouter + OpenCode chains); upgrades queue until the next deploy
 - `ops/phone.md` — the BigLobster Android phone: Tailscale + adb path, approvals policy, reconnect runbook
+- `ops/local-tests.md` — the local test command, why not `.venv` or one process, the known macOS-only failures
 
 ## Before you build
 

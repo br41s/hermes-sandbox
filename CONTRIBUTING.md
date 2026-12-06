@@ -217,8 +217,11 @@ path. Set `HERMES_PYTHON` to that environment's interpreter:
 - POSIX: `export HERMES_PYTHON="/absolute/path/to/hermes-dev/bin/python"`
 - PowerShell: `$env:HERMES_PYTHON = 'C:\absolute\path\to\hermes-dev\Scripts\python.exe'`
 
-The canonical runner discovers repository `.venv` automatically. It clears
-`PYTHONPATH`, so pytest must be installed in the interpreter's own environment.
+The canonical runner does not run tests in this `.venv` by itself: it builds
+and uses the checkout's own test environment (`pm.testenv`). Outside an
+activated shell, it uses `HERMES_PYTHON` instead when that interpreter has
+pytest. It clears `PYTHONPATH`, so pytest must be installed in the
+interpreter's own environment.
 This test environment does not replace PM's application selection or tool
 store. Do not point a bundled app at it or install into an MSIX payload.
 
@@ -281,8 +284,9 @@ just test tests/agent/ -v
 Both recipes call `scripts/run_tests.sh`; `just test` refuses to start
 without a path, and `just test-all` runs the full suite.
 
-On Windows, run the script through Bash. When no local `.venv` or `venv`
-contains pytest, the runner accepts the explicit `HERMES_PYTHON` above. It
+On Windows, run the script through Bash. The runner uses the checkout's test
+environment, or the explicit `HERMES_PYTHON` above when set outside an
+activated shell. It
 clears credentials, isolates `HERMES_HOME`, and runs each test file in a separate
 subprocess through `scripts/run_tests_parallel.py`. It does not use xdist.
 
