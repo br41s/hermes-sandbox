@@ -563,6 +563,8 @@ def test_infrastructure_spawn_refusal_never_charges_the_card(
     from tools import process_registry
 
     monkeypatch.setattr(process_registry, "_is_supervised_gateway_process", lambda: True)
+    # The dispatcher's accounting of a refusal is only reachable on the Linux/systemd branch (early return otherwise).
+    monkeypatch.setattr(process_registry, "_IS_LINUX", True)
     monkeypatch.setenv("INVOCATION_ID", "managed-gateway")
     monkeypatch.setattr(process_registry, "_systemd_run_user_scope_available", lambda: False)
     monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "0")

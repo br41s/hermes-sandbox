@@ -46,23 +46,31 @@ Of the 108:
 The 13 errors were not itemized. Today, collecting the same list with `.venv` gives 39
 `No module named 'aiohttp'` errors plus the helper file below.
 
-## Known macOS-only failures on main
+## Tests that assume Linux (fixed)
 
 CI runs unmarked tests on Linux only (`tests-os.yml` runs just `platforms(...)`-marked tests
-on macOS), so these tests assume Linux. A local failure outside this list is a real failure
-until shown otherwise.
+on macOS), so these tests assumed Linux and failed here. Since the change that added this
+section, each one either skips on macOS through `@pytest.mark.platforms("linux")` (the premise
+is Linux-only) or stubs the macOS seam it used to trip over. None fakes `sys.platform`.
+
+| Test | Why it failed here | Now |
+|---|---|---|
+| `tests/persistence_sqlite/core/test_cross_vm_fs_wal_refusal.py::TestDetectCrossVmFs::test_only_virtiofs_and_9p_mounts_are_flagged` | `_detect_cross_vm_fs` returns False off Linux (`sqlite_support.py:287`) | `platforms("linux")` |
+| `tests/persistence_sqlite/core/test_guest_durability_barriers.py::test_guest_barriers_leave_synchronous_alone_when_unset` | macOS forces `synchronous=FULL` (`_enforce_macos_synchronous_full`) | `platforms("linux")` |
+| `tests/hermes_cli/test_profiles_run_elsewhere.py::test_a_marker_for_a_link_is_seen_when_the_folders_time_does_not_move` | APFS directory `st_size` grows with entries; ext4's does not | `platforms("linux")` |
+| `tests/hermes_cli/test_kanban_db.py::test_infrastructure_spawn_refusal_never_charges_the_card` | `_IS_LINUX` early return in `tools/process_registry.py:439` | patches `process_registry._IS_LINUX` |
+| `tests/tui_gateway/test_tui_gateway_server.py` (6, "before agent ready", "slow agent build", "agent build failure") | the darwin sidecar scan starts a thread (`persistence/sqlite/_state/dbfile.py:465`) that the `_FakeThread` stub recorded | `no_sidecar_scan` fixture stubs `iter_deleted_sqlite_sidecar_holders` |
+| `tests/hermes_cli/test_update_interrupted_pull.py::test_an_empty_head_answer_keeps_the_marker` | macOS git calls go through `Popen` (`update_custody.py:422`), not the patched `subprocess.run` | an executable no-op `silent-git` script instead of patching `subprocess.run` |
+| `tests/hermes_cli/test_update_interrupted_pull.py::test_concurrent_launches_take_turns_and_all_rerun_from_the_restored_tree` | Apple Git's background auto-maintenance repacked the origin while the test cloned it (intermittent) | origin gets `gc.auto=0`, `maintenance.auto=false` |
+| `tests/gateway/test_session_client_env.py::test_auto_started_gateway_does_not_inherit_client_behaviour_env` | macOS starts the gateway through launchd (`start_gateway_job`) before `Popen`, and the `Popen` stub caught `launchctl` | stubs `start_gateway_job` to return None |
+
+## Known failure left: this Mac only
 
 | Test | Why it fails here |
 |---|---|
-| `tests/persistence_sqlite/core/test_cross_vm_fs_wal_refusal.py` (3) | `_detect_cross_vm_fs` returns False off Linux (`sqlite_support.py:287`) |
-| `tests/persistence_sqlite/core/test_guest_durability_barriers.py::test_guest_barriers_leave_synchronous_alone_when_unset` | macOS forces `synchronous=FULL` (`_enforce_macos_synchronous_full`) |
-| `tests/gateway/test_session_client_env.py::test_auto_started_gateway_does_not_inherit_client_behaviour_env` | macOS starts the gateway via launchd; the `Popen` stub catches `launchctl list` first |
-| `tests/hermes_cli/test_profiles_run_elsewhere.py::test_a_marker_for_a_link_is_seen_when_the_folders_time_does_not_move` | APFS directory `st_size` grows with entries; ext4's does not |
-| `tests/hermes_cli/test_kanban_db.py::test_infrastructure_spawn_refusal_never_charges_the_card` | `_IS_LINUX` early return in `tools/process_registry.py:439` is not patched |
-| `tests/tui_gateway/test_tui_gateway_server.py` (6, "before agent ready", "slow agent build", "agent build failure") | the darwin sidecar scan starts a thread (`persistence/sqlite/_state/dbfile.py:465`) that the `_FakeThread` stub records |
-| `tests/hermes_cli/test_update_interrupted_pull.py::test_an_empty_head_answer_keeps_the_marker` | macOS git calls go through `Popen` (`update_custody.py:422`), not the patched `subprocess.run` |
-| `tests/hermes_cli/test_update_interrupted_pull.py::test_concurrent_launches_take_turns_and_all_rerun_from_the_restored_tree` | Apple Git's background auto-maintenance repacks the origin while the test clones it (intermittent) |
-| `tests/tui_gateway/test_profiles_list_canonical_session.py::test_canonical_session_scoped_per_profile_db` | this Mac only: `~/.local/bin/node` links into `~/.hermes`, and the live-system guard refuses it |
+| `tests/tui_gateway/test_profiles_list_canonical_session.py::test_canonical_session_scoped_per_profile_db` | `~/.local/bin/node` links into `~/.hermes`, and the live-system guard refuses it. A property of this machine's setup, not of the test: it passes where that link is absent. |
+
+A local failure outside this table is a real failure until shown otherwise.
 
 `tests/gateway/fixtures/persistence_worker.py` is a helper, not a test file: passing it as a
 path gives one collection error.

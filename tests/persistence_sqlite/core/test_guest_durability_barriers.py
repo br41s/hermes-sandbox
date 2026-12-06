@@ -39,6 +39,8 @@ def test_guest_barriers_apply_configured_synchronous(monkeypatch, tmp_path):
         conn.close()
 
 
+# macOS forces synchronous=FULL (_enforce_macos_synchronous_full), so "unset" cannot stay at 1 there.
+@pytest.mark.platforms("linux")
 def test_guest_barriers_leave_synchronous_alone_when_unset(monkeypatch, tmp_path):
     _config(monkeypatch, {})
     conn = sqlite3.connect(tmp_path / "state.db")

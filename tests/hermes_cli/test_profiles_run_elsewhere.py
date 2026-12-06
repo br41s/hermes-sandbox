@@ -665,6 +665,8 @@ def test_a_marked_link_pointed_at_another_directory_is_seen_at_the_next_asking(r
     assert pre.home_runs_elsewhere(linked) and not pre.home_runs_elsewhere(ops)
 
 
+# APFS grows a directory's st_size as entries are added; ext4 does not, so the "size did not move" premise is Linux-only.
+@pytest.mark.platforms("linux")
 def test_a_marker_for_a_link_is_seen_when_the_folders_time_does_not_move(root, linked):
     """Two changes of the marker folder can share one tick of the filesystem's clock, and then the
     folder's time says nothing about the second: a folder that changed a moment ago is listed at
