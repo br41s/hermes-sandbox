@@ -962,6 +962,29 @@ One-time setup:
 2. Deploy.
 3. As `hermes`, run `hermes cron create "0 9 * * 1" --no-agent --script seo_tech_check.sh --deliver "telegram:-1004224848555:2" --name "SEO técnico — biglobster.top"`, then `hermes cron run <id>`. The first run lists every current finding as new.
 
+## Mantenimiento diario — biglobster.top (daily live check; since 2026-12-06)
+
+Every morning a `no_agent` script, `maintenance/biglobster_daily_check.py`, proves the site's critical paths work today. It never stays silent: its stdout is the daily message, a single ✅ line when everything passes and a ❌ «TEST FALLIDO» list when something does not, with exit code 0 either way (a non-zero exit would only add a second generic alert).
+
+**What it checks, on the live site:**
+- the eight critical pages still answer 200: both homepages, the agents-for-rent page, the pricing page and the contact page, each in both languages;
+- `/health` still reports `contact`, `payments`, `bankTransfer`, `turnstile`, `voicemail` and `maintTest` as expected, plus the deployed `sha`;
+- both homepages and both contact pages still carry the WhatsApp (`wa.me`) and phone (`tel:`) links;
+- the contact form accepts an authenticated, marked test submission and the site mails the owner «TEST: el formulario funciona».
+
+**What it does NOT prove:**
+- one sample per day, not continuous monitoring;
+- `payments: enabled` means the Stripe key is set, not that it is valid or that prices resolve;
+- the bank transfer, withdrawal, Stripe webhook and voicemail flows are not exercised;
+- Turnstile is skipped in test mode, so only its flag is checked;
+- the TEST e-mail proves Brevo accepted it; arrival is proven only by it reaching the inbox.
+
+**Env:** `MAINT_TEST_TOKEN` (required) in the default store `.env`, with the same value as the Coolify `biglobster` app. `BIGLOBSTER_BASE_URL` and `BIGLOBSTER_PHONE_DIGITS` are optional (defaults `https://biglobster.top` and `15755735553`).
+
+- **Job:** "Mantenimiento diario — biglobster.top" — default store; `30 5 * * *` (Hermes timezone); script `biglobster_daily_check.sh`, seeded every boot by `03-biglobster-config` §5i; delivers to the BigLobster topic (`telegram:-1004224848555:2`).
+
+One-time setup: deploy, then as `hermes` run `hermes cron create "30 5 * * *" --no-agent --script biglobster_daily_check.sh --deliver "telegram:-1004224848555:2" --name "Mantenimiento diario — biglobster.top"`, followed by `hermes cron run <id>`.
+
 ## Model watch (weekly; since 2026-11-21)
 
 Weekly check of every model we use, as a `no_agent` script (`model_watch/watch.py`) with no model. Same-family upgrades that are not dearer queue until the next deploy; everything else is only reported. Silent on a stable week.

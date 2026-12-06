@@ -530,6 +530,24 @@ chmod +x "$HERMES_HOME/scripts/seo_tech_check.sh"
 chown hermes:hermes "$HERMES_HOME/scripts/seo_tech_check.sh" 2>/dev/null || true
 echo "[03-biglobster] Seeded scripts/seo_tech_check.sh"
 
+# --- 5i: seed the daily biglobster.top check (overwrite every boot to stay current) ---
+# Every morning: pages up, /health flags, WhatsApp/phone links and an authenticated test
+# submission of the contact form (the site emails "TEST: el formulario funciona").
+# no_agent, never silent: the message is the daily confirmation. Needs MAINT_TEST_TOKEN in
+# the default store .env (same value as the Coolify biglobster app).
+# Register the job ONCE (after deploy, in the container shell):
+#   hermes cron create "30 5 * * *" --no-agent --script biglobster_daily_check.sh --deliver "telegram:-1004224848555:2" --name "Mantenimiento diario — biglobster.top"
+as_hermes mkdir -p "$HERMES_HOME/scripts"
+cat > "$HERMES_HOME/scripts/biglobster_daily_check.sh" <<'DAILY'
+#!/bin/bash
+# Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
+cd /opt/hermes 2>/dev/null || exit 0
+exec .venv/bin/python maintenance/biglobster_daily_check.py
+DAILY
+chmod +x "$HERMES_HOME/scripts/biglobster_daily_check.sh"
+chown hermes:hermes "$HERMES_HOME/scripts/biglobster_daily_check.sh" 2>/dev/null || true
+echo "[03-biglobster] Seeded scripts/biglobster_daily_check.sh"
+
 # --- 5h: seed the weekly model watch (overwrite every boot to stay current) ---
 # Weekly check of the models Hermes uses on OpenRouter: newer same-family models
 # that are not dearer are queued for the next deploy, everything else is only
