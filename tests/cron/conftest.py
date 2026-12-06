@@ -79,6 +79,20 @@ def _default_cron_test_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_abandoned_thread_count(monkeypatch):
+    """fork: start every test with no abandoned agent threads.
+
+    The counter (cron/fork_ext/diagnostics.py) only grows, for the life of the process. A timeout
+    test that abandons a thread leaves it raised, and a later in-process ``_job_action("run")``
+    then takes ``exit_hard_if_threads_abandoned``'s ``os._exit(0)``: one-process ``pytest
+    tests/cron`` stopped at ~30% with exit 0 and no summary. Per-file runs hid it.
+    """
+    from cron.fork_ext import diagnostics
+
+    monkeypatch.setattr(diagnostics, "_ABANDONED_AGENT_THREADS", 0)
+
+
+@pytest.fixture(autouse=True)
 def _reset_session_context_vars():
     """Restore session ContextVars around cron tests that call run_job directly.
 
