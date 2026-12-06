@@ -277,6 +277,8 @@ def test_concurrent_launches_take_turns_and_all_rerun_from_the_restored_tree(tmp
     origin = tmp_path / "origin"
     origin.mkdir()
     _git(origin, "init", "-q", "-b", "main")
+    _git(origin, "config", "gc.auto", "0")
+    _git(origin, "config", "maintenance.auto", "false")
     _git(origin, "config", "user.email", "t@example.invalid")
     _git(origin, "config", "user.name", "t")
     names = [f"m{i}.py" for i in range(300)]  # enough work that the launches overlap
@@ -583,22 +585,16 @@ def test_a_recorded_git_that_is_no_longer_git_falls_back_and_still_repairs(tmp_p
     assert er._git_executable(str(stub_path)) != str(stub_path)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell stubs stand in for git")
 def test_an_empty_head_answer_keeps_the_marker(tmp_path, monkeypatch, capsys):
     """m5: whatever git answers, only a full object name counts as HEAD; an empty one keeps the
     marker for the next launch instead of reading as "the update finished"."""
     root, pre, target = _broken_release(tmp_path, 5)
     marker = _rollback_marker(root, pre, target)
     stub = tmp_path / "silent-git"
-    stub.write_text("", encoding="utf-8")
+    stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
     monkeypatch.setattr(er, "_git_executable", lambda recorded="": str(stub))
-    real_run = subprocess.run
-
-    def silent(argv, *args, **kwargs):  # every git call "succeeds" with no output
-        if argv and argv[0] == str(stub):
-            return subprocess.CompletedProcess(argv, 0, "", "")
-        return real_run(argv, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "run", silent)
     assert er.restore_interrupted_pull(root) is False
     assert marker.exists(), "an empty `rev-parse HEAD` deleted the marker over a torn tree"
     assert "Could not read HEAD" in capsys.readouterr().err

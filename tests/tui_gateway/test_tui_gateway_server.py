@@ -14280,7 +14280,7 @@ def test_interrupt_drops_queued_prompt_for_session():
         server._sessions.pop("sid", None)
 
 
-def test_interrupt_before_agent_ready_prevents_late_turn_start(monkeypatch):
+def test_interrupt_before_agent_ready_prevents_late_turn_start(monkeypatch, no_sidecar_scan):
     """Stop during lazy agent startup must not start the turn after init finishes."""
     threads = []
     calls = {"run_prompt": 0}
@@ -14340,7 +14340,7 @@ def test_interrupt_before_agent_ready_prevents_late_turn_start(monkeypatch):
         server._sessions.pop("sid", None)
 
 
-def test_cancelled_turn_before_agent_ready_emits_error_event(monkeypatch):
+def test_cancelled_turn_before_agent_ready_emits_error_event(monkeypatch, no_sidecar_scan):
     """A turn cancelled during lazy agent startup must surface an error event.
 
     Sibling of test_interrupt_before_agent_ready_prevents_late_turn_start: that
@@ -14418,7 +14418,7 @@ def test_cancelled_turn_before_agent_ready_emits_error_event(monkeypatch):
         server._sessions.pop("sid", None)
 
 
-def test_session_not_running_before_agent_ready_emits_error_event(monkeypatch):
+def test_session_not_running_before_agent_ready_emits_error_event(monkeypatch, no_sidecar_scan):
     """When `running` is cleared by something other than an explicit interrupt
     (e.g. a concurrent session.create race that resets the flag), the deferred
     run thread must still emit an error event rather than disappearing silently.
@@ -14484,7 +14484,7 @@ def test_session_not_running_before_agent_ready_emits_error_event(monkeypatch):
         server._sessions.pop("sid", None)
 
 
-def test_slow_agent_build_delivers_prompt_instead_of_timing_out(monkeypatch):
+def test_slow_agent_build_delivers_prompt_instead_of_timing_out(monkeypatch, no_sidecar_scan):
     """#63078 server-side half: a deferred build slower than the old 30s
     ``_wait_agent`` cliff must NOT eat the first message. The patient wait
     keeps the pending prompt attached and delivers it as soon as the
@@ -14561,7 +14561,7 @@ def test_slow_agent_build_delivers_prompt_instead_of_timing_out(monkeypatch):
         server._sessions.pop("sid", None)
 
 
-def test_slow_agent_build_emits_keyed_progress_notice(monkeypatch):
+def test_slow_agent_build_emits_keyed_progress_notice(monkeypatch, no_sidecar_scan):
     """Past the slow threshold the patient wait must tell the user once
     (keyed notification.show) and clear the notice when the build lands —
     a long wait is acceptable, a silent one is not."""
@@ -14639,7 +14639,7 @@ def test_slow_agent_build_emits_keyed_progress_notice(monkeypatch):
         server._sessions.pop("sid", None)
 
 
-def test_agent_build_failure_surfaces_error_and_drops_turn(monkeypatch):
+def test_agent_build_failure_surfaces_error_and_drops_turn(monkeypatch, no_sidecar_scan):
     """When the build itself FAILS (agent_error set when ready fires), the
     prompt must not run and the failure must reach the client as a visible
     error event — never a silent drop.

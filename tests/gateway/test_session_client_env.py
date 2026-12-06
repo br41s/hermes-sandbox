@@ -421,6 +421,7 @@ def test_auto_started_gateway_does_not_inherit_client_behaviour_env(tmp_path, mo
         captured.update(kwargs['env'])
         return SimpleNamespace(pid=1)
     monkeypatch.setattr(gateway_runtime_start.subprocess, 'Popen', popen)
+    monkeypatch.setattr(gateway_runtime_start, 'start_gateway_job', lambda *a, **k: None)  # launchd leg is out of scope: this test is about the env handed to Popen
     for name in ('HERMES_EPHEMERAL_SYSTEM_PROMPT', 'HERMES_PREFILL_MESSAGES_FILE', 'HERMES_INFERENCE_PROVIDER',
                  'HERMES_ENABLE_PROJECT_PLUGINS', 'HERMES_TUI_CLIENT_ENV'):
         monkeypatch.setenv(name, 'from-the-first-client')

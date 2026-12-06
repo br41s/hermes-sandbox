@@ -49,3 +49,10 @@ def _join_leaked_turn_workers(monkeypatch):
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
         if time.monotonic() >= deadline and (still := own_workers()):
             pytest.fail(f"turn workers still running at teardown: {[t.name for t in still]}")
+
+
+@pytest.fixture
+def no_sidecar_scan(monkeypatch):
+    """The darwin sidecar scan starts a thread of its own; keep it out of the _FakeThread these tests count."""
+    from persistence.sqlite._state import dbfile
+    monkeypatch.setattr(dbfile, "iter_deleted_sqlite_sidecar_holders", lambda *a, **k: [])
