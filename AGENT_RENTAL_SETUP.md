@@ -290,7 +290,7 @@ then returns one JSON report:
 | **Duplicate / thin content** — near-identical `<title>` or meta description across the fixed pages + posts | `difflib` character ratio against a fixed 0.90 threshold, and a fixed 50-char floor for descriptions. String similarity, never meaning |
 | **JSON-LD validity** — parse every block, required schema.org fields present and correctly typed | The required-field table comes from what `src/content/structured-data.js` itself emits; "does this parse / is `datePublished` there / is `acceptedAnswer.text` non-empty" has one answer |
 | **Old-site paths that now dead-end** (only with `OLD_SITE_URL`) | The old site's own sitemap, or one level of homepage links, capped at 40 — then a fetch each. No crawling heuristics, no depth |
-| **Contact form actually accepts and stores a submission** (monthly) | One synthetic POST to the public form, then read the panel inbox back and look for the marker. Boolean, not judgment |
+| **Daily live tests** — uptime, WhatsApp/phone links, a test contact submission and a test order, optional extra URLs | Authenticated test mode on the client's own endpoints (panel JWT + `test: true`); the site sends the owner its real notification with a `TEST:` subject, sends nothing to the customer and keeps no row. Pass/fail per check, never judgment |
 | **Release drift** — the instance's deployed version vs the latest released on `main` | `GET /api/site/status` version against `package.json` on GitHub; **any** mismatch counts (ahead of main = deployed outside the release flow), and either side degrades to `null` instead of failing the run |
 | 30-day uptime rollup and `report_due` | From `$HERMES_HOME/bl_site_health_history.json`, per profile |
 
@@ -331,41 +331,84 @@ instead of quietly becoming bespoke work — the same boundary Site Launch draws
 report and then calls `action="record_report"` to stamp it. Two jobs would race
 for that state and could double-send.
 
-**The contact-form probe is the tool's one write, and it is gated harder than
-the report.** It posts a single synthetic message to the *public*
-`POST /api/contact` — the same call any visitor makes, touching no config, no
-page and no post — then reads `GET /api/contact` back to confirm it persisted.
-Because that submission sends a real e-mail through the client's SMTP, it runs
-once per calendar month, only when every route answered 200, and the attempt is
-stamped into history **before** the POST rather than after. A crash between
-sending and verifying therefore costs one month's result, never a second e-mail
-in the client's inbox. The prompt forbids the agent from firing it by hand.
+### Daily live tests and the 06:00 TEST e-mails
 
-What the probe proves is narrower than it looks, and the report must say so:
-`src/api/contact.js` catches every SMTP error into `console.error` and answers
-`{success: true}` regardless, so a configured mailer that fails at send time is
-invisible from outside the instance. The probe therefore confirms the form
-**receives and stores** a lead — catching a 500, a broken rate limiter or a
-regressed route — and echoes the `smtp_configured` / `notify_email_configured`
-booleans from `GET /api/site/status`, which separates "presumably sent" from
-"certainly never sent" (the common failure). `email_delivery_verified` stays
-`false`; closing the rest of the gap is item (3) below.
+The client asked for daily proof that the contact form works, not a monthly
+one, and the old monthly probe failed on every Turnstile-protected site: it
+posted anonymously to the public endpoint, so a site that verifies the token
+never accepted it. The replacement is a **test mode on the client's own
+endpoints**, called authenticated (panel JWT + `test: true`). The site does the
+real work — validates, stores and e-mails the owner its normal notification
+with a `TEST:` subject — so **the site's own e-mails are the proof**: nothing
+goes to the customer and no row is kept. The tool then e-mails the owner
+`TEST: la web y los enlaces de contacto funcionan — <empresa>` through the
+instance's `/api/site/notify`, and on any failure
+`TEST FALLIDO: <checks> — <empresa>` with `operator_copy` → BCC
+`OPERATOR_EMAIL`.
 
-### Prerequisites in bl-site-package — (2) shipped; (1) and (4) not built
+The tests run **once per local day**, stamped before the e-mails are sent, so a
+crash can cost one day's result but never send the client a second e-mail. The
+job runs at **05:30–05:44 in `MAINT_TZ`** (default `Europe/Madrid`) via its own
+`timezone`, so the mail is in the inbox before 06:00 local; provisioning picks
+the minute deterministically from the slug and writes `MAINT_TZ` into the
+profile's `.env`.
 
-Four things the SKU would be better with. (2) shipped as bl-site-package PR #32
-and the health tool consumes it; (3) is half-closed by the same endpoint. The
-rest stay blocked on a bl-site-package change: ship them there first, then the
-agent can use them.
+| Env var | Meaning |
+|---|---|
+| `MAINT_TZ` | IANA zone of the client; the job's schedule is pinned to the same zone |
+| `MAINT_CHECKS` | Which checks run: `uptime`, `links`, `form`, `order` |
+| `MAINT_EXTRA_URLS` | Extra URLs to fetch for sites not on bl-site-package |
+
+Recipients are the instance's own `notify_email` plus `OPERATOR_EMAIL` (the
+BigLobster BCC on failure).
+
+| Check | What it proves | What it does not prove |
+|---|---|---|
+| Uptime | The fixed pages answered 200 at that moment | Continuous monitoring — it is one check per day |
+| Links | The configured WhatsApp number and phone appear as well-formed `wa.me` / `tel:` links on the pages | That WhatsApp or the phone is answered |
+| Form | The form validated, stored and e-mailed a test lead, the mail server accepted it, and the e-mail arriving in the inbox is the delivery proof | Zoho or any CRM webhook — only the `TEST:` mark travels; Turnstile itself is skipped for the authenticated test |
+| Order | Validation, server-side prices, the shipping zone and the owner e-mail all ran | Card payment, bank-transfer receipt, stock |
+| Extra URLs | The URL answered 200 | Anything behind it (an Astro/Netlify form, for example) |
+
+The known gap: if the client's SMTP is the broken piece, neither the `TEST:`
+nor the `TEST FALLIDO:` e-mail can leave the instance. The client's signal is
+the missing 06:00 e-mail; BigLobster's is the job's run output in the Hermes
+panel, where `notify_failed` is `true`. Rental jobs deliver `local` only, which
+is why the BigLobster copy rides the site's own notify instead of the cron
+delivery. Sites not on bl-site-package still get uptime and link checks for
+free through `MAINT_EXTRA_URLS`; a form test on such a site needs a test mode
+in its own form handler (for an Astro/Netlify site, a Netlify function that
+accepts an HMAC-signed test header and forwards the lead with a `TEST` mark),
+billed as hourly work.
+
+### Moving a live client
+
+To change the client's timezone or slot, edit the job and its profile env:
+
+```bash
+hermes -p <slug> cron edit <job_id> --schedule "35 5 * * *" --timezone Europe/Madrid
+```
+
+and add `MAINT_TZ=Europe/Madrid` to `profiles/<slug>/.env`. The client's
+instance must first run the bl-site-package release with test mode and have
+`OPERATOR_EMAIL` set in its Coolify env; without them the tests report
+`not_available` and never submit.
+
+### Prerequisites in bl-site-package — (1) and (2) shipped and consumed; (4) not built
+
+Four things the SKU would be better with. (1) and (2) have shipped and the daily
+tests consume both; (3) is half-closed by the same endpoint. The rest stay
+blocked on a bl-site-package change: ship them there first, then the agent can
+use them.
 
 1. **`POST /api/site/notify`** (authenticated), body
    `{"subject": "...", "body_markdown": "..."}` → sends through the instance's
    already-configured SMTP to its `notify_email`, returns
-   `{"success": true}` or `{"error": "smtp_not_configured"}`. **Until this
-   exists the monthly report reaches the CEO through the job's delivery target
-   and the CEO forwards it** — the client does not get it automatically. Must
-   be rate-limited (a handful per day) so a leaked panel password can't turn a
-   client's site into a mailer.
+   `{"success": true}` or `{"error": "smtp_not_configured"}`. **Shipped and
+   consumed** by the daily tests, which use it to send the owner the `TEST:`
+   summary and, on failure, `TEST FALLIDO:` with a BCC to `OPERATOR_EMAIL`.
+   Must be rate-limited (a handful per day) so a leaked panel password can't
+   turn a client's site into a mailer.
 2. **`GET /api/site/status`** (authenticated) — **shipped (bl-site-package
    PR #32) and consumed.** Returns `{version, built_at, last_build_ok,
    smtp_configured, notify_email_configured, posts, last_contact_email}` —
@@ -373,30 +416,34 @@ agent can use them.
    was scoped to unlock, two are live in `bl_site_health`: release drift
    (the `release` section — deployed version vs `main`'s `package.json`, an
    instance so old it 404s the endpoint reported as `deployed: null`) and the
-   mail-configuration booleans echoed into `form_check`. `last_build_ok` /
+   `test_mode` flag the daily tests require before they submit anything (the
+   mail-configuration booleans are no longer echoed: the test mode answers
+   `smtp_not_configured` itself). `last_build_ok` /
    `built_at` are not consumed yet — a failed background rebuild is still
    inferred from publish drift.
 
-3. **Contact-form delivery confirmation — half-closed by (2).** The monthly
-   probe (above) proves the form persists a lead; it cannot prove the
+3. **Contact-form delivery confirmation — half-closed by (2).** The daily form
+   test (above) proves the form persists a lead; it cannot prove the
    notification e-mail arrived, because `src/api/contact.js` swallows every
    SMTP error into `console.error` and still answers `{success: true}`. Two
    fields close it, cheapest first:
    - the `smtp_configured` / `notify_email_configured` booleans of
-     `GET /api/site/status` — **shipped and consumed**: `form_check` echoes
-     them, turning "we cannot see the mailer" into "the mailer is not
-     configured at all", which is the common failure.
+     `GET /api/site/status` — **shipped**; superseded by the test mode, which
+     answers `owner_email.error: "smtp_not_configured"` for the same case and
+     fails the daily form/order test with it.
    - the `last_contact_email` field on that same endpoint —
      `{"at": "...", "ok": false, "error": "EAUTH"}`, written by the existing
      `catch` block. **Presence and an error *class* only, never the SMTP
      credentials or the recipient.** Shipped in the endpoint but **not
-     consumed yet**: reading it after the probe would need care with send
+     consumed yet**: reading it after the daily test would need care with send
      timing (the mail is sent asynchronously, so an immediate read can race
      it). This is the version that actually answers the question.
 
-   Until `last_contact_email` is consumed, `form_check.email_delivery_verified`
-   stays `false` and the report asks the client to confirm the test message
-   reached their inbox — unless the booleans already prove it could not have.
+   The daily test mode reports `owner_email.sent` for the test lead, so "the
+   mail server accepted it" is now observed every day; inbox delivery is shown
+   by the e-mail itself arriving. `last_contact_email` is still not consumed,
+   and the monthly report asks the client to check spam or the «TEST:» subject
+   filter if they did not see it.
 
 4. **Backup verification — no mechanism exists to verify.** This was scoped as
    a check and turned out not to be buildable: bl-site-package has **no backup
@@ -422,11 +469,12 @@ agent can use them.
    belongs to a per-client agent — restoring into the live instance to prove a
    backup works is exactly the operation you do not want automated.
 
-None of the four is required to run the SKU as specified above. (2) has shipped
-and made the SKU materially better; the rest still would. (1) is what turns the
-monthly report into something the client receives rather than something the CEO
-relays, and finishing (3) is the difference between "your contact form works"
-and "your contact form stores messages, and we hope the e-mail goes out".
+None of the four is required to run the SKU as specified above. (1) and (2)
+have shipped and made the SKU materially better; (4) still would. (1) is what
+lets the client receive the TEST e-mails directly rather than the CEO relaying
+them, and (3) is now observed daily: the site reports whether the mail server
+accepted the test lead's notification, while inbox delivery is still shown by
+the e-mail itself.
 
 ## Site Launch — the bounded product
 

@@ -74,10 +74,13 @@ network — it produces files a human uploads.
 
 `maintenance` is the *Website Maintenance* subscription product: a daily
 deterministic health check (`tools/bl_site_health_tool.py`) plus a closed list
-of mechanical fixes, and one client-facing report per calendar month. It
-requires no extra flags, but it *uses* `--old-site-url` when one is given: the
-check then also sweeps the old site's published paths and reports the ones that
-now dead-end. It is not listed in AGENTS_REQUIRING_OLD_SITE because it degrades
+of mechanical fixes, and one client-facing report per calendar month. Its daily
+run also performs live tests (uptime, contact links, a test form submission and
+a test order) and e-mails the client the `TEST:` results before 06:00 in their
+own timezone — `--maint-tz` for the zone, `--maint-ready-hour` for that hour.
+It requires no extra flags besides those two defaults, but it *uses*
+`--old-site-url` when one is given: the check then also sweeps the old site's
+published paths and reports the ones that now dead-end. It is not listed in AGENTS_REQUIRING_OLD_SITE because it degrades
 cleanly without one.
 
 Removing a client (unchanged from the runbook — still manual, still
@@ -91,6 +94,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import zoneinfo
 from pathlib import Path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -511,6 +515,7 @@ def _write_env(
     old_site_url: str | None = None,
     fal_key: str | None = None,
     pexels_key: str | None = None,
+    maint_tz: str | None = None,
 ) -> Path:
     env_path = profile_dir / ".env"
     contents = (
@@ -532,6 +537,10 @@ def _write_env(
     # OPENROUTER_API_KEY, so a boot can never overwrite it with ours.
     if pexels_key:
         contents += f"PEXELS_API_KEY={pexels_key}\n"
+    # The client's own timezone, so the maintenance tool's daily tests run and
+    # report on their local day and not the server's.
+    if maint_tz:
+        contents += f"MAINT_TZ={maint_tz}\n"
     env_path.write_text(contents, encoding="utf-8")
     os.chmod(env_path, 0o600)
     return env_path
@@ -582,6 +591,30 @@ DEFAULT_RUNS_PER_WEEK = 2
 # 2 runs a week. These ignore --runs-per-week.
 DAILY_ONLY_AGENTS = {"maintenance"}
 
+# The client's own timezone for Website Maintenance's daily live tests, and the
+# local hour by which their TEST e-mails must already be in the inbox.
+DEFAULT_MAINT_TZ = "Europe/Madrid"
+DEFAULT_MAINT_READY_HOUR = 6
+
+
+def pick_maintenance_schedule(slug: str, ready_hour: int = DEFAULT_MAINT_READY_HOUR) -> str:
+    """Pick the daily slot for a client's maintenance job.
+
+    The job must finish its daily live tests before the client's staff arrive,
+    so it runs in the hour before ``ready_hour`` local time. The minute is
+    hashed from the slug across a 15-minute window (30..44) so clients do not
+    all fire at once; the tool runs the tests first and the slow crawl after,
+    which is why the window stays that short. Returns a 5-field cron expression
+    (the scheduler has no "daily HH:MM" shorthand — see cron/jobs.py).
+    """
+    if not 1 <= ready_hour <= 23:
+        raise ValueError(f"ready_hour must be 1-23, got {ready_hour}")
+    import hashlib
+
+    digest = hashlib.sha256(f"{slug}:maintenance".encode()).hexdigest()
+    minute = 30 + int(digest[:8], 16) % 15
+    return f"{minute} {ready_hour - 1} * * *"
+
 
 def pick_stagger_schedule(slug: str, agent_key: str, runs_per_week: int = 7) -> str:
     """Pick an off-peak cron expression for this client+agent's job.
@@ -630,6 +663,8 @@ def provision(
     questionnaire: dict | None = None,
     pexels_key: str | None = None,
     runs_per_week: int = DEFAULT_RUNS_PER_WEEK,
+    maint_tz: str = DEFAULT_MAINT_TZ,
+    maint_ready_hour: int = DEFAULT_MAINT_READY_HOUR,
 ) -> dict:
     if (deliver or "local").strip() != "local":
         # The jobs live in the rental's own store, where delivery goes through a
@@ -641,6 +676,15 @@ def provision(
             f"--deliver {deliver!r}: a rental's jobs deliver 'local' only. Their "
             "profile has no Telegram route, so any other target fails on every run."
         )
+    try:
+        zoneinfo.ZoneInfo(maint_tz)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        # Refuse before the profile or any job exists: a bad zone would only
+        # surface on the maintenance job's first run, after the client is live.
+        raise ValueError(f"--maint-tz {maint_tz!r} is not a valid IANA timezone")
+    if "maintenance" in agents:
+        # Same reason: a bad hour must fail here, not inside the job loop.
+        pick_maintenance_schedule(slug, maint_ready_hour)
     canon = normalize_profile_name(slug)
     validate_profile_name(canon)
     if profile_exists(canon):
@@ -735,6 +779,7 @@ def provision(
         old_site_url,
         fal_key=fal_key,
         pexels_key=pexels_key,
+        maint_tz=maint_tz if "maintenance" in agents else None,
     )
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
@@ -749,13 +794,19 @@ def provision(
     with _profile_store(profile_dir):
         for agent_key in agents:
             source, display_name, schedule_kind, toolsets = AGENT_SOURCES[agent_key]
-            schedule = (
-                ONBOARDING_CONTENT_DELAY
-                if schedule_kind == "once"
-                else pick_stagger_schedule(
+            job_timezone = None
+            if agent_key == "maintenance":
+                # The daily live tests must land in the client's inbox before
+                # 06:00 local, so the job's own zone pins its schedule to their
+                # wall clock instead of the server's.
+                schedule = pick_maintenance_schedule(canon, maint_ready_hour)
+                job_timezone = maint_tz
+            elif schedule_kind == "once":
+                schedule = ONBOARDING_CONTENT_DELAY
+            else:
+                schedule = pick_stagger_schedule(
                     canon, agent_key, 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week
                 )
-            )
             job = create_job(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
                 schedule=schedule,
@@ -763,8 +814,17 @@ def provision(
                 deliver=deliver,
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,
+                **({"timezone": job_timezone} if job_timezone else {}),
             )
-            created_jobs.append({"job_id": job["id"], "name": job["name"], "schedule": schedule, "source": source})
+            created = {
+                "job_id": job["id"],
+                "name": job["name"],
+                "schedule": schedule,
+                "source": source,
+            }
+            if job_timezone:
+                created["timezone"] = job_timezone
+            created_jobs.append(created)
 
     return {
         "profile": canon,
@@ -833,6 +893,17 @@ def main() -> int:
         f"{DEFAULT_RUNS_PER_WEEK}: every agent can run daily, but most businesses do "
         "better with 1-2 runs a week. Maintenance always runs daily.",
     )
+    parser.add_argument(
+        "--maint-tz",
+        default=DEFAULT_MAINT_TZ,
+        help="IANA timezone of the client for Website Maintenance's daily tests",
+    )
+    parser.add_argument(
+        "--maint-ready-hour",
+        type=int,
+        default=DEFAULT_MAINT_READY_HOUR,
+        help="Local hour by which the daily TEST e-mails must be in the client's inbox",
+    )
     parser.add_argument("--skip-key-check", action="store_true", help="Skip the live OpenRouter/FAL key + model validation calls")
     parser.add_argument(
         "--old-site-url",
@@ -869,6 +940,8 @@ def main() -> int:
             questionnaire=questionnaire,
             pexels_key=args.pexels_key,
             runs_per_week=args.runs_per_week,
+            maint_tz=args.maint_tz,
+            maint_ready_hour=args.maint_ready_hour,
         )
     except (ValueError, FileExistsError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)

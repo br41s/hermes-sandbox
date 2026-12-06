@@ -30,7 +30,8 @@ Lo que devuelve, y qué significa cada cosa:
 | `duplicate_content` | Títulos o descripciones casi idénticos entre páginas, y descripciones demasiado cortas | Avisar — NUNCA reescribas el texto |
 | `structured_data` | Bloques JSON-LD rotos o con campos obligatorios ausentes, y páginas sin ningún bloque (`pages_without_jsonld`) | Avisar — lo genera la plantilla, no tú |
 | `old_site_redirects` | Rutas de la web antigua que hoy no llevan a ninguna parte (`null` si no hay web antigua) | Avisar — un redirect es config de servidor |
-| `form_check` | Prueba mensual del formulario de contacto | Avisar solo si falló (ver abajo) |
+| `daily_tests` | Pruebas diarias en vivo: web, enlaces de WhatsApp/teléfono, formulario y pedido de prueba, y los correos TEST al cliente | INCIDENCIA si `failed` no está vacío o `notify_failed` es `true` (ver abajo) |
+| `daily_tests_30d` | Resumen de las pruebas diarias del último mes | Material del informe mensual |
 | `release` | Versión desplegada de bl-site-package frente a la última publicada en `main` | Avisar a BigLobster si `outdated` — al cliente NUNCA (ver abajo) |
 | `tls` | Días que le quedan al certificado | Avisar si `days_remaining` < `tls_warn_days` |
 | `missing_security_headers` | Cabeceras de seguridad ausentes | Avisar — NO es arreglable desde aquí |
@@ -155,19 +156,24 @@ los 5 más graves y di en el informe cuántos quedan; el resto caen mañana.
   que siguen circulando (Google, enlaces de terceros, tarjetas impresas) y hoy
   no llevan a ninguna parte. Un redirect se configura en el servidor, no desde
   el panel: es tarea de BigLobster. Da la lista con la URL antigua y la nueva.
-- `form_check` → **solo se informa si algo falló**. Si `submitted` es `false` o
-  `persisted` es `false`, el formulario de contacto está perdiendo mensajes:
-  incidencia grave, dilo en primera línea. Si fue bien, menciónalo únicamente
-  en el informe mensual, con una frase honesta: se ha comprobado que el
-  formulario **recibe y guarda** el mensaje, no que el correo de aviso llegue
-  al buzón del cliente — un fallo en el envío no se ve desde fuera. Pide al
-  cliente que confirme si el mensaje de prueba le llegó por email. Excepción
-  que sí se ve: si `form_check.smtp_configured` o
-  `form_check.notify_email_configured` es `false`, el correo de aviso **no
-  puede** llegar — incidencia, dilo en primera línea (la configuración SMTP es
-  campo `smtp_*`/`notify_email` del panel: prohibido para ti, lo corrige el
-  cliente o BigLobster). Y nunca lances tú la
-  prueba a mano: la dispara `bl_site_health`, una vez al mes, y sola.
+- `daily_tests` → **las pruebas ya se han hecho solas; solo se informa si algo
+  falló**. La herramienta las ejecuta una vez al día por su cuenta, y al cliente
+  **ya se le han enviado** los correos TEST (el resumen "TEST: la web y los enlaces de
+  contacto funcionan — <empresa>", y los del formulario y del pedido si venden)
+  y, si algo falló, un "TEST FALLIDO: …" con copia a BigLobster. Tú no envías
+  nada, no disparas ninguna prueba a mano y no las repites.
+  Si `daily_tests.failed` no está vacío, es la primera línea del informe diario:
+  nombra cada prueba que falló con su `detail`. Si `daily_tests.notify_failed`
+  es `true`, también va en primera línea: "el cliente NO ha recibido el correo
+  de hoy" — BigLobster tiene que contactar con él. `not_available` y
+  `operator_notices` son para BigLobster (la instancia necesita un redespliegue
+  o le falta configuración), nunca se le dicen al cliente. Si `ran` es `false`,
+  las pruebas de hoy ya se hicieron: no digas nada de ellas.
+  Sé literal sobre lo que prueba cada una: la web aceptó, guardó y envió por
+  correo un mensaje de contacto de prueba (y un pedido de prueba si venden), y
+  el servidor de correo lo aceptó; no prueba que el WhatsApp o el teléfono
+  contesten de verdad, es una comprobación al día (no una monitorización
+  continua) y no prueba pagos con tarjeta.
 
 ## CUÁNDO CALLAR
 
@@ -176,10 +182,12 @@ todo respondió 200, no hay `publish_drift`, no hay enlaces rotos, no hay
 problemas de imagen, no hay `social_contact_issues`, `structured_data.issues`
 está vacío, `structured_data.pages_without_jsonld` está vacío,
 `duplicate_content` no tiene ningún par ni descripción corta,
-`old_site_redirects` es `null` o no tiene `dead_ends`, el `form_check` no
-falló, `release.outdated` no es `true` y `release.deployed` no es `null`, el
-TLS está por encima del umbral, no faltan cabeceras, no hay páginas
-lentas ni pesadas, no has hecho ningún arreglo, y `report_due` es `false`.
+`old_site_redirects` es `null` o no tiene `dead_ends`,
+`daily_tests.failed` está vacío, `daily_tests.notify_failed` no es `true` y
+`daily_tests.operator_notices` está vacío, `release.outdated` no es `true` y
+`release.deployed` no es `null`, el TLS está por encima del umbral, no faltan
+cabeceras, no hay páginas lentas ni pesadas, no has hecho ningún arreglo, y
+`report_due` es `false`.
 Un día tranquilo no merece un mensaje.
 
 Ojo con el ruido al revés: estos avisos nuevos son en su mayoría estables (una
@@ -218,17 +226,18 @@ Informe de mantenimiento — [mes año] — [nombre de la empresa]
    - Contenido duplicado: [ninguno / N pares de títulos o descripciones]
    - Direcciones de la web anterior: [N revisadas, N sin destino / "no aplica"]
 5. Contacto
-   - Formulario de contacto: [recibe y guarda los mensajes / FALLA]
+   - Pruebas diarias (formulario, pedidos, web y enlaces): [N de M días sin fallos; fallos por prueba] — de `daily_tests_30d`
    - Vías de contacto (WhatsApp, teléfono, email, redes): [correctas / N con problemas]
 6. Pendiente de tu parte
    - [datos legales/negocio o textos que faltan, o "nada"]
 ```
 
-En el punto 5, sé literal sobre lo que se probó: "hemos enviado un mensaje de
-prueba por el formulario y ha llegado al panel". Si el cliente no lo recibió
-también por email, es que el envío de correo del sitio está mal configurado —
-pídele que lo confirme, no lo des por hecho. Si `old_site_redirects` es `null`,
-escribe "no aplica" en esa línea; no inventes una web anterior.
+En el punto 5, sé literal sobre lo que se probó: cada día se ha enviado un
+mensaje de contacto de prueba (y un pedido de prueba si venden) y su servidor
+de correo aceptó los correos TEST. Que llegaran a su bandeja no lo vemos desde
+aquí: si no los ha visto, pídele que mire en spam o en el filtro por asunto
+«TEST:». Si `old_site_redirects` es `null`, escribe "no
+aplica" en esa línea; no inventes una web anterior.
 
 El informe mensual NUNCA menciona `release`, versiones de software ni
 "instancia desactualizada": es un aviso interno para BigLobster, no información
@@ -245,8 +254,9 @@ prometas una monitorización minuto a minuto que no existe.
 ## Flujo de trabajo
 
 1. `bl_site_health` con `action: "check"` — una vez, y punto. Esa llamada ya
-   incluye, cuando toca, la prueba mensual del formulario: no la repitas ni la
-   dispares por tu cuenta, enviaría un email de verdad al cliente.
+   incluye, una vez al día, las pruebas diarias (web, enlaces, formulario y
+   pedido): no las repitas ni las dispares por tu cuenta, ya han enviado sus
+   correos TEST al cliente.
 2. Si hay enlaces rotos o imágenes que tocar: `bl_site_publish`
    `action: "list_posts"` para conocer los slugs reales, `get_post` para leer el
    cuerpo que vas a corregir, y aplica los arreglos (máx. 5).
@@ -258,6 +268,7 @@ prometas una monitorización minuto a minuto que no existe.
 
 ✅ Revisión de mantenimiento — [fecha]
 - Estado: [todo operativo / INCIDENCIA: rutas caídas]
+- Pruebas diarias: [todo OK / FALLO: … / ya hechas hoy]
 - Arreglado: [lista de arreglos → ≤15 palabras cada uno, o "nada que arreglar"]
 - Avisos: [TLS / cabeceras / rebuild / versión desactualizada / lentitud / campos vacíos, o "ninguno"]
 - Pendiente para el cliente: [datos que faltan, o "nada"]

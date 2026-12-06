@@ -10,6 +10,8 @@ Every HTTP call is faked — the point is the classification logic, not urllib.
 
 import hashlib
 import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -34,6 +36,8 @@ PAGE_HTML = f"""
 <a href="/pagina-inventada">Rota</a>
 <a href="https://externo.example/roto">Fuera</a>
 <a href="mailto:hola@cliente.example">Mail</a>
+<a href="https://wa.me/34600000000">WhatsApp</a>
+<a href="tel:600000000">Llámanos</a>
 <img src="/uploads/a.webp" alt="Un baño reformado">
 <img src="/uploads/b.webp" alt="">
 <img src="https://otrodominio.example/c.jpg" alt="Foto ajena">
@@ -76,6 +80,7 @@ CONFIG = {
     "biz_phone": "600000000",
     "biz_street": "Calle Real 1",
     "biz_postal_code": "36201",
+    "whatsapp_number": "34600000000",
 }
 
 POSTS = {"posts": [
@@ -92,6 +97,7 @@ STATUS = {
     "last_build_ok": True,
     "smtp_configured": True,
     "notify_email_configured": True,
+    "test_mode": True,
     "posts": {"published": 1, "draft": 1},
 }
 
@@ -107,19 +113,28 @@ def isolated_history(tmp_path, monkeypatch):
 class FakeApi:
     """Stands in for the client's panel API.
 
-    Contact is modelled as a real inbox — POST appends, GET returns — because
-    the monthly form probe is only meaningful if "the message came back out"
-    can actually be false.
+    The daily tests drive the same public endpoints a visitor does, and the
+    site's own instance answers them with ``persisted`` and an ``owner_email``
+    result — modelled here so "the owner e-mail went out" can actually be false.
     """
 
     def __init__(self):
-        self.inbox: list[dict] = []
-        self.posts: list[dict] = []
+        self.posts: list[tuple[str, dict]] = []
+        self.notifies: list[dict] = []
         self.fail_post = False
-        self.swallow_post = False  # accepts the POST but never stores it
+        self.fail_notify = False
+        self.persisted = True
+        # None = the site's own e-mail to the owner was sent.
+        self.owner_error: str | None = None
+        self.products: list[dict] = [{"sku": "A1"}]
         # None = the instance predates /api/site/status and 404s it, which
         # the release check must survive (and report as drift).
         self.status: dict | None = dict(STATUS)
+
+    def _owner(self) -> dict:
+        if self.owner_error is None:
+            return {"sent": True, "error": None}
+        return {"sent": False, "error": self.owner_error}
 
     def __call__(self, method, url, body=None, token=None):
         if url.endswith("/api/site/config"):
@@ -130,16 +145,36 @@ class FakeApi:
             return dict(self.status)
         if url.endswith("/api/blog/posts"):
             return POSTS
-        if url.endswith("/api/contact"):
-            if method == "POST":
-                if self.fail_post:
-                    raise RuntimeError("HTTP 500 from /api/contact: boom")
-                self.posts.append(body)
-                if not self.swallow_post:
-                    self.inbox.append({"id": len(self.inbox) + 1, **body})
-                return {"success": True}
-            return {"messages": list(self.inbox)}
-        raise AssertionError(f"unexpected API call {url}")
+        if "/api/products" in url and method == "GET":
+            return {"products": [dict(p) for p in self.products]}
+        if url.endswith("/api/contact") and method == "POST":
+            if self.fail_post:
+                raise RuntimeError("HTTP 500 from /api/contact: boom")
+            self.posts.append(("/api/contact", body))
+            return {
+                "success": True,
+                "test": True,
+                "persisted": self.persisted,
+                "owner_email": self._owner(),
+            }
+        if url.endswith("/api/reservations") and method == "POST":
+            if self.fail_post:
+                raise RuntimeError("HTTP 500 from /api/reservations: boom")
+            self.posts.append(("/api/reservations", body))
+            return {
+                "success": True,
+                "test": True,
+                "persisted": self.persisted,
+                "total_cents": 1000,
+                "shipping_cents": 0,
+                "owner_email": self._owner(),
+            }
+        if url.endswith("/api/site/notify") and method == "POST":
+            if self.fail_notify:
+                raise RuntimeError("HTTP 503 from /api/site/notify: smtp_not_configured")
+            self.notifies.append(body)
+            return {"success": True, "operator_copied": bool(body.get("operator_copy"))}
+        raise AssertionError(f"unexpected API call {method} {url}")
 
 
 @pytest.fixture(autouse=True)
@@ -152,6 +187,27 @@ def fake_api(monkeypatch):
     # Most clients have no previous site; the sweep opts in via OLD_SITE_URL.
     monkeypatch.setattr(health, "_get_old_site_url", lambda: None)
     return api
+
+
+def daily_config(**overrides):
+    """The daily-test config the autouse fixture installs, with overrides."""
+    base = {
+        "tz": ZoneInfo("Europe/Madrid"),
+        "tz_name": "Europe/Madrid",
+        "checks": {"uptime", "links", "form", "order"},
+        "extra_urls": [],
+        "notices": [],
+    }
+    base.update(overrides)
+    return base
+
+
+@pytest.fixture(autouse=True)
+def daily_test_config(monkeypatch):
+    """Pin the daily-test config and the local clock for every test."""
+    monkeypatch.setattr(health, "_local_now",
+                        lambda tz: datetime(2026, 6, 1, 9, 5, tzinfo=tz))
+    monkeypatch.setattr(health, "_daily_test_config", lambda: daily_config())
 
 
 def make_fetcher(overrides=None, sitemap=SITEMAP_WITH_URLS):
@@ -704,83 +760,168 @@ def test_garbage_package_json_is_unknown_not_a_crash(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Monthly contact-form probe
+# Daily live tests
 # ---------------------------------------------------------------------------
 
-def test_form_probe_submits_once_and_confirms_it_persisted(monkeypatch, fake_api):
-    result = run(monkeypatch)["form_check"]
-    assert result["ran"] is True
-    assert result["submitted"] is True
-    assert result["persisted"] is True
-    assert len(fake_api.posts) == 1
-    assert result["marker"] in fake_api.posts[0]["message"]
+def _posts_to(fake_api, path):
+    return [body for url, body in fake_api.posts if url == path]
 
 
-def test_form_probe_never_claims_the_email_was_delivered(monkeypatch):
-    # src/api/contact.js swallows SMTP errors into console.error and answers
-    # success either way, so delivery itself stays unobservable. What
-    # /api/site/status does answer is whether the mail path is configured.
-    result = run(monkeypatch)["form_check"]
-    assert result["email_delivery_verified"] is False
-    assert result["smtp_configured"] is True
-    assert result["notify_email_configured"] is True
-
-
-def test_form_probe_surfaces_an_unconfigured_mailer(monkeypatch, fake_api):
-    # The common failure: form persists fine, notification mail can never
-    # arrive. The flag turns "presumably sent" into "certainly never sent".
-    fake_api.status = {**STATUS, "smtp_configured": False}
-    result = run(monkeypatch)["form_check"]
-    assert result["smtp_configured"] is False
-    assert result["persisted"] is True
-
-
-def test_form_probe_mail_flags_are_null_without_the_status_endpoint(monkeypatch, fake_api):
-    fake_api.status = None
-    result = run(monkeypatch)["form_check"]
-    assert result["smtp_configured"] is None
-    assert result["notify_email_configured"] is None
-
-
-def test_form_probe_runs_at_most_once_a_month_even_on_a_retry(monkeypatch, fake_api):
-    run(monkeypatch)
-    second = run(monkeypatch)["form_check"]
-    assert second["ran"] is False
-    assert second["reason"] == "already_run_this_month"
-    assert len(fake_api.posts) == 1
-
-
-def test_form_probe_is_stamped_before_sending(monkeypatch, fake_api):
-    # A submission the site accepts but never stores must still burn the
-    # month's attempt — otherwise every retry re-mails the client.
-    fake_api.swallow_post = True
-    first = run(monkeypatch)["form_check"]
-    assert first["submitted"] is True and first["persisted"] is False
-    assert run(monkeypatch)["form_check"]["ran"] is False
-    assert len(fake_api.posts) == 1
-
-
-def test_a_failed_submission_is_reported_and_not_retried_this_month(monkeypatch, fake_api):
-    fake_api.fail_post = True
-    result = run(monkeypatch)["form_check"]
-    assert result["submitted"] is False
-    assert "500" in result["error"]
-    assert run(monkeypatch)["form_check"]["ran"] is False
-
-
-def test_form_probe_is_skipped_while_the_site_is_down(monkeypatch, fake_api):
-    result = run(monkeypatch, overrides={SITE + "/contacto": {"status": 502}})
-    assert result["form_check"] == {
-        "ran": False, "period": result["report_period"], "reason": "site_down",
+def test_daily_healthy_site_passes_all_four_and_sends_one_receipt(monkeypatch, fake_api):
+    dt = run(monkeypatch)["daily_tests"]
+    assert dt["ran"] is True
+    assert dt["checks"] == {
+        "uptime": "pass", "links": "pass", "form": "pass", "order": "pass",
     }
-    assert fake_api.posts == []
+    assert dt["failed"] == []
+    assert dt["emails"]["failure_alert"] is None
+    subjects = [n["subject"] for n in fake_api.notifies]
+    assert len(subjects) == 1
+    assert subjects[0].startswith("TEST: la web y los enlaces")
+    # The POSTs are the same visitor calls the contract defines.
+    assert _posts_to(fake_api, "/api/contact")[0]["test"] is True
+    assert _posts_to(fake_api, "/api/reservations")[0]["test"] is True
+    saved = health._load_history()["daily_tests"]
+    assert len(saved) == 1 and saved[0]["status"] == "done"
 
 
-def test_history_action_exposes_the_form_probes(monkeypatch):
+def test_daily_second_run_same_day_does_nothing(monkeypatch, fake_api):
     run(monkeypatch)
-    out = json.loads(health.bl_site_health(action="history"))
-    assert len(out["form_checks"]) == 1
-    assert out["form_checks"][0]["result"] == "persisted"
+    posts = len(fake_api.posts)
+    notifies = len(fake_api.notifies)
+    second = run(monkeypatch)["daily_tests"]
+    assert second["ran"] is False
+    assert second["reason"] == "already_ran_today"
+    assert len(fake_api.posts) == posts
+    assert len(fake_api.notifies) == notifies
+
+
+def test_daily_run_is_stamped_before_the_first_post(monkeypatch, fake_api):
+    # A failed submission must still burn the day's attempt — otherwise every
+    # retry re-mails the client.
+    fake_api.fail_post = True
+    first = run(monkeypatch)["daily_tests"]
+    assert first["checks"]["form"] == "fail"
+    saved = health._load_history()["daily_tests"]
+    assert saved[-1]["status"] == "done"
+    assert "form" in saved[-1]["failed"]
+    contacts = len(_posts_to(fake_api, "/api/contact"))
+    assert run(monkeypatch)["daily_tests"]["ran"] is False
+    assert len(_posts_to(fake_api, "/api/contact")) == contacts
+
+
+@pytest.mark.parametrize("status", [
+    {key: value for key, value in STATUS.items() if key != "test_mode"},
+    None,
+])
+def test_daily_form_and_order_need_test_mode(monkeypatch, fake_api, status):
+    fake_api.status = status
+    dt = run(monkeypatch)["daily_tests"]
+    assert dt["checks"]["form"] == "not_available"
+    assert dt["checks"]["order"] == "not_available"
+    assert [
+        url for url, _ in fake_api.posts
+        if url in ("/api/contact", "/api/reservations")
+    ] == []
+    assert any("redeploy" in notice for notice in dt["operator_notices"])
+    assert dt["emails"]["failure_alert"] is None
+
+
+def test_daily_form_reports_unconfigured_mailer(monkeypatch, fake_api):
+    fake_api.owner_error = "smtp_not_configured"
+    dt = run(monkeypatch)["daily_tests"]
+    assert dt["checks"]["form"] == "fail"
+    alert = dt["emails"]["failure_alert"]
+    assert alert["sent"] is True
+    assert alert["operator_copied"] is True
+    notify = next(n for n in fake_api.notifies if n["subject"].startswith("TEST FALLIDO"))
+    assert "formulario" in notify["subject"]
+    assert notify["operator_copy"] is True
+
+
+def test_daily_order_is_skipped_when_nothing_is_sold(monkeypatch, fake_api):
+    fake_api.products = []
+    dt = run(monkeypatch)["daily_tests"]
+    assert dt["checks"]["order"] == "skipped"
+    assert _posts_to(fake_api, "/api/reservations") == []
+
+
+def test_daily_order_carries_the_first_shipping_zone(monkeypatch, fake_api):
+    zones = json.dumps([{"id": "otros"}, {"id": "peninsula"}])
+    run(monkeypatch, config={**CONFIG, "shipping_zones": zones})
+    body = _posts_to(fake_api, "/api/reservations")[0]
+    assert body["shipping_zone"] == "peninsula"
+
+
+def test_daily_uptime_failure_skips_the_web_ok_email(monkeypatch, fake_api):
+    dt = run(monkeypatch, overrides={SITE + "/contacto": {"status": 502}})["daily_tests"]
+    assert dt["checks"]["uptime"] == "fail"
+    assert dt["emails"]["web_ok"] is None
+    assert dt["emails"]["failure_alert"]["sent"] is True
+    subject = next(
+        n["subject"] for n in fake_api.notifies if n["subject"].startswith("TEST FALLIDO")
+    )
+    assert "la web" in subject
+
+
+def test_daily_links_fail_when_the_number_is_not_linked(monkeypatch):
+    dt = run(monkeypatch, config={**CONFIG, "whatsapp_number": "34600999888"})["daily_tests"]
+    assert dt["checks"]["links"] == "fail"
+
+
+def test_daily_notify_failure_is_recorded_not_raised(monkeypatch, fake_api):
+    fake_api.fail_notify = True
+    dt = run(monkeypatch)["daily_tests"]
+    assert dt["ran"] is True
+    assert dt["notify_failed"] is True
+    assert dt["emails"]["web_ok"]["sent"] is False
+    assert "503" in dt["emails"]["web_ok"]["error"]
+
+
+def test_daily_checks_can_be_limited(monkeypatch, fake_api):
+    monkeypatch.setattr(health, "_daily_test_config",
+                        lambda: daily_config(checks={"uptime"}))
+    dt = run(monkeypatch)["daily_tests"]
+    assert set(dt["checks"]) == {"uptime"}
+    assert [
+        url for url, _ in fake_api.posts
+        if url in ("/api/contact", "/api/reservations")
+    ] == []
+
+
+def test_daily_extra_urls_fail_and_feed_the_link_search(monkeypatch, fake_api):
+    monkeypatch.setattr(health, "_daily_test_config", lambda: daily_config(
+        extra_urls=["https://extra.example/ok", "https://extra.example/down"]))
+    # The core pages carry 600000000; the configured phone is only on the extra
+    # page, so links can pass only if that page's HTML reaches the search.
+    dt = run(monkeypatch, config={**CONFIG, "biz_phone": "600000001"}, overrides={
+        "https://extra.example/ok": {
+            "status": 200, "body": page(body='<a href="tel:600000001">Llama</a>')},
+        "https://extra.example/down": {"status": 500},
+    })["daily_tests"]
+    assert dt["checks"]["extra_urls"] == "fail"
+    assert dt["checks"]["links"] == "pass"
+
+
+def test_daily_tests_rollup_counts_days(monkeypatch):
+    days = iter([datetime(2026, 6, 1, 9, 5), datetime(2026, 6, 2, 9, 5)])
+    monkeypatch.setattr(health, "_local_now", lambda tz: next(days).replace(tzinfo=tz))
+    run(monkeypatch)
+    rollup = run(monkeypatch)["daily_tests_30d"]
+    assert rollup["days_run"] == 2
+    assert rollup["days_all_passed"] == 2
+    assert rollup["failures_by_check"] == {}
+
+
+def test_daily_tests_run_on_a_legacy_history_file(monkeypatch):
+    # Old files still carry the monthly probe's key; it must load and be ignored.
+    health._history_path().write_text(json.dumps({
+        "runs": [], "reports": [],
+        "form_checks": [{"period": "2026-05", "result": "persisted"}],
+    }), encoding="utf-8")
+    result = run(monkeypatch)
+    assert result["daily_tests"]["ran"] is True
+    assert health._load_history()["daily_tests"][-1]["status"] == "done"
 
 
 def test_tool_refuses_without_profile_credentials(monkeypatch):

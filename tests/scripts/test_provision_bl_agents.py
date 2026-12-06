@@ -16,9 +16,12 @@ from scripts.provision_bl_client import (
     AGENTS_REQUIRING_OLD_SITE,
     AGENTS_REQUIRING_PEXELS,
     DAILY_ONLY_AGENTS,
+    DEFAULT_MAINT_READY_HOUR,
+    DEFAULT_MAINT_TZ,
     DEFAULT_RUNS_PER_WEEK,
     MUTUALLY_EXCLUSIVE_AGENTS,
     _write_config,
+    pick_maintenance_schedule,
     pick_stagger_schedule,
     provision,
 )
@@ -90,6 +93,28 @@ def test_runs_per_week_out_of_range_is_refused():
 def test_maintenance_ignores_runs_per_week():
     # Its daily run is the availability check itself; see the test above.
     assert DAILY_ONLY_AGENTS == {"maintenance"}
+
+
+def test_pick_maintenance_schedule_lands_before_the_ready_hour():
+    # The daily live tests must be in the client's inbox before staff arrive,
+    # so the job runs in the hour before the ready hour, in a 15-minute window
+    # that keeps clients from all firing at once.
+    schedule = pick_maintenance_schedule("bl-cliente-garcia")
+    minute, hour, dom, month, dow = schedule.split()
+    assert (dom, month, dow) == ("*", "*", "*")
+    assert hour == str(DEFAULT_MAINT_READY_HOUR - 1)
+    assert 30 <= int(minute) <= 44
+    # Deterministic per slug, and the hash still lets two clients differ.
+    assert schedule == pick_maintenance_schedule("bl-cliente-garcia")
+    minutes = {pick_maintenance_schedule(f"bl-cliente-{i}") for i in range(20)}
+    assert len(minutes) > 1
+
+
+@pytest.mark.parametrize("ready_hour", [0, 24])
+def test_pick_maintenance_schedule_refuses_an_impossible_ready_hour(ready_hour):
+    # 00:xx has no "hour before" inside the same day and 24:xx is not an hour.
+    with pytest.raises(ValueError):
+        pick_maintenance_schedule("bl-cliente-garcia", ready_hour)
 
 
 def test_maintenance_prompt_states_its_boundaries():
@@ -439,6 +464,24 @@ def test_a_new_rental_gets_its_jobs_in_its_own_store(tmp_path, monkeypatch):
     assert not (tmp_path / "cron" / "jobs.json").exists() or not cron_jobs.load_jobs()
 
 
+def test_maintenance_job_is_scheduled_for_the_clients_timezone(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_rental(tmp_path, monkeypatch, slug="bl-maint-tz")
+    (created,) = result["jobs"]
+    # 05:3x in the client's own zone, so the TEST e-mails land before 06:00.
+    assert created["timezone"] == DEFAULT_MAINT_TZ
+    assert created["schedule"] == pick_maintenance_schedule("bl-maint-tz")
+    minute, hour = created["schedule"].split()[:2]
+    assert hour == str(DEFAULT_MAINT_READY_HOUR - 1)
+    assert 30 <= int(minute) <= 44
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        jobs = {j["id"]: j for j in cron_jobs.load_jobs()}
+    assert jobs[created["job_id"]]["timezone"] == DEFAULT_MAINT_TZ
+    # The tool reads the zone from the profile .env when the job runs.
+    assert _env(Path(result["env_path"]))["MAINT_TZ"] == DEFAULT_MAINT_TZ
+
+
 def test_a_new_rental_env_is_synced_like_a_boot_would(tmp_path, monkeypatch):
     result = _provision_rental(tmp_path, monkeypatch)
     env = _env(Path(result["env_path"]))
@@ -474,4 +517,18 @@ def test_a_rental_with_a_telegram_target_is_refused_before_anything_exists(tmp_p
         provision(slug="bl-acme", client_name="Acme", site_url="https://acme.example",
                   panel_password="pw", openrouter_key="sk-or-client", agents=["maintenance"],
                   deliver="telegram", skip_key_check=True)
+    assert not (tmp_path / "profiles" / "bl-acme").exists()
+
+
+def test_an_invalid_maintenance_timezone_is_refused_before_anything_exists(tmp_path, monkeypatch):
+    """A bad zone must fail before the profile or its jobs exist.
+
+    Otherwise the client is provisioned and the maintenance job only discovers
+    the typo on its first run, after the sale is already live.
+    """
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    with pytest.raises(ValueError, match="Not/AZone"):
+        provision(slug="bl-acme", client_name="Acme", site_url="https://acme.example",
+                  panel_password="pw", openrouter_key="sk-or-client", agents=["maintenance"],
+                  maint_tz="Not/AZone", skip_key_check=True)
     assert not (tmp_path / "profiles" / "bl-acme").exists()
