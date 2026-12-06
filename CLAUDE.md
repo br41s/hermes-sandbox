@@ -519,7 +519,8 @@ those, and keys have leaked here that way before.
 The bl-site-package rentals (`AGENT_SOURCES` in `scripts/provision_bl_client.py`) all reach
 a client's site over HTTP with that profile's own panel password — never a database, never
 a repo. `bl_site_publish` covers blog and page text; `bl_site_product` covers product
-sheets; `bl_site_health` is the read-only maintenance check; `bl_site_redirect` covers
+sheets; `bl_site_health` is the maintenance check (read-only on content; once a day it
+sends authenticated test submissions and the client's TEST e-mails); `bl_site_redirect` covers
 same-site 301s — `scan` detects a same-site URL that's gone (its own history file, confirmed
 dead on two separate runs), `find_target` reads a dead product URL's last Wayback Machine
 snapshot and matches it to the current catalogue by barcode/reference, `propose`/`publish`/

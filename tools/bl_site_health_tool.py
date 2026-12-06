@@ -11,11 +11,14 @@ monthly report.
 It is read-only with respect to the client's *content*: everything it finds is
 written back through ``bl_site_publish`` (page fields, post bodies) by the
 agent, so there is exactly one write path to a client's site and it is already
-audited. The single exception is the monthly contact-form probe, which posts
-one synthetic message to the public ``POST /api/contact`` endpoint — the same
-call any visitor makes. It touches no config, no page and no post, it is gated
-to once per calendar month, and the attempt is stamped in history before the
-send so a retried run can never submit twice.
+audited. The single exception is the daily test suite: once per local day, and
+only on instances that advertise ``test_mode`` in ``/api/site/status``, it posts
+one authenticated test message to ``POST /api/contact`` and, if the client
+sells, one test order to ``POST /api/reservations``. The site validates and
+writes each in a rolled-back transaction, keeps nothing, sends nothing to the
+"customer", and e-mails the owner a "TEST: … funciona" receipt. It touches no
+config, no page and no post, and the run is stamped in history before the
+first POST so a retried run can never submit twice.
 
 Credentials resolve from the *profile* the cron job runs under, via
 ``bl_site_publish_tool``'s own helpers — imported rather than copied so a
@@ -43,6 +46,7 @@ import urllib.request
 from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
 
@@ -154,11 +158,15 @@ RELEASED_PACKAGE_JSON_URL = (
     "https://raw.githubusercontent.com/br41s/bl-site-package/main/package.json"
 )
 
-# --- Monthly contact-form probe --------------------------------------------
-# Sends one real message through the client's public form, so the volume is
-# capped at one per calendar month and stamped in history *before* the send.
-FORM_TEST_NAME = "BigLobster · prueba de mantenimiento"
+# --- Daily live tests -------------------------------------------------------
+# Once per local day the check exercises the paths a real visitor uses, and the
+# client's own site e-mails the owner a "TEST: … funciona" receipt for each. The
+# per-day gate plus the stamp written *before* the first POST is the idempotency
+# key: a crash mid-run costs that day's tests, never a second e-mail.
 FORM_TEST_EMAIL = "no-reply@biglobster.top"
+DAILY_CHECKS = ("uptime", "links", "form", "order")
+DEFAULT_TZ = "Europe/Madrid"
+MAX_EXTRA_URLS = 10
 
 _HREF_RE = re.compile(r"""<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 _IMG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
@@ -880,19 +888,21 @@ def _load_history() -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
-        return {"runs": [], "reports": [], "form_checks": []}
+        return {"runs": [], "reports": [], "daily_tests": []}
     if not isinstance(data, dict):
-        return {"runs": [], "reports": [], "form_checks": []}
+        return {"runs": [], "reports": [], "daily_tests": []}
     data.setdefault("runs", [])
     data.setdefault("reports", [])
-    data.setdefault("form_checks", [])
+    data.setdefault("daily_tests", [])
+    # Older history files still carry the monthly probe's legacy key from before
+    # this change; it is simply ignored, not rewritten.
     return data
 
 
 def _save_history(history: dict) -> None:
     history["runs"] = history["runs"][-HISTORY_KEEP:]
     history["reports"] = history["reports"][-24:]
-    history["form_checks"] = history.setdefault("form_checks", [])[-24:]
+    history["daily_tests"] = history.setdefault("daily_tests", [])[-60:]
     path = _history_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2), encoding="utf-8")
@@ -922,89 +932,511 @@ def _report_due(history: dict, period: str) -> bool:
     return not any(r.get("period") == period for r in history["reports"])
 
 
-def _form_check_due(history: dict, period: str) -> bool:
-    """True when the synthetic contact-form probe has not run this month.
+def _local_now(tz: ZoneInfo) -> datetime:
+    """Wall-clock time in the client's zone. Its own function so a test can pin
+    the day without patching ``datetime`` itself."""
+    return datetime.now(tz)
 
-    Same date-comparison gate as the monthly report, and for a stronger reason:
-    the probe sends a real e-mail through the client's SMTP. It must be
-    impossible for a retried cron run to send twice.
+
+def _daily_test_config() -> dict:
+    """Per-client daily-test knobs from the profile's .env. Never raises.
+
+    All three are optional: an unset profile gets Madrid, all four checks and no
+    extra URLs, which is what every client starts with. A bad value is reported
+    as an operator notice and replaced with the default rather than failing the
+    check — a typo in one env var must never cost the whole day's run.
     """
-    return not any(f.get("period") == period for f in history.get("form_checks", []))
+    from hermes_cli.config import get_env_value
+
+    notices: list[str] = []
+
+    raw_tz = (get_env_value("MAINT_TZ") or "").strip()
+    tz = ZoneInfo(DEFAULT_TZ)
+    tz_name = DEFAULT_TZ
+    if raw_tz:
+        try:
+            tz = ZoneInfo(raw_tz)
+            tz_name = raw_tz
+        except (KeyError, ValueError):
+            notices.append(
+                f"MAINT_TZ '{raw_tz}' is not a valid IANA zone; using {DEFAULT_TZ}"
+            )
+
+    raw_checks = (get_env_value("MAINT_CHECKS") or "").strip()
+    if raw_checks:
+        checks: set[str] = set()
+        for name in raw_checks.split(","):
+            name = name.strip().lower()
+            if not name:
+                continue
+            if name in DAILY_CHECKS:
+                checks.add(name)
+            else:
+                notices.append(f"MAINT_CHECKS names unknown check '{name}'; ignored")
+    else:
+        checks = set(DAILY_CHECKS)
+
+    extra_urls: list[str] = []
+    raw_urls = (get_env_value("MAINT_EXTRA_URLS") or "").strip()
+    if raw_urls:
+        for url in raw_urls.split(","):
+            url = url.strip()
+            if not url:
+                continue
+            if not url.startswith(("http://", "https://")):
+                notices.append(
+                    f"MAINT_EXTRA_URLS entry '{url}' is not an absolute http(s) URL; ignored"
+                )
+                continue
+            if len(extra_urls) >= MAX_EXTRA_URLS:
+                notices.append(
+                    f"MAINT_EXTRA_URLS has more than {MAX_EXTRA_URLS} URLs; the rest are ignored"
+                )
+                break
+            extra_urls.append(url)
+
+    return {
+        "tz": tz,
+        "tz_name": tz_name,
+        "checks": checks,
+        "extra_urls": extra_urls,
+        "notices": notices,
+    }
 
 
-def _run_form_check(
-    site_url: str, token: str, history: dict, period: str,
-    site_status: Optional[dict] = None,
+# Spanish names and advice the client reads in a "TEST FALLIDO" alert.
+_FAILURE_NAMES = {
+    "uptime": "la web",
+    "extra_urls": "páginas adicionales",
+    "links": "enlaces de WhatsApp/teléfono",
+    "form": "formulario",
+    "order": "pedidos",
+}
+_FAILURE_ADVICE = {
+    "uptime": "BigLobster ya está avisado y lo está revisando.",
+    "extra_urls": "BigLobster ya está avisado y lo está revisando.",
+    "links": "Revisa el número en el panel (Datos del negocio) o avísanos.",
+    "form": (
+        "Hasta que se arregle, puede que no te lleguen mensajes de la web: atiende "
+        "el WhatsApp y el teléfono. BigLobster ya está avisado."
+    ),
+    "order": (
+        "Hasta que se arregle, puede que no te lleguen pedidos de la web. "
+        "BigLobster ya está avisado."
+    ),
+}
+
+
+def _same_number(configured: str, found: str) -> bool:
+    """True when two spellings are the same phone number.
+
+    Config may carry the number bare ("600000000") while the link carries the
+    country code ("+34600000000"), so one has to end with the other's digits.
+    Below PHONE_MIN_DIGITS any overlap is coincidence, not a match.
+    """
+    a, b = _digits(configured), _digits(found)
+    if len(a) < PHONE_MIN_DIGITS or len(b) < PHONE_MIN_DIGITS:
+        return False
+    longer, shorter = (a, b) if len(a) >= len(b) else (b, a)
+    return longer.endswith(shorter)
+
+
+def _pages_linking(html: dict[str, str], kind: str, value: str) -> list[str]:
+    """Paths/URLs whose HTML carries a link to ``value`` as ``kind``."""
+    found: list[str] = []
+    for path, body in html.items():
+        for href in _links_in(body):
+            if kind == "whatsapp":
+                match = _WA_LINK_RE.match(href)
+                if match and _same_number(value, match.group(1)):
+                    found.append(path)
+                    break
+            elif href.lower().startswith("tel:") and _same_number(value, href[4:].strip()):
+                found.append(path)
+                break
+    return found
+
+
+def _daily_uptime(down: list[dict]) -> dict:
+    if not down:
+        return {"status": "pass", "detail": "every fixed route answered"}
+    return {
+        "status": "fail",
+        "detail": ", ".join(f"{d['path']} ({d['status']})" for d in down),
+    }
+
+
+def _daily_extra_urls(urls: list[str]) -> tuple[dict, dict[str, str]]:
+    """Fetch the operator's extra URLs; return the check and their HTML."""
+    html: dict[str, str] = {}
+    answered: list[str] = []
+    broken: list[str] = []
+    for url in urls:
+        res = _fetch(url)
+        if res["status"] == 200:
+            answered.append(url)
+            html[url] = res["body"]
+        else:
+            broken.append(f"{url} ({res['status']})")
+    if broken:
+        return {"status": "fail", "detail": ", ".join(broken), "urls": answered}, html
+    return {
+        "status": "pass",
+        "detail": f"{len(answered)} extra page(s) answered",
+        "urls": answered,
+    }, html
+
+
+def _daily_links(config: dict, html: dict[str, str]) -> dict:
+    numbers: list[dict] = []
+    failures: list[str] = []
+
+    for kind, field in (("whatsapp", "whatsapp_number"), ("phone", "biz_phone")):
+        value = (config.get(field) or "").strip()
+        if not value:
+            continue
+        reason = _bad_phone(value)
+        if reason:
+            numbers.append({"kind": kind, "value": value, "found_on": []})
+            failures.append(f"the {kind} number {value} cannot be dialled ({reason})")
+            continue
+        found_on = _pages_linking(html, kind, value)
+        numbers.append({"kind": kind, "value": value, "found_on": found_on})
+        if not found_on:
+            failures.append(
+                f"the configured {kind} number {value} does not appear as a link "
+                "on any checked page"
+            )
+
+    if not numbers and not failures:
+        return {"status": "skipped", "detail": "no WhatsApp or phone configured", "numbers": []}
+    if failures:
+        return {
+            "status": "fail",
+            "detail": "; ".join(dict.fromkeys(failures)),
+            "numbers": numbers,
+        }
+    return {
+        "status": "pass",
+        "detail": "the configured contact links appear on the checked pages",
+        "numbers": numbers,
+    }
+
+
+def _owner_delivery(payload: dict, not_persisted_detail: str) -> dict:
+    """Shared pass/fail rule for the test form and the test order."""
+    payload = payload if isinstance(payload, dict) else {}
+    if payload.get("persisted") is not True:
+        return {"status": "fail", "detail": not_persisted_detail}
+    owner = payload.get("owner_email") or {}
+    if owner.get("sent") is True:
+        return {"status": "pass", "detail": "the site stored the test and e-mailed the owner"}
+    error = owner.get("error")
+    if error == "smtp_not_configured":
+        return {"status": "fail", "detail": "the site's e-mail sending is not configured"}
+    if error:
+        return {
+            "status": "fail",
+            "detail": f"the site's mail server refused the notification ({error})",
+        }
+    return {"status": "fail", "detail": "the site did not confirm the owner e-mail was sent"}
+
+
+def _no_test_mode(notices: list[str]) -> dict:
+    detail = "instance has no test mode yet — redeploy bl-site-package"
+    notices.append(detail)
+    return {"status": "not_available", "detail": detail}
+
+
+def _daily_form(site_url: str, token: str, test_mode: bool,
+                notices: list[str], date: str) -> dict:
+    if not test_mode:
+        return _no_test_mode(notices)
+    body = {
+        "name": "BigLobster TEST",
+        "email": FORM_TEST_EMAIL,
+        "message": (
+            "TEST — prueba automática diaria del mantenimiento web de BigLobster. "
+            f"No requiere respuesta. [BL-MAINT-{date}]"
+        ),
+        "test": True,
+    }
+    try:
+        payload = _http_json("POST", f"{site_url}/api/contact", body, token=token)
+    except RuntimeError as exc:
+        return {"status": "fail", "detail": str(exc)[:300]}
+    return _owner_delivery(payload, "the form did not store the test message")
+
+
+def _first_shipping_zone(raw) -> Optional[str]:
+    """First orderable zone id, or None.
+
+    The panel stores the zones as a JSON string; a list is accepted too so a
+    caller holding parsed config does not have to re-encode it. Anything
+    unparseable means "no zone" and the order test runs without one.
+    """
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(raw, list):
+        return None
+    for zone in raw:
+        if isinstance(zone, dict):
+            zone_id = zone.get("id")
+            if isinstance(zone_id, str) and zone_id != "otros":
+                return zone_id
+    return None
+
+
+def _daily_order(site_url: str, token: str, config: dict,
+                 test_mode: bool, notices: list[str]) -> dict:
+    if not test_mode:
+        return _no_test_mode(notices)
+    try:
+        products = _http_json("GET", f"{site_url}/api/products?limit=1").get("products") or []
+    except RuntimeError as exc:
+        return {"status": "fail", "detail": str(exc)[:300]}
+    if not products:
+        return {"status": "skipped", "detail": "the site sells nothing online"}
+    body = {
+        "customer_name": "BigLobster TEST",
+        "customer_email": FORM_TEST_EMAIL,
+        "customer_phone": "",
+        "notes": "TEST — prueba automática diaria del mantenimiento web de BigLobster",
+        "address": "Calle de Prueba 1",
+        "postal_code": "28001",
+        "city": "Madrid",
+        "items": [{"sku": (products[0] or {}).get("sku"), "quantity": 1}],
+        "accept_terms": True,
+        "test": True,
+    }
+    zone = _first_shipping_zone(config.get("shipping_zones"))
+    if zone:
+        body["shipping_zone"] = zone
+    try:
+        payload = _http_json("POST", f"{site_url}/api/reservations", body, token=token)
+    except RuntimeError as exc:
+        return {"status": "fail", "detail": str(exc)[:300]}
+    return _owner_delivery(payload, "the site did not register the test order")
+
+
+def _send_notify(site_url: str, token: str, subject: str,
+                 body_markdown: str, operator_copy: bool = False) -> dict:
+    """One POST /api/site/notify. Never raises; the run has to continue."""
+    body = {"subject": subject, "body_markdown": body_markdown}
+    if operator_copy:
+        body["operator_copy"] = True
+    try:
+        payload = _http_json("POST", f"{site_url}/api/site/notify", body, token=token)
+    except RuntimeError as exc:
+        return {"sent": False, "error": str(exc)[:200], "operator_copied": None}
+    payload = payload if isinstance(payload, dict) else {}
+    return {
+        "sent": bool(payload.get("success")),
+        "error": None,
+        "operator_copied": payload.get("operator_copied") if operator_copy else None,
+    }
+
+
+def _web_ok_due(checks: dict[str, dict]) -> bool:
+    relevant = [name for name in ("uptime", "links", "extra_urls") if name in checks]
+    if not relevant:
+        return False
+    if "uptime" in checks and checks["uptime"]["status"] != "pass":
+        return False
+    if checks.get("links", {}).get("status") == "fail":
+        return False
+    if "extra_urls" in checks and checks["extra_urls"]["status"] != "pass":
+        return False
+    return True
+
+
+def _web_ok_body(checks: dict[str, dict], local_now: datetime, tz_name: str) -> str:
+    bullets: list[str] = []
+    if checks.get("uptime", {}).get("status") == "pass":
+        fixed = len(CORE_ROUTES + CATALOG_ROUTES + LEGAL_ROUTES + CRAWLER_ROUTES)
+        bullets.append(
+            f"- La web respondió en las {fixed} páginas revisadas a las "
+            f"{local_now.strftime('%H:%M')} (hora de {tz_name})."
+        )
+    extra = checks.get("extra_urls")
+    if extra and extra.get("status") == "pass":
+        bullets.append(
+            f"- Las páginas adicionales respondieron: {', '.join(extra.get('urls') or [])}."
+        )
+    links = checks.get("links")
+    if links and links.get("status") == "pass":
+        for number in links.get("numbers") or []:
+            if number["kind"] == "whatsapp":
+                bullets.append(
+                    "- El enlace de WhatsApp lleva al número configurado "
+                    f"({number['value']})."
+                )
+            else:
+                bullets.append(
+                    f"- El teléfono {number['value']} aparece como enlace en la web."
+                )
+    footer = (
+        "Prueba automática diaria del mantenimiento web de BigLobster. Es una comprobación "
+        "a esta hora, no una vigilancia continua. Los avisos del formulario y de los pedidos "
+        "llegan en correos aparte. Puedes filtrar estos correos por el asunto «TEST:»."
+    )
+    return "\n".join(bullets) + "\n\n" + footer
+
+
+def _failure_detail_es(name: str, check: dict) -> str:
+    detail = check.get("detail") or ""
+    if name == "uptime":
+        return f"Estas páginas no respondieron: {detail}."
+    if name == "extra_urls":
+        return f"Estas páginas adicionales no respondieron: {detail}."
+    if name == "links":
+        missing = [n["value"] for n in check.get("numbers") or [] if not n.get("found_on")]
+        return (
+            f"Estos números no aparecen como enlace en la web o no se pueden marcar: "
+            f"{', '.join(missing)}."
+        )
+    if name in ("form", "order"):
+        what = "del formulario de contacto" if name == "form" else "del sistema de pedidos"
+        # The English detail stays in the report for BigLobster; the client gets
+        # the cause in plain Spanish when it is one we can name.
+        if "not configured" in detail:
+            cause = " El envío de correo de tu web no está configurado, así que sus avisos no pueden salir."
+        elif "refused" in detail:
+            cause = " El servidor de correo de tu web rechazó el aviso."
+        else:
+            cause = ""
+        return f"La prueba {what} no ha funcionado.{cause}"
+    return detail
+
+
+def _failure_body(failed: list[str], checks: dict[str, dict]) -> str:
+    sections = []
+    for name in failed:
+        sections.append(
+            f"## {_FAILURE_NAMES[name]}\n\n"
+            f"{_failure_detail_es(name, checks[name])}\n\n"
+            f"{_FAILURE_ADVICE[name]}"
+        )
+    return "\n\n".join(sections)
+
+
+def _daily_tests_rollup(history: dict) -> dict:
+    entries = [
+        entry for entry in history.get("daily_tests", [])
+        if entry.get("status") == "done"
+    ][-30:]
+    failures: dict[str, int] = {}
+    all_passed = 0
+    for entry in entries:
+        failed = entry.get("failed") or []
+        for name in failed:
+            failures[name] = failures.get(name, 0) + 1
+        if not failed:
+            all_passed += 1
+    return {
+        "days_run": len(entries),
+        "days_all_passed": all_passed,
+        "failures_by_check": failures,
+    }
+
+
+def _run_daily_tests(
+    site_url: str, token: str, config: dict, site_status: Optional[dict],
+    page_html: dict[str, str], down: list[dict], history: dict,
 ) -> dict:
-    """Post one synthetic message through the public contact form and confirm
-    it landed in the panel inbox.
+    """Run today's live tests once, then e-mail the owner through their site.
 
-    What this proves, exactly: ``POST /api/contact`` is reachable, accepts a
-    well-formed submission and persists it — i.e. a real lead is not being
-    dropped on the floor by a 500, a broken rate limiter or a regressed route.
+    The client's own instance sends the "TEST: … funciona" receipts for the
+    form and the order; this tool only drives the POSTs and reads the outcome.
+    The run is stamped in history *before* the first POST, so a crash after
+    sending costs that day's result, never a second e-mail.
 
-    What it cannot prove: that the notification e-mail arrived. ``src/api/
-    contact.js`` catches every SMTP error into ``console.error`` and answers
-    ``{success: true}`` regardless, so a configured mailer that fails at send
-    time is invisible from out here and ``email_delivery_verified`` stays
-    False. What ``GET /api/site/status`` (bl-site-package PR #32) *does*
-    answer is whether the mail path is configured at all: its
-    ``smtp_configured`` / ``notify_email_configured`` booleans are echoed into
-    the result, separating "presumably sent" from "certainly never sent" —
-    the common failure. Both are None on an instance too old to have the
-    endpoint.
-
-    The attempt is stamped into history *before* the POST: a crash between
-    sending and verifying then costs one month's result, never a second e-mail
-    into the client's inbox.
+    ``down`` is the fixed-route outage list as it stood when the daily tests
+    start — the post routes and the link sweep run afterwards on purpose, so
+    the client's morning e-mail is not held back by a slow crawl.
     """
-    marker = f"BL-MAINT-{period}-{int(time.time())}"
+    tz = config["tz"]
+    tz_name = config["tz_name"]
+    local_now = _local_now(tz)
+    date = local_now.date().isoformat()
+
+    already = next(
+        (entry for entry in history.get("daily_tests", []) if entry.get("date") == date),
+        None,
+    )
+    if already:
+        return {
+            "ran": False,
+            "date": date,
+            "reason": "already_ran_today",
+            "last": already,
+        }
+
     entry = {
-        "period": period,
+        "date": date,
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "marker": marker,
+        "status": "started",
     }
-    history.setdefault("form_checks", []).append(entry)
+    history.setdefault("daily_tests", []).append(entry)
     _save_history(history)
 
-    result = {
+    notices = list(config.get("notices") or [])
+    enabled = set(config.get("checks") or ())
+    test_mode = bool(site_status and site_status.get("test_mode") is True)
+    html = dict(page_html)
+    checks: dict[str, dict] = {}
+
+    if "uptime" in enabled:
+        checks["uptime"] = _daily_uptime(down)
+    if config.get("extra_urls"):
+        checks["extra_urls"], extra_html = _daily_extra_urls(config["extra_urls"])
+        html.update(extra_html)
+    if "links" in enabled:
+        checks["links"] = _daily_links(config, html)
+    if "form" in enabled:
+        checks["form"] = _daily_form(site_url, token, test_mode, notices, date)
+    if "order" in enabled:
+        checks["order"] = _daily_order(site_url, token, config, test_mode, notices)
+
+    statuses = {name: check["status"] for name, check in checks.items()}
+    failed = [name for name, check in checks.items() if check["status"] == "fail"]
+
+    company = config.get("company_name") or "tu web"
+    emails: dict[str, Optional[dict]] = {"web_ok": None, "failure_alert": None}
+    if _web_ok_due(checks):
+        emails["web_ok"] = _send_notify(
+            site_url, token,
+            f"TEST: la web y los enlaces de contacto funcionan — {company}",
+            _web_ok_body(checks, local_now, tz_name),
+        )
+    if failed:
+        emails["failure_alert"] = _send_notify(
+            site_url, token,
+            f"TEST FALLIDO: {', '.join(_FAILURE_NAMES[name] for name in failed)} — {company}",
+            _failure_body(failed, checks),
+            operator_copy=True,
+        )
+
+    entry.update({"status": "done", "failed": failed, "checks": statuses})
+    _save_history(history)
+
+    return {
         "ran": True,
-        "period": period,
-        "marker": marker,
-        # Never true from out here. See the docstring.
-        "email_delivery_verified": False,
-        "smtp_configured": site_status.get("smtp_configured") if site_status else None,
-        "notify_email_configured": site_status.get("notify_email_configured") if site_status else None,
+        "date": date,
+        "tz": tz_name,
+        "local_time": local_now.strftime("%H:%M"),
+        "checks": statuses,
+        "failed": failed,
+        "emails": emails,
+        "notify_failed": any(
+            email is not None and email["sent"] is False for email in emails.values()
+        ),
+        # Form and order both note a missing test mode; say it once.
+        "operator_notices": list(dict.fromkeys(notices)),
     }
-    try:
-        _http_json("POST", f"{site_url}/api/contact", {
-            "name": FORM_TEST_NAME,
-            "email": FORM_TEST_EMAIL,
-            "message": (
-                "Mensaje de prueba automático del servicio de mantenimiento web "
-                "de BigLobster. Comprueba una vez al mes que el formulario de "
-                f"contacto sigue funcionando. No requiere respuesta. [{marker}]"
-            ),
-        })
-    except RuntimeError as exc:
-        entry["result"] = "submit_failed"
-        _save_history(history)
-        result.update({"submitted": False, "persisted": False, "error": str(exc)[:300]})
-        return result
-
-    try:
-        inbox = _http_json("GET", f"{site_url}/api/contact", token=token).get("messages", [])
-    except RuntimeError as exc:
-        entry["result"] = "inbox_unreadable"
-        _save_history(history)
-        result.update({"submitted": True, "persisted": None, "error": str(exc)[:300]})
-        return result
-
-    persisted = any(marker in (m.get("message") or "") for m in inbox)
-    entry["result"] = "persisted" if persisted else "not_persisted"
-    _save_history(history)
-    result.update({"submitted": True, "persisted": persisted})
-    return result
 
 
 def _get_old_site_url() -> Optional[str]:
@@ -1049,7 +1481,8 @@ def _run_check(site_url: str, token: str) -> dict:
     titles: dict[str, str] = {}
     descriptions: dict[str, str] = {}
 
-    for path in routes + post_routes:
+    def visit(path: str) -> None:
+        nonlocal root_headers, sitemap_body
         res = _fetch(site_url + path)
         record = {
             "path": path,
@@ -1090,6 +1523,22 @@ def _run_check(site_url: str, token: str) -> dict:
                     if target:
                         seen_links.setdefault(target, []).append(path)
         pages.append(record)
+
+    for path in routes:
+        visit(path)
+
+    # The daily tests are the only POSTs this tool makes, so they run before the
+    # post routes and the link sweep: a slow crawl must not hold back the
+    # client's morning "TEST: … funciona" e-mail. Uptime here sees only the fixed
+    # routes, which is exactly the question this e-mail answers.
+    history = _load_history()
+    daily_config = {**config, **_daily_test_config()}
+    daily_tests = _run_daily_tests(
+        site_url, token, daily_config, site_status, page_html, down, history,
+    )
+
+    for path in post_routes:
+        visit(path)
 
     # Sitemap emptiness: Eleventy renders zero <loc> entries when the site_url
     # config key is blank, which silently makes the whole site uncrawlable.
@@ -1155,20 +1604,6 @@ def _run_check(site_url: str, token: str) -> dict:
     now = datetime.now(UTC)
     period = now.strftime("%Y-%m")
 
-    history = _load_history()
-
-    # Monthly, and only when the site is actually up: probing the form during an
-    # outage would just record a failure we already know about, and would burn
-    # the month's single allowed submission on it.
-    if all_up and _form_check_due(history, period):
-        form_check = _run_form_check(site_url, token, history, period, site_status)
-    else:
-        form_check = {
-            "ran": False,
-            "period": period,
-            "reason": "already_run_this_month" if all_up else "site_down",
-        }
-
     history["runs"].append({
         "at": now.isoformat(timespec="seconds"),
         "all_up": all_up,
@@ -1219,7 +1654,8 @@ def _run_check(site_url: str, token: str) -> dict:
         "structured_data": structured_data,
         # None when the client never had a previous site (no OLD_SITE_URL).
         "old_site_redirects": old_site_redirects,
-        "form_check": form_check,
+        "daily_tests": daily_tests,
+        "daily_tests_30d": _daily_tests_rollup(history),
         "empty_page_fields": empty_page_fields,
         "empty_legal_fields": empty_legal,
         "empty_business_fields": empty_biz,
@@ -1265,7 +1701,7 @@ def bl_site_health(action: str = "check", period: Optional[str] = None, summary:
                 "rollup": _rollup(history),
                 "runs": history["runs"][-30:],
                 "reports": [r["period"] for r in history["reports"]],
-                "form_checks": history.get("form_checks", [])[-12:],
+                "daily_tests": history.get("daily_tests", [])[-14:],
             })
 
         return tool_error(f"Unknown action '{action}'. Use 'check', 'history' or 'record_report'.")
@@ -1299,11 +1735,14 @@ BL_SITE_HEALTH_SCHEMA = {
         "bl-site-package version vs the latest released on main; 'outdated' is true on ANY "
         "mismatch and null when either side is unknown — an outdated instance is reported to "
         "BigLobster, who redeploys it; it is never something to tell the client), and "
-        "'form_check' — once per calendar month it posts one synthetic message through the "
-        "public contact form and confirms it reached the panel inbox; it can never confirm the "
-        "notification e-mail was delivered, but its 'smtp_configured'/'notify_email_configured' "
-        "flags (from the instance's /api/site/status) say whether the mail path is configured "
-        "at all. "
+        "'daily_tests' — once per local day it runs live tests of the paths a visitor uses: "
+        "uptime, the WhatsApp/phone links, a test contact submission and a test order that "
+        "make the client's own site e-mail the owner a 'TEST: … funciona' receipt, plus a "
+        "'TEST FALLIDO' alert copied to BigLobster when any check fails. The model must "
+        "never trigger these itself: they run once per local day, and re-running the check "
+        "the same day answers 'already_ran_today' without sending anything. "
+        "'daily_tests_30d' summarises the last 30 days it ran (how many passed and how many "
+        "times each check failed). "
         "action='history' returns the stored run history without checking anything. "
         "action='record_report' stamps the monthly report as delivered for 'period' (YYYY-MM, "
         "defaults to the current month) so it is never produced twice. "
