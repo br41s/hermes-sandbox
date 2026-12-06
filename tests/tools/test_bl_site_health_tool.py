@@ -834,7 +834,7 @@ def test_daily_form_reports_unconfigured_mailer(monkeypatch, fake_api):
     alert = dt["emails"]["failure_alert"]
     assert alert["sent"] is True
     assert alert["operator_copied"] is True
-    notify = [n for n in fake_api.notifies if n["subject"].startswith("TEST FALLIDO")][0]
+    notify = next(n for n in fake_api.notifies if n["subject"].startswith("TEST FALLIDO"))
     assert "formulario" in notify["subject"]
     assert notify["operator_copy"] is True
 
@@ -858,9 +858,9 @@ def test_daily_uptime_failure_skips_the_web_ok_email(monkeypatch, fake_api):
     assert dt["checks"]["uptime"] == "fail"
     assert dt["emails"]["web_ok"] is None
     assert dt["emails"]["failure_alert"]["sent"] is True
-    subject = [
+    subject = next(
         n["subject"] for n in fake_api.notifies if n["subject"].startswith("TEST FALLIDO")
-    ][0]
+    )
     assert "la web" in subject
 
 
