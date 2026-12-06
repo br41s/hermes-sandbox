@@ -31,7 +31,6 @@ the script itself crashes, so Hermes alerts "watchdog script failed".
 
 import os
 import sys
-import traceback
 from dataclasses import dataclass
 
 import httpx
@@ -214,21 +213,18 @@ def main(argv=None, client=None):
     base = os.environ.get("BIGLOBSTER_BASE_URL", BASE_URL).rstrip("/")
     token = os.environ.get("MAINT_TEST_TOKEN") or None
     digits = os.environ.get("BIGLOBSTER_PHONE_DIGITS", PHONE_DIGITS)
-    # Any crash must exit non-zero: Hermes then alerts "watchdog script failed".
-    try:
-        if client is not None:
-            checks, sha = run_checks(client, base, token, digits)
-        else:
-            with httpx.Client(
-                headers={"User-Agent": UA},
-                timeout=TIMEOUT,
-                follow_redirects=True,
-            ) as owned:
-                checks, sha = run_checks(owned, base, token, digits)
-        print(render(checks, sha))
-    except Exception:
-        traceback.print_exc()
-        return 1
+    # No catch-all on purpose: a crash propagates, Python prints the traceback and
+    # exits 1, and Hermes alerts "watchdog script failed".
+    if client is not None:
+        checks, sha = run_checks(client, base, token, digits)
+    else:
+        with httpx.Client(
+            headers={"User-Agent": UA},
+            timeout=TIMEOUT,
+            follow_redirects=True,
+        ) as owned:
+            checks, sha = run_checks(owned, base, token, digits)
+    print(render(checks, sha))
     return 0
 
 
