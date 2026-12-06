@@ -19,6 +19,8 @@ from collections import deque
 from pathlib import Path
 from typing import Optional
 
+from sqlite_support import ExitSafeMixin
+
 logger = logging.getLogger(__name__)
 
 # Guards BOTH the registry and the lifecycle syscalls it describes. Reentrant
@@ -136,7 +138,7 @@ def has_live_connection(path: Path | str) -> bool:
         return _live_main_key(_key(path)) is not None
 
 
-class _TrackingMixin:
+class _TrackingMixin(ExitSafeMixin):
     """Untrack-on-close behaviour, mixable into any Connection subclass.
 
     The real ``close()`` and the unregister happen together under ``_live_lock`` so a concurrent
@@ -152,20 +154,6 @@ class _TrackingMixin:
             super().close()  # type: ignore[misc]
             self._hermes_tracked_path = None
             _apply_releases()
-
-    def __del__(self, _is_finalizing=sys.is_finalizing) -> None:
-        """During interpreter finalization, leave the handle to process exit.
-
-        sqlite3's own finalizer (3.13+) emits a ResourceWarning for an unclosed connection, and every
-        warning takes CPython's warnings lock first; a daemon thread frozen by finalization while
-        holding that lock would hang the process forever. Leaving the handle open is a crash-equivalent
-        exit: committed data is durable, nothing is checkpointed. Outside finalization the base
-        finalizer runs unchanged (warning, then close)."""
-        if _is_finalizing():
-            return
-        base = getattr(super(), "__del__", None)
-        if base is not None:
-            base()
 
 
 class TrackedConnection(_TrackingMixin, sqlite3.Connection):

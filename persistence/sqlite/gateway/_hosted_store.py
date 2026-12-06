@@ -16,7 +16,7 @@ from typing import Callable, TypeVar
 from persistence import PermanentStoreError, StoreContention
 from persistence.gateway.hosted_rooms import HostedPlacement
 from session_rules.hosted_rooms import _JOURNAL_MODE_LOCK_RETRIES
-from sqlite_support import open_db, read_only_db_uri
+from sqlite_support import ExitSafeConnection, open_db, read_only_db_uri
 
 from .._backend import SQLiteStore
 
@@ -95,7 +95,8 @@ def _open_shared_reader(path: Path, steps: tuple[SchemaStep, ...]) -> sqlite3.Co
 
 def _open_read_only_reader(path: Path, steps: tuple[SchemaStep, ...]) -> sqlite3.Connection:
     """The read connection of a read-only handle: ``mode=ro``, so a missing file stays missing; a file whose steps are not current is refused, never set up."""
-    conn = sqlite3.connect(read_only_db_uri(path), uri=True, timeout=HOSTED_PATIENCE_S)
+    conn = sqlite3.connect(read_only_db_uri(path), uri=True, timeout=HOSTED_PATIENCE_S,
+                           factory=ExitSafeConnection)
     try:
         conn.row_factory = sqlite3.Row
         if not all(ready(conn, path) for ready, _ in steps):

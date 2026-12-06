@@ -81,6 +81,51 @@ db = _registry.acquire(Path(sys.argv[1]))
 db.set_meta("probe", "1")
 """
 
+_REOPENED_STORE_WAL_GENERATION = r"""
+import atexit, gc, os, sys, weakref
+from pathlib import Path
+import sqlite_support
+# This host's SQLite may be the WAL-reset-vulnerable build; pin WAL so the sidecar topology matches.
+sqlite_support.is_sqlite_wal_reset_vulnerable = lambda version_info=None: False
+sqlite_support.resolve_journal_mode = lambda: "wal"
+gc.disable()  # the holder's self-cycle below stays uncollected until finalization
+_ns = {}
+exec(
+    "import _warnings, threading\n"
+    "def _hold(acquire, held):\n"
+    "    acquire()\n"
+    "    held.set()\n"
+    "    threading.Event().wait()\n"
+    "def start(lock):\n"
+    "    for acquire in (lock.acquire, _warnings._acquire_lock):\n"
+    "        held = threading.Event()\n"
+    "        threading.Thread(target=_hold, args=(acquire, held), daemon=True).start()\n"
+    "        assert held.wait(5)\n",
+    _ns,
+)
+def _late_write():
+    # Registered before the stores are imported, so it runs after their exit hooks closed the store.
+    db = _ref()  # the registry released the holder; its self-cycle is the last strong reference
+    db.set_meta("late", "1")  # a daemon-style write after the hooks: reopens the closed writer (#94736)
+    print("reopened", db._conn is not None, flush=True)
+    recorded = dict(db._db_sidecar_identity)
+    assert recorded.get("-wal"), f"the reopened holder recorded no WAL generation: {recorded!r}"
+    if sys.argv[2] == "replace":
+        wal = Path(sys.argv[1] + "-wal")
+        os.unlink(wal)
+        wal.write_bytes(b"a different generation")
+    _ns["start"](db._lock)  # frozen daemons now hold the holder's write lock and the warnings lock
+    print("locks held", flush=True)
+atexit.register(_late_write)
+import persistence.sqlite._registry as _registry
+def _open_holder():
+    db = _registry.acquire(Path(sys.argv[1]))
+    db._test_cycle = db  # collected at finalization, where close() must stay lock-free
+    db.set_meta("probe", "1")
+    return weakref.ref(db)
+_ref = _open_holder()
+"""
+
 
 def _run_child(script: str, db_path: Path, tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "HERMES_HOME": str(tmp_path)}
@@ -125,3 +170,22 @@ def test_store_reopened_after_the_exit_hooks_exits_while_daemons_hold_its_locks(
     assert result.returncode == 0, result.stderr
     assert "reopened True" in result.stdout, result.stdout
     assert "locks held" in result.stdout, result.stdout
+
+
+@pytest.mark.skipif(not _HAS_WARNINGS_LOCK, reason="no C warnings lock before Python 3.13")
+def test_late_reopened_store_warns_about_a_lost_wal_generation_at_exit(tmp_path):
+    db_path = tmp_path / "state.db"
+    result = _run_child(_REOPENED_STORE_WAL_GENERATION, db_path, tmp_path, "replace")
+    assert result.returncode == 0, result.stderr
+    assert "locks held" in result.stdout, result.stdout
+    assert "was lost after its last write check and is NOT captured at exit" in result.stderr, result.stderr
+    assert str(db_path.resolve()) in result.stderr, result.stderr
+
+
+@pytest.mark.skipif(not _HAS_WARNINGS_LOCK, reason="no C warnings lock before Python 3.13")
+def test_late_reopened_store_does_not_warn_while_its_wal_generation_is_intact(tmp_path):
+    db_path = tmp_path / "state.db"
+    result = _run_child(_REOPENED_STORE_WAL_GENERATION, db_path, tmp_path, "keep")
+    assert result.returncode == 0, result.stderr
+    assert "locks held" in result.stdout, result.stdout
+    assert "was lost after its last write check and is NOT captured at exit" not in result.stderr, result.stderr

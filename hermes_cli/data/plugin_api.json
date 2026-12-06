@@ -109,6 +109,7 @@
         "sqlite_support:apply_database_pragmas",
         "sqlite_support:preflight_db_writability",
         "sqlite_support:read_only_db_uri",
+        "sqlite_support:ExitSafeConnection",
         "storage_errors:classify_persistence_error",
         "storage_errors:is_sqlite_lock_error",
         "storage_errors:is_malformed_db_error",

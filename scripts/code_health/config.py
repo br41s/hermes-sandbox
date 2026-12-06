@@ -163,6 +163,13 @@ RULES: tuple[Rule, ...] = (
          " so `has_live_connection()` / `offline_file_access()` see the fd; a deliberately offline"
          " file (snapshot, scratch copy, quarantined file) takes `# health: allow HX015 -- <why>`",
          "ast", blocking=WARN_UNTIL_REPLAYED, exclude=TESTS + ("evals/*",)),
+    # Interpreter exit: an open connection's finalizer takes the warnings lock (3.13+), which a
+    # frozen daemon may hold forever; a handle opened with factory= stays silent there.
+    Rule("HX018", "raw sqlite3.connect kept beyond its function", "open it with"
+         " factory=sqlite_support.ExitSafeConnection (or connect_tracked) so its finalizer stays"
+         " silent at interpreter exit; a CPython 3.13+ ResourceWarning there can hang on the"
+         " warnings lock a frozen daemon holds. A connection the caller always closes takes"
+         " `# health: allow HX018 -- <why>`", "ast", exclude=SINGLE_PROFILE),
     # Tests: a fixed delay is a race against the runner's load (the usual flake).
     Rule("HX013", "wall-clock sleep in a test", "wait for the condition, not the clock: an"
          " Event the code under test sets (`threading.Event` / `asyncio.Event`, `.wait(timeout=)`),"

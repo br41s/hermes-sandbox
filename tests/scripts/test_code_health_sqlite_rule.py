@@ -63,8 +63,10 @@ def test_rule_warns_until_replayed():
     assert RULES_BY_ID["HX015"].blocking is False
 
 
-_OLD = "import sqlite3\n\n\ndef old(home):\n    return sqlite3.connect(str(home / 'state.db'))\n"
-_NEW = "import sqlite3\n\n\ndef new(home):\n    return sqlite3.connect(str(home / 'state.db'))\n"
+_OLD = ("import sqlite3\n\n\ndef old(home):\n    conn = sqlite3.connect(str(home / 'state.db'))\n"
+        "    conn.close()\n    return 1\n")
+_NEW = ("import sqlite3\n\n\ndef new(home):\n    conn = sqlite3.connect(str(home / 'state.db'))\n"
+        "    conn.close()\n    return 1\n")
 
 
 def _judge(tmp_path, capsys, head):

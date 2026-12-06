@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import sys
+from sqlite_support import ExitSafeConnection
 
 
 def test_enqueue_during_retention_never_recreates_delivered_request(tmp_path, monkeypatch):
@@ -17,7 +18,7 @@ def test_enqueue_during_retention_never_recreates_delivered_request(tmp_path, mo
     connect = sqlite3.connect
     prunes = []
 
-    class InterleavedConnection(sqlite3.Connection):
+    class InterleavedConnection(ExitSafeConnection):
         def execute(self, sql, parameters=()):
             cursor = super().execute(sql, parameters)
             if sql.startswith("SELECT terminal_status, finished_at FROM delivery_tombstones"):
@@ -47,7 +48,8 @@ check=False,
     with monkeypatch.context() as patch:
         patch.setattr(
             queue.sqlite3, "connect",
-            lambda *args, **kwargs: connect(*args, **kwargs, factory=InterleavedConnection),
+            # open_db already passes factory=ExitSafeConnection: replace it, don't repeat it.
+            lambda *args, **kwargs: connect(*args, **{**kwargs, "factory": InterleavedConnection}),
         )
         replay = queue.enqueue("execution", {"id": "job"}, "duplicate")
 

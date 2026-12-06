@@ -62,6 +62,29 @@ _CANNOT_VERIFY_DELETE_MSG = ("could not verify journal mode before applying conf
                              "does not exclusively own")
 
 
+class ExitSafeMixin:
+    """Leave the handle to process exit during interpreter finalization.
+
+    sqlite3's own finalizer (3.13+) emits a ResourceWarning for an unclosed connection, and every
+    warning takes CPython's warnings lock first; a daemon thread frozen by finalization while
+    holding that lock would hang the process forever. Leaving the handle open is a crash-equivalent
+    exit: committed data is durable, nothing is checkpointed. Outside finalization the base
+    finalizer runs unchanged (warning, then close). Applies to any connection kept beyond its
+    function, not only the tracked ones.
+    """
+
+    def __del__(self, _is_finalizing=sys.is_finalizing) -> None:
+        if _is_finalizing():
+            return
+        base = getattr(super(), "__del__", None)
+        if base is not None:
+            base()
+
+
+class ExitSafeConnection(ExitSafeMixin, sqlite3.Connection):
+    """A ``sqlite3.Connection`` whose finalizer stays silent during interpreter finalization (pass as ``factory=``)."""
+
+
 def _mode_from_row(row) -> str:
     """Lower-cased mode from a ``PRAGMA journal_mode`` row, ``""`` if no row."""
     return str(row[0]).strip().lower() if row and row[0] is not None else ""
@@ -833,7 +856,8 @@ def open_db(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Resolved at call time: fd-leak tests patch ``sqlite3.connect`` through the caller's module.
-    conn = sqlite3.connect(path, timeout=busy_timeout_ms / 1000, check_same_thread=check_same_thread)
+    conn = sqlite3.connect(
+        path, timeout=busy_timeout_ms / 1000, check_same_thread=check_same_thread, factory=ExitSafeConnection)
     try:
         conn.row_factory = row_factory
         conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")

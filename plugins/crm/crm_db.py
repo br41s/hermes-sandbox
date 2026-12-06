@@ -25,6 +25,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from sqlite_support import ExitSafeConnection
+
 # Single status per contact; free-form tags handle finer categorization.
 STATUSES = ("lead", "active", "customer", "archived")
 DEFAULT_STATUS = "lead"
@@ -108,7 +110,7 @@ def connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
     """
     path = db_path if db_path is not None else crm_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), isolation_level=None)
+    conn = sqlite3.connect(str(path), isolation_level=None, factory=ExitSafeConnection)
     conn.row_factory = sqlite3.Row
     try:
         from hermes_state import apply_wal_with_fallback
