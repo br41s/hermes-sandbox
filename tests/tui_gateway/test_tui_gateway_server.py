@@ -4796,13 +4796,6 @@ def test_startup_runtime_does_not_call_network_detector(monkeypatch):
     assert provider in {None, "anthropic"}
 
 
-@pytest.fixture
-def no_sidecar_scan(monkeypatch):
-    """The darwin sidecar scan starts a thread of its own; keep it out of the _FakeThread these tests count."""
-    import persistence.sqlite._state.dbfile as dbfile
-    monkeypatch.setattr(dbfile, "iter_deleted_sqlite_sidecar_holders", lambda *a, **k: [])
-
-
 def _session(agent=None, **extra):
     return {
         "agent": agent if agent is not None else types.SimpleNamespace(),

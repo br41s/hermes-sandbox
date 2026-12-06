@@ -19,6 +19,17 @@ def all_assignees_spawnable(monkeypatch):
     monkeypatch.setattr(profiles, "profile_exists", lambda name: True)
 
 
+@pytest.fixture
+def process_registry_on_linux(monkeypatch):
+    """Take the Linux/systemd branch of ``process_registry`` dispatch on any host.
+
+    The dispatcher's accounting of a refused worker placement is only reachable there (the function returns
+    early when ``_IS_LINUX`` is false), so a test about that accounting needs the branch, not a faked platform.
+    """
+    from tools import process_registry
+    monkeypatch.setattr(process_registry, "_IS_LINUX", True)
+
+
 @pytest.fixture(autouse=True)
 def _suppress_concurrent_hermes_gate(request, monkeypatch):
     """Default ``_detect_concurrent_hermes_instances`` to ``[]`` for every test.

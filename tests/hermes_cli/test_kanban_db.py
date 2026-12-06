@@ -552,7 +552,7 @@ def test_respawn_guard_ignores_auth_words_in_crashed_worker_output(kanban_home):
 
 
 def test_infrastructure_spawn_refusal_never_charges_the_card(
-    kanban_home, monkeypatch, all_assignees_spawnable,
+    kanban_home, monkeypatch, all_assignees_spawnable, process_registry_on_linux,
 ):
     """The host refusing to place a worker (managed gateway, user bus gone —
     #114720) is not a card failure: through the REAL spawn boundary and the
@@ -563,8 +563,6 @@ def test_infrastructure_spawn_refusal_never_charges_the_card(
     from tools import process_registry
 
     monkeypatch.setattr(process_registry, "_is_supervised_gateway_process", lambda: True)
-    # The dispatcher's accounting of a refusal is only reachable on the Linux/systemd branch (early return otherwise).
-    monkeypatch.setattr(process_registry, "_IS_LINUX", True)
     monkeypatch.setenv("INVOCATION_ID", "managed-gateway")
     monkeypatch.setattr(process_registry, "_systemd_run_user_scope_available", lambda: False)
     monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "0")
