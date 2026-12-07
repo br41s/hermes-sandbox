@@ -26,7 +26,7 @@ def process_registry_on_linux(monkeypatch):
     The dispatcher's accounting of a refused worker placement is only reachable there (the function returns
     early when ``_IS_LINUX`` is false), so a test about that accounting needs the branch, not a faked platform.
     """
-    from tools import process_registry
+    from terminal_backends import process_registry
     monkeypatch.setattr(process_registry, "_IS_LINUX", True)
 
 

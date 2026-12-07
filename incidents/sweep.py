@@ -1394,7 +1394,7 @@ DEP_UV_ON_DEMAND = "runtime (on-demand install, not in image)"
 # and its msgpack are the example). tests/test_dependency_alert_incident.py
 # fails if this drifts from the Dockerfile.
 DEP_IMAGE_EXTRAS = ("all", "messaging", "otlp", "anthropic", "bedrock",
-                    "azure-identity", "matrix", "google-chat", "fal", "documents",
+                    "azure-identity", "matrix", "matrix-e2ee", "google-chat", "fal", "documents",
                     "observability")
 
 

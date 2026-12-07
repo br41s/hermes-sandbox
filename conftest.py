@@ -293,10 +293,20 @@ def _fork_hide_bundled_plugin_toolsets(request, monkeypatch):
     if request.module is None or request.module.__name__.rsplit(".", 1)[-1] not in _FORK_PLUGIN_TOOLSETS_OFF:
         yield
         return
-    from hermes_cli import tools_config
+    # Upstream v0.23.6 moved the resolver to tools.toolsets, which reads keys and default platforms
+    # together through _plugin_toolset_view.
+    from tools import toolsets
 
-    real = tools_config._get_plugin_toolset_keys
-    monkeypatch.setattr(tools_config, "_get_plugin_toolset_keys", lambda: set(real()) - {"shorts"})
+    real_keys, real_view = toolsets._get_plugin_toolset_keys, toolsets._plugin_toolset_view
+    monkeypatch.setattr(toolsets, "_get_plugin_toolset_keys", lambda: set(real_keys()) - {"shorts"})
+
+    def _view():
+        keys, scoped = real_view()
+        return set(keys) - {"shorts"}, scoped
+
+    monkeypatch.setattr(toolsets, "_plugin_toolset_view", _view)
+    from hermes_cli import tools_config  # binds its own copy of the key reader at import
+    monkeypatch.setattr(tools_config, "_get_plugin_toolset_keys", lambda: set(real_keys()) - {"shorts"})
     yield
 
 

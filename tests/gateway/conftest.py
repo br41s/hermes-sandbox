@@ -93,6 +93,8 @@ _TURN_START_ACK_OFF = frozenset({
     "test_relay_native_recovery_and_passthrough", "test_slack_replay_display_name",
     # upstream v0.23.5
     "test_plugin_cards",
+    # upstream v0.23.6
+    "test_relay_connector_profile_admission",
 })
 
 
