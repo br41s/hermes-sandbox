@@ -1053,6 +1053,16 @@ def _update_queue(home: Path, findings):
     _write_json(path, {"entries": list(queued.values()) + kept})
 
 
+def _hermes_new_models(or_models, sites, principal, ctx: Context):
+    """New OpenRouter models, plus the main model's stats as the reference row."""
+    records = [model for model in or_models if isinstance(model, dict)]
+    new_models = _new_models(records, ctx, skip_ids=[site.current_id for site in sites])
+    current_id = principal.current_id if principal is not None else None
+    record = next((model for model in records if model.get("id") == current_id), None)
+    reference = _stats(record, ctx) if record is not None else None
+    return new_models, reference
+
+
 def run_hermes(args) -> int:
     home = _hermes_home(args)
     notes = []
@@ -1193,20 +1203,7 @@ def run_hermes(args) -> int:
             "Sin índice AA ni ECI (no se comparan otras familias): " + ", ".join(missing_aa)
         )
 
-    new_models = _new_models(
-        [model for model in or_models if isinstance(model, dict)],
-        ctx,
-        skip_ids=[site.current_id for site in sites],
-    )
-    reference = None
-    if principal is not None:
-        principal_record = next(
-            (model for model in or_models
-             if isinstance(model, dict) and model.get("id") == principal.current_id),
-            None,
-        )
-        if principal_record is not None:
-            reference = _stats(principal_record, ctx)
+    new_models, reference = _hermes_new_models(or_models, sites, principal, ctx)
 
     if args.dry_run:
         if findings or notes or new_models:
