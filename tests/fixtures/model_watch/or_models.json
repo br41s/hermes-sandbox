@@ -1,6 +1,88 @@
 {
   "data": [
     {
+      "id": "acme/new-cheap",
+      "canonical_slug": "acme/new-cheap",
+      "created": 1768176000,
+      "pricing": {"prompt": "0.00000001", "completion": "0.00000002"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools", "temperature"],
+      "context_length": 131072
+    },
+    {
+      "id": "acme/old-cheap",
+      "canonical_slug": "acme/old-cheap",
+      "created": 1766707200,
+      "pricing": {"prompt": "0.00000001", "completion": "0.00000002"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 131072
+    },
+    {
+      "id": "acme/new-blind",
+      "canonical_slug": "acme/new-blind",
+      "created": 1768176000,
+      "pricing": {"prompt": "0.00000001", "completion": "0.00000002"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 131072
+    },
+    {
+      "id": "acme/new-free:free",
+      "canonical_slug": "acme/new-free",
+      "created": 1768176000,
+      "pricing": {"prompt": "0", "completion": "0"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 131072
+    },
+    {
+      "id": "acme/new-nonzdr",
+      "canonical_slug": "acme/new-nonzdr",
+      "created": 1768176000,
+      "pricing": {"prompt": "0.00000001", "completion": "0.00000002"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 131072
+    },
+    {
+      "id": "moonshotai/kimi-k2.6",
+      "canonical_slug": "moonshotai/kimi-k2.6",
+      "created": 1700000000,
+      "pricing": {"prompt": "0.00000100", "completion": "0.00000200"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools", "temperature"],
+      "context_length": 131072
+    },
+    {
+      "id": "qwen/qwen3.5-max",
+      "canonical_slug": "qwen/qwen3.5-max",
+      "created": 1700000000,
+      "pricing": {"prompt": "0.00000002", "completion": "0.00000004"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 262144
+    },
+    {
+      "id": "glm/glm-5.2",
+      "canonical_slug": "glm/glm-5.2",
+      "created": 1700000000,
+      "pricing": {"prompt": "0.00000002", "completion": "0.00000004"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 131072
+    },
+    {
+      "id": "x-ai/grok-4",
+      "canonical_slug": "x-ai/grok-4",
+      "created": 1700000000,
+      "pricing": {"prompt": "0.00000500", "completion": "0.00001000"},
+      "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+      "supported_parameters": ["tools"],
+      "context_length": 131072,
+      "benchmarks": {"artificial_analysis": {"intelligence_index": 100}}
+    },
+    {
       "id": "deepseek/deepseek-v4-flash",
       "canonical_slug": "deepseek/deepseek-v4-flash",
       "created": 1700000000,

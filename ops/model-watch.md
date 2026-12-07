@@ -21,7 +21,7 @@ A weekly check of every model we use. One stdlib-only script, `model_watch/watch
 
 **Family.** The `family` field of the OpenCode Go/Zen catalogs (vendor + tier): `deepseek-flash` ≠ `deepseek-pro`, `glm` ≠ `glm-flash`. OpenRouter ids are matched through `canonical_id`; models in neither catalog fall back to `<stem>:<tier>` from the id. A flash model never moves to pro on its own.
 
-**Capacity.** Artificial Analysis intelligence index, from `benchmarks.artificial_analysis.intelligence_index` in the public OpenRouter catalog (no key). Same family: newer release and the index does not drop (a missing index on either side means the newer version counts). Other family: both must have an index and the candidate's must be higher. Epoch AI's ECI (`https://epoch.ai/data/eci_scores.csv`, CC BY) is a second opinion only; a model without an AA index cannot be compared across families (the report lists it under "Notas").
+**Capacity.** Artificial Analysis intelligence index, from `benchmarks.artificial_analysis.intelligence_index` in the public OpenRouter catalog (no key). Same family: newer release and the index does not drop (a missing index on either side means the newer version counts). Other family: both must have an index and the candidate's must be higher. When either side has no AA index, Epoch AI's ECI (`https://epoch.ai/data/eci_scores.csv`, CC BY) is used instead, on both sides (the suggestion then says "capacidad por ECI"); the two scales are never mixed. A current model with neither score cannot be compared across families (the report lists it under "Notas"). Until 2026-12-07 ECI was shown only, and the main model and the judges, which have no AA index, got no cross-family comparison at all.
 
 **Price.** Every numeric price field of the catalog entry (input, output, cache, image fees…).
 "≤" means ≤ on every field.
@@ -33,6 +33,8 @@ A weekly check of every model we use. One stdlib-only script, `model_watch/watch
 **Judges are never changed automatically:** `tasks/judge_provider_probe.py` (workspace) needs a real PR first.
 
 A model that left the catalog is reported first, under "Ya no están en el catálogo".
+
+**New models (since 2026-12-07).** Every report ends with "Nuevos en el catálogo (últimos 8 días)": models released in the last 8 days that pass the hard filters and have an AA or ECI score, best first, at most 8, with the current main model as the first row for reference in Hermes mode. A new model that beats no current use is listed there anyway, so it is valued even when the rule does not propose it (`qwen/qwen4-35b-a3b`, AA 25 at $0.06/$0.36, was invisible before).
 
 ## How an automatic change reaches production
 
@@ -49,8 +51,7 @@ Nothing restarts on its own.
 The Coolify env endpoint (`PATCH /envs` with `{"key","value"}`) is used for the first time here
 and was not exercised before merge. Check the first deploy that applies a queue.
 
-In OpenCode mode an automatic change is written straight into `delegate.sh` (chain lines only).
-Nothing is committed.
+In OpenCode mode an automatic change goes to a PR on `br41s/VSCode` for review (Brais, 2026-12-07), never into the live checkout: see "Mac" below. Until then it was written into the live `delegate.sh` uncommitted, and the atomic write dropped its exec bit (fixed in `_write_text`, PR #584).
 
 ## Installed (2026-11-21)
 
@@ -71,7 +72,12 @@ which may sit on a branch without `model_watch/`: it fetches `origin/main`, writ
 `model_watch/watch.py` from it to `~/VSCODE/tasks/model-watch/.watch.py`, runs it with Homebrew's
 `python3` (`/usr/bin/python3` is 3.9 and the script needs 3.11+), keeps the report as
 `tasks/model-watch/opencode-<date>.md` and `opencode-latest.md`, and shows a macOS notification when
-the report is not `Sin cambios.`. Turn it off with
+the report is not `Sin cambios.`. It rewrites the chains in its own worktree,
+`~/VSCODE/.claude/worktrees/model-watch-weekly`, on a branch `chore/model-watch-<date>` off
+`origin/main`, commits, pushes and opens a PR whose body is the report. While that PR is open,
+later weeks add a commit to the same branch and a comment, so there is one PR at a time. The live
+checkout's `delegate.sh` changes only when the PR is merged and the sync job pulls it. A failure
+is appended to the report and notified. Turn it off with
 `launchctl bootout gui/$(id -u)/top.biglobster.model-watch`.
 
 ## First run, 2026-11-21 (dry run against the live config, approved by Brais)

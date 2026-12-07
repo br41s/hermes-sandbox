@@ -42,7 +42,7 @@ _NON_MIRROR_DIRS = {
     # fork: script families invoked by path (cron denies execute_code), so their source
     # dirs carry no __init__.py; the tests still mirror them by name. optional-mcps
     # holds stdio servers launched by path from config.yaml, same shape.
-    "infographic", "onsite-seo", "optional-mcps",
+    "infographic", "maintenance", "onsite-seo", "optional-mcps",
 }
 
 # Root-level modules whose tests sit directly in tests/ (no package to mirror).

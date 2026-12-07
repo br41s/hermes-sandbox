@@ -34,9 +34,12 @@ def _zen_records():
     return _load("zen_models.json")["data"]
 
 
-def install_catalogs(monkeypatch, fail_url=None, fail_urls=()):
+def install_catalogs(monkeypatch, fail_url=None, fail_urls=(), or_extra=()):
+    or_payload = _load("or_models.json")
+    if or_extra:
+        or_payload = {"data": list(or_payload.get("data") or []) + list(or_extra)}
     payloads = {
-        watch.OR_MODELS: _load("or_models.json"),
+        watch.OR_MODELS: or_payload,
         watch.OR_IMAGE_MODELS: _load("or_image_models.json"),
         watch.OR_ZDR: _load("or_zdr.json"),
         watch.GO_MODELS: _load("go_models.json"),
@@ -771,7 +774,147 @@ def test_aa_missing_note_lists_models_without_index(tmp_path, monkeypatch, capsy
 
     assert watch.main(["hermes", "--dry-run", "--hermes-home", str(home)]) == 0
     out = capsys.readouterr().out
-    assert "Sin índice AA (no se comparan otras familias): mimo/mimo-v2.6-flash" in out
+    assert "Sin índice AA ni ECI (no se comparan otras familias): mimo/mimo-v2.6-flash" in out
+
+
+# ── ECI fallback y nuevos del catálogo ──────────────────────────────────────
+
+TODAY = date(2026, 1, 15)
+CREATED_NEW = 1768176000  # 2026-01-12, 3 días antes de TODAY
+
+
+def _eci_table():
+    return watch._parse_eci((FIXTURES / "eci_scores.csv").read_text(encoding="utf-8"))
+
+
+def _new_section(out):
+    assert watch.NEW_TITLE in out
+    return out.split(watch.NEW_TITLE, 1)[1].split("\n\nNotas", 1)[0]
+
+
+def _run_hermes_new(tmp_path, monkeypatch, capsys, primary):
+    home = tmp_path / "home"
+    monkeypatch.setattr(watch, "_load_defaults", lambda: (None, None, None))
+    for var in (
+        "HERMES_FALLBACK_MODEL",
+        "HERMES_AUDITOR_ORCHESTRATOR_MODEL",
+        "HERMES_AUDITOR_SYSTEM_MODEL",
+        "HERMES_AUDITOR_CONTENT_MODEL",
+        "AUXILIARY_VISION_MODEL",
+        "OPENROUTER_IMAGE_MODEL",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HERMES_DEFAULT_MODEL", primary)
+    monkeypatch.setattr(watch, "_today", lambda: TODAY)
+    install_catalogs(monkeypatch)
+    assert watch.main(["hermes", "--dry-run", "--hermes-home", str(home)]) == 0
+    return capsys.readouterr().out
+
+
+def test_classify_falls_back_to_eci_when_aa_is_missing():
+    models = _or_models()
+    findings = watch.classify(
+        _site("moonshotai/kimi-k2.6"),
+        models["moonshotai/kimi-k2.6"],
+        [models["qwen/qwen3.5-max"], models["glm/glm-5.2"]],
+        _ctx(
+            zdr_slugs=["qwen/qwen3.5-max", "glm/glm-5.2"],
+            eci=_eci_table(),
+        ),
+    )
+    sugeridas = _only(findings, "sugerir")
+    assert [finding.cand_id for finding in sugeridas] == ["qwen/qwen3.5-max"]
+    assert sugeridas[0].reasons == [watch.SUGGEST_REASON, watch.ECI_REASON]
+
+
+def test_classify_never_compares_aa_with_eci():
+    models = _or_models()
+    findings = watch.classify(
+        _site("kimi/kimi-k2-flash"),
+        models["kimi/kimi-k2-flash"],
+        [models["glm/glm-5.2"]],
+        _ctx(zdr_slugs=["glm/glm-5.2"], eci=_eci_table()),
+    )
+    assert not _only(findings, "sugerir")
+
+
+def test_classify_judge_cross_family_suggestion_carries_judge_reason():
+    models = _or_models()
+    findings = watch.classify(
+        _site("qwen/qwen3.7-max", is_judge=True, needs_tools=False),
+        models["qwen/qwen3.7-max"],
+        [models["nvidia/nemotron-ultra"]],
+        _ctx(zdr_slugs=["nvidia/nemotron-ultra"]),
+    )
+    sugeridas = _only(findings, "sugerir")
+    assert len(sugeridas) == 1
+    assert watch.JUDGE_REASON in sugeridas[0].reasons
+
+
+def test_hermes_reports_new_catalog_models(tmp_path, monkeypatch, capsys):
+    out = _run_hermes_new(tmp_path, monkeypatch, capsys, "moonshotai/kimi-k2.6")
+    section = _new_section(out)
+    lines = section.splitlines()
+    reference = next(
+        index for index, line in enumerate(lines) if "moonshotai/kimi-k2.6 (principal)" in line
+    )
+    new = next(index for index, line in enumerate(lines) if "acme/new-cheap" in line)
+    assert reference < new
+    assert "acme/old-cheap" not in section
+    assert "acme/new-blind" not in section
+    assert "acme/new-free" not in section
+    assert "acme/new-nonzdr" not in section
+
+
+def test_hermes_fingerprint_changes_when_a_new_model_appears(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    _set_hermes_env(monkeypatch)
+    monkeypatch.setattr(watch, "_today", lambda: TODAY)
+    install_catalogs(monkeypatch)
+
+    assert watch.main(["hermes", "--hermes-home", str(home)]) == 0
+    assert capsys.readouterr().out
+    assert watch.main(["hermes", "--hermes-home", str(home)]) == 0
+    assert capsys.readouterr().out == ""
+
+    install_catalogs(monkeypatch, or_extra=[{
+        "id": "acme/just-launched",
+        "canonical_slug": "acme/just-launched",
+        "created": CREATED_NEW,
+        "pricing": {"prompt": "0.00001000", "completion": "0.00002000"},
+        "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+        "supported_parameters": ["tools"],
+        "context_length": 131072,
+    }])
+    assert watch.main(["hermes", "--hermes-home", str(home)]) == 0
+    assert "acme/just-launched" in _new_section(capsys.readouterr().out)
+
+
+def test_hermes_new_section_lists_models_proposed_above(tmp_path, monkeypatch, capsys):
+    out = _run_hermes_new(tmp_path, monkeypatch, capsys, "moonshotai/kimi-k2.6")
+    section = _new_section(out)
+    assert "  · Propuestos arriba: acme/new-cheap" in section
+    assert "Los demás no cumplen" not in section
+
+
+def test_opencode_reports_new_go_models(tmp_path, monkeypatch, capsys):
+    delegate = _delegate_copy(tmp_path)
+    install_catalogs(monkeypatch)
+    monkeypatch.setattr(watch, "_today", lambda: date(2025, 2, 5))
+
+    assert watch.main(["opencode", "--delegate", str(delegate)]) == 0
+    section = _new_section(capsys.readouterr().out)
+    assert "opencode-go/grok-4 | 100" in section
+
+
+def test_opencode_without_changes_prints_sin_cambios(tmp_path, monkeypatch, capsys):
+    delegate = tmp_path / "delegate.sh"
+    delegate.write_text('OTHER="keep"\n', encoding="utf-8")
+    install_catalogs(monkeypatch)
+    monkeypatch.setattr(watch, "_today", lambda: date(2026, 1, 1))
+
+    assert watch.main(["opencode", "--delegate", str(delegate)]) == 0
+    assert capsys.readouterr().out == "Sin cambios.\n"
 
 
 # ── Untrusted catalog / queue data (security review, 2026-11-21) ─────────────

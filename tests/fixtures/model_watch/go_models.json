@@ -74,6 +74,32 @@
       "go": {
         "limited_regions": true
       }
+    },
+    {
+      "id": "grok-4",
+      "family": "grok",
+      "canonical_id": "x-ai/grok-4",
+      "release_date": "2025-02-03",
+      "type": "chat",
+      "cost": {
+        "text": {
+          "input": {
+            "price": 5.0
+          },
+          "output": {
+            "price": 10.0
+          }
+        }
+      },
+      "capabilities": {
+        "tools": {
+          "supported": true
+        }
+      },
+      "go": {
+        "limited_regions": false
+      },
+      "context_length": 131072
     }
   ]
 }
