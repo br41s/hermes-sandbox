@@ -444,7 +444,7 @@ async def _delegate_background(
         payload = {"task_id": task_id, "status": "error", "error": str(exc)}
 
     try:
-        from tools.url_safety import create_ssrf_safe_async_client
+        from utils.url_safety import create_ssrf_safe_async_client
         raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         callback_headers: dict = {"Content-Type": "application/json"}
         callback_secret = os.environ.get("HERMES_CALLBACK_SECRET", "").strip()

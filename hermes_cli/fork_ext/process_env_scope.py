@@ -159,7 +159,7 @@ def _auditor_child_view(auditor_home: Path) -> list:
     from agent.secret_scope import reset_secret_scope, set_secret_scope
     from hermes_cli.fork_ext.profile_env import profile_run
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
-    from tools.environments.local import _make_run_env
+    from terminal_backends.local import _make_run_env
 
     names = ("HERMES_AUDITOR_JUDGE_MAX_TOKENS", "HERMES_AUDITOR_JUDGE_REASONING_EFFORT",
              "HERMES_AUDITOR_JUDGE_DEADLINE_SECONDS", "HERMES_AUDITOR_CONTENT_MODEL",

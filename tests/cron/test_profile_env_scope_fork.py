@@ -107,7 +107,7 @@ def test_a_concurrent_job_on_another_thread_never_sees_profile_keys(rental_profi
 
 def test_children_of_a_profile_run_inherit_its_keys_through_the_usual_filter(rental_profile):
     from hermes_cli.fork_ext.profile_env import child_env_overlay
-    from tools.environments.local import _make_run_env, _sanitize_subprocess_env
+    from terminal_backends.local import _make_run_env, _sanitize_subprocess_env
 
     assert child_env_overlay() == {}
     with _profile_context():

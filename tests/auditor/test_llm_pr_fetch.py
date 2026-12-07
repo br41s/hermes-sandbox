@@ -41,7 +41,7 @@ def test_paso_2d_command_passes_the_cron_security_scanner():
     Cron in deny mode refuses what the hardline floor or the dangerous-command
     detector flags (tools/approval.py ``_floor_block`` / ``_unattended_deny``);
     upstream folded the old tirith scanner into that detector (68dd992769)."""
-    from tools.approval_detection import detect_dangerous_command, detect_hardline_command
+    from approval.detection.patterns import detect_dangerous_command, detect_hardline_command
     text = PROMPT.read_text(encoding="utf-8")
     # Match the WHOLE line any auditor.llm invocation sits on, so a reintroduced
     # `printf ... | python -m auditor.llm` is caught as a pipe rather than slipping
@@ -133,7 +133,7 @@ def test_openrouter_key_is_stripped_from_agent_subprocesses():
     below stops being load-bearing — but it must still not regress to a bare
     os.environ read, so the other tests here stay valid either way.
     """
-    from tools.environments.local import _HERMES_PROVIDER_ENV_BLOCKLIST
+    from terminal_backends.local import _HERMES_PROVIDER_ENV_BLOCKLIST
     assert "OPENROUTER_API_KEY" in _HERMES_PROVIDER_ENV_BLOCKLIST
     # The dedicated auditor key is NOT blocklisted — that is why it is tried
     # first: it survives into the subprocess env on its own name.

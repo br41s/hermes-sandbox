@@ -96,7 +96,7 @@ def _check_redirect_target(response: Any) -> None:
     (``_ssrf_redirect_guard``). Takes ``Any`` rather than ``httpx.Response``
     so it is testable without a real httpx dependency in the test.
     """
-    from tools.url_safety import is_safe_url
+    from utils.url_safety import is_safe_url
 
     if response.is_redirect and response.next_request:
         redirect_url = str(response.next_request.url)
@@ -108,7 +108,7 @@ def _check_redirect_target(response: Any) -> None:
 
 def _download_clip(url: str, dest: Path) -> None:
     """Fetch a remote clip, refusing unsafe URLs and oversized bodies."""
-    from tools.url_safety import is_safe_url
+    from utils.url_safety import is_safe_url
 
     if not is_safe_url(url):
         raise RenderError(f"Refusing to fetch unsafe or private clip URL: {url}")
@@ -152,7 +152,7 @@ def _validate_local_path(raw: str, what: str) -> Path:
     Mirrors ``_validate_output_path``'s roots (profile home + system temp).
     """
     from hermes_constants import get_hermes_home
-    from tools.path_security import has_traversal_component, validate_within_dir
+    from utils.path_safety import has_traversal_component, validate_within_dir
 
     if has_traversal_component(raw):
         raise RenderError(f"{what} contains a '..' component: {raw}")

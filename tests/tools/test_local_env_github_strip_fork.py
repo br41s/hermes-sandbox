@@ -6,7 +6,7 @@ Moved out of test_local_env_blocklist.py so upstream's file merges clean.
 import os
 from unittest.mock import MagicMock, patch
 
-from tools.environments.local import LocalEnvironment, build_subprocess_env
+from terminal_backends.local import LocalEnvironment, build_subprocess_env
 
 
 # Upstream's test_local_env_blocklist.py dropped these helpers in v0.22; kept here.
@@ -37,7 +37,7 @@ def _run_with_env(extra_os_env=None, self_env=None):
 
     env = LocalEnvironment(cwd="/tmp", timeout=10, env=self_env)
 
-    with patch("tools.environments.local._find_bash", return_value="/bin/bash"), \
+    with patch("terminal_backends.local._find_bash", return_value="/bin/bash"), \
          patch("subprocess.Popen", side_effect=_make_fake_popen(captured)), \
          patch.dict(os.environ, test_environ, clear=True):
         env.execute("echo hello")
@@ -72,7 +72,7 @@ class TestTier1AppliesToTerminalPath:
     """
 
     def test_make_run_env_strips_github_token_even_if_blocklist_forgets_it(self):
-        from tools.environments import local as local_mod
+        from terminal_backends import local as local_mod
 
         degraded = frozenset(
             local_mod._HERMES_PROVIDER_ENV_BLOCKLIST - {"GITHUB_TOKEN", "GH_TOKEN"}
@@ -89,7 +89,7 @@ class TestTier1AppliesToTerminalPath:
         assert "GH_TOKEN" not in run_env
 
     def test_sanitize_subprocess_env_strips_github_token_even_if_blocklist_forgets_it(self):
-        from tools.environments import local as local_mod
+        from terminal_backends import local as local_mod
 
         degraded = frozenset(
             local_mod._HERMES_PROVIDER_ENV_BLOCKLIST - {"GITHUB_TOKEN", "GH_TOKEN"}

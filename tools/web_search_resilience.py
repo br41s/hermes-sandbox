@@ -244,7 +244,7 @@ def classify_search_failure(error_text: Any) -> str:
 # ── Interruptible sleep ─────────────────────────────────────────────────────
 def _default_is_interrupted() -> bool:
     try:
-        from tools.interrupt import is_interrupted
+        from tools.context import is_interrupted
 
         return bool(is_interrupted())
     except Exception:

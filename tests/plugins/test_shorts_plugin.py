@@ -336,7 +336,7 @@ def test_render_rejects_a_scene_with_nothing_to_say(stub_render, tmp_path):
 
 
 def test_unsafe_clip_urls_are_refused(stub_render, tmp_path, monkeypatch):
-    monkeypatch.setattr("tools.url_safety.is_safe_url", lambda url: False)
+    monkeypatch.setattr("utils.url_safety.is_safe_url", lambda url: False)
     with pytest.raises(render_mod.RenderError) as excinfo:
         render_mod.render_short(
             {"scenes": [{"vo": "one", "clip_url": "http://169.254.169.254/meta.mp4"}]},
@@ -365,7 +365,7 @@ class _FakeResponse:
 
 
 def test_redirect_to_a_private_address_is_blocked(monkeypatch):
-    monkeypatch.setattr("tools.url_safety.is_safe_url", lambda url: "169.254" not in url)
+    monkeypatch.setattr("utils.url_safety.is_safe_url", lambda url: "169.254" not in url)
     with pytest.raises(render_mod.RenderError) as excinfo:
         render_mod._check_redirect_target(
             _FakeResponse(is_redirect=True, next_url="http://169.254.169.254/meta.mp4")
@@ -374,7 +374,7 @@ def test_redirect_to_a_private_address_is_blocked(monkeypatch):
 
 
 def test_redirect_to_a_safe_address_is_allowed(monkeypatch):
-    monkeypatch.setattr("tools.url_safety.is_safe_url", lambda url: True)
+    monkeypatch.setattr("utils.url_safety.is_safe_url", lambda url: True)
     # No exception — a redirect to another public host is fine.
     render_mod._check_redirect_target(
         _FakeResponse(is_redirect=True, next_url="https://cdn.example.com/clip.mp4")
@@ -384,7 +384,7 @@ def test_redirect_to_a_safe_address_is_allowed(monkeypatch):
 def test_a_non_redirect_response_is_not_checked(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        "tools.url_safety.is_safe_url", lambda url: calls.append(url) or True
+        "utils.url_safety.is_safe_url", lambda url: calls.append(url) or True
     )
     render_mod._check_redirect_target(_FakeResponse(is_redirect=False, next_url=None))
     assert calls == []

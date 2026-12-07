@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from hermes_cli._subprocess_compat import windows_hide_flags
-from tools.environments.local import build_subprocess_env
+from terminal_backends.local import build_subprocess_env
 
 # Same logger as before the move, so agent.log lines keep their
 # ``cron.scheduler`` name and tests patching ``cron.scheduler.logger`` still
