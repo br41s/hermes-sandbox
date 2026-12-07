@@ -1149,10 +1149,8 @@ def _commit_tool_result(
     _status_suffix = " (error)" if is_error else ""
     agent._touch_activity(f"tool completed: {function_name} ({tool_duration:.1f}s){_status_suffix}")
 
-    # fork (#236): duplicate signature on the RAW result, before persistence --
-    # maybe_persist_tool_result swaps an oversized result for a pointer string built
-    # from the (unique) tool_use_id, which would hide exactly the costliest repeats.
-    # One site covers both executors: they share this commit path.
+    # fork (#236): sign the RAW result, before persistence swaps an oversized one for a pointer built
+    # from the unique tool_use_id (hiding the costliest repeats). Both executors share this path.
     _dup_notice = (
         "" if _is_multimodal_tool_result(function_result)
         else _duplicate_call_notice(agent, None, function_args, function_result, name=function_name)
@@ -1183,8 +1181,7 @@ def _commit_tool_result(
         else:
             persisted_result += subdir_hints
 
-    # fork (#236): tell the model it just repeated itself -- production traces show 14-44%
-    # of tool calls in long runs are exact cross-turn repeats (auditor: 172 of 387).
+    # fork (#236): 14-44% of tool calls in long runs are exact repeats (auditor: 172 of 387).
     if _dup_notice and not _is_multimodal_tool_result(persisted_result):
         persisted_result += _dup_notice
         logger.info("Duplicate tool call: %s repeated with an identical result", function_name)

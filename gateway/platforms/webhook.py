@@ -649,7 +649,7 @@ class WebhookAdapter(BasePlatformAdapter):
                                   "delivery_id": delivery_id}, status=202)
 
     def _handle_trigger_cron_job_id(self, route_config: dict, route_name: str, event_type: str,
-                                    delivery_id: str, profile: Optional[str] = None) -> "web.Response":
+                                    delivery_id: str, profile: Optional[str] = None) -> web.Response:
         """fork: force an EXISTING cron job due, with zero agent/LLM involvement — no model ever sees this
         route's payload (e.g. a GitHub PR event forcing a review job due). Not an agent turn on purpose:
         _HERMES_WEBHOOK_SAFE_TOOLS excludes the terminal tool from every webhook session, since payloads can
