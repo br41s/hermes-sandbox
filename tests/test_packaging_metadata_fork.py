@@ -95,6 +95,8 @@ _UPSTREAM_FIXTURE_PIN_FILES = {
     # upstream v0.23.x: synthetic lockfiles / pyprojects for the PM's own resolver tests.
     "tests/pm/test_core_lock_convergence.py",
     "tests/pm/test_previous_generation_extras.py",
+    # upstream v0.23.6: a local plugin's own pyproject, written as loader fixture data.
+    "tests/pm/test_plugins_state.py",
 }
 
 
