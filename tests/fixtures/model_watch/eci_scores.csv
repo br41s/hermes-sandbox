@@ -1,3 +1,11 @@
 Model,Display name,eci
 deepseek/deepseek-v4-flash,DeepSeek V4 Flash,120.5
 qwen/qwen3.8-max,Qwen3.8 Max,130.2
+New Cheap,New Cheap,140
+Old Cheap,Old Cheap,145
+New Nonzdr,New Nonzdr,150
+New Free,New Free,160
+Just Launched,Just Launched,200
+Kimi K2.6,Kimi K2.6,100
+Qwen3.5 Max,Qwen3.5 Max,110
+GLM-5.2,GLM-5.2,90

@@ -19,7 +19,7 @@ import os
 import re
 import sys
 import urllib.request
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 OR_MODELS = "https://openrouter.ai/api/v1/models"
@@ -43,6 +43,7 @@ JUDGE_REASON = "juez: pasar tasks/judge_provider_probe.py antes"
 CODE_REASON = "valor por defecto en código: cambiar por PR"
 DEARER_REASON = "más caro"
 SUGGEST_REASON = "capacidad sin A/B propio"
+ECI_REASON = "capacidad por ECI (sin índice AA)"
 MISSING_OR_REASON = "no está en el catálogo de OpenRouter"
 MISSING_OC_REASON = "ya no está en el catálogo"
 ECI_MISSING_NOTE = "ECI no disponible"
@@ -56,6 +57,10 @@ SECTIONS = (
     ("avisar", "Avisar: misma familia, más capacidad, más caro"),
     ("sugerir", "Sugerencia: otra familia, más capacidad, más barato"),
 )
+
+NEW_DAYS = 8
+NEW_MAX = 8
+NEW_TITLE = f"Nuevos en el catálogo (últimos {NEW_DAYS} días)"
 
 TEXT_TABLE_HEADER = "modelo | AA | ECI | entrada $/M | salida $/M | contexto | fecha"
 IMAGE_TABLE_HEADER = "modelo | $/imagen | $/M img | fecha"
@@ -75,6 +80,10 @@ MODEL_ENV_VARS = frozenset({
 
 def _safe_id(value) -> bool:
     return isinstance(value, str) and SAFE_MODEL_ID.fullmatch(value) is not None
+
+
+def _today():
+    return date.today()
 
 
 # ── Network access (the only place tests need to patch) ─────────────────────
@@ -253,7 +262,7 @@ class Context:
         self.catalog = catalog
         self.families = families or Families()
         self.zdr_slugs = set(zdr_slugs or ())
-        self.today = today or date.today()
+        self.today = today or _today()
         self.or_records = list(or_records or ())
         self.eci = eci or {}
 
@@ -433,6 +442,23 @@ def _fmt_eci(record, table):
     return None
 
 
+def _capacity(cand, current, ctx: Context):
+    """(cand_value, current_value, source) on ONE scale, or None.
+
+    AA when both sides have it; otherwise ECI when both sides have it (ctx.eci, via _fmt_eci);
+    otherwise None. Never mixes scales.
+    """
+    cand_aa = _index(cand, ctx)
+    cur_aa = _index(current, ctx)
+    if cand_aa is not None and cur_aa is not None:
+        return (cand_aa, cur_aa, "aa")
+    cand_eci = _fmt_eci(cand, ctx.eci)
+    cur_eci = _fmt_eci(current, ctx.eci)
+    if cand_eci is not None and cur_eci is not None:
+        return (cand_eci, cur_eci, "eci")
+    return None
+
+
 def _stats(record, ctx: Context) -> dict:
     if ctx.catalog == "openrouter":
         pricing = record.get("pricing") or {}
@@ -482,6 +508,86 @@ def _stats(record, ctx: Context) -> dict:
 def _per_mtok(value):
     number = _num(value)
     return None if number is None else number * 1e6
+
+
+def _new_sort_key(stats):
+    aa = stats.get("aa")
+    eci = stats.get("eci")
+    return (
+        aa is not None,
+        aa if aa is not None else 0.0,
+        eci is not None,
+        eci if eci is not None else 0.0,
+    )
+
+
+def _new_openrouter_row(record, ctx: Context, floor, skip):
+    cand_id = str(record.get("id") or "")
+    if not _safe_id(cand_id) or ":" in cand_id or cand_id in skip:
+        return None
+    if cand_id.startswith("anthropic/") or cand_id.startswith("google/gemini"):
+        return None
+    if cand_id.startswith("openai/gpt-") and not cand_id.startswith("openai/gpt-oss"):
+        return None
+    if _expired(record, ctx.today):
+        return None
+    slug = record.get("canonical_slug")
+    if not slug or slug not in ctx.zdr_slugs:
+        return None
+    if _modalities(record, "output_modalities") != {"text"}:
+        return None
+    if "tools" not in (record.get("supported_parameters") or []):
+        return None
+    created = _num(record.get("created"))
+    if not created or datetime.fromtimestamp(created, UTC).date() < floor:
+        return None
+    if _aa(record) is None and _fmt_eci(record, ctx.eci) is None:
+        return None
+    return _stats(record, ctx)
+
+
+def _new_opencode_row(record, ctx: Context, floor, skip):
+    prefix = _oc_prefix(record.get("id")) or (
+        "opencode-go/" if ctx.catalog == "opencode-go" else "opencode/"
+    )
+    cand_id = prefix + _strip_oc_prefix(record.get("id", ""))
+    if not _safe_id(cand_id) or cand_id in skip:
+        return None
+    if record.get("type") != "chat":
+        return None
+    tools = ((record.get("capabilities") or {}).get("tools") or {}).get("supported")
+    if not tools:
+        return None
+    if ctx.catalog == "opencode-go" and (record.get("go") or {}).get("limited_regions"):
+        return None
+    try:
+        released = date.fromisoformat(str(record.get("release_date") or "")[:10])
+    except ValueError:
+        return None
+    if released < floor:
+        return None
+    prefixed = {**record, "id": cand_id}
+    if _index(prefixed, ctx) is None and _fmt_eci(prefixed, ctx.eci) is None:
+        return None
+    return _stats(prefixed, ctx)
+
+
+def _new_models(records, ctx: Context, skip_ids=()):
+    """Stats of catalog models first seen in the last NEW_DAYS days."""
+    floor = ctx.today - timedelta(days=NEW_DAYS)
+    skip = set(skip_ids or ())
+    rows = []
+    for record in records or ():
+        if not isinstance(record, dict):
+            continue
+        if ctx.catalog == "openrouter":
+            row = _new_openrouter_row(record, ctx, floor, skip)
+        else:
+            row = _new_opencode_row(record, ctx, floor, skip)
+        if row is not None:
+            rows.append(row)
+    rows.sort(key=_new_sort_key, reverse=True)
+    return rows[:NEW_MAX]
 
 
 def _idx_sort_key(finding):
@@ -566,17 +672,20 @@ def classify(site, current, candidates, ctx: Context):
                 )
             continue
 
+        cap = _capacity(cand, current, ctx)
         if (
             not same_family
             and not site.is_image
-            and cand_index is not None
-            and cur_index is not None
-            and cand_index > cur_index
+            and cap is not None
+            and cap[0] > cap[1]
             and lower_price(_prices(cand, ctx), _prices(current, ctx))
         ):
-            findings.append(
-                _finding(site, "sugerir", current, cand, [SUGGEST_REASON], ctx)
-            )
+            reasons = [SUGGEST_REASON]
+            if cap[2] == "eci":
+                reasons.append(ECI_REASON)
+            if site.is_judge:
+                reasons.append(JUDGE_REASON)
+            findings.append(_finding(site, "sugerir", current, cand, reasons, ctx))
 
     return _select(site, findings, ctx)
 
@@ -680,12 +789,14 @@ def _finding_block(group):
     return "\n".join(lines)
 
 
-def render_report(findings, notes) -> str:
+def render_report(findings, notes, new_models=None, reference=None, opencode=None) -> str:
     findings = list(findings or [])
     notes = list(notes or [])
-    opencode = bool(findings) and all(f.catalog != "openrouter" for f in findings)
+    new_models = list(new_models or [])
+    if opencode is None:
+        opencode = bool(findings) and all(f.catalog != "openrouter" for f in findings)
     mode = "OpenCode" if opencode else "OpenRouter"
-    lines = [f"🔎 Modelos — {date.today().isoformat()} ({mode})"]
+    lines = [f"🔎 Modelos — {_today().isoformat()} ({mode})"]
     for kind, title in SECTIONS:
         group = [finding for finding in findings if finding.kind == kind]
         if not group:
@@ -694,6 +805,28 @@ def render_report(findings, notes) -> str:
         lines.append(title)
         for grouped in _group_findings(group):
             lines.append(_finding_block(grouped))
+    if new_models:
+        lines.append("")
+        lines.append(NEW_TITLE)
+        lines.append("```")
+        lines.append(TEXT_TABLE_HEADER)
+        if reference:
+            row = dict(reference)
+            row["id"] = f"{row.get('id') or '—'} (principal)"
+            lines.append(_text_row(row))
+        for stats in new_models:
+            lines.append(_text_row(stats))
+        lines.append("```")
+        proposed = {finding.cand_id for finding in findings if finding.cand_id}
+        listed = [stats.get("id") for stats in new_models if stats.get("id")]
+        proposed_here = [model_id for model_id in listed if model_id in proposed]
+        if proposed_here:
+            lines.append("  · Propuestos arriba: " + ", ".join(proposed_here))
+        if len(proposed_here) < len(listed):
+            lines.append(
+                "  · Los demás no cumplen la regla (más capacidad y más barato) "
+                "en ningún uso actual."
+            )
     if notes:
         lines.append("")
         lines.append("Notas")
@@ -732,13 +865,13 @@ def _now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
-def _fingerprint(findings, notes=()) -> str:
+def _fingerprint(findings, notes=(), new_ids=()) -> str:
     tuples = sorted(
         (finding.site, finding.kind, finding.current_id or "", finding.cand_id or "")
         for finding in findings
     )
     payload = json.dumps(
-        {"findings": tuples, "notes": list(notes or [])},
+        {"findings": tuples, "notes": list(notes or []), "new": sorted(new_ids or ())},
         ensure_ascii=False,
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -1031,7 +1164,7 @@ def run_hermes(args) -> int:
         "openrouter",
         families=families,
         zdr_slugs=zdr_slugs,
-        today=date.today(),
+        today=_today(),
         eci=eci,
     )
 
@@ -1046,29 +1179,49 @@ def run_hermes(args) -> int:
         if current is None:
             findings.append(_missing_finding(site, MISSING_OR_REASON))
             continue
-        if not site.is_image and _aa(current) is None and site.current_id not in missing_aa:
+        if (
+            not site.is_image
+            and _aa(current) is None
+            and _fmt_eci(current, ctx.eci) is None
+            and site.current_id not in missing_aa
+        ):
             missing_aa.append(site.current_id)
         findings.extend(classify(site, current, list(by_id.values()), ctx))
 
     if missing_aa:
         notes.append(
-            "Sin índice AA (no se comparan otras familias): " + ", ".join(missing_aa)
+            "Sin índice AA ni ECI (no se comparan otras familias): " + ", ".join(missing_aa)
         )
 
+    new_models = _new_models(
+        [model for model in or_models if isinstance(model, dict)],
+        ctx,
+        skip_ids=[site.current_id for site in sites],
+    )
+    reference = None
+    if principal is not None:
+        principal_record = next(
+            (model for model in or_models
+             if isinstance(model, dict) and model.get("id") == principal.current_id),
+            None,
+        )
+        if principal_record is not None:
+            reference = _stats(principal_record, ctx)
+
     if args.dry_run:
-        if findings or notes:
-            print(render_report(findings, notes))
+        if findings or notes or new_models:
+            print(render_report(findings, notes, new_models, reference))
         return 0
 
     state_dir = home / "model-watch"
     state_dir.mkdir(parents=True, exist_ok=True)
     state_path = state_dir / "state.json"
-    fingerprint = _fingerprint(findings, notes)
+    fingerprint = _fingerprint(findings, notes, [model.get("id") for model in new_models])
     previous = _read_json(state_path, {})
     stored = previous.get("fingerprint") if isinstance(previous, dict) else None
     if stored != fingerprint:
-        if findings or notes:
-            print(render_report(findings, notes))
+        if findings or notes or new_models:
+            print(render_report(findings, notes, new_models, reference))
         _write_json(state_path, {"fingerprint": fingerprint})
 
     _update_queue(home, findings)
@@ -1250,7 +1403,7 @@ def run_opencode(args) -> int:
         ctx = Context(
             catalog,
             families=families,
-            today=date.today(),
+            today=_today(),
             or_records=or_records,
             eci=eci,
         )
@@ -1267,7 +1420,11 @@ def run_opencode(args) -> int:
             findings.append(_missing_finding(site, MISSING_OC_REASON))
             continue
         current_prefixed = {**current, "id": model_id}
-        if _index(current_prefixed, ctx) is None and model_id not in missing_aa:
+        if (
+            _index(current_prefixed, ctx) is None
+            and _fmt_eci(current_prefixed, ctx.eci) is None
+            and model_id not in missing_aa
+        ):
             missing_aa.append(model_id)
         candidates = [
             {**record, "id": prefix + _strip_oc_prefix(record.get("id", ""))}
@@ -1278,8 +1435,23 @@ def run_opencode(args) -> int:
 
     if missing_aa:
         notes.append(
-            "Sin índice AA (no se comparan otras familias): " + ", ".join(missing_aa)
+            "Sin índice AA ni ECI (no se comparan otras familias): " + ", ".join(missing_aa)
         )
+
+    today = _today()
+    skip_ids = _chain_ids(text)
+    new_models = []
+    for catalog, records in catalogs.items():
+        ctx = Context(
+            catalog,
+            families=families,
+            today=today,
+            or_records=or_records,
+            eci=eci,
+        )
+        new_models.extend(_new_models(records, ctx, skip_ids))
+    new_models.sort(key=_new_sort_key, reverse=True)
+    new_models = new_models[:NEW_MAX]
 
     mapping = {
         finding.current_id: finding.cand_id
@@ -1291,8 +1463,8 @@ def run_opencode(args) -> int:
         if rewritten != text:
             _write_text(delegate, rewritten)
 
-    if findings or notes:
-        print(render_report(findings, notes))
+    if findings or notes or new_models:
+        print(render_report(findings, notes, new_models, opencode=True))
     else:
         print("Sin cambios.")
     return 0

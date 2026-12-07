@@ -1,5 +1,13 @@
 {
   "data": [
+    {"name": "Acme | acme/new-cheap", "model_id": "acme/new-cheap"},
+    {"name": "Acme | acme/old-cheap", "model_id": "acme/old-cheap"},
+    {"name": "Acme | acme/new-blind", "model_id": "acme/new-blind"},
+    {"name": "Acme | acme/new-free", "model_id": "acme/new-free"},
+    {"name": "Acme | acme/just-launched", "model_id": "acme/just-launched"},
+    {"name": "Kimi | moonshotai/kimi-k2.6", "model_id": "moonshotai/kimi-k2.6"},
+    {"name": "Qwen | qwen/qwen3.5-max", "model_id": "qwen/qwen3.5-max"},
+    {"name": "GLM | glm/glm-5.2", "model_id": "glm/glm-5.2"},
     {"name": "DeepSeek | deepseek/deepseek-v4-flash", "model_id": "deepseek/deepseek-v4-flash"},
     {"name": "DeepSeek | deepseek/deepseek-v4.2-flash", "model_id": "deepseek/deepseek-v4.2-flash"},
     {"name": "DeepSeek | deepseek/deepseek-v4.3-flash", "model_id": "deepseek/deepseek-v4.3-flash"},
