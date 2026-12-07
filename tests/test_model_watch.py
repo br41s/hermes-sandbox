@@ -579,6 +579,16 @@ def test_opencode_rewrites_chains_and_deduplicates(tmp_path, monkeypatch, capsys
     assert '# FREE="opencode/deepseek-v4.1-flash"' in text
 
 
+def test_opencode_rewrite_keeps_the_exec_bit(tmp_path, monkeypatch, capsys):
+    delegate = _delegate_copy(tmp_path)
+    delegate.chmod(0o755)
+    install_catalogs(monkeypatch)
+
+    assert watch.main(["opencode", "--delegate", str(delegate)]) == 0
+    assert 'GO="opencode-go/kimi-k3.2-pro"' in delegate.read_text(encoding="utf-8")
+    assert delegate.stat().st_mode & 0o777 == 0o755
+
+
 def test_opencode_dry_run_leaves_the_file_untouched(tmp_path, monkeypatch, capsys):
     delegate = _delegate_copy(tmp_path)
     original = delegate.read_bytes()

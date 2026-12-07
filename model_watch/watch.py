@@ -858,6 +858,9 @@ def _write_text(path, text):
     path = Path(path)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
+    if path.exists():
+        # Keep the file's mode: delegate.sh is run by path and lost its exec bit (2026-12-07).
+        os.chmod(tmp, path.stat().st_mode & 0o7777)
     os.replace(tmp, path)
 
 
