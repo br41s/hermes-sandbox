@@ -1,4 +1,4 @@
-"""HX018: a raw ``sqlite3.connect`` kept beyond its function can hang interpreter exit; it blocks,
+"""HX901: a raw ``sqlite3.connect`` kept beyond its function can hang interpreter exit; it blocks,
 and a waiver (the caller always closes it) silences it."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from tests.scripts.test_code_health import _commit, _repo, _verdict
 
 
 def _hits(src: str) -> list[int]:
-    return sorted(set(CHECKERS["HX018"](canonical_tree(ast.parse(src)), Ctx())))
+    return sorted(set(CHECKERS["HX901"](canonical_tree(ast.parse(src)), Ctx())))
 
 
 @pytest.mark.parametrize("src, flagged", [
@@ -52,11 +52,11 @@ def test_exit_unsafe_connect_shapes(src, flagged):
     ("tests/test_x.py", False), ("scripts/ci/x.py", False), ("optional-skills/x/y.py", False),
 ])
 def test_scope_skips_single_profile_paths(path, applies):
-    assert rule_applies(RULES_BY_ID["HX018"], path) is applies
+    assert rule_applies(RULES_BY_ID["HX901"], path) is applies
 
 
 def test_rule_blocks():
-    assert RULES_BY_ID["HX018"].blocking is True
+    assert RULES_BY_ID["HX901"].blocking is True
 
 
 _OLD = "import sqlite3\n\n\ndef old(home):\n    return sqlite3.connect(str(home / 'kanban.db'))\n"
@@ -72,10 +72,10 @@ def _judge(tmp_path, capsys, head):
 def test_new_hit_blocks(tmp_path, capsys):
     code, out = _judge(tmp_path, capsys, {"pkg/t.py": _NEW})
     assert code == 1, out
-    assert "HX018" in out and "ExitSafeConnection" in out, out
+    assert "HX901" in out and "ExitSafeConnection" in out, out
 
 
 def test_waiver_silences(tmp_path, capsys):
-    waived = _NEW.replace("'kanban.db'))", "'kanban.db'))  # health: allow HX018 -- closed in finally")
+    waived = _NEW.replace("'kanban.db'))", "'kanban.db'))  # health: allow HX901 -- closed in finally")
     code, out = _judge(tmp_path, capsys, {"pkg/t.py": waived})
     assert code == 0 and "0 blocking" in out and "closed in finally" in out, out

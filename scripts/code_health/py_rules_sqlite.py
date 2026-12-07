@@ -1,4 +1,4 @@
-"""HX015: a raw ``sqlite3.connect`` on the session store; HX018: a raw one kept beyond its function.
+"""HX015: a raw ``sqlite3.connect`` on the session store; HX901: a raw one kept beyond its function.
 
 HX015 — ``hermes_cli.sqlite_safe_read.has_live_connection()`` / ``offline_file_access()`` decide when
 raw byte I/O on a live ``state.db`` is safe, and they only see connections opened through
@@ -16,7 +16,7 @@ waiver. The commonest spellings of the store are among the misses: ``DEFAULT_DB_
 ``_default_db_path()``, ``session_db.db_path``. Those limits are why this rule is advisory; the
 matcher stays textual on purpose.
 
-HX018 — a connection kept beyond its function (an attribute, a subscript slot or a returned value)
+HX901 — a connection kept beyond its function (an attribute, a subscript slot or a returned value)
 is finalized during interpreter teardown if it is still open. On CPython 3.13+ sqlite3's finalizer
 emits a ``ResourceWarning``, which takes the warnings lock first; a daemon thread frozen by
 finalization while holding that lock hangs the process forever. The check is structural, not

@@ -505,7 +505,7 @@ against 15 + 1. The tests that fail on macOS only, with why, are listed in
 
 **No-agent cron scripts never see `GITHUB_TOKEN` or `GH_TOKEN`.** The runner strips
 them (and the Telegram/Slack bot tokens) from every script's env —
-`tools/environments/local_env_policy.py` `_ALWAYS_STRIP_KEYS` (re-exported by `local.py`). A script that needs GitHub must
+`terminal_backends/local_env_policy.py` (was `tools/environments/`, moved upstream v0.23.6) `_ALWAYS_STRIP_KEYS` (re-exported by `local.py`). A script that needs GitHub must
 read a `HERMES_`-prefixed variable of its own, or go unauthenticated against a public
 repo. Falling back to `GITHUB_TOKEN` looks right in tests and is dead in production:
 it left the deploy-drift and dependency-alert signals blind until 2026-09-26.
