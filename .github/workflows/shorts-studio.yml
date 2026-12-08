@@ -63,7 +63,10 @@ jobs:
         # push smoke-renders both samples with both engines, so the Spanish
         # voice and text are proven and the two voices can be compared.
         sample: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["package"]' || '["en","es"]') }}
-        engine: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["default"]' || '["kokoro","azure"]') }}
+        # A Dependabot push runs without the repo's Actions secrets, so the Azure leg would render
+        # with no key, fall back to Edge (403 since 2026-10-12) and fail on a dependency bump; it
+        # smoke-renders Kokoro only. Every other push renders both engines.
+        engine: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["default"]' || github.actor == 'dependabot[bot]' && '["kokoro"]' || '["kokoro","azure"]') }}
         # A push also renders the flow sample once, so the flow composition is
         # proven; a dispatch renders only its own package.
         include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[]' || '[{"sample":"flow","engine":"kokoro"}]') }}
