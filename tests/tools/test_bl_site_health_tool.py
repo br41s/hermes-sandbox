@@ -1075,3 +1075,166 @@ def test_report_carries_the_section_and_degrades_without_a_key(monkeypatch):
     section = run(monkeypatch)["boilerplate_descriptions"]
     assert section["status"] == "skipped"
     assert section["generic"] == []
+
+
+# --- Site access (HTTP Basic Auth gate) ------------------------------------
+
+import base64
+
+
+def _patch_site_access(monkeypatch, *, site_url, env=None):
+    """Wire _site_access_header to a fake profile scope (no real profile/env)."""
+    import sys
+    import types
+
+    values = env or {}
+
+    def fake_get_env_value(key, *args, **kwargs):
+        return values.get(key)
+
+    # hermes_cli.config may not be importable in a bare env; patch the module
+    # attribute directly so the in-function `from hermes_cli.config import ...` sees it.
+    config_mod = sys.modules.get("hermes_cli.config")
+    if config_mod is None:
+        config_mod = types.ModuleType("hermes_cli.config")
+        monkeypatch.setitem(sys.modules, "hermes_cli.config", config_mod)
+        if "hermes_cli" not in sys.modules:
+            pkg = types.ModuleType("hermes_cli")
+            pkg.__path__ = []
+            monkeypatch.setitem(sys.modules, "hermes_cli", pkg)
+        monkeypatch.setattr(sys.modules["hermes_cli"], "config", config_mod, raising=False)
+    monkeypatch.setattr(config_mod, "get_env_value", fake_get_env_value, raising=False)
+    monkeypatch.setattr(health, "_get_site_credentials", lambda: (site_url, "pw"))
+
+
+def test_site_access_header_none_when_keys_unset(monkeypatch):
+    _patch_site_access(monkeypatch, site_url="https://cliente.example", env={})
+    assert health._site_access_header("https://cliente.example/") is None
+
+
+def test_site_access_header_none_when_only_one_key(monkeypatch):
+    _patch_site_access(monkeypatch, site_url="https://cliente.example",
+                       env={"BL_SITE_ACCESS_USER": "u"})
+    assert health._site_access_header("https://cliente.example/") is None
+    _patch_site_access(monkeypatch, site_url="https://cliente.example",
+                       env={"BL_SITE_ACCESS_PASSWORD": "p"})
+    assert health._site_access_header("https://cliente.example/") is None
+
+
+def test_site_access_header_same_host_and_rejects_foreign(monkeypatch):
+    _patch_site_access(monkeypatch, site_url="https://cliente.example",
+                       env={"BL_SITE_ACCESS_USER": "user", "BL_SITE_ACCESS_PASSWORD": "pa:ss"})
+
+    header = health._site_access_header("https://cliente.example/ruta")
+    assert header == "Basic " + base64.b64encode(b"user:pa:ss").decode("ascii")
+    # case-insensitive host
+    assert health._site_access_header("https://CLIENTE.example/x") == header
+    # scheme differs
+    assert health._site_access_header("http://cliente.example/") is None
+    # lookalike / other host
+    assert health._site_access_header("https://cliente.example.evil.test/") is None
+    assert health._site_access_header("https://otro.example/") is None
+
+
+def _start_http_server(handler_cls):
+    """Start a local ThreadingHTTPServer and return (server, base_url, thread)."""
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address
+    return server, f"http://{host}:{port}", thread
+
+
+def test_fetch_sends_site_access_header_only_when_configured(monkeypatch):
+    from http.server import BaseHTTPRequestHandler
+
+    expected = "Basic " + base64.b64encode(b"user:secret").decode("ascii")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.headers.get("Authorization") == expected:
+                body = b"ok"
+                self.send_response(200)
+            else:
+                body = b"nope"
+                self.send_response(401)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):  # silence test output
+            pass
+
+    server, base_url, thread = _start_http_server(Handler)
+    try:
+        # keys set -> header sent -> 200
+        _patch_site_access(monkeypatch, site_url=base_url,
+                           env={"BL_SITE_ACCESS_USER": "user", "BL_SITE_ACCESS_PASSWORD": "secret"})
+        res = health._fetch(base_url + "/")
+        assert res["status"] == 200
+        assert res["body"] == "ok"
+
+        # keys unset -> no header -> 401
+        _patch_site_access(monkeypatch, site_url=base_url, env={})
+        res2 = health._fetch(base_url + "/")
+        assert res2["status"] == 401
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_fetch_drops_authorization_on_cross_host_redirect(monkeypatch):
+    from http.server import BaseHTTPRequestHandler
+
+    seen = {"auth": "SENTINEL"}
+
+    class TargetHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen["auth"] = self.headers.get("Authorization")
+            body = b"target"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    target_server, target_url, target_thread = _start_http_server(TargetHandler)
+    try:
+        class RedirectHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/go":
+                    self.send_response(302)
+                    self.send_header("Location", target_url + "/landed")
+                    self.end_headers()
+                else:
+                    body = b"other"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        first_server, first_url, first_thread = _start_http_server(RedirectHandler)
+        try:
+            _patch_site_access(monkeypatch, site_url=first_url,
+                               env={"BL_SITE_ACCESS_USER": "user", "BL_SITE_ACCESS_PASSWORD": "secret"})
+            res = health._fetch(first_url + "/go")
+            assert res["status"] == 200
+            assert res["body"] == "target"
+            assert seen["auth"] is None
+        finally:
+            first_server.shutdown()
+            first_server.server_close()
+            first_thread.join(timeout=5)
+    finally:
+        target_server.shutdown()
+        target_server.server_close()
+        target_thread.join(timeout=5)
