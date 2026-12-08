@@ -177,6 +177,12 @@ _CI_REVIEW_FILES = {
     # install-hook changes a maintainer accepted by sha256; editing the
     # list is how the supply-chain scan is overridden, so it needs review too.
     ".github/supply-chain-reviewed.txt",
+    # fork: the catalog admission gate's own code, and the upstream-release check both it and the
+    # code-health ratchet relax on: an edit there can neuter a gate, so it needs review too.
+    "scripts/ci/catalog_changed_entries.py",
+    "scripts/ci/upstream_release_merge.py",
+    "scripts/validate_plugin_catalog.py",
+    "scripts/code_health/upstream_merge.py",
 }
 _CI_REVIEW_PATHS = (".github/workflows/", ".github/actions/")
 

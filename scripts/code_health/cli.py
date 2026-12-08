@@ -112,6 +112,9 @@ def run(repo: Path, base: str, head: str | None, as_json: bool = False,
     head_m = measurer.measure(head, head_paths)
     findings = compare(base_m, head_m, changes, gitio.module_moves(repo, head, changes))
     apply_allows(findings, head_m)
+    # fork: code exactly as a merged upstream release ships it (scripts/code_health/upstream_merge.py).
+    from scripts.code_health.upstream_merge import excuse_upstream_findings
+    excuse_upstream_findings(repo, measurer, base, head, findings)
     blocking, advisory = verdict(findings)
     failed = bool(blocking) and mode == "blocking"
     if as_json:

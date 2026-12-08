@@ -49,6 +49,26 @@ def non_data_paths() -> list[str]:
             if not _DATA_PATHS.search(path)]
 
 
+def _upstream_release_merge():
+    """fork: ``(tag, commit)`` when HEAD merges a verified upstream release, else None.
+
+    Loaded by path: this script runs under ``python3 -I``, which leaves its own folder off sys.path."""
+    import importlib.util
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parent
+    spec = importlib.util.spec_from_file_location("_upstream_release_merge", here / "upstream_release_merge.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.merged_release(here.parents[1], "HEAD^1", "HEAD")
+
+
+def _unlike_upstream(paths: list[str], upstream: str) -> list[str]:
+    """fork: the entries whose content differs from the upstream release (upstream vetted the rest)."""
+    return [p for p in paths if subprocess.run(["git", "diff", "--quiet", upstream, "HEAD", "--", p],
+                                               timeout=_GIT_SECONDS, check=False).returncode != 0]
+
+
 def main(argv: list[str] | None = None) -> int:
     argparse.ArgumentParser(description="List the catalog entries a PR changes.").parse_args(argv)
     merge = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD^2"],
@@ -61,6 +81,18 @@ def main(argv: list[str] | None = None) -> int:
         outside = non_data_paths() if changed else []
     except subprocess.CalledProcessError as exc:
         return exc.returncode
+    # fork: an upstream release merge carries upstream's catalog entries AND its code, so the
+    # data-only rule cannot hold for it. The entries upstream released were vetted by upstream's
+    # own gate; every entry that differs from the release (a fork edit or conflict resolution)
+    # is still validated below at its pinned sha. The release is verified against upstream's
+    # repository, never taken from the PR (scripts/ci/upstream_release_merge.py).
+    release = _upstream_release_merge() if outside else None
+    if release is not None:
+        tag, upstream = release
+        changed = _unlike_upstream(changed, upstream)
+        print(f"Upstream release merge ({tag} at {upstream[:12]}): the data-only rule does not apply; "
+              "validating the catalog entries that differ from the release.")
+        outside = []
     if outside:
         print("::error::catalog entry PRs may only touch plugin-catalog/** and "
               "contributors/emails/**, found:")
