@@ -419,6 +419,12 @@ export function notifyError(
 }
 
 export function dismissNotification(id: string) {
+  // fork: an auto-dismiss timer can outlive a test's jsdom window; firing then is a no-op, not an
+  // unhandled "window is not defined" that fails a run whose tests all passed.
+  if (typeof window === 'undefined') {
+    return
+  }
+
   window.clearTimeout(timers.get(id))
   timers.delete(id)
   const dismissed = $notifications.get().find(item => item.id === id)
