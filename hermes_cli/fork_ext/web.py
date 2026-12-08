@@ -320,7 +320,7 @@ def _webhook_host_block_reason(host: str) -> Optional[str]:
     Classification is ``tools.url_safety``'s, with its ``allow_private_urls`` opt-out ignored: that
     setting is about what the agent may fetch, not about where an API caller may aim results.
     """
-    from tools import url_safety
+    from utils import url_safety
 
     try:
         answers = list(url_safety._iter_resolved_ips(url_safety._getaddrinfo(host)))
@@ -345,7 +345,7 @@ async def _validate_delegate_webhook_url(url: str) -> Optional[str]:
     names, and hosts that do not resolve or resolve to a non-public address.
     Delivery re-checks at connect time (``_delegate_background``).
     """
-    from tools import url_safety
+    from utils import url_safety
 
     try:
         scheme = urllib.parse.urlsplit(url).scheme
@@ -444,7 +444,7 @@ async def _delegate_background(
         payload = {"task_id": task_id, "status": "error", "error": str(exc)}
 
     try:
-        from tools.url_safety import create_ssrf_safe_async_client
+        from utils.url_safety import create_ssrf_safe_async_client
         raw_body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         callback_headers: dict = {"Content-Type": "application/json"}
         callback_secret = os.environ.get("HERMES_CALLBACK_SECRET", "").strip()

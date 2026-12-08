@@ -77,33 +77,6 @@ def private_db_probe_cleanup(tmp_path):
                 os.close(fd)
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _bind_lark_sdk_globals_when_installed():
-    """Bind the feishu adapter's lark SDK globals once per test session.
-
-    The adapter defers ``import lark_oapi`` to first use
-    (``_load_lark_oapi`` — called from connect()/probe_bot()/standalone
-    send), so the request-builder globals (``CreateMessageRequestBody``
-    etc.) stay ``None`` at module import time. Feishu tests across many
-    files inject a mock ``_client`` and skip connect() entirely, then call
-    send paths that reference those globals. Bind them eagerly when the
-    SDK is installed; when it isn't, the affected tests already skip via
-    their own ``skipUnless`` guards.
-    """
-    try:
-        import lark_oapi
-    except ImportError:
-        yield
-        return
-    try:
-        from plugins.platforms.feishu.adapter import _load_lark_oapi
-
-        _load_lark_oapi()
-    except Exception:
-        pass  # adapter not importable in this environment — tests will skip
-    yield
-
-
 # fork: upstream modules that assert the exact sends of a turn, which the turn-start ack
 # (GatewayRunner._maybe_send_turn_start_ack) adds one to. Everything else runs with the ack live.
 # A module that starts failing on "✅ Mensaje recibido" after an upstream merge belongs here.
@@ -120,6 +93,8 @@ _TURN_START_ACK_OFF = frozenset({
     "test_relay_native_recovery_and_passthrough", "test_slack_replay_display_name",
     # upstream v0.23.5
     "test_plugin_cards",
+    # upstream v0.23.6
+    "test_relay_connector_profile_admission",
 })
 
 

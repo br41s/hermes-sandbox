@@ -38,9 +38,9 @@ from unittest.mock import patch
 import pytest
 
 from tools import terminal_tool
-from tools.environments import base as env_base
-from tools.environments import local as env_local
-from tools.environments.local import LocalEnvironment
+from terminal_backends import environment as env_base
+from terminal_backends import local as env_local
+from terminal_backends.local import LocalEnvironment
 
 
 BASH = shutil.which("bash")

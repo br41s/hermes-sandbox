@@ -156,7 +156,7 @@ def _validate_output_path(raw: str) -> Path:
     Relative paths resolve under the profile's ``workspace/`` folder so the
     agent never has to discover ``HERMES_HOME`` for itself.
     """
-    from tools.path_security import has_traversal_component, validate_within_dir
+    from utils.path_safety import has_traversal_component, validate_within_dir
 
     if not raw or not raw.strip():
         raise ValueError("output_path is required for action='render'")

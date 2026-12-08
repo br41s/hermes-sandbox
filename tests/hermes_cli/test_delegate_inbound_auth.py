@@ -17,7 +17,7 @@ from starlette.testclient import TestClient
 from hermes_cli import web_server
 from hermes_cli.dashboard_auth.public_paths import PUBLIC_API_PATHS
 from hermes_cli.fork_ext import web as fork_web
-from tools import url_safety
+from utils import url_safety
 
 SECRET = "test-delegate-secret"
 PUBLIC_IP = "93.184.216.34"

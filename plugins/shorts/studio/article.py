@@ -179,7 +179,7 @@ def _public_ip(ip) -> bool:
 def url_is_safe(url: str) -> bool:
     """Hermes's guard when it is importable (the tool side), ours otherwise (the render farm)."""
     try:
-        from tools.url_safety import is_safe_url
+        from utils.url_safety import is_safe_url
     except Exception:  # the Actions checkout carries plugins/shorts only
         return public_url(url)
     return bool(is_safe_url(url))

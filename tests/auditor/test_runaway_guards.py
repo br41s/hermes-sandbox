@@ -106,7 +106,7 @@ def test_cli_payload_stays_under_the_terminal_output_cap(monkeypatch, capsys, tm
     the auditor profile), not the 50,000 default — the profile config is what
     actually truncated the run.
     """
-    from tools.tool_output_limits import get_max_bytes
+    from tools.results import get_max_bytes
 
     observed_profile_cap = 13_908
     big = [_pr(n, f"sha{n}", files=tuple(f"src/mod/file_{i}.py" for i in range(400)))

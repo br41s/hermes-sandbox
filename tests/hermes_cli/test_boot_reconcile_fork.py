@@ -257,7 +257,7 @@ def test_skill_writes_wait_for_approval_everywhere(home):
     br.reconcile_configs(home, {}, profiles_src=home / "none")
     assert _cfg(home / "config.yaml")["skills"]["write_approval"] is True
     assert _cfg(home / "profiles" / "grow-shop" / "config.yaml")["skills"]["write_approval"] is True
-    from tools import write_approval as wa
+    from approval import write_approval as wa
     seed = yaml.safe_load((REPO_ROOT / "docker" / "config.yaml").read_text(encoding="utf-8"))
     assert wa._normalize_enabled(seed["skills"]["write_approval"]) is True
 

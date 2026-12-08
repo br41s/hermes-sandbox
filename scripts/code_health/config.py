@@ -33,14 +33,11 @@ METRIC_FIX = {
     " FILE_LINES), or replace a branch ladder with a dict/table -> handler",
     "FUNC_LINES": "extract phases into named helpers or a topic module in the `<stem>/` folder",
     "NESTING": "return early, or extract the inner block into a helper",
-    "FILE_LINES": "offset the growth in the same PR by making a folder: turn `<stem>.py` into a"
-    " `<stem>/` package (with `__init__.py`) and move an existing function or class into a topic"
-    " module there (moved code keeps its cap); never a new flat `<stem>_<topic>.py`. A model tool"
-    " in a folder registers from `tools/<stem>/tool.py`, the only file tool discovery imports"
-    " there. A root module or an `acp_adapter/` one also lists its new package in pyproject's"
-    " `[tool.setuptools.packages.find] include`, or the wheel drops it. New tests go in"
-    " `tests/<area>/<stem>/test_<topic>.py` (with `__init__.py`);"
-    " new behaviour never goes into a facade. Folder shape: root AGENTS.md § Packages and"
+    "FILE_LINES": "offset the growth in the same PR: turn `<stem>.py` into a `<stem>/` package and"
+    " move an existing function or class into a topic module there (moved code keeps its cap)."
+    " A root or `acp_adapter/` module's new package joins pyproject's `packages.find` include, or"
+    " the wheel drops it. A test file splits into `tests/<area>/<stem>/test_<topic>.py` files"
+    " (with `__init__.py`). Flat siblings, tools and facades: root AGENTS.md § Packages and"
     " Python shape",
     "MEASURE": "the file must parse and measure (a file that cannot be measured cannot be"
     " judged); fix the syntax, or report the measurer bug",
@@ -154,6 +151,12 @@ RULES: tuple[Rule, ...] = (
          " flag? `is_truthy_value(...)`, which is False for any non-flag string such as a key",
          "ast", blocking=WARN_UNTIL_REPLAYED),
     # Structure.
+    # An import inside a function hides a dependency, usually one a module-level cycle forced.
+    # Scoped to tools/ while its rework removes those cycles.
+    Rule("PLC0415", "import inside a function", "import it at module top. When that makes a cycle,"
+         " the cycle is the bug: move the names both modules need down into a module both import."
+         " A deliberate lazy import (an optional extra, a measured startup cost) takes"
+         " `# health: allow PLC0415 -- <why>`", "ruff", include=("tools/*",)),
     Rule("HX011", "if/elif ladder on one name", "use a dict/table -> handler (`_SLASH_DISPATCH`"
          " is the shape)", "ast", exclude=()),
     # Session store: an fd the lock-safety registry cannot see (closing any raw fd on the file
@@ -165,11 +168,11 @@ RULES: tuple[Rule, ...] = (
          "ast", blocking=WARN_UNTIL_REPLAYED, exclude=TESTS + ("evals/*",)),
     # Interpreter exit: an open connection's finalizer takes the warnings lock (3.13+), which a
     # frozen daemon may hold forever; a handle opened with factory= stays silent there.
-    Rule("HX018", "raw sqlite3.connect kept beyond its function", "open it with"
+    Rule("HX901", "raw sqlite3.connect kept beyond its function", "open it with"
          " factory=sqlite_support.ExitSafeConnection (or connect_tracked) so its finalizer stays"
          " silent at interpreter exit; a CPython 3.13+ ResourceWarning there can hang on the"
          " warnings lock a frozen daemon holds. A connection the caller always closes takes"
-         " `# health: allow HX018 -- <why>`", "ast", exclude=SINGLE_PROFILE),
+         " `# health: allow HX901 -- <why>`", "ast", exclude=SINGLE_PROFILE),
     # Tests: a fixed delay is a race against the runner's load (the usual flake).
     Rule("HX013", "wall-clock sleep in a test", "wait for the condition, not the clock: an"
          " Event the code under test sets (`threading.Event` / `asyncio.Event`, `.wait(timeout=)`),"
@@ -187,6 +190,13 @@ RULES: tuple[Rule, ...] = (
          " redacted form (`redact_phone`); the verbatim value goes to `logger.debug`. A content-named"
          " value that holds no user data (a config string) takes `# health: allow HX017 -- <why>`",
          "ast", include=("gateway/*", "plugins/platforms/*")),
+    # utils is importable from every package only while it pulls none of the product in.
+    Rule("HX018", "utils reaches product code", "`utils/` imports only the standard library,"
+         " third-party packages, other `utils` modules, `hermes_constants`, `hermes_platform` and"
+         " `hermes_yaml`, and never looks a module up in `sys.modules`: pass the value in"
+         " as an argument, or keep the helper in the package that owns the knowledge. A real"
+         " exception takes `# health: allow HX018 -- <why>`; see utils/AGENTS.md", "ast",
+         include=("utils/*",)),
 )
 
 RULES_BY_ID = {rule.id: rule for rule in RULES}
@@ -202,6 +212,13 @@ def _matches(path: str, globs: tuple[str, ...]) -> bool:
 def rule_applies(rule: Rule, path: str) -> bool:
     if rule.include and not _matches(path, rule.include):
         return False
+    return not _matches(path, rule.exclude)
+
+
+def rule_applies_after_a_move(rule: Rule, path: str) -> bool:
+    """Whether a base file's hits of ``rule`` are counted: its ``include`` scope aside, because code that moves
+    from outside that scope into it keeps the violations it had. A hit counts only for the head unit the
+    comparison pairs it with, so a file that stays where it is is judged by ``rule_applies`` alone."""
     return not _matches(path, rule.exclude)
 
 

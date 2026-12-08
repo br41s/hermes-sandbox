@@ -7,7 +7,7 @@ floor. Moved out of test_hardline_blocklist.py so upstream's file merges clean.
 
 import pytest
 
-from tools.approval import detect_hardline_command
+from approval.gate import detect_hardline_command
 
 _BLOCK = [
     "git commit --no-verify -m 'x'",

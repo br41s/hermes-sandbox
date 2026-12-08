@@ -154,7 +154,7 @@ def _feeds() -> dict[str, str]:
 
 
 def _http_get(url: str) -> str:
-    from tools.url_safety import is_safe_url
+    from utils.url_safety import is_safe_url
     import httpx
 
     if not is_safe_url(url):
@@ -602,7 +602,7 @@ def _action_avatar_upload(args: dict[str, Any]) -> str:
     from hermes_constants import get_hermes_home
     from plugins.shorts import github_studio
     from plugins.shorts.studio import media
-    from tools.path_security import validate_within_dir
+    from utils.path_safety import validate_within_dir
 
     from plugins.shorts import ledger
 

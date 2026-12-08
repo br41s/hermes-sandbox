@@ -24,7 +24,7 @@ import tools.bl_site_product_tool
 import tools.bl_site_publish_tool
 import tools.product_enrich_tool
 from scripts.provision_bl_client import AGENT_SOURCES, REPO_ROOT
-from toolsets import resolve_toolset
+from tools.toolsets import resolve_toolset
 
 # The fork's own tools. Core tools (web_search, terminal, read_file) are always
 # present and are not what goes missing; these are the ones a prompt can name
