@@ -28,14 +28,14 @@ _TIMEOUT_S = 60
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL, timeout=_TIMEOUT_S, check=False)
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", stdin=subprocess.DEVNULL, timeout=_TIMEOUT_S, check=False)
 
 
 def _recorded(repo: Path, rev: str | None) -> str | None:
     if rev is None:  # the working tree
         try:
-            return (repo / "UPSTREAM_VERSION").read_text(encoding="utf-8").strip() or None
+            return (repo / "UPSTREAM_VERSION").read_text(encoding="utf-8-sig").strip() or None
         except OSError:
             return None
     proc = _git(repo, "show", f"{rev}:UPSTREAM_VERSION")
@@ -50,7 +50,8 @@ def upstream_tag_commit(tag: str) -> str | None:
         return None
     try:
         proc = subprocess.run(["git", "ls-remote", UPSTREAM_URL, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"],
-                              capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL,
                               timeout=_TIMEOUT_S, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
