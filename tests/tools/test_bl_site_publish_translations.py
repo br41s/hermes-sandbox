@@ -27,12 +27,14 @@ def _credentials(monkeypatch):
     monkeypatch.setattr(mod, "_get_jwt", lambda _u, _p: "jwt-token")
 
 
-def wire(monkeypatch, *, config=None, translate=None, posts=None, error=None):
+def wire(monkeypatch, *, config=None, translate=None, posts=None, post=None, put=None, error=None):
     """Record every request the tool makes, and answer each URL on its own.
 
     `config` is what GET /api/site/config returns (or an exception to raise),
     `translate` what a /translate call returns (or an exception), `posts` the
-    rows GET /api/blog/posts lists. Anything else gets a plausible success.
+    rows GET /api/blog/posts lists, `post` the row GET /api/blog/posts/<id>
+    returns and `put` what an update_blog_post PUT answers with. Anything else
+    gets a plausible success.
     """
     calls = []
 
@@ -48,6 +50,8 @@ def wire(monkeypatch, *, config=None, translate=None, posts=None, error=None):
             return translate or {}
         if error:
             raise error
+        if method == "GET" and "/api/blog/posts/" in url:
+            return post or {}
         if method == "GET" and url.endswith("/api/blog/posts"):
             return {"posts": posts or []}
         if method == "POST" and url.endswith("/api/blog/posts"):
@@ -55,7 +59,7 @@ def wire(monkeypatch, *, config=None, translate=None, posts=None, error=None):
         if url.endswith("/api/site/texts"):
             return {"success": True}
         if method == "PUT":
-            return {"success": True, "id": 7, "slug": "x", "status": "published"}
+            return put or {"success": True, "id": 7, "slug": "x", "status": "published"}
         return {}
 
     monkeypatch.setattr(mod, "_http_json", _http_json)
@@ -290,6 +294,104 @@ def test_translation_rows_are_not_offered_as_originals(monkeypatch):
     result = json.loads(mod.bl_site_publish(action="list_posts"))
 
     assert [p["id"] for p in result["posts"]] == [1, 3]
+
+
+# ── list_translations: only the rows the site translated ─────────────────────
+
+def test_list_translations_returns_only_translated_rows_with_their_keys(monkeypatch):
+    """The complement of list_posts: the Translation Reviewer is the only agent
+    that edits a translation, so it is the only one that sees them."""
+    wire(
+        monkeypatch,
+        posts=[
+            {"id": 1, "title": "Original", "slug": "a", "status": "published",
+             "translation_of": None},
+            {"id": 2, "title": "Original (DE)", "slug": "a-de", "status": "published",
+             "translation_of": 1, "lang": "de", "content_hash": "h2",
+             "created_at": "2026-12-02", "updated_at": "2026-12-03"},
+            {"id": 3, "title": "Sin clave", "slug": "b", "status": "draft"},
+            {"id": 4, "title": "Original (EN)", "slug": "a-en", "status": "published",
+             "translation_of": 1, "lang": "en", "content_hash": "h4",
+             "created_at": "2026-12-04", "updated_at": "2026-12-05"},
+        ],
+    )
+
+    result = json.loads(mod.bl_site_publish(action="list_translations"))
+
+    assert result["success"] is True
+    # The site's order (created_at DESC) is preserved, not re-sorted here.
+    assert [t["id"] for t in result["translations"]] == [2, 4]
+    assert set(result["translations"][0]) == {
+        "id", "title", "slug", "status", "lang", "translation_of",
+        "content_hash", "created_at", "updated_at",
+    }
+    # No body: a listing stays small, exactly like list_posts.
+    assert all("content" not in t for t in result["translations"])
+    translation = result["translations"][1]
+    assert (translation["lang"], translation["translation_of"]) == ("en", 1)
+
+
+def test_list_translations_on_a_site_with_none_is_an_empty_success(monkeypatch):
+    """A single-language (or pre-1.35.0) site has no translation rows, and that
+    is an empty listing, not an error."""
+    wire(monkeypatch, posts=[
+        {"id": 1, "title": "Original", "slug": "a", "status": "published"}
+    ])
+
+    result = json.loads(mod.bl_site_publish(action="list_translations"))
+
+    assert result == {"success": True, "translations": []}
+
+
+# ── the reviewer reads lang/translation_of and records a body fingerprint ─────
+
+def test_get_post_returns_lang_and_translation_of(monkeypatch):
+    """The reviewer has to know which original a translation belongs to and in
+    which language it is written."""
+    wire(monkeypatch, post={
+        "id": 2, "title": "Original (DE)", "slug": "a-de", "status": "published",
+        "lang": "de", "translation_of": 1, "content": "…", "content_hash": "h2",
+    })
+
+    result = json.loads(mod.bl_site_publish(action="get_post", post_id="2"))
+
+    assert result["lang"] == "de"
+    assert result["translation_of"] == 1
+
+
+def test_update_blog_post_returns_the_content_hash_the_put_answered(monkeypatch):
+    """The PUT returns the full row, so its content_hash is the fingerprint of
+    the body that landed — recorded to notice a later re-translation."""
+    wire(monkeypatch, put={
+        "success": True, "id": 2, "slug": "a-de", "status": "published",
+        "content_hash": "h-landed",
+    })
+
+    result = json.loads(
+        mod.bl_site_publish(
+            action="update_blog_post", post_id="2", content="<p>x</p>",
+            author="translation-reviewer",
+        )
+    )
+
+    assert result["content_hash"] == "h-landed"
+
+
+def test_a_translation_reviewer_edit_never_asks_the_site_to_translate(monkeypatch):
+    """An edit to a translation row must never trigger a translate call — the
+    site would refuse it (is_translation) and re-running it is pointless."""
+    calls = wire(monkeypatch, config={"site_languages": "es,de,en"})
+
+    json.loads(
+        mod.bl_site_publish(
+            action="update_blog_post", post_id="2", content="<p>x</p>",
+            author="translation-reviewer",
+        )
+    )
+
+    assert [c["url"] for c in calls] == [f"{SITE}/api/blog/posts/2"]
+    assert not [c for c in calls if c["url"].endswith("/translate")]
+    assert not [c for c in calls if c["url"].endswith("/api/site/config")]
 
 
 # ── which languages count as live ────────────────────────────────────────────

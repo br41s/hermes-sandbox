@@ -12,6 +12,7 @@ import pytest
 import hermes_yaml as yaml
 
 from scripts.provision_bl_client import (
+    AGENT_MODEL_PINS,
     AGENT_SOURCES,
     AGENTS_REQUIRING_OLD_SITE,
     AGENTS_REQUIRING_PEXELS,
@@ -19,6 +20,7 @@ from scripts.provision_bl_client import (
     DEFAULT_MAINT_READY_HOUR,
     DEFAULT_MAINT_TZ,
     DEFAULT_RUNS_PER_WEEK,
+    KeyValidationError,
     MUTUALLY_EXCLUSIVE_AGENTS,
     _write_config,
     pick_maintenance_schedule,
@@ -395,6 +397,105 @@ def test_pexels_key_is_not_read_from_the_environment(monkeypatch):
     # Re-declare exactly as main() does and confirm the default stays None.
     parser.add_argument("--pexels-key", default=None)
     assert parser.parse_args([]).pexels_key is None
+
+
+# --- Translation Reviewer: review translated rows on a stronger model --------
+
+
+def test_translation_reviewer_is_a_daily_agent_with_a_narrow_toolset():
+    source, display_name, schedule_kind, toolsets = AGENT_SOURCES["translation-reviewer"]
+    assert source == "translation/bl-site-package-translation-reviewer.prompt"
+    assert display_name == "Translation Reviewer"
+    # It reviews ONE translated post per run, so daily is safe; a single-
+    # language site answers [SILENT] every run.
+    assert schedule_kind == "daily"
+    # `file` is its ledger; no web (it judges language, not facts) and no
+    # terminal.
+    assert toolsets == ["bl_site_publish", "file", "todo"]
+    # It only reads the client's own blog and needs no BYOK key of its own.
+    assert "translation-reviewer" not in AGENTS_REQUIRING_OLD_SITE
+    assert "translation-reviewer" not in AGENTS_REQUIRING_PEXELS
+
+
+def _provision_with_model_checks(tmp_path, monkeypatch, agents, slug):
+    """Provision with the key/model checks ON, but every validator stubbed out."""
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    for name, value in _SERVICE_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
+    monkeypatch.setattr(mod, "_validate_openrouter_key", lambda _key: None)
+    validated = []
+    monkeypatch.setattr(mod, "_validate_model_call", lambda _key, m: validated.append(m))
+    result = provision(
+        slug=slug, client_name="Acme", site_url="https://acme.example",
+        panel_password="pw", openrouter_key="sk-or-test", agents=agents,
+        skip_key_check=False,
+    )
+    return mod, result, validated
+
+
+def test_the_reviewer_is_validated_on_and_pinned_to_its_stronger_model(tmp_path, monkeypatch):
+    """The reviewer runs on a stronger model than the profile default, still on
+    the client's key — and that model is proven callable before anything exists."""
+    import cron.jobs as cron_jobs
+
+    mod, result, validated = _provision_with_model_checks(
+        tmp_path, monkeypatch, ["translation-reviewer"], "bl-reviewer"
+    )
+
+    assert mod.DEFAULT_MODEL in validated
+    assert "moonshotai/kimi-k3.1-pro" in validated
+
+    (created,) = result["jobs"]
+    assert created["model"] == "moonshotai/kimi-k3.1-pro"
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        jobs = {j["id"]: j for j in cron_jobs.load_jobs()}
+    job = jobs[created["job_id"]]
+    assert job["model"] == "moonshotai/kimi-k3.1-pro"
+    assert job["provider"] == "openrouter"
+
+
+def test_an_agent_without_a_pin_validates_and_pins_nothing_extra(tmp_path, monkeypatch):
+    """Only the pinned agent's model is validated; every other job follows the
+    profile default."""
+    import scripts.provision_bl_client as mod
+
+    _mod, result, validated = _provision_with_model_checks(
+        tmp_path, monkeypatch, ["gap-hunter"], "bl-gap"
+    )
+
+    assert validated == [mod.DEFAULT_MODEL]
+    (created,) = result["jobs"]
+    assert "model" not in created
+    assert "provider" not in created
+
+
+def test_a_pinned_model_that_fails_validation_stops_before_anything_is_created(tmp_path, monkeypatch):
+    """A bad pin is the same guarantee the base model check gives: provisioning
+    fails before the profile or any job exists."""
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    for name, value in _SERVICE_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
+    monkeypatch.setattr(mod, "_validate_openrouter_key", lambda _key: None)
+
+    def _validate(_key, model):
+        if model == "moonshotai/kimi-k3.1-pro":
+            raise KeyValidationError("model not callable on this key")
+
+    monkeypatch.setattr(mod, "_validate_model_call", _validate)
+
+    with pytest.raises(KeyValidationError):
+        provision(
+            slug="bl-bad-pin", client_name="Acme", site_url="https://acme.example",
+            panel_password="pw", openrouter_key="sk-or-test",
+            agents=["translation-reviewer"], skip_key_check=False,
+        )
+    assert not (tmp_path / "profiles" / "bl-bad-pin").exists()
 
 
 # --- Every rented profile is written with web.search_backend: ddgs (#174) ---

@@ -382,6 +382,58 @@ def _update_page_text(site_url: str, token: str, field: str, value: str) -> str:
     return json.dumps(saved)
 
 
+def _list_posts(site_url: str, token: str, translations: bool) -> str:
+    """List the site's posts, or only the translation rows it wrote itself.
+
+    Authenticated, unlike a plain GET /api/blog/posts — returns drafts too.
+    Agents never create drafts (create_blog_post only publishes); these are the
+    client's own, written in the panel and not yet published. Agents still have
+    to see them, or they would rewrite a topic the client already has in
+    progress.
+    """
+    result = _http_json("GET", f"{site_url}/api/blog/posts", token=token)
+    if translations:
+        # The Translation Reviewer is the only agent that edits translation
+        # rows; every other agent works on originals and the site writes the
+        # translations. So this is the complement of list_posts' filter.
+        rows = [p for p in result.get("posts", []) if p.get("translation_of") is not None]
+        return json.dumps({
+            "success": True,
+            "translations": [
+                {
+                    "id": p.get("id"),
+                    "title": p.get("title"),
+                    "slug": p.get("slug"),
+                    "status": p.get("status"),
+                    "lang": p.get("lang"),
+                    "translation_of": p.get("translation_of"),
+                    "content_hash": p.get("content_hash"),
+                    "created_at": p.get("created_at"),
+                    "updated_at": p.get("updated_at"),
+                }
+                for p in rows
+            ],
+        })
+    # Translation rows are the site's own output, not source material:
+    # an agent that found them here would rewrite a translation and
+    # leave the original behind. The site translates the originals.
+    posts = [p for p in result.get("posts", []) if p.get("translation_of") is None]
+    return json.dumps({
+        "success": True,
+        "posts": [
+            {
+                "id": p.get("id"),
+                "title": p.get("title"),
+                "slug": p.get("slug"),
+                "status": p.get("status"),
+                "cta_url": p.get("cta_url"),
+                "image_url": p.get("image_url"),
+            }
+            for p in posts
+        ],
+    })
+
+
 def bl_site_publish(
     action: str,
     title: Optional[str] = None,
@@ -490,31 +542,8 @@ def bl_site_publish(
                 return tool_error("update_page_text requires 'field' and 'value'.")
             return _update_page_text(site_url, token, field, value)
 
-        if action == "list_posts":
-            # Authenticated, unlike a plain GET /api/blog/posts — returns
-            # drafts too. Agents never create drafts (create_blog_post only
-            # publishes); these are the client's own, written in the panel
-            # and not yet published. Agents still have to see them, or they
-            # would rewrite a topic the client already has in progress.
-            result = _http_json("GET", f"{site_url}/api/blog/posts", token=token)
-            # Translation rows are the site's own output, not source material:
-            # an agent that found them here would rewrite a translation and
-            # leave the original behind. The site translates the originals.
-            posts = [p for p in result.get("posts", []) if p.get("translation_of") is None]
-            return json.dumps({
-                "success": True,
-                "posts": [
-                    {
-                        "id": p.get("id"),
-                        "title": p.get("title"),
-                        "slug": p.get("slug"),
-                        "status": p.get("status"),
-                        "cta_url": p.get("cta_url"),
-                        "image_url": p.get("image_url"),
-                    }
-                    for p in posts
-                ],
-            })
+        if action in ("list_posts", "list_translations"):
+            return _list_posts(site_url, token, translations=action == "list_translations")
 
         if action == "get_post":
             # Full row for ONE post, including `content` — which list_posts
@@ -530,6 +559,11 @@ def bl_site_publish(
                 "title": result.get("title"),
                 "slug": result.get("slug"),
                 "status": result.get("status"),
+                # A translation row names the original it came from and the
+                # language it is in; the reviewer needs both to compare it
+                # against the original and to rewrite it in place.
+                "lang": result.get("lang"),
+                "translation_of": result.get("translation_of"),
                 "content": result.get("content"),
                 # The fingerprint of the body you are about to read. Pass it
                 # back as `base_hash` on update_blog_post or propose_edit and
@@ -593,6 +627,11 @@ def bl_site_publish(
                 "slug": result.get("slug"),
                 "status": result.get("status"),
                 "fields_changed": sorted(payload.keys()),
+                # The site's PUT returns the full row, so this is the
+                # fingerprint of the body that landed. Record it: an agent that
+                # edited a translation row can later notice the site
+                # re-translated the row over its edit.
+                "content_hash": result.get("content_hash"),
             }
             # Only the agent that rewrites live prose refreshes the
             # translations; the site holds its own copy of every language. The
@@ -664,7 +703,8 @@ def bl_site_publish(
 
         return tool_error(
             f"Unknown action '{action}'. Use 'create_blog_post', 'update_blog_post', "
-            "'propose_edit', 'update_page_text', 'get_post', 'list_posts', or 'upload_image'."
+            "'propose_edit', 'update_page_text', 'get_post', 'list_posts', "
+            "'list_translations', or 'upload_image'."
         )
     except RuntimeError as e:
         return tool_error(str(e))
@@ -683,6 +723,9 @@ BL_SITE_PUBLISH_SCHEMA = {
         "check what's already been created before writing new ones, so you don't duplicate "
         "a post the client hasn't published yet (a plain unauthenticated GET only returns "
         "published posts and will miss your own prior drafts). "
+        "Use action='list_translations' to list the blog posts the site machine-translated "
+        "into its other languages (each with lang, translation_of = the original's id, and "
+        "content_hash); list_posts never shows them. "
         "Use action='get_post' with 'post_id' to read ONE post in full, including its 'content' "
         "body (list_posts omits the body). "
         "Use action='update_blog_post' with 'post_id' to edit an EXISTING post in place, passing "
@@ -708,7 +751,8 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "type": "string",
                 "enum": [
                     "create_blog_post", "update_blog_post", "propose_edit",
-                    "update_page_text", "get_post", "list_posts", "upload_image",
+                    "update_page_text", "get_post", "list_posts", "list_translations",
+                    "upload_image",
                 ],
                 "description": "Which operation to perform.",
             },

@@ -253,6 +253,23 @@ AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "web", "file", "todo"],
     ),
+    # The "Translation Reviewer" subscription product. Only useful on a
+    # multi-language site: bl-site-package >= 1.36.0 translates every agent post
+    # itself, one model call per language, so a site with one language has no
+    # translation rows and this agent answers [SILENT] every run.
+    #
+    # Each run reviews ONE translated post against its original and rewrites it
+    # in place with update_blog_post, stamped with author "translation-reviewer"
+    # and base_hash, and reversible from Blog -> Historial like every other
+    # on-site edit. Its toolset is deliberately narrow: `file` is for its ledger
+    # in the profile home, and it gets no `web` (it judges language, not facts)
+    # and no `terminal`.
+    "translation-reviewer": (
+        "translation/bl-site-package-translation-reviewer.prompt",
+        "Translation Reviewer",
+        "daily",
+        ["bl_site_publish", "file", "todo"],
+    ),
     # The "Social Shorts" subscription product. Turns ONE existing blog post per
     # run into 3-5 vertical MP4s plus a captions.md of Instagram/TikTok copy,
     # rendered locally with ffmpeg (plugins/shorts). Needs no --old-site-url: it
@@ -268,6 +285,31 @@ AGENT_SOURCES = {
         None,
     ),
 }
+
+# Some agents run on a stronger model than the profile's base model, still on
+# the client's own key. The reviewer exists to improve on the site's own
+# translator (openai/gpt-oss-120b), so reviewing on a model no better than it
+# would add little. The pin is validated like the base model before anything is
+# created.
+AGENT_MODEL_PINS = {"translation-reviewer": "moonshotai/kimi-k3.1-pro"}
+
+
+def _pinned_models(agents) -> list[str]:
+    """Every distinct model the ordered agents pin, for validation up front."""
+    return sorted({AGENT_MODEL_PINS[a] for a in agents if a in AGENT_MODEL_PINS})
+
+
+def _job_model(agent_key: str) -> dict:
+    """The job kwargs that pin this agent's model; empty when it has no pin."""
+    pin = AGENT_MODEL_PINS.get(agent_key)
+    return {"model": pin, "provider": "openrouter"} if pin else {}
+
+
+def _validate_agent_pins(openrouter_key: str, agents: list[str]) -> None:
+    """Check every distinct agent pin is callable, like the base model."""
+    for pin in _pinned_models(agents):
+        _validate_model_call(openrouter_key, pin)
+
 
 # Agents that need --old-site-url (the client's existing site to migrate/read from).
 AGENTS_REQUIRING_OLD_SITE = {"onboarding-content"}
@@ -738,6 +780,7 @@ def provision(
     if not skip_key_check:
         _validate_openrouter_key(openrouter_key)
         _validate_model_call(openrouter_key, model)
+        _validate_agent_pins(openrouter_key, agents)
         if fal_key:
             _validate_fal_key(fal_key)
         if pexels_key:
@@ -807,6 +850,7 @@ def provision(
                 schedule = pick_stagger_schedule(
                     canon, agent_key, 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week
                 )
+            job_model = _job_model(agent_key)
             job = create_job(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
                 schedule=schedule,
@@ -815,6 +859,7 @@ def provision(
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,
                 **({"timezone": job_timezone} if job_timezone else {}),
+                **job_model,
             )
             created = {
                 "job_id": job["id"],
@@ -824,6 +869,9 @@ def provision(
             }
             if job_timezone:
                 created["timezone"] = job_timezone
+            # Only the pin itself is reported; the provider is create_job's.
+            job_model.pop("provider", None)
+            created.update(job_model)
             created_jobs.append(created)
 
     return {
