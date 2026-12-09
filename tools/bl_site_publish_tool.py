@@ -163,8 +163,13 @@ def _http_json(
     body: Optional[dict] = None,
     token: Optional[str] = None,
     headers: Optional[dict] = None,
+    timeout: Optional[float] = None,
 ) -> dict:
-    return request_json(method, url, token=token, body=body, headers=headers, raw_errors=True)
+    # `timeout` is only forwarded when a caller asks for a longer wait (a
+    # translation makes one model call per language); every other request sends
+    # exactly what it always did, with the client's own 15s default.
+    extra = {} if timeout is None else {"timeout": timeout}
+    return request_json(method, url, token=token, body=body, headers=headers, raw_errors=True, **extra)
 
 
 def _get_jwt(site_url: str, password: str) -> str:
@@ -182,6 +187,199 @@ def _get_jwt(site_url: str, password: str) -> str:
         return token
 
     return cached_token(site_url, login)
+
+
+# The site translates itself now (bl-site-package >= 1.35.0): a post or a page
+# text is written in the site's default language and the site produces the
+# others with one model call per language, in parallel. These are the codes it
+# can translate to — the same set as resolveLanguages() in bl-site-package
+# src/i18n/languages.js. Anything else ("fr") has no translation to write to,
+# so a site listing only it is effectively single-language.
+_SUPPORTED_LANGS = ("es", "de", "en")
+_DEFAULT_LANG = "es"
+
+# One model call per language, in parallel: the site's own timeout is generous,
+# and a client answering before two minutes have passed gives up on a
+# translation that is still going.
+_TRANSLATE_TIMEOUT = 180
+
+_TRANSLATE_UNAVAILABLE = "site has no translation endpoint (needs bl-site-package >= 1.35.0)"
+_TRANSLATE_NO_KEY = "the site has no OpenRouter key, so nothing was translated"
+
+# Only the agent that rewrites live prose re-translates. Link fixes and inline
+# SVG infographics are applied to the original only: re-translating an
+# infographic would risk breaking its validated SVG.
+RETRANSLATE_AUTHORS = {"content-updater"}
+
+
+def _live_languages(config: dict) -> list[str]:
+    """The site's live languages: default first, then site_languages, deduplicated.
+
+    Mirrors resolveLanguages() in bl-site-package src/i18n/languages.js, so the
+    tool and the site agree on what "multi-language" means.
+    """
+    default = str(config.get("default_language") or "").strip().lower()
+    languages = [default if default in _SUPPORTED_LANGS else _DEFAULT_LANG]
+    for code in str(config.get("site_languages") or "").split(","):
+        code = code.strip().lower()
+        if code in _SUPPORTED_LANGS and code not in languages:
+            languages.append(code)
+    return languages
+
+
+def _site_languages(site_url: str, token: str) -> Optional[list[str]]:
+    """The languages the site serves, or None when its config cannot be read.
+
+    The config endpoint is public; reading it is the only way to know whether
+    this site translates at all. None is not an error — the write still goes
+    through, and the agent gets a warning instead of a language list.
+    """
+    try:
+        return _live_languages(_http_json("GET", f"{site_url}/api/site/config", token=token))
+    except Exception:  # health: allow BLE001 -- an unreadable config is a warning, not a failed write
+        return None
+
+
+def _translate(
+    site_url: str,
+    token: str,
+    path: str,
+    body: dict,
+    languages: list[str],
+) -> dict:
+    """Ask the site to translate what was just written, and summarise what it did.
+
+    Never raises: the write already happened and is reported as done whatever
+    the translation does. A site too old to have the endpoint, one with no
+    OpenRouter key, a timeout or a per-language failure all come back as
+    `failed` for the agent to read — the original is on the site either way.
+    """
+    try:
+        result = _http_json(
+            "POST",
+            f"{site_url}{path}",
+            body,
+            token=token,
+            timeout=_TRANSLATE_TIMEOUT,
+        )
+    except Exception as exc:  # health: allow BLE001 -- the write already happened; every failure is reported
+        message = str(exc)
+        if "HTTP 404" in message or "HTTP 405" in message:
+            return {"languages": languages, "failed": _TRANSLATE_UNAVAILABLE}
+        if "no_api_key" in message:
+            return {"languages": languages, "failed": _TRANSLATE_NO_KEY}
+        return {"languages": languages, "failed": message[:200]}
+    # `created`/`updated` are posts, `translated` is page text; skipped entries
+    # are keys with nothing to translate (a URL, a number), not failures.
+    done = [
+        entry.get("lang")
+        for key in ("created", "updated", "translated")
+        for entry in (result.get(key) or [])
+        if entry.get("lang")
+    ]
+    failed = [
+        {"lang": entry.get("lang"), "error": entry.get("error")}
+        for entry in (result.get("failed") or [])
+    ]
+    return {"languages": languages, "done": done, "failed": failed}
+
+
+def _translation_warning(summary: dict, subject: str, retry: str) -> Optional[str]:
+    """One English sentence naming the languages the site does not have yet.
+
+    Worded so the agent reports the gap instead of repeating the write: the
+    original is already live and publishing it twice is worse than a missing
+    translation.
+    """
+    failed = summary.get("failed")
+    if not failed:
+        return None
+    origin = (summary.get("languages") or [_DEFAULT_LANG])[0]
+    if isinstance(failed, str):
+        detail = f"its translation failed: {failed}"
+    else:
+        detail = "its translation failed for " + ", ".join(
+            f"{entry.get('lang')} ({entry.get('error')})" for entry in failed
+        )
+    return (
+        f"{subject} in {origin}, but {detail}. Tell the site owner which "
+        f"languages are missing; {retry}."
+    )
+
+
+def _add_translations(
+    out: dict,
+    site_url: str,
+    token: str,
+    langs: Optional[list[str]],
+    path: Optional[str],
+    body: dict,
+    subject: str,
+    retry: str,
+) -> None:
+    """Translate the write that just succeeded, and record it in `out`.
+
+    `path` is None when the write returned nothing to translate (no new post
+    id); `langs` is None when the site's config could not be read. Neither is an
+    error: the content is on the site, and `out` says what is missing.
+    """
+    if langs is None:
+        out["translation_warning"] = (
+            "Could not read the site's languages, so translations were not checked."
+        )
+        return
+    if path is None or len(langs) < 2:
+        return
+    summary = _translate(site_url, token, path, body, langs)
+    out["translations"] = summary
+    warning = _translation_warning(summary, subject, retry)
+    if warning:
+        out["translation_warning"] = warning
+
+
+def _retranslate_edit(
+    out: dict, site_url: str, token: str, post_id: Optional[str], author: Optional[str]
+) -> None:
+    """Refresh an edited post's translations — only for the agent that rewrites prose.
+
+    Link fixes and inline SVG infographics are applied to the original only:
+    re-translating an infographic would risk breaking its validated SVG, so every
+    other author keeps today's behaviour and never reads the site's languages.
+    """
+    if author in RETRANSLATE_AUTHORS:
+        _add_translations(
+            out,
+            site_url,
+            token,
+            _site_languages(site_url, token),
+            f"/api/blog/posts/{post_id}/translate",
+            {"refresh": True},
+            "The post is live",
+            "do not write it again",
+        )
+
+
+def _update_page_text(site_url: str, token: str, field: str, value: str) -> str:
+    """Save one page-text field, then have the site translate it if it has to."""
+    langs = _site_languages(site_url, token)
+    result = _http_json(
+        "POST",
+        f"{site_url}/api/site/texts",
+        {field: value},
+        token=token,
+    )
+    saved = {"success": bool(result.get("success")), "field": field}
+    _add_translations(
+        saved,
+        site_url,
+        token,
+        langs,
+        "/api/site/texts/translate",
+        {"keys": [field]},
+        "The text is saved",
+        "do not save it again",
+    )
+    return json.dumps(saved)
 
 
 def bl_site_publish(
@@ -257,30 +455,40 @@ def bl_site_publish(
                     payload["image_alt"] = image_alt
             if badges:
                 payload["badges"] = badges
+            # Read before the write: a multi-language site needs the new post
+            # translated on the site right after it exists. Public and
+            # harmless, and a single-language site sees no other difference.
+            langs = _site_languages(site_url, token)
             result = _http_json(
                 "POST",
                 f"{site_url}/api/blog/posts",
                 payload,
                 token=token,
             )
-            return json.dumps({
+            new_id = result.get("id")
+            published = {
                 "success": True,
-                "id": result.get("id"),
+                "id": new_id,
                 "slug": result.get("slug"),
                 "status": "published",
                 "note": "Published immediately — live on the blog now.",
-            })
+            }
+            _add_translations(
+                published,
+                site_url,
+                token,
+                langs,
+                f"/api/blog/posts/{new_id}/translate" if new_id else None,
+                {"refresh": False},
+                "The post is live",
+                "do not create the post again",
+            )
+            return json.dumps(published)
 
         if action == "update_page_text":
             if not field or value is None:
                 return tool_error("update_page_text requires 'field' and 'value'.")
-            result = _http_json(
-                "POST",
-                f"{site_url}/api/site/texts",
-                {field: value},
-                token=token,
-            )
-            return json.dumps({"success": bool(result.get("success")), "field": field})
+            return _update_page_text(site_url, token, field, value)
 
         if action == "list_posts":
             # Authenticated, unlike a plain GET /api/blog/posts — returns
@@ -289,7 +497,10 @@ def bl_site_publish(
             # and not yet published. Agents still have to see them, or they
             # would rewrite a topic the client already has in progress.
             result = _http_json("GET", f"{site_url}/api/blog/posts", token=token)
-            posts = result.get("posts", [])
+            # Translation rows are the site's own output, not source material:
+            # an agent that found them here would rewrite a translation and
+            # leave the original behind. The site translates the originals.
+            posts = [p for p in result.get("posts", []) if p.get("translation_of") is None]
             return json.dumps({
                 "success": True,
                 "posts": [
@@ -376,13 +587,19 @@ def bl_site_publish(
                         f"with the old base_hash. Server said: {exc}"
                     )
                 raise
-            return json.dumps({
+            updated = {
                 "success": bool(result.get("success")),
                 "id": result.get("id"),
                 "slug": result.get("slug"),
                 "status": result.get("status"),
                 "fields_changed": sorted(payload.keys()),
-            })
+            }
+            # Only the agent that rewrites live prose refreshes the
+            # translations; the site holds its own copy of every language. The
+            # languages are read after the write so a single-language site
+            # keeps exactly today's request sequence.
+            _retranslate_edit(updated, site_url, token, post_id, author)
+            return json.dumps(updated)
 
         if action == "propose_edit":
             # Submit a rewrite for a human to approve instead of publishing it.

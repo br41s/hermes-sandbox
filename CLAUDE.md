@@ -580,6 +580,18 @@ Two rules hold across all of them, and they are what makes unattended writing de
   business; otherwise the stale claim is removed, never replaced). It reviews **one article
   per run and each article at most once a year** — the ledger flag, not the scoring, is what
   bounds the work, so an empty queue means the corpus is done, not that something broke.
+- **Multi-language sites get every language, and the site does the translating**
+  (bl-site-package 1.35.0). The agents still write one version; `bl_site_publish` reads the
+  site's public config and, when `site_languages` gives 2+ live languages, asks the site to
+  translate right after the write: `create_blog_post` → `POST /api/blog/posts/:id/translate`,
+  `update_page_text` → `POST /api/site/texts/translate`, and `update_blog_post` → translate with
+  `refresh: true` **only for `author="content-updater"`** (`RETRANSLATE_AUTHORS`). Link fixes and
+  infographic SVGs stay on the original: re-translating an SVG would risk the validated markup.
+  The site makes one model call per language on the client's own OpenRouter key; a failed
+  language never fails the tool, it comes back as `translation_warning` (the post is live, do
+  not create it again). `list_posts` hides translation rows so no agent picks a translation as
+  its source. No prompt changed, so nothing needs `sync_prompt_drift`; a single-language site
+  sees one extra public `GET /api/site/config` and identical results.
 
 ### The Infographic Engineer is one agent for every site
 
