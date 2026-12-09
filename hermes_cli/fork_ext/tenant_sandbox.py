@@ -17,8 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-from agent.secret_scope import current_secret_scope, is_multiplex_active
-from hermes_cli.config import get_env_value
+from agent.secret_scope import current_secret_scope, get_secret, is_multiplex_active, load_env_file
 from hermes_constants import get_hermes_home
 
 # Landlock syscall numbers. x86_64 and aarch64 share these values.
@@ -104,6 +103,14 @@ def _registered(root: Path) -> set[str]:
 def _register(root: Path, name: str) -> None:
     with open(root / TENANT_REGISTRY, "a", encoding="utf-8") as fh:
         fh.write(name + "\n")
+
+
+def get_env_value(key: str) -> str | None:
+    """``hermes_cli.config.get_env_value`` without importing it: that module needs ``ruamel``,
+    and ``agent.file_safety`` (imported by ``hermes_cli.profiles``) must stay importable with
+    no site-packages for ``hermes pm repair`` (tests/hermes_cli/test_early_recovery.py)."""
+    val = get_secret(key)
+    return load_env_file(Path(get_hermes_home()) / ".env").get(key) if val is None else val
 
 
 def _site_url_in_scope() -> str | None:
