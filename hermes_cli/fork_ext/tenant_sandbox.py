@@ -95,7 +95,7 @@ TENANT_REGISTRY = "tenant_profiles"
 
 def _registered(root: Path) -> set[str]:
     try:
-        text = (root / TENANT_REGISTRY).read_text(encoding="utf-8")
+        text = (root / TENANT_REGISTRY).read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return set()
     return {line.strip() for line in text.splitlines() if line.strip()}
