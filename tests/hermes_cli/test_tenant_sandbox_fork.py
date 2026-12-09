@@ -251,6 +251,16 @@ def test_real_landlock_confines_the_child(tmp_path):
     etc_read = _run_launcher(home, "cat /etc/hostname")
     assert etc_read.returncode == 0
 
+    # /proc is granted read, but another process's secrets are not: environ and mem go
+    # through ptrace_may_access, which Landlock denies for any process outside the domain
+    # (every ABI). This test process plays the gateway: same uid, unconfined.
+    outsider = os.getpid()
+    assert _run_launcher(home, f"cat /proc/{outsider}/environ").returncode != 0
+    assert _run_launcher(home, "cat /proc/self/status").returncode == 0
+    # Signals to processes outside the domain need the ABI-6 scope.
+    if tenant_sandbox.landlock_abi() >= 6:
+        assert _run_launcher(home, f"kill -0 {outsider}").returncode != 0
+
 
 @pytest.mark.platforms("macos")
 def test_macos_landlock_is_unavailable():
