@@ -1238,3 +1238,51 @@ def test_fetch_drops_authorization_on_cross_host_redirect(monkeypatch):
         target_server.shutdown()
         target_server.server_close()
         target_thread.join(timeout=5)
+
+
+def test_a_translation_is_probed_at_the_url_the_site_gives_it(monkeypatch):
+    # bl-site-package 1.36.2+: translations live under their language prefix; a post
+    # whose language is not live has url None and no page to probe.
+    posts = {"posts": [
+        {"id": 1, "slug": "post-vivo", "status": "published", "url": "/blog/post-vivo"},
+        {"id": 3, "slug": "post-vivo", "lang": "en", "status": "published", "url": "/en/blog/post-vivo"},
+        {"id": 4, "slug": "post-vivo", "lang": "de", "status": "published", "url": None},
+    ]}
+    monkeypatch.setitem(globals(), "POSTS", posts)
+    seen = []
+    fetch = make_fetcher(overrides={SITE + "/blog/post-vivo": {"status": 200}})
+
+    def _recording(url, method="GET"):
+        seen.append(url)
+        return fetch(url, method)
+
+    monkeypatch.setattr(health, "_fetch", _recording)
+    result = health._run_check(SITE, "tok")
+    assert result["publish_drift"] == []
+    assert SITE + "/en/blog/post-vivo" in seen
+    assert not any(u.endswith("/de/blog/post-vivo") for u in seen)
+
+
+def test_a_translation_missing_at_its_url_is_drift(monkeypatch):
+    posts = {"posts": [{"id": 3, "slug": "post-vivo", "lang": "en", "status": "published", "url": "/en/blog/post-vivo"}]}
+    monkeypatch.setitem(globals(), "POSTS", posts)
+    result = run(monkeypatch, overrides={SITE + "/en/blog/post-vivo": {"status": 404}})
+    assert [d["path"] for d in result["publish_drift"]] == ["/en/blog/post-vivo"]
+
+
+@pytest.mark.parametrize("url", [
+    "@evil.example/x", "//evil.example/blog/x", "https://evil.example/blog/x",
+    "/contacto", "/blog/a b", "/blog/x@evil.example", "/../blog/x", 42,
+    "/blog/..", "/blog/.", "/en/blog/../contacto", "/blog/%2e%2e", "/blog/%2e%2e/contacto",
+])
+def test_a_url_that_is_not_a_post_path_falls_back_to_blog_slug(url):
+    # The url is appended to the site's own address: it must never change the host or
+    # answer a post probe with a fixed route's status.
+    assert health._post_path({"slug": "post-vivo", "url": url}) == "/blog/post-vivo"
+
+
+def test_post_path_shapes():
+    assert health._post_path({"slug": "s", "url": "/en/blog/s"}) == "/en/blog/s"
+    assert health._post_path({"slug": "s", "url": "/pt-BR/blog/s/"}) == "/pt-BR/blog/s/"
+    assert health._post_path({"slug": "s", "url": None}) is None
+    assert health._post_path({"slug": "s"}) == "/blog/s"
