@@ -33,6 +33,7 @@ required for it.
 
 from __future__ import annotations
 
+import base64
 import difflib
 import json
 import os
@@ -48,6 +49,7 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from hermes_cli import config as hermes_config
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
 
 # The five-page structure is fixed by the product, plus the catalog, the three
@@ -197,6 +199,32 @@ _WA_LINK_RE = re.compile(
 # HTTP primitives
 # ---------------------------------------------------------------------------
 
+def _site_access_header(url: str) -> Optional[str]:
+    """Return a Basic Auth header for the client's own gated site, or None.
+
+    Credentials come from the profile scope (get_env_value), never os.environ,
+    so a profile job cannot leak another profile's default. The header is only
+    produced for the configured site URL's own scheme+host — never for
+    lookalikes, other hosts, or redirects that leave the site.
+    """
+    user = (hermes_config.get_env_value("BL_SITE_ACCESS_USER") or "").strip()
+    password = (hermes_config.get_env_value("BL_SITE_ACCESS_PASSWORD") or "").strip()
+    if not user or not password:
+        return None
+
+    site_url, _ = _get_site_credentials()
+    if not site_url:
+        return None
+
+    target = urllib.parse.urlsplit(url)
+    own = urllib.parse.urlsplit(site_url)
+    if (target.scheme.lower(), target.netloc.lower()) != (own.scheme.lower(), own.netloc.lower()):
+        return None
+
+    token = base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
+    return f"Basic {token}"
+
+
 def _fetch(url: str, method: str = "GET") -> dict:
     """Fetch one URL and return a status/timing record. Never raises.
 
@@ -207,8 +235,29 @@ def _fetch(url: str, method: str = "GET") -> dict:
     """
     started = time.monotonic()
     req = urllib.request.Request(url, method=method, headers={"User-Agent": "hermes-bl-maintenance/1"})
+    header = _site_access_header(url)
+    if header:
+        req.add_header("Authorization", header)
+
+        class _AuthDropRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+                if new_req is None:
+                    return None
+                original = urllib.parse.urlsplit(url)
+                target = urllib.parse.urlsplit(new_req.full_url)
+                if (target.scheme.lower(), target.netloc.lower()) != (original.scheme.lower(), original.netloc.lower()):
+                    new_req.headers.pop("Authorization", None)
+                    new_req.unredirected_hdrs.pop("Authorization", None)
+                return new_req
+
+        opener = urllib.request.build_opener(_AuthDropRedirectHandler())
+        open_url = opener.open
+    else:
+        open_url = urllib.request.urlopen
+
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with open_url(req, timeout=REQUEST_TIMEOUT) as resp:
             body = resp.read(4 * 1024 * 1024)
             return {
                 "url": url,
