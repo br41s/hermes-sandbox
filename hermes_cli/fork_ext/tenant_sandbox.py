@@ -55,7 +55,12 @@ _READ_ONLY_ROOTS = (
     "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc",
     "/opt/hermes", "/proc", "/sys",
 )
-_DEV_ROOT = "/dev"
+# Device files a command needs, one rule each: never the whole /dev, whose /dev/shm and
+# /dev/mqueue are shared and writable across every process of the container.
+_DEV_FILES = ("/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx")
+_DEV_PTS = "/dev/pts"
+# Rights a rule on a regular or device file may carry (READ_DIR on a file is EINVAL).
+_FILE_RIGHTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 14) | (1 << 15)
 
 _ACCESS_READ_EXEC = _ACCESS_FS_EXECUTE | _ACCESS_FS_READ_FILE | _ACCESS_FS_READ_DIR
 _ACCESS_DEV = _ACCESS_FS_READ_FILE | _ACCESS_FS_WRITE_FILE | _ACCESS_FS_READ_DIR
@@ -81,27 +86,53 @@ class _PathBeneathAttr(ctypes.Structure):
     ]
 
 
+# Names of profiles ever seen as tenants, one per line, in the Hermes root: outside every
+# profile home, so a sandboxed tenant cannot edit it. A tenant can rewrite its own .env (the
+# sandbox grants its home read+write), so BL_SITE_URL alone would let a prompt-injected run
+# drop the line and run unconfined from then on. Once registered, always confined.
+TENANT_REGISTRY = "tenant_profiles"
+
+
+def _registered(root: Path) -> set[str]:
+    try:
+        text = (root / TENANT_REGISTRY).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set()
+    return {line.strip() for line in text.splitlines() if line.strip()}
+
+
+def _register(root: Path, name: str) -> None:
+    with open(root / TENANT_REGISTRY, "a", encoding="utf-8") as fh:
+        fh.write(name + "\n")
+
+
+def _site_url_in_scope() -> str | None:
+    scope = current_secret_scope()
+    if scope is not None:
+        return scope.get("BL_SITE_URL")
+    if is_multiplex_active():
+        # Gateway code outside any profile turn: get_env_value would raise UnscopedSecretError
+        # and break every profile's terminal. Not a tenant run by itself.
+        return None
+    return get_env_value("BL_SITE_URL")
+
+
 def tenant_home() -> Path | None:
     """Realpath of the current profile home in a tenant run, else None.
 
-    A tenant run is a profile turn with its secret scope installed (cron's
-    ``profile_run``). With no scope on the multiplexed gateway the caller is gateway code
-    outside any profile turn, so it is not a tenant run; asking ``get_env_value`` there
-    would raise ``UnscopedSecretError`` and break every profile's terminal. Otherwise no
+    A tenant run is a named profile (``<root>/profiles/<name>``) that is in the registry, or
+    whose installed secret scope has ``BL_SITE_URL`` (it is then registered for good). No
     catch-all: an error must fail the spawn or the file operation (closed), never read as
     "not a tenant" and run unconfined."""
-    scope = current_secret_scope()
-    if scope is not None:
-        site_url = scope.get("BL_SITE_URL")
-    elif is_multiplex_active():
-        return None
-    else:
-        site_url = get_env_value("BL_SITE_URL")
-    if not site_url:
-        return None
     home = Path(os.path.realpath(get_hermes_home()))
     if home.parent.name != "profiles":
         return None
+    root = home.parent.parent
+    if home.name in _registered(root):
+        return home
+    if not _site_url_in_scope():
+        return None
+    _register(root, home.name)
     return home
 
 
@@ -237,11 +268,12 @@ def _apply_landlock(abi: int, rw_roots: list[str]) -> None:
         for root in _read_only_roots():
             if os.path.exists(root):
                 _add_rule(libc, ruleset_fd, root, _ACCESS_READ_EXEC, handled)
-        if os.path.exists(_DEV_ROOT):
-            dev_access = _ACCESS_DEV
-            if abi >= 5:
-                dev_access |= _ACCESS_FS_IOCTL_DEV
-            _add_rule(libc, ruleset_fd, _DEV_ROOT, dev_access, handled)
+        dev_access = _ACCESS_DEV | (_ACCESS_FS_IOCTL_DEV if abi >= 5 else 0)
+        for dev in _DEV_FILES:
+            if os.path.exists(dev):
+                _add_rule(libc, ruleset_fd, dev, dev_access & _FILE_RIGHTS, handled)
+        if os.path.isdir(_DEV_PTS):
+            _add_rule(libc, ruleset_fd, _DEV_PTS, dev_access, handled)
         for root in _unique_realpaths(rw_roots):
             if os.path.exists(root):
                 _add_rule(libc, ruleset_fd, root, handled, handled)

@@ -268,7 +268,9 @@ def test_tenant_run_is_read_from_the_installed_secret_scope(tmp_path, monkeypatc
         assert tenant_sandbox.tenant_home() == home
     finally:
         ss.reset_secret_scope(token)
-    token = ss.set_secret_scope({"OTHER": "x"}, profile_home=str(home))
+    # A scope without BL_SITE_URL, on a profile never registered as a tenant.
+    monkeypatch.setattr(tenant_sandbox, "get_hermes_home", lambda: _sibling)
+    token = ss.set_secret_scope({"OTHER": "x"}, profile_home=str(_sibling))
     try:
         assert tenant_sandbox.tenant_home() is None
     finally:
@@ -289,3 +291,24 @@ def test_unscoped_gateway_code_under_multiplex_is_not_a_tenant_run(tmp_path, mon
         assert tenant_sandbox.file_path_error("/etc/hostname") is None
     finally:
         ss.set_multiplex_active(False)
+
+
+def test_a_tenant_stays_confined_after_dropping_bl_site_url(tmp_path, monkeypatch):
+    # The sandbox lets a tenant rewrite its own .env; removing BL_SITE_URL must not
+    # unconfine its next run. The registry lives in the Hermes root, outside every home.
+    home, sibling, _prefix = _profiles(tmp_path)
+    _make_tenant(monkeypatch, home)
+    assert tenant_sandbox.tenant_home() == home
+    registry = tmp_path / tenant_sandbox.TENANT_REGISTRY
+    assert registry.read_text(encoding="utf-8").split() == ["bl-a"]
+
+    _make_non_tenant(monkeypatch, home)
+    assert tenant_sandbox.tenant_home() == home
+    assert tenant_sandbox.file_path_error(str(sibling / "x")) is not None
+    assert registry.read_text(encoding="utf-8").split() == ["bl-a"]  # registered once
+
+    # A profile never seen as a tenant is still free, and the root home never is one.
+    _make_non_tenant(monkeypatch, sibling)
+    assert tenant_sandbox.tenant_home() is None
+    monkeypatch.setattr(tenant_sandbox, "get_hermes_home", lambda: tmp_path)
+    assert tenant_sandbox.tenant_home() is None
