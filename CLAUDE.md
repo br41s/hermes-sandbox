@@ -597,6 +597,33 @@ Two rules hold across all of them, and they are what makes unattended writing de
   (`author="translation-reviewer"`, never re-translated) and runs on a pinned stronger model
   (`AGENT_MODEL_PINS` in `scripts/provision_bl_client.py`). `AGENT_RENTAL_SETUP.md` has the rest.
 
+### A rented profile is confined to its own folder
+
+Every profile runs as the same Linux user, so until 2026-12-09 a rental's `terminal` could
+read anything `hermes` can: another client's profile, `/opt/data/.env`, the service env in
+`/run/s6/container_environment` and the gateway's `/proc/<pid>/environ` (all its secrets).
+A stuck maintenance run listed `bl-shoroban`'s files that day. Now
+`hermes_cli/fork_ext/tenant_sandbox.py` confines a **tenant run** (a profile turn whose secret
+scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
+
+- **Terminal: kernel-enforced with Landlock.** Every command the local backend spawns
+  (foreground, background, long-lived) goes through the launcher: read+exec on the system and
+  `/opt/hermes`, read+write only on the profile home and `<home>/tmp` (exported as `TMPDIR`),
+  `/dev` only for `null`/`zero`/`urandom`/`tty`/`pts` and the like (never the shared
+  `/dev/shm`); children inherit it. `/proc` stays readable, but another process's
+  `environ` and `mem` are not: they go through `ptrace_may_access`, which Landlock denies
+  for anything outside the sandbox on every ABI. Signalling the gateway is blocked only from
+  ABI 6 (the server has 6); other processes' command lines stay visible. Network is not
+  restricted. Tenant status is sticky: a profile once seen with `BL_SITE_URL` is listed in
+  `<root>/tenant_profiles`, outside every home, so a tenant editing its own `.env` stays
+  confined. **Without Landlock the terminal refuses to run for a
+  tenant** (`TenantSandboxUnavailable`), never unconfined.
+- **File tools: application check** (they run inside the shared gateway): `agent/file_safety.py`
+  read/write guards refuse any path whose realpath is outside the profile home.
+- A shared prompt that writes a fixed `/tmp/...` path breaks for tenants: use
+  `"${TMPDIR:-/tmp}/..."` or `mktemp` (the infographic prompt was changed for this).
+- Non-tenant profiles (default, biglobster, finview, team, ...) are unchanged.
+
 ### The Infographic Engineer is one agent for every site
 
 `infographic/infographic-engineer.prompt` serves biglobster AND every rental. The

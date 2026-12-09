@@ -281,6 +281,18 @@ prompt file above — there is no per-client copy, ever. Customer-specific
 behavior (which site, which credentials) lives entirely in that customer's
 Hermes profile, never in the prompt.
 
+### A rental only sees its own profile folder
+
+A rented agent's `terminal` runs inside a Landlock sandbox and its `file` tools refuse paths
+outside the profile home (`hermes_cli/fork_ext/tenant_sandbox.py`, CLAUDE.md "A rented profile
+is confined to its own folder"). In practice:
+
+- Scratch files go under `$TMPDIR` (the profile's own `tmp/`) or `mktemp`; a fixed `/tmp/...`
+  path fails. Ledgers and state stay under `$HERMES_HOME`, as every rental prompt already does.
+- Scripts under `/opt/hermes` (the validator, palette tools) can be read and run; nothing under
+  `/opt/data` outside the profile can be read, listed or written.
+- When writing or changing a rental prompt, never point it at another directory.
+
 ## Website Maintenance — the bounded product
 
 `maintenance` is the agent behind BigLobster's *"mantenimiento web"*

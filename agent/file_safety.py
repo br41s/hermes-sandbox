@@ -18,6 +18,7 @@ from typing import Optional
 
 from hermes_cli.home_data_layout import (
     CREDENTIAL_STORE_DIRS, HERMES_PROTECTED_SUBPATHS, HOME_ENV_FILES, SECRET_CACHE_STORES)
+from hermes_cli.fork_ext.tenant_sandbox import file_path_error
 from hermes_platform.host.facts import os_family
 
 
@@ -427,6 +428,10 @@ def is_write_denied(path: str) -> bool:
 def get_write_denied_error(path: str, *, verb: str = "Write", entry: bool = False) -> Optional[str]:
     """Return a user/model-facing error when writes to ``path`` are blocked
     (``entry``: see :func:`_classify_write_denial`)."""
+    # fork: tenant sandbox (hermes_cli/fork_ext/tenant_sandbox.py)
+    tenant_error = file_path_error(path)
+    if tenant_error:
+        return tenant_error
     denial = _classify_write_denial(path, entry=entry)
     if denial == "safe_root":
         roots_display = os.pathsep.join(sorted(get_safe_write_roots()))
@@ -560,6 +565,10 @@ def get_read_block_error(path: str) -> Optional[str]:
     # already triggers outbound SMB auth — the NTLM leak happens before any
     # resolved-path denylist could fire. Namespace prefixes also bypass
     # normal path normalization, defeating prefix-comparison denylists.
+    # fork: tenant sandbox (hermes_cli/fork_ext/tenant_sandbox.py)
+    tenant_error = file_path_error(path)
+    if tenant_error:
+        return tenant_error
     nt_error = get_nt_namespace_error(path, verb="Read")
     if nt_error:
         return nt_error

@@ -333,7 +333,7 @@ spend for nothing.
 So derive the palette FIRST; every later step takes it as input.
 
     python3 /opt/hermes/infographic/palette.py --stack <VALIDATOR_STACK> \
-        [--url <a published article URL>] > /tmp/palette.json
+        [--url <a published article URL>] > "${TMPDIR:-/tmp}/palette.json"
 
 Then, for each art slot in your layout (one wide band is usually enough; two
 side by side for a before/after):
@@ -365,12 +365,12 @@ side by side for a before/after):
    they read as one system.
 
      python3 /opt/hermes/infographic/palettize.py \
-         --src <raw> --dst <plate>.png --palette /tmp/palette.json
+         --src <raw> --dst <plate>.png --palette "${TMPDIR:-/tmp}/palette.json"
 
 4. GATE IT. Exit 0 or the plate is not usable:
 
      python3 /opt/hermes/infographic/plate_check.py \
-         --plate <plate>.png --palette /tmp/palette.json
+         --plate <plate>.png --palette "${TMPDIR:-/tmp}/palette.json"
 
    A failing plate is REGENERATED with a new seed, never patched. Retry at most
    TWO further seeds — three plates is $0.12, already more than the rest of the
