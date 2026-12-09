@@ -40,6 +40,7 @@ from terminal_backends.environment_session_env import (
     _secret_fd_token, _secret_gen_token, _secret_restore_token, _secret_src_token)
 from terminal_backends.local_secret_handoff import SecretHandoff, profile_secret_names
 from hermes_cli._startup_fast import project_root_str
+from hermes_cli.fork_ext.tenant_sandbox import wrap_argv  # fork: tenant sandbox
 
 
 _IS_WINDOWS = platform.system() == "Windows"
@@ -1472,7 +1473,7 @@ class LocalEnvironment(BaseEnvironment):
             # Leave some headroom and count the complete script, including login init.
             if _IS_WINDOWS and len(cmd_string) > 8_000:
                 command_file, cmd_string = _stage_bash_command(cmd_string, self.get_temp_dir())
-            args = [bash, *(["-l"] if login else []), "-c", cmd_string]
+            args = wrap_argv([bash, *(["-l"] if login else []), "-c", cmd_string])  # fork: tenant sandbox
             # Not spawn_owned: an awaited command needs no spawn-ledger entry; own_process_groups below hands
             # its group to the owner-death supervisor and _wait_for_process releases it.
             # Foreground parity with the background scope: an OOM/limit breach inside the
@@ -1543,7 +1544,7 @@ class LocalEnvironment(BaseEnvironment):
         ``_stop_long_lived`` kills the group and releases it."""
         from hermes_cli.process_identity import spawn_owned
         proc = spawn_owned(  # windows-footgun: ok — argv list, no shell; group kill gated on _IS_WINDOWS
-            list(argv), purpose="long-lived environment process",
+            wrap_argv(list(argv)), purpose="long-lived environment process",  # fork: tenant sandbox
             env=_make_run_env({**self.env, **(child_env or {})}), cwd=self.cwd,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             **({"creationflags": windows_hide_flags()} if _IS_WINDOWS else {}))

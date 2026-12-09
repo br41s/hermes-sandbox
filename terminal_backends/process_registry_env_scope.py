@@ -8,6 +8,8 @@ Only processes without an ``env_ref`` (local and host-recovered ones) fall back 
 
 from typing import Any
 
+from hermes_cli.fork_ext.tenant_sandbox import wrap_argv
+
 
 def _in_env(session, key: str, env: Any) -> bool:
     if session.env_ref is not None:
@@ -18,6 +20,13 @@ def _in_env(session, key: str, env: Any) -> bool:
 class ProcessEnvScopeMixin:
     """Environment-scoped queries for ``ProcessRegistry`` (which supplies ``_lock``, ``_running``,
     ``_any_running`` and ``_finish_exited``)."""
+
+    @staticmethod
+    def _confine_argv(argv: list[str]) -> list[str]:
+        """Fork: a rented tenant's background command runs inside its Landlock sandbox, like a
+        foreground one (``hermes_cli/fork_ext/tenant_sandbox.py``). Lives here, not in
+        ``process_registry.py``, which is at its code-health line cap."""
+        return wrap_argv(argv)
 
     def has_running_in_env(self, key: str, env: Any) -> bool:
         """Whether a still-running process lives in the environment cached under ``key`` as

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from tools.binary_extensions import has_binary_extension
 from agent.file_safety import get_write_denied_error
+from hermes_cli.fork_ext.tenant_sandbox import file_path_error
 from tools.file_operations_common import (
     ExecuteResult, PatchResult, ReadResult, SearchResult, WriteResult,
     _UTF8_BOM, _detect_line_ending, _has_bom, _normalize_line_endings, _strip_bom,
@@ -1259,6 +1260,11 @@ class ShellFileOperations(LintMixin, SearchMixin, FileOperations):
     def read_file_raw(self, path: str) -> ReadResult:
         """Whole file as a plain string (no pagination/line numbers/clamping)."""
         path = self._expand_path(path)
+        # fork: tenant sandbox (hermes_cli/fork_ext/tenant_sandbox.py); after expansion, so a
+        # relative path is judged against the run's cwd, not the gateway process's.
+        tenant_error = file_path_error(path)
+        if tenant_error:
+            return ReadResult(error=tenant_error)
         file_size, status = self._probe_regular_file(path)
         if status == "missing":
             return self._suggest_similar_files(path)
