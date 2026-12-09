@@ -1522,8 +1522,10 @@ def _post_path(post: dict) -> str | None:
     return f"/blog/{slug}" if slug else None
 
 
-# [/<lang>]/blog/<slug>, a path on the site itself; nothing that can change the host.
-_POST_PATH = re.compile(r"/(?:[a-z]{2,3}(?:-[A-Za-z]{2,4})?/)?blog/[^/?#@\\\s]+/?")
+# [/<lang>]/blog/<slug>, a path on the site itself. The slug starts with a letter or digit
+# and has no `%`, so no `..`, encoded dot or `@` can move the probe to another page or
+# host. bl-site-package generates slugs of [a-z0-9-] only (generateSlug).
+_POST_PATH = re.compile(r"/(?:[a-z]{2,3}(?:-[A-Za-z]{2,4})?/)?blog/[A-Za-z0-9][A-Za-z0-9._~-]*/?")
 
 
 def _run_check(site_url: str, token: str) -> dict:

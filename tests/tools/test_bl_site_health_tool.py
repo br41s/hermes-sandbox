@@ -1273,6 +1273,7 @@ def test_a_translation_missing_at_its_url_is_drift(monkeypatch):
 @pytest.mark.parametrize("url", [
     "@evil.example/x", "//evil.example/blog/x", "https://evil.example/blog/x",
     "/contacto", "/blog/a b", "/blog/x@evil.example", "/../blog/x", 42,
+    "/blog/..", "/blog/.", "/en/blog/../contacto", "/blog/%2e%2e", "/blog/%2e%2e/contacto",
 ])
 def test_a_url_that_is_not_a_post_path_falls_back_to_blog_slug(url):
     # The url is appended to the site's own address: it must never change the host or
