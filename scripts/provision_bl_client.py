@@ -293,6 +293,24 @@ AGENT_SOURCES = {
 # created.
 AGENT_MODEL_PINS = {"translation-reviewer": "moonshotai/kimi-k3.1-pro"}
 
+
+def _pinned_models(agents) -> list[str]:
+    """Every distinct model the ordered agents pin, for validation up front."""
+    return sorted({AGENT_MODEL_PINS[a] for a in agents if a in AGENT_MODEL_PINS})
+
+
+def _job_model(agent_key: str) -> dict:
+    """The job kwargs that pin this agent's model; empty when it has no pin."""
+    pin = AGENT_MODEL_PINS.get(agent_key)
+    return {"model": pin, "provider": "openrouter"} if pin else {}
+
+
+def _validate_agent_pins(openrouter_key: str, agents: list[str]) -> None:
+    """Check every distinct agent pin is callable, like the base model."""
+    for pin in _pinned_models(agents):
+        _validate_model_call(openrouter_key, pin)
+
+
 # Agents that need --old-site-url (the client's existing site to migrate/read from).
 AGENTS_REQUIRING_OLD_SITE = {"onboarding-content"}
 
@@ -762,8 +780,7 @@ def provision(
     if not skip_key_check:
         _validate_openrouter_key(openrouter_key)
         _validate_model_call(openrouter_key, model)
-        for pin in sorted({AGENT_MODEL_PINS[a] for a in agents if a in AGENT_MODEL_PINS}):
-            _validate_model_call(openrouter_key, pin)
+        _validate_agent_pins(openrouter_key, agents)
         if fal_key:
             _validate_fal_key(fal_key)
         if pexels_key:
@@ -833,6 +850,7 @@ def provision(
                 schedule = pick_stagger_schedule(
                     canon, agent_key, 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week
                 )
+            job_model = _job_model(agent_key)
             job = create_job(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
                 schedule=schedule,
@@ -841,11 +859,7 @@ def provision(
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,
                 **({"timezone": job_timezone} if job_timezone else {}),
-                **(
-                    {"model": AGENT_MODEL_PINS[agent_key], "provider": "openrouter"}
-                    if agent_key in AGENT_MODEL_PINS
-                    else {}
-                ),
+                **job_model,
             )
             created = {
                 "job_id": job["id"],
@@ -855,8 +869,9 @@ def provision(
             }
             if job_timezone:
                 created["timezone"] = job_timezone
-            if agent_key in AGENT_MODEL_PINS:
-                created["model"] = AGENT_MODEL_PINS[agent_key]
+            # Only the pin itself is reported; the provider is create_job's.
+            job_model.pop("provider", None)
+            created.update(job_model)
             created_jobs.append(created)
 
     return {

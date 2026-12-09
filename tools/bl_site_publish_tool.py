@@ -382,6 +382,58 @@ def _update_page_text(site_url: str, token: str, field: str, value: str) -> str:
     return json.dumps(saved)
 
 
+def _list_posts(site_url: str, token: str, translations: bool) -> str:
+    """List the site's posts, or only the translation rows it wrote itself.
+
+    Authenticated, unlike a plain GET /api/blog/posts — returns drafts too.
+    Agents never create drafts (create_blog_post only publishes); these are the
+    client's own, written in the panel and not yet published. Agents still have
+    to see them, or they would rewrite a topic the client already has in
+    progress.
+    """
+    result = _http_json("GET", f"{site_url}/api/blog/posts", token=token)
+    if translations:
+        # The Translation Reviewer is the only agent that edits translation
+        # rows; every other agent works on originals and the site writes the
+        # translations. So this is the complement of list_posts' filter.
+        rows = [p for p in result.get("posts", []) if p.get("translation_of") is not None]
+        return json.dumps({
+            "success": True,
+            "translations": [
+                {
+                    "id": p.get("id"),
+                    "title": p.get("title"),
+                    "slug": p.get("slug"),
+                    "status": p.get("status"),
+                    "lang": p.get("lang"),
+                    "translation_of": p.get("translation_of"),
+                    "content_hash": p.get("content_hash"),
+                    "created_at": p.get("created_at"),
+                    "updated_at": p.get("updated_at"),
+                }
+                for p in rows
+            ],
+        })
+    # Translation rows are the site's own output, not source material:
+    # an agent that found them here would rewrite a translation and
+    # leave the original behind. The site translates the originals.
+    posts = [p for p in result.get("posts", []) if p.get("translation_of") is None]
+    return json.dumps({
+        "success": True,
+        "posts": [
+            {
+                "id": p.get("id"),
+                "title": p.get("title"),
+                "slug": p.get("slug"),
+                "status": p.get("status"),
+                "cta_url": p.get("cta_url"),
+                "image_url": p.get("image_url"),
+            }
+            for p in posts
+        ],
+    })
+
+
 def bl_site_publish(
     action: str,
     title: Optional[str] = None,
@@ -490,55 +542,8 @@ def bl_site_publish(
                 return tool_error("update_page_text requires 'field' and 'value'.")
             return _update_page_text(site_url, token, field, value)
 
-        if action == "list_posts":
-            # Authenticated, unlike a plain GET /api/blog/posts — returns
-            # drafts too. Agents never create drafts (create_blog_post only
-            # publishes); these are the client's own, written in the panel
-            # and not yet published. Agents still have to see them, or they
-            # would rewrite a topic the client already has in progress.
-            result = _http_json("GET", f"{site_url}/api/blog/posts", token=token)
-            # Translation rows are the site's own output, not source material:
-            # an agent that found them here would rewrite a translation and
-            # leave the original behind. The site translates the originals.
-            posts = [p for p in result.get("posts", []) if p.get("translation_of") is None]
-            return json.dumps({
-                "success": True,
-                "posts": [
-                    {
-                        "id": p.get("id"),
-                        "title": p.get("title"),
-                        "slug": p.get("slug"),
-                        "status": p.get("status"),
-                        "cta_url": p.get("cta_url"),
-                        "image_url": p.get("image_url"),
-                    }
-                    for p in posts
-                ],
-            })
-
-        if action == "list_translations":
-            # The Translation Reviewer is the only agent that edits translation
-            # rows; every other agent works on originals and the site writes the
-            # translations. So this is the complement of list_posts' filter.
-            result = _http_json("GET", f"{site_url}/api/blog/posts", token=token)
-            translations = [p for p in result.get("posts", []) if p.get("translation_of") is not None]
-            return json.dumps({
-                "success": True,
-                "translations": [
-                    {
-                        "id": p.get("id"),
-                        "title": p.get("title"),
-                        "slug": p.get("slug"),
-                        "status": p.get("status"),
-                        "lang": p.get("lang"),
-                        "translation_of": p.get("translation_of"),
-                        "content_hash": p.get("content_hash"),
-                        "created_at": p.get("created_at"),
-                        "updated_at": p.get("updated_at"),
-                    }
-                    for p in translations
-                ],
-            })
+        if action in ("list_posts", "list_translations"):
+            return _list_posts(site_url, token, translations=action == "list_translations")
 
         if action == "get_post":
             # Full row for ONE post, including `content` — which list_posts
