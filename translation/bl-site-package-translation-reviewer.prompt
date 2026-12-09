@@ -59,7 +59,7 @@ CONFIG — lo único específico de cada instalación
   FAQ      : el encabezado de preguntas frecuentes es EXACTAMENTE, según el
              idioma de la traducción:
                es → "Preguntas frecuentes"
-               de → "Häufig gestellte Fragen"
+               de → "Häufige Fragen"
                en → "Frequently asked questions"
              Con el mismo nivel de encabezado que en el original, y cada
              pregunta sigue siendo un `###` con su respuesta debajo. El sitio
