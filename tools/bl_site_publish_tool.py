@@ -189,7 +189,7 @@ def _get_jwt(site_url: str, password: str) -> str:
     return cached_token(site_url, login)
 
 
-# The site translates itself now (bl-site-package >= 1.35.0): a post or a page
+# The site translates itself now (bl-site-package >= 1.36.0): a post or a page
 # text is written in the site's default language and the site produces the
 # others with one model call per language, in parallel. These are the codes it
 # can translate to — the same set as resolveLanguages() in bl-site-package
@@ -203,7 +203,7 @@ _DEFAULT_LANG = "es"
 # translation that is still going.
 _TRANSLATE_TIMEOUT = 180
 
-_TRANSLATE_UNAVAILABLE = "site has no translation endpoint (needs bl-site-package >= 1.35.0)"
+_TRANSLATE_UNAVAILABLE = "site has no translation endpoint (needs bl-site-package >= 1.36.0)"
 _TRANSLATE_NO_KEY = "the site has no OpenRouter key, so nothing was translated"
 
 # Only the agent that rewrites live prose re-translates. Link fixes and inline

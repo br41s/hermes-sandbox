@@ -581,7 +581,7 @@ Two rules hold across all of them, and they are what makes unattended writing de
   per run and each article at most once a year** — the ledger flag, not the scoring, is what
   bounds the work, so an empty queue means the corpus is done, not that something broke.
 - **Multi-language sites get every language, and the site does the translating**
-  (bl-site-package 1.35.0). The agents still write one version; `bl_site_publish` reads the
+  (bl-site-package 1.36.0). The agents still write one version; `bl_site_publish` reads the
   site's public config and, when `site_languages` gives 2+ live languages, asks the site to
   translate right after the write: `create_blog_post` → `POST /api/blog/posts/:id/translate`,
   `update_page_text` → `POST /api/site/texts/translate`, and `update_blog_post` → translate with

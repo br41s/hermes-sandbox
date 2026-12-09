@@ -1,6 +1,6 @@
 """What a write to a client site leaves behind in every language it serves.
 
-bl-site-package >= 1.35.0 translates a post or a page text on the site itself,
+bl-site-package >= 1.36.0 translates a post or a page text on the site itself,
 one model call per language, in parallel. The tool's whole job is to ask right
 after the write and to say plainly which language is missing when it could not
 — never to turn a finished write into an error, and never to write the post a
@@ -143,7 +143,7 @@ def test_a_failed_language_is_a_warning_and_never_a_second_post(monkeypatch):
 
 
 def test_a_site_without_the_translation_endpoint_is_told_the_version(monkeypatch):
-    """A site older than 1.35.0 has no /translate. The agent must say so
+    """A site older than 1.36.0 has no /translate. The agent must say so
     instead of retrying a write that already happened."""
     _, result = _create(
         monkeypatch,
@@ -152,7 +152,7 @@ def test_a_site_without_the_translation_endpoint_is_told_the_version(monkeypatch
     )
 
     assert result["success"] is True
-    assert "1.35.0" in result["translation_warning"]
+    assert "1.36.0" in result["translation_warning"]
 
 
 def test_a_site_without_an_openrouter_key_says_so(monkeypatch):
