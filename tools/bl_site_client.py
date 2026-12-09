@@ -28,6 +28,10 @@ from typing import Callable, Optional
 _jwt_cache: dict[str, str] = {}
 # site_url -> the newest login for that site (current credentials), for a re-login.
 _relogin: dict[str, Callable[[], str]] = {}
+# Python's default "Python-urllib/3.x" is refused by Cloudflare's Browser Integrity
+# Check (HTTP 403, error 1010), on by default, so a client site behind Cloudflare
+# rejected every call, the login included (cliente.biglobster.top, 2026-12-09).
+USER_AGENT = "hermes-bl-site/1"
 # Retried once after a re-login; anything else is only re-authenticated for the next call.
 _IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 
@@ -92,6 +96,7 @@ def request_json(
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
+    req.add_header("User-Agent", USER_AGENT)
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     for key, value in (headers or {}).items():

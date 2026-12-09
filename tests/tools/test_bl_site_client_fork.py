@@ -162,3 +162,19 @@ def test_each_tool_keeps_its_own_error_wording(monkeypatch):
     with pytest.raises(urllib.error.URLError):
         product._request("GET", "https://x/api", "t")
     assert publish._jwt_cache is client._jwt_cache
+
+
+def test_every_request_names_itself_instead_of_python_urllib(monkeypatch):
+    # Cloudflare's Browser Integrity Check answers 403 (error 1010) to the default
+    # "Python-urllib/3.x" User-Agent, which blocked every call to a site behind it.
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.get_header("User-agent"))
+        return _Resp(b"{}")
+
+    monkeypatch.setattr(client.urllib.request, "urlopen", fake_urlopen)
+    client.request_json("POST", SITE + "/api/auth/login", body={"password": "pw"})
+    client.request_json("GET", SITE + "/api/blog/posts", token="tok")
+    assert seen == [client.USER_AGENT, client.USER_AGENT]
+    assert not client.USER_AGENT.lower().startswith("python-urllib")
