@@ -730,12 +730,27 @@ Edit the `.prompt` file once (e.g. `gap-hunter/bl-site-package-gap-hunter.prompt
 That edit does **not** reach any customer's running job by itself — each cron
 job stores its own frozen copy of the prompt text from creation time, and
 `incidents/sweep.py` only *flags* the drift, it doesn't fix it. Propagate the
-edit to every customer job built from that file in one pass:
+edit to every customer job built from that file in one pass, after the deploy that
+ships the edit. Run it in the container as `hermes`, never as root (a root write
+leaves root-owned lock files the gateway cannot take):
 
 ```bash
-.venv/bin/python3 scripts/sync_prompt_drift.py --source gap-hunter/bl-site-package-gap-hunter.prompt --dry-run   # preview
-.venv/bin/python3 scripts/sync_prompt_drift.py --source gap-hunter/bl-site-package-gap-hunter.prompt --yes       # apply
+W='/usr/bin/env PATH=/command:/usr/local/bin:/usr/bin:/bin /command/with-contenv s6-setuidgid hermes env HOME=/opt/data'
+$W /opt/hermes/.venv/bin/python /opt/hermes/scripts/sync_prompt_drift.py --source gap-hunter/bl-site-package-gap-hunter.prompt --dry-run   # preview
+$W /opt/hermes/.venv/bin/python /opt/hermes/scripts/sync_prompt_drift.py --source gap-hunter/bl-site-package-gap-hunter.prompt --yes       # apply
 ```
+
+One run covers the default store **and every profile's own store** (since stage 3 a
+rented client's jobs live in `/opt/data/profiles/<slug>/cron/jobs.json`). It reads
+the same profile set the incident watcher's drift flag does
+(`profiles_to_serve(multiplex=True)`, so a parked profile is skipped by both), and
+labels each line with its store, e.g. `~ [bl-shoroban] 23a354bf884c …`. Each store
+is written through the cron API under that profile's home and its own jobs lock.
+The clobber guard is per job: a job whose live prompt was edited since its last
+sync is reported `x … BLOCKED` and left alone while the rest still sync; `--force`
+overrides it after you have diffed both sides. Until 2026-12-10 the script read
+only the default store, so a profile's job had to be synced by hand with
+`HERMES_HOME=/opt/data/profiles/<slug>`.
 
 **Never name one customer in a shared prompt.** Every `*/bl-site-package-*.prompt`
 is package-wide — one frozen copy per rented client — so a customer's name,
