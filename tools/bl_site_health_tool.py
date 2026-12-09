@@ -1508,11 +1508,22 @@ def _post_path(post: dict) -> str | None:
     """Where the site serves a published post. bl-site-package 1.36.2+ says so in `url`
     (/en/blog/<slug> for a translation; null when no page is built, e.g. a language not
     live yet, so it is not drift); older sites have no `url` and serve /blog/<slug>.
-    Probing /blog/<slug> for a translation reported 8 live posts as down (2026-12-09)."""
-    if "url" in post:
-        return post["url"] or None
+    Probing /blog/<slug> for a translation reported 8 live posts as down (2026-12-09).
+
+    The site's `url` is appended to the site's own address, so only a post path is taken:
+    anything else (another host via `@` or `//`, a fixed route, whitespace) falls back to
+    /blog/<slug> rather than hiding the post or sending the probe elsewhere."""
+    url = post.get("url", "")
+    if url is None:
+        return None
+    if isinstance(url, str) and _POST_PATH.fullmatch(url):
+        return url
     slug = post.get("slug")
     return f"/blog/{slug}" if slug else None
+
+
+# [/<lang>]/blog/<slug>, a path on the site itself; nothing that can change the host.
+_POST_PATH = re.compile(r"/(?:[a-z]{2,3}(?:-[A-Za-z]{2,4})?/)?blog/[^/?#@\\\s]+/?")
 
 
 def _run_check(site_url: str, token: str) -> dict:

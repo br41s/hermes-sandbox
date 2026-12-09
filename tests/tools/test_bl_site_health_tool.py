@@ -1268,3 +1268,20 @@ def test_a_translation_missing_at_its_url_is_drift(monkeypatch):
     monkeypatch.setitem(globals(), "POSTS", posts)
     result = run(monkeypatch, overrides={SITE + "/en/blog/post-vivo": {"status": 404}})
     assert [d["path"] for d in result["publish_drift"]] == ["/en/blog/post-vivo"]
+
+
+@pytest.mark.parametrize("url", [
+    "@evil.example/x", "//evil.example/blog/x", "https://evil.example/blog/x",
+    "/contacto", "/blog/a b", "/blog/x@evil.example", "/../blog/x", 42,
+])
+def test_a_url_that_is_not_a_post_path_falls_back_to_blog_slug(url):
+    # The url is appended to the site's own address: it must never change the host or
+    # answer a post probe with a fixed route's status.
+    assert health._post_path({"slug": "post-vivo", "url": url}) == "/blog/post-vivo"
+
+
+def test_post_path_shapes():
+    assert health._post_path({"slug": "s", "url": "/en/blog/s"}) == "/en/blog/s"
+    assert health._post_path({"slug": "s", "url": "/pt-BR/blog/s/"}) == "/pt-BR/blog/s/"
+    assert health._post_path({"slug": "s", "url": None}) is None
+    assert health._post_path({"slug": "s"}) == "/blog/s"
