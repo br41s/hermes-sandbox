@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from hermes_cli import config as hermes_config
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
 
 # The five-page structure is fixed by the product, plus the catalog, the three
@@ -206,10 +207,8 @@ def _site_access_header(url: str) -> Optional[str]:
     produced for the configured site URL's own scheme+host — never for
     lookalikes, other hosts, or redirects that leave the site.
     """
-    from hermes_cli.config import get_env_value
-
-    user = (get_env_value("BL_SITE_ACCESS_USER") or "").strip()
-    password = (get_env_value("BL_SITE_ACCESS_PASSWORD") or "").strip()
+    user = (hermes_config.get_env_value("BL_SITE_ACCESS_USER") or "").strip()
+    password = (hermes_config.get_env_value("BL_SITE_ACCESS_PASSWORD") or "").strip()
     if not user or not password:
         return None
 
