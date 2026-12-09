@@ -592,6 +592,10 @@ Two rules hold across all of them, and they are what makes unattended writing de
   not create it again). `list_posts` hides translation rows so no agent picks a translation as
   its source. No prompt changed, so nothing needs `sync_prompt_drift`; a single-language site
   sees one extra public `GET /api/site/config` and identical results.
+  **The one agent that edits translation rows is the Translation Reviewer** (rental, 2026-12-09):
+  it finds them with `list_translations`, rewrites one per run in place
+  (`author="translation-reviewer"`, never re-translated) and runs on a pinned stronger model
+  (`AGENT_MODEL_PINS` in `scripts/provision_bl_client.py`). `AGENT_RENTAL_SETUP.md` has the rest.
 
 ### The Infographic Engineer is one agent for every site
 

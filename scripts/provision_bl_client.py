@@ -253,6 +253,23 @@ AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "web", "file", "todo"],
     ),
+    # The "Translation Reviewer" subscription product. Only useful on a
+    # multi-language site: bl-site-package >= 1.36.0 translates every agent post
+    # itself, one model call per language, so a site with one language has no
+    # translation rows and this agent answers [SILENT] every run.
+    #
+    # Each run reviews ONE translated post against its original and rewrites it
+    # in place with update_blog_post, stamped with author "translation-reviewer"
+    # and base_hash, and reversible from Blog -> Historial like every other
+    # on-site edit. Its toolset is deliberately narrow: `file` is for its ledger
+    # in the profile home, and it gets no `web` (it judges language, not facts)
+    # and no `terminal`.
+    "translation-reviewer": (
+        "translation/bl-site-package-translation-reviewer.prompt",
+        "Translation Reviewer",
+        "daily",
+        ["bl_site_publish", "file", "todo"],
+    ),
     # The "Social Shorts" subscription product. Turns ONE existing blog post per
     # run into 3-5 vertical MP4s plus a captions.md of Instagram/TikTok copy,
     # rendered locally with ffmpeg (plugins/shorts). Needs no --old-site-url: it
@@ -268,6 +285,13 @@ AGENT_SOURCES = {
         None,
     ),
 }
+
+# Some agents run on a stronger model than the profile's base model, still on
+# the client's own key. The reviewer exists to improve on the site's own
+# translator (openai/gpt-oss-120b), so reviewing on a model no better than it
+# would add little. The pin is validated like the base model before anything is
+# created.
+AGENT_MODEL_PINS = {"translation-reviewer": "moonshotai/kimi-k3.1-pro"}
 
 # Agents that need --old-site-url (the client's existing site to migrate/read from).
 AGENTS_REQUIRING_OLD_SITE = {"onboarding-content"}
@@ -738,6 +762,8 @@ def provision(
     if not skip_key_check:
         _validate_openrouter_key(openrouter_key)
         _validate_model_call(openrouter_key, model)
+        for pin in sorted({AGENT_MODEL_PINS[a] for a in agents if a in AGENT_MODEL_PINS}):
+            _validate_model_call(openrouter_key, pin)
         if fal_key:
             _validate_fal_key(fal_key)
         if pexels_key:
@@ -815,6 +841,11 @@ def provision(
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,
                 **({"timezone": job_timezone} if job_timezone else {}),
+                **(
+                    {"model": AGENT_MODEL_PINS[agent_key], "provider": "openrouter"}
+                    if agent_key in AGENT_MODEL_PINS
+                    else {}
+                ),
             )
             created = {
                 "job_id": job["id"],
@@ -824,6 +855,8 @@ def provision(
             }
             if job_timezone:
                 created["timezone"] = job_timezone
+            if agent_key in AGENT_MODEL_PINS:
+                created["model"] = AGENT_MODEL_PINS[agent_key]
             created_jobs.append(created)
 
     return {

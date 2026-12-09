@@ -51,6 +51,7 @@ redirect work its own prompt actually documents.
 | Site Launch | `site-setup/bl-site-package-site-setup.prompt` | both actions | once, 5m after provisioning |
 | Social Shorts | `shorts/bl-site-package-shorts.prompt` | `update_blog_post` (sentinel only) | `--runs-per-week` (default 2) |
 | Content Updater | `content-updater/bl-site-package-content-updater.prompt` | `update_blog_post` (corrects one existing article, goes live immediately) | `--runs-per-week` (default 2) |
+| Translation Reviewer | `translation/bl-site-package-translation-reviewer.prompt` | `update_blog_post` (rewrites one machine translation in place, goes live immediately) | `--runs-per-week` (default 2); job pinned to `moonshotai/kimi-k3.1-pro` |
 
 **How often recurring agents run is the client's choice.** Every agent can run
 daily, and that is what we sell, but most businesses do better with 1-2 runs a
@@ -73,6 +74,24 @@ rather than in any one agent — an infographic insert or a maintenance link
 repair is just as restorable. All of them pass `author` so the client's history
 says which agent wrote, and `base_hash` so the site refuses a write whose body
 moved since they read it.
+
+**Translation Reviewer is only worth selling to a multi-language site** (4,99 €
+a month, Brais 2026-12-09). From bl-site-package 1.36.0 the site itself
+machine-translates every agent post into its other languages; this agent is the
+quality pass on top, not the translation. Each run it takes the newest translated
+post it has not reviewed (`bl_site_publish list_translations`; `list_posts`
+hides translation rows), compares it with the original for fidelity (missing
+paragraphs, changed figures, lost links or `guide-buy` buttons, the FAQ heading
+per language) and naturalness (calques, false friends, register), and rewrites
+it with `update_blog_post`, `author="translation-reviewer"` and `base_hash`.
+Its ledger keeps each translation's `content_hash` after review, so a post the
+site re-translates (a Content Updater edit refreshes them) becomes reviewable
+again. A single-language site answers `[SILENT]` every run. The job is pinned to
+`moonshotai/kimi-k3.1-pro` on the client's own key (`AGENT_MODEL_PINS`,
+validated at provisioning like the base model): a review on a model no better
+than the site's `gpt-oss-120b` translator would add little. It reviews every
+translation, newest first, with no traffic gate: rentals have no Search Console
+connector.
 
 **There is no draft step.** `create_blog_post` hardcodes `"status":
 "published"` (`tools/bl_site_publish_tool.py`), so everything these agents
