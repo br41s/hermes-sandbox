@@ -1504,6 +1504,17 @@ def _get_old_site_url() -> Optional[str]:
 # The check
 # ---------------------------------------------------------------------------
 
+def _post_path(post: dict) -> str | None:
+    """Where the site serves a published post. bl-site-package 1.36.2+ says so in `url`
+    (/en/blog/<slug> for a translation; null when no page is built, e.g. a language not
+    live yet, so it is not drift); older sites have no `url` and serve /blog/<slug>.
+    Probing /blog/<slug> for a translation reported 8 live posts as down (2026-12-09)."""
+    if "url" in post:
+        return post["url"] or None
+    slug = post.get("slug")
+    return f"/blog/{slug}" if slug else None
+
+
 def _run_check(site_url: str, token: str) -> dict:
     config = _http_json("GET", f"{site_url}/api/site/config")
     # None on an instance predating /api/site/status — which the release
@@ -1513,7 +1524,7 @@ def _run_check(site_url: str, token: str) -> dict:
     published = [p for p in posts if (p.get("status") or "published") == "published"]
 
     routes = list(CORE_ROUTES + CATALOG_ROUTES + LEGAL_ROUTES + CRAWLER_ROUTES)
-    post_routes = [f"/blog/{p.get('slug')}" for p in published if p.get("slug")]
+    post_routes = [path for p in published if (path := _post_path(p))]
 
     pages: list[dict] = []
     down: list[dict] = []
@@ -1630,9 +1641,9 @@ def _run_check(site_url: str, token: str) -> dict:
     # Means src/build/rebuild.js didn't run (or failed) after the last write.
     page_status = {p["path"]: p["status"] for p in pages}
     drift = [
-        {"slug": p.get("slug"), "title": p.get("title")}
+        {"slug": p.get("slug"), "title": p.get("title"), "path": path}
         for p in published
-        if page_status.get(f"/blog/{p.get('slug')}") != 200
+        if (path := _post_path(p)) and page_status.get(path) != 200
     ]
 
     missing_headers = [h for h in EXPECTED_HEADERS if h not in root_headers]
@@ -1678,8 +1689,8 @@ def _run_check(site_url: str, token: str) -> dict:
         "broken_links": broken,
         # The complete set of internal targets that may legitimately exist, so
         # the agent rewrites a broken internal link to one of these and never
-        # invents a route. Post URLs are /blog/<slug> for the slugs listed by
-        # bl_site_publish(action="list_posts").
+        # invents a route. Post URLs are each post's `url` in GET /api/blog/posts
+        # (/blog/<slug> on sites before bl-site-package 1.36.2).
         "valid_internal_routes": list(CORE_ROUTES + CATALOG_ROUTES + LEGAL_ROUTES),
         "links_checked": len(seen_links),
         "link_check_capped": checked >= LINK_CHECK_CAP,
