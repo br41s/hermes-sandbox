@@ -26,8 +26,7 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 |---|---|---|---|
 | Rental site tools (`bl_site_*`, `product_enrich`) | `tools/registry.py` | `register_tool` | PR #597 |
 | Memory curator (CLI + idle digest) | `hermes_cli/main.py` (2 hunks), `hermes_cli/cli_tui_runtime_mixin.py`, `gateway/run.py` | `register_cli_command`, `register_idle_task` | PR (`plugins/memory_curator/`, default profile only) |
-| `shorts` toolset in built-in TOOLSETS | `tools/toolsets.py`, `hermes_cli/plugins.py` (`_FORK_TOOLSETS`) | plugin toolset (already registered by `plugins/shorts`) | todo; check cron default toolsets |
-| Turn-start "message received" ack | `gateway/run.py`, `gateway/run_inbound.py`, `gateway/display_config.py` | `pre_gateway_dispatch` | todo |
+| `shorts` toolset in built-in TOOLSETS | `tools/toolsets.py`, `hermes_cli/plugins.py` (`_FORK_TOOLSETS`) | plugin toolset (already registered by `plugins/shorts`); stays default-on, the rented Social Shorts job sets no toolsets | in progress |
 | Repeat-tool-call notice | `agent/tool_executor.py` | `transform_tool_result` (verify it sees the raw result) | todo |
 | Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | plugin dashboard tab or `cron:top` slot + `register_locale_dir` | todo; **UX changes (row button → toolbar): ask Brais** |
 | `video_gen` model key | `plugins/video_gen/openrouter/__init__.py` | config only (`video_gen.model` in `docker/config.yaml`) | todo |
@@ -44,7 +43,8 @@ Ordered by value; each is self-contained and has an incident behind it.
 4. Cron robustness: per-run max runtime, watchdog stack dump, visible "interrupted" state, jobs.json pre-write backup, fail on a leaked DSML tool call (`cron/scheduler.py`, `cron/scheduler_provider.py`, `cron/jobs.py`).
 5. Truncated tool-call arguments get "write smaller" retries (`agent/turn_tool_validation.py`, `agent/turn_context.py`).
 6. Dashboard hardening: security headers on login pages, `?profile=` requires a session, HTML 503 when the auth provider is down, public URL authoritative for prefix/origin/status, Host-less HTTP/1.0 probes (`hermes_cli/dashboard_auth/*`, `web_routers/status.py`, `webapp_page_policy.py`, `web_server_boundary.py`, `web_server_dashboard.py`).
-7. Smaller ones, batchable: `provider_routing.data_collection` on auxiliary and cron calls; terminal snapshot must not override HOME/HERMES_HOME; `_ALWAYS_STRIP_KEYS` beats passthrough; web_search in-call retry and fallback; vision fallback when the model lacks image input; Moonshot free-form object params; models.dev offline snapshot; satellite delivery adapters (verify what v0.23 already fixed); timezone cache keyed on config stat; version probe without inherited pipes; k8s detection via serviceaccount; SIGUSR1 stack dump; quiet BrokenPipe; config defaults cache; Nous dashboard-auth User-Agent; Slack word-boundary continuation; ddgs lazy install; OpenRouter image_gen modality negotiation / Image-API redirect / 404 text; fal Seedream 4 catalog entry; python-multipart floor; desktop toast teardown guard.
+7. Turn-start "message received" ack (`display.turn_start_ack` / `_text`, tier defaults, normaliser in `gateway/display_config.py`; fire-and-forget send in `gateway/run.py` + `gateway/run_inbound.py`; our patches in upstream's `tests/gateway/conftest.py` and `tests/e2e/` go with it). Moved here from wave 1 on 2026-12-10: no plugin hook fits — `pre_gateway_dispatch` runs before auth, `post_gateway_admission` binds no session (so `ctx.post_message` refuses) and also fires for queued messages, `pre_llm_call` comes after the agent build and would block it.
+8. Smaller ones, batchable: `provider_routing.data_collection` on auxiliary and cron calls; terminal snapshot must not override HOME/HERMES_HOME; `_ALWAYS_STRIP_KEYS` beats passthrough; web_search in-call retry and fallback; vision fallback when the model lacks image input; Moonshot free-form object params; models.dev offline snapshot; satellite delivery adapters (verify what v0.23 already fixed); timezone cache keyed on config stat; version probe without inherited pipes; k8s detection via serviceaccount; SIGUSR1 stack dump; quiet BrokenPipe; config defaults cache; Nous dashboard-auth User-Agent; Slack word-boundary continuation; ddgs lazy install; OpenRouter image_gen modality negotiation / Image-API redirect / 404 text; fal Seedream 4 catalog entry; python-multipart floor; desktop toast teardown guard.
 
 ## Wave 3 — extension points to ask upstream for (open a discussion/issue first)
 
@@ -56,6 +56,7 @@ Ordered by value; each is self-contained and has an incident behind it.
 | Webhook route modes | `trigger_cron_job_id` in `gateway/platforms/webhook.py` (auditor) |
 | Terminal spawn wrapper + file-access policy | tenant Landlock sandbox (`terminal_backends/*`, `agent/file_safety.py`, `tools/file_operations.py`). Highest risk: last |
 | `MessageEvent.topic_profile` | Telegram topic → profile routing (`plugins/platforms/telegram/adapter.py`) |
+| A "default off" flag for plugin toolsets (`register_tool(..., default_enabled=False)` or a manifest key) | `plugins/bl_site` registers with `default_platforms=("explicit-only",)` to stay off (#597); `social` in `_DEFAULT_OFF_TOOLSETS` (`tools/toolsets.py`) |
 | Secret source for the frozen launch env / child env overlay | `agent/secret_scope.py`, `gateway/run.py`, `terminal_backends/local.py` (multiplex launch scope); try `register_secret_source` first |
 
 ## Wave 4 — the image and the package
