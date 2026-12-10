@@ -55,8 +55,6 @@ def _detect_container() -> bool:
         os.path.exists("/.dockerenv")
         or os.path.exists("/run/.containerenv")
         or os.environ.get("KUBERNETES_SERVICE_HOST")
-        # fork: a pod whose env was scrubbed of KUBERNETES_* still mounts this
-        or os.path.exists("/run/secrets/kubernetes.io/serviceaccount")
         or _proc_file_has_marker("/proc/1/cgroup", ("docker", "podman", "/lxc/", "kubepods", "containerd", "crio"))
     ):
         return True
