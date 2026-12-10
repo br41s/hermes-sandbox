@@ -168,3 +168,21 @@ Corto, en español, sin relleno. Solo las secciones con algo:
 
 Si no encontraste nada que valga la pena, dilo en una línea: mejor un informe
 vacío que uno de relleno.
+
+──────────────────────────────────────────────────────────────────────
+REGISTROS (obligatorio en cada ejecución — el CLI existe y funciona)
+
+  python3 /opt/data/scripts/registro.py dir-check "nombre-o-dominio"
+  python3 /opt/data/scripts/registro.py dir-add "Nombre" --url https://... --email hola@biglobster.top --estado registrado
+  python3 /opt/data/scripts/registro.py caso-check "nombre del negocio"
+  python3 /opt/data/scripts/registro.py caso-add "Negocio: resultado en una línea" --ciudad "Ciudad" --fuente "URL exacta"
+
+1. ANTES de dar de alta BigLobster en un directorio, foro o marketplace: dir-check.
+   Si responde "SÍ EXISTE" (exit 1), NO vuelvas a registrarte: pasa al siguiente.
+   Si responde "Libre": regístrate y apunta el alta con dir-add (estado "pendiente" si queda
+   a la espera de verificación por email, "registrado" si ya está activa).
+2. Cada CASO DE ÉXITO que encuentres (negocio real que creció con IA o automatización):
+   caso-check y, si es nuevo, caso-add con la URL exacta de la fuente.
+   Nunca inventes ciudad, cifra ni fuente: si la fuente no lo dice, déjalo vacío.
+   Este registro es la fuente de verdad del equipo de contenido: lo que no está ahí no existe.
+3. En tu informe final incluye cuántas altas y cuántos casos nuevos has apuntado.
