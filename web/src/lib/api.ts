@@ -720,11 +720,6 @@ export const api = {
     fetchJSON<CronJob>(`/api/cron/jobs/${encodeURIComponent(id)}/trigger?profile=${encodeURIComponent(profile)}`, { method: "POST" }),
   deleteCronJob: (id: string, profile = "default") =>
     fetchJSON<{ ok: boolean }>(`/api/cron/jobs/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile)}`, { method: "DELETE" }),
-  copyCronJob: (id: string, fromProfile = "default", toProfile = "default") =>
-    fetchJSON<CronJob>(
-      `/api/cron/jobs/${encodeURIComponent(id)}/copy?profile=${encodeURIComponent(fromProfile)}&to_profile=${encodeURIComponent(toProfile)}`,
-      { method: "POST" },
-    ),
 
   // Automation Blueprints — parameterized automation blueprints
   getAutomationBlueprints: (profile = "default") =>
@@ -2210,21 +2205,20 @@ export interface CronJob {
   name?: string | null;
   prompt?: string | null;
   script?: string | null;
-  no_agent?: boolean | null;
   skills?: string[] | null;
-  skill?: string | null;
-  model?: string | null;
-  provider?: string | null;
-  base_url?: string | null;
-  enabled_toolsets?: string[] | null;
-  workdir?: string | null;
-  schedule?: { kind?: string; expr?: string; display?: string; minutes?: number; run_at?: string };
+  schedule?: { kind?: string; expr?: string; run_at?: string; display?: string };
   schedule_display?: string | null;
   repeat?: CronJobRepeat | null;
   enabled: boolean;
   state?: string | null;
   deliver?: string | null;
+  model?: string | null;
+  provider?: string | null;
+  base_url?: string | null;
+  no_agent?: boolean | null;
   context_from?: string[] | string | null;
+  enabled_toolsets?: string[] | null;
+  workdir?: string | null;
   last_run_at?: string | null;
   next_run_at?: string | null;
   /** Seconds since the job's profile ticker last iterated; null when it cannot be dated. */

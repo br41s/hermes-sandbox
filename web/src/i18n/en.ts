@@ -358,10 +358,6 @@ export const en: Translations = {
     pause: "Pause",
     resume: "Resume",
     triggerNow: "Trigger now",
-    copyToProfile: "Copy to profile",
-    copyToProfileTitle: "Copy job to another profile",
-    copyTargetProfile: "Target profile",
-    exportBackup: "Export backup",
     delivery: {
       local: "Local",
       telegram: "Telegram",

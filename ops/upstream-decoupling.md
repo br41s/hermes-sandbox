@@ -27,7 +27,7 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 | Rental site tools (`bl_site_*`, `product_enrich`) | `tools/registry.py` | `register_tool` | PR #597 |
 | Memory curator (CLI + idle digest) | `hermes_cli/main.py` (2 hunks), `hermes_cli/cli_tui_runtime_mixin.py`, `gateway/run.py` | `register_cli_command`, `register_idle_task` | PR (`plugins/memory_curator/`, default profile only) |
 | `shorts` toolset in built-in TOOLSETS | `tools/toolsets.py`, `hermes_cli/plugins.py` (`_FORK_TOOLSETS`) | plugin toolset (already registered by `plugins/shorts`); stays default-on, the rented Social Shorts job sets no toolsets | PR #599 |
-| Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | plugin dashboard tab or `cron:top` slot + `register_locale_dir` | todo; **UX changes (row button → toolbar): ask Brais** |
+| Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | bundled dashboard-only plugin `plugins/cron-tools/` (own "Cron tools" tab, copies through upstream's `POST /api/cron/jobs`, no backend) | **done** (2026-12-10); the per-row button moved to the tab, Brais OK'd it |
 | `video_gen` model key | `plugins/video_gen/openrouter/__init__.py` | config only (`video_gen.model`; `docker/config.yaml` is first-boot only, so a `boot_reconcile` override) | todo; the file stays patched for the data policy until wave 2 item 8 lands, so do both together |
 | Dead (X): `holds_messaging_adapter` wrapper, stale hy3 "recommended" tag | `gateway/profile_routing.py`, `hermes_cli/models_catalog_static.py` | — | PR #600 |
 | Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/*`, `web/src/lib/api.ts`, `terminal_backends/*` | — | todo; check each with Brais's panel use before dropping |
@@ -90,7 +90,7 @@ per-job `profile` field is gone, then drop it).
 
 | Hook to request | Unblocks |
 |---|---|
-| `register_http_router(router, public_paths=…)` at root, and a way to queue (not run) "Run now" | `hermes_cli/web_server.py` + `public_paths.py` seams; `fork_ext/web.py` (`/api/delegate`, rental webhook, cron trigger/copy, `/health`) |
+| `register_http_router(router, public_paths=…)` at root, and a way to queue (not run) "Run now" | `hermes_cli/web_server.py` + `public_paths.py` seams; `fork_ext/web.py` (`/api/delegate`, rental webhook, cron trigger, `/health`) |
 | Cron lifecycle: `on_cron_job_start/end`, `cron_pre_run` guard, job `metadata` dict, `cron_workdir_provider` | kickoff ping, run guard / profile dispatch, isolated `git clone --local`, `prompt_source`, `progress_ping` (`cron/scheduler.py`, `cron/jobs.py`, `tools/cronjob_tools.py`) |
 | `register_cron_cli_extension` | `hermes_cli/cron.py`, `hermes_cli/subcommands/cron.py` (6+2 seams) |
 | Webhook route modes | `trigger_cron_job_id` in `gateway/platforms/webhook.py` (auditor) |
