@@ -46,7 +46,7 @@ def _idle_digest(run) -> Optional[str]:
     """
     try:
         from agent.memory_curator import maybe_run_memory_curator
-    except Exception as exc:  # an unimportable engine must not break the idle poll
+    except ImportError as exc:  # an unimportable engine must not break the idle poll
         logger.debug("memory-curator idle task skipped: %s", exc)
         return None
     if not _on_default_profile():
