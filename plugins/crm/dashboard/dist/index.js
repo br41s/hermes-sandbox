@@ -51,6 +51,13 @@
   }
 
   function api(path, opts) {
+    // fetch() labels a string body text/plain, which FastAPI will not parse
+    // into the route's model (422): every create/edit failed without this.
+    if (opts && typeof opts.body === "string") {
+      opts = Object.assign({}, opts, {
+        headers: Object.assign({ "Content-Type": "application/json" }, opts.headers),
+      });
+    }
     return SDK.fetchJSON(`${API}${path}`, opts);
   }
 
