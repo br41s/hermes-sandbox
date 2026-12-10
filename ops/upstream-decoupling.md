@@ -68,16 +68,17 @@ porting it, and reproduce it there first.
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
 #124241 may still be open: support it, do not duplicate).
 
-**Config instead of a PR (upstream already has it, off by default):**
-- Streaming call deadline: set `agent.stream_max_lifetime` (600, auditor 420) in `boot_reconcile.py`
-  and drop our `_kill_at_deadline`. Upstream re-opens the stream once before the turn loop takes over;
-  cover that with a test. Keep `_InlineRequest._on_deadline` only if the non-stream stale budget can
-  exceed ~600s on large contexts (it scales with context), and offer that piece upstream.
+**Checked and rejected as a swap (2026-12-10):** `agent.stream_max_lifetime` does not replace our
+streaming call deadline (`_kill_at_deadline`). Upstream's cap is per stream attempt and a cut counts as
+transient, so the stream reopens up to `HERMES_STREAM_RETRIES` (2) more times, each with the full cap:
+one call could again run 3 x 600s = the 1800s run ceiling, the 2026-09-30 auditor failure. Ours bounds
+the whole call and hands the error to the turn loop. Keep it; offer upstream an option that makes the
+cap cover the call, if ever.
 
-**Drop ours, nothing to send:** k8s container detection (upstream `hermes_platform/host/runtime.py`);
-OpenRouter image modality (upstream routes image models to `/images/generations`); ddgs lazy install
-and the agent-browser version probe (the code they patched is gone); python-multipart floor (pinned
-upstream).
+**Drop ours, nothing to send:** the k8s serviceaccount check (PR #600; Coolify is Docker). Not droppable
+after all: the image-modality retries are tangled with the fallback model and the data policy in one
+file; the version-probe fix still has a caller on our base (it goes away at the next upstream merge);
+the python-multipart floor is a CVE pin upstream does not hold in core; ddgs left no code.
 
 **Keep fork-only:** cross-turn repeat-tool-call notice (upstream's stall guard is per turn, 3rd
 consecutive repeat; ours is cross-turn from the 2nd, a threshold argument upstream would close);
