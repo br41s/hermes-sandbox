@@ -1545,7 +1545,7 @@ def get_plugin_toolsets() -> list[tuple]:
         from tools.registry import registry
     except Exception:
         return []
-    from tools.toolsets import TOOLSETS, _FORK_TOOLSETS
+    from tools.toolsets import TOOLSETS
     # Group plugin tool names by their toolset, then map each toolset back to the plugin that
     # registered it (first owner wins) for the description.
     toolset_tools: dict[str, list[str]] = {}
@@ -1554,9 +1554,7 @@ def get_plugin_toolsets() -> list[tuple]:
         # A toolset that tools/toolsets.py declares stays a core toolset when a plugin adds a tool to it,
         # the rule tools.toolsets._get_plugin_toolset_names applies. Counted as a plugin toolset it would
         # be turned on for every platform (tools_config._enabled_plugin_toolsets).
-        # fork: the fork's own plugin toolsets (``shorts``) stay plugin toolsets although TOOLSETS names them,
-        # so the cron default keeps them as before v0.23.6 (a rented Social Shorts job sets no toolsets).
-        if entry and (entry.toolset not in TOOLSETS or entry.toolset in _FORK_TOOLSETS):
+        if entry and entry.toolset not in TOOLSETS:
             toolset_tools.setdefault(entry.toolset, []).append(entry.name)
     toolset_plugin: dict[str, LoadedPlugin] = {}
     for loaded in manager._plugins.values():

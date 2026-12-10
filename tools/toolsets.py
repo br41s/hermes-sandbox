@@ -149,13 +149,6 @@ TOOLSETS = {
     "project": _ts("Desktop Projects — create/switch named workspaces (GUI sessions only)", ["desktop_project"]),
     "bot_room": _ts("Verified text-only Group Chat turn capabilities"),
 
-    # fork: BigLobster Shorts Studio + the rented ffmpeg SKU (plugins/shorts).
-    "shorts": _ts(
-        "Vertical short-form video: ffmpeg render (rented agent) and the Remotion Shorts Studio "
-        "with publishing (BigLobster)",
-        ["shorts_render", "shorts_studio"],
-    ),
-
     # GUI-renderer affordances, enabled per desktop-sourced SESSION by the GUI
     # gateway (tui_gateway/server.py::_load_enabled_toolsets) — never by a
     # process env var, which is blind to a desktop client on a remote backend.
@@ -262,12 +255,8 @@ TOOLSET_SESSION_PLATFORMS = {name: spec["platforms"] for name, spec in TOOLSETS.
 
 # Captured before create_custom_toolset() can add user-named tools: shared metrics may export only
 # these names, so a plugin, MCP server or custom toolset name never leaves the machine.
-# fork: the fork's own toolsets are not upstream's names either; they report as custom.
-_FORK_TOOLSETS = frozenset({"shorts"})
-BUILTIN_TOOL_NAMES = frozenset(
-    tool for name, spec in TOOLSETS.items() if name not in _FORK_TOOLSETS for tool in spec["tools"]
-)
-BUILTIN_TOOLSET_NAMES = frozenset(TOOLSETS) - _FORK_TOOLSETS
+BUILTIN_TOOL_NAMES = frozenset(tool for spec in TOOLSETS.values() for tool in spec["tools"])
+BUILTIN_TOOLSET_NAMES = frozenset(TOOLSETS)
 
 
 def _registry():
@@ -986,8 +975,7 @@ def _get_platform_tools(config: dict, platform: str, *, include_default_mcp_serv
         enabled_toolsets = _composite_toolsets(toolset_names, platform, explicitly_configured)
 
     _recover_platform_native_toolsets(enabled_toolsets, platform, skip=configurable_keys | plugin_ts_keys | platform_default_keys)
-    # fork: an explicit EMPTY list means zero plugin toolsets too. They are on by default, so ``shorts``
-    # (bundled here, with a publishing tool) was added to it.
+    # fork: an explicit EMPTY list means zero plugin toolsets too (they are on by default).
     if plugin_ts_keys and not (explicitly_configured and not toolset_names):
         enabled_toolsets |= _enabled_plugin_toolsets(config, platform, toolset_names, plugin_ts_keys, scoped)
 
