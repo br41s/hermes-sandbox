@@ -55,6 +55,13 @@ class _RecordingCtx:
         })
 
 
+def _bind_home(monkeypatch, root, sub: str) -> None:
+    """Root home is ``root``; the bound home is ``root/sub`` (a served profile) or the root itself."""
+    import hermes_constants
+    monkeypatch.setattr(hermes_constants, "get_default_hermes_root", lambda **_: root)
+    monkeypatch.setattr(hermes_constants, "get_hermes_home", lambda: root / sub if sub else root)
+
+
 class TestMemoryCuratorPlugin:
     def test_manifest_is_a_bundled_backend(self):
         from hermes_cli.plugins_manifest import parse_manifest_file
@@ -90,19 +97,17 @@ class TestMemoryCuratorPlugin:
             args = sub.parse_args([verb])
             assert callable(args.func), verb
 
-    def test_idle_digest_never_runs_on_a_named_profile(self, monkeypatch):
-        from hermes_cli import profiles
+    def test_idle_digest_never_runs_on_a_named_profile(self, tmp_path, monkeypatch):
         import agent.memory_curator as mc
 
         calls: list[dict] = []
-        monkeypatch.setattr(profiles, "get_active_profile_name", lambda: "bl-shoroban")
+        _bind_home(monkeypatch, tmp_path, "profiles/bl-shoroban")
         monkeypatch.setattr(mc, "maybe_run_memory_curator", lambda **kwargs: calls.append(kwargs))
 
         assert _plugin()._idle_digest(_run()) is None
         assert calls == []
 
-    def test_idle_digest_runs_foreground_on_the_default_profile(self, monkeypatch):
-        from hermes_cli import profiles
+    def test_idle_digest_runs_foreground_on_the_default_profile(self, tmp_path, monkeypatch):
         import agent.memory_curator as mc
 
         calls: list[dict] = []
@@ -111,7 +116,7 @@ class TestMemoryCuratorPlugin:
             calls.append(kwargs)
             return {"summary": "x"}
 
-        monkeypatch.setattr(profiles, "get_active_profile_name", lambda: "default")
+        _bind_home(monkeypatch, tmp_path, "")
         monkeypatch.setattr(mc, "maybe_run_memory_curator", _digest)
 
         assert _plugin()._idle_digest(_run()) == "x"

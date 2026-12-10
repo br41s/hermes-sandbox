@@ -27,6 +27,16 @@ _DESCRIPTION = (
     "memory_curator.enabled.")
 
 
+def _on_default_profile() -> bool:
+    """True when the bound home is the root (default) home, not a served profile's.
+
+    Published API only (``hermes_constants``): the same test ``hermes_cli.profiles``
+    ``get_active_profile_name() == "default"`` makes, which a plugin may not import.
+    """
+    from hermes_constants import get_default_hermes_root, get_hermes_home
+    return get_hermes_home().resolve() == get_default_hermes_root().resolve()
+
+
 def _idle_digest(run) -> Optional[str]:
     """Idle-task body: a read-only digest pass on the default (launch) profile only.
 
@@ -35,12 +45,11 @@ def _idle_digest(run) -> Optional[str]:
     state, or None when the curator did not run.
     """
     try:
-        from hermes_cli.profiles import get_active_profile_name
         from agent.memory_curator import maybe_run_memory_curator
     except Exception as exc:  # an unimportable engine must not break the idle poll
         logger.debug("memory-curator idle task skipped: %s", exc)
         return None
-    if get_active_profile_name() != "default":
+    if not _on_default_profile():
         return None
     result = maybe_run_memory_curator(
         idle_for_seconds=run.idle_for_seconds,
