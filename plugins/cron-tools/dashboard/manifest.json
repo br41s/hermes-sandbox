@@ -1,0 +1,12 @@
+{
+  "name": "cron-tools",
+  "label": "Cron tools",
+  "description": "Copy cron jobs to another profile and export a profile's jobs as a JSON backup.",
+  "icon": "Wrench",
+  "version": "1.0.0",
+  "tab": {
+    "path": "/cron-tools",
+    "position": "after:cron"
+  },
+  "entry": "dist/index.js"
+}

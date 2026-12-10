@@ -299,10 +299,6 @@ export const ga: Translations = {
     pause: "Sos",
     resume: "Lean ar aghaidh",
     triggerNow: "Cuir i ngníomh anois",
-    copyToProfile: "Copy to profile",
-    copyToProfileTitle: "Copy job to another profile",
-    copyTargetProfile: "Target profile",
-    exportBackup: "Export backup",
     delivery: {
       local: "Áitiúil",
       telegram: "Telegram",
