@@ -40,7 +40,7 @@ FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish"}
 # fixed, because their run logs say exactly which tools they use and a list can
 # be built that adds the missing one without taking anything away.
 #
-# These four have never run. Their prompts name the tools they intend, but a
+# These three have never run. Their prompts name the tools they intend, but a
 # prompt is what the agent was told to do, not what it turned out to need — the
 # three that did run all reached for terminal and file, which none of their
 # prompts mention. Guessing a list here would swap a known gap for an unknown
@@ -51,9 +51,11 @@ FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish"}
 # catalogue reads, a live post, an AI cover), so it takes gap-hunter's list —
 # which IS built from run logs — rather than a guess.
 #
+# seo left this set on 2026-12-10 with bl-shoroban's live list, which its daily
+# runs use.
+#
 # Shrinking this set is the point — do not add to it without a note here.
 AGENTS_WITHOUT_THEIR_TOOLS = {
-    "seo",
     "onboarding-content",
     "site-setup",
     "shorts",
