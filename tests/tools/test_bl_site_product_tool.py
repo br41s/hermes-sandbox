@@ -323,7 +323,11 @@ def test_bl_site_product_refuses_to_run_from_a_script():
 def test_bl_site_product_works_when_dispatched_as_a_tool(monkeypatch):
     # The same call must still work through the registry, or the guard would
     # break the agent it is meant to keep honest.
+    import types
+
     from tools.registry import registry
+
+    mod.register(types.SimpleNamespace(register_tool=registry.register))
 
     seen = {}
 

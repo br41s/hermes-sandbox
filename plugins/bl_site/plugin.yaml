@@ -1,0 +1,11 @@
+name: bl_site
+version: 1.0.0
+description: "Rented agents' client-site tools — publish blog and page text, product sheets and enrichment, same-site redirects, and the maintenance health check — all through the client site's own HTTP API with the profile's panel password."
+author: BigLobster
+kind: backend
+provides_tools:
+  - bl_site_health
+  - bl_site_product
+  - product_enrich
+  - bl_site_publish
+  - bl_site_redirect

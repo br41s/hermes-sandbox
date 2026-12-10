@@ -68,7 +68,11 @@ def test_refuses_to_run_from_a_script():
 
 
 def test_works_when_dispatched_as_a_tool(monkeypatch):
+    import types
+
     from tools.registry import registry
+
+    mod.register(types.SimpleNamespace(register_tool=registry.register))
 
     seen = {}
 

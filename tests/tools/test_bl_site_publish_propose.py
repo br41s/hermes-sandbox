@@ -198,7 +198,11 @@ def test_the_new_parameters_are_declared():
 def test_the_registered_handler_forwards_the_new_parameters():
     # A parameter declared in the schema but dropped by the lambda is invisible
     # until an agent uses it in production and the guard silently does nothing.
+    import types
+
     from tools.registry import registry
+
+    publish.register(types.SimpleNamespace(register_tool=registry.register))
 
     handler = registry.get_entry("bl_site_publish").handler
 
