@@ -114,24 +114,6 @@ def _bot_profile_key(name: Optional[str]) -> Optional[str]:
     return None if not name or name == "default" else name
 
 
-def holds_messaging_adapter(adapters) -> bool:
-    """Whether a served profile's adapter map holds a bot of its own (its credential boundary).
-
-    fork: LOCAL does not count. Since upstream v0.22.5 ``local_adapter_map`` keeps a served
-    secondary's credential-free ``LocalSessionAdapter`` in ``_profile_adapters[<profile>]``, so a
-    routed shared-bot satellite's map is ``{local: ...}``, not ``{}``. Read as "has its own bot",
-    that cut it off from the primary: cron delivery, restored sources and notices all found no
-    Telegram (2026-10-23 on). One definition for cron (``satellite_delivery_adapters``) and the
-    gateway (``_adapters_for_profile``) so the two rules cannot drift.
-
-    Upstream v0.23.0 fixed the same bug as ``cron.scheduler_preflight.has_credential_platform``;
-    this delegates to it so the fork's callers and upstream's cannot drift apart.
-    """
-    from cron.scheduler_preflight import has_credential_platform
-
-    return has_credential_platform(adapters)
-
-
 def _coerce_route_id(value: Any) -> Optional[str]:
     """Normalize a route discriminator to str for strict equality matching.
 

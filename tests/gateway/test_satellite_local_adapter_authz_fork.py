@@ -11,7 +11,7 @@ Reuses the upstream ``mux`` fixture: ``ops`` is a routed shared-bot satellite, `
 a Telegram bot.
 """
 from gateway.config import Platform
-from gateway.profile_routing import holds_messaging_adapter
+from cron.scheduler_preflight import has_credential_platform
 from gateway.session import SessionSource
 from tests.gateway.test_multiplex_routing_authz import _stub, mux
 
@@ -55,8 +55,9 @@ def test_an_unrouted_local_only_secondary_never_borrows_the_primary(mux):
     assert mux.runner._delivery_adapter_for(_restored("team_b")) is None
 
 
-def test_holds_messaging_adapter_ignores_local_only():
-    assert not holds_messaging_adapter({})
-    assert not holds_messaging_adapter(None)
-    assert not holds_messaging_adapter({Platform.LOCAL: object()})
-    assert holds_messaging_adapter({Platform.LOCAL: object(), Platform.TELEGRAM: object()})
+def test_credential_platform_ignores_local_only():
+    """The LOCAL rule our satellite delivery relies on (upstream v0.23.0 fixed it there)."""
+    assert not has_credential_platform({})
+    assert not has_credential_platform(None)
+    assert not has_credential_platform({Platform.LOCAL: object()})
+    assert has_credential_platform({Platform.LOCAL: object(), Platform.TELEGRAM: object()})
