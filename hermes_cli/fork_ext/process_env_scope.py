@@ -142,7 +142,7 @@ def _satellite_losses(profile_home: Path) -> tuple:
     Global keys read ``os.environ`` either way, and the deny set is meant to be lost.
     ``policy`` is the subset a rental loses by design (``TENANT_EXCLUDE``)."""
     from agent.secret_scope import _is_global_env
-    from hermes_cli.fork_ext.boot_reconcile import TENANT_EXCLUDE, is_rented_tenant
+    from hermes_cli.fork_ext.env_pins import TENANT_EXCLUDE, is_rented_tenant
 
     satellite = _upstream_scope(profile_home)
     lost = {k for k in os.environ
