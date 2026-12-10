@@ -2522,7 +2522,7 @@ _BUILTIN_SUBCOMMANDS = frozenset(
         "config", "console", "cron", "curator", "dashboard", "serve", "debug", "doctor",
         "dump", "egress", "fallback", "gateway", "hooks", "import", "insights",
         "gui", "desktop", "kanban", "login", "logout", "logs", "lsp", "mcp", "memory", "migrate", "moa",
-        "journey", "memory-curator", "memory-graph", "learning",
+        "journey", "memory-graph", "learning",
         "model", "monitoring", "pairing", "pause", "peer", "pets", "plugins", "portal", "profile",
         "project", "proxy", "prompt-size", "resume", "send", "sessions", "setup",
         "skin", "skills", "slack", "status", "tools", "uninstall", "update",
@@ -3127,20 +3127,6 @@ def _build_cli_parser():
     _register_plugin_cli_commands(subparsers)
 
     build_curator_parser(subparsers)
-    # fork: read-only memory lesson digest (hermes_cli/memory_curator.py).
-    try:
-        from hermes_cli.memory_curator import register_cli as _register_memory_curator_cli
-        _register_memory_curator_cli(subparsers.add_parser(
-            "memory-curator",
-            help="Read-only memory lesson digest — run, status, show",
-            description=(
-                "The memory curator is an auxiliary-model background task that mines recent "
-                "sessions for unsaved corrections and resolved errors and writes a proposal "
-                "digest. Slice 1 is read-only: it never writes to memory. Opt-in via "
-                "memory_curator.enabled."),
-        ))
-    except Exception as _exc:
-        logger.debug("memory-curator CLI wiring failed: %s", _exc)
     build_pets_parser(subparsers)
     build_clipboard_parser(subparsers)
     build_journey_parser(subparsers)
