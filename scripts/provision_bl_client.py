@@ -144,7 +144,11 @@ AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "image_gen", "web", "file", "terminal", "skills", "todo"],
     ),
-    "seo": ("onsite-seo/bl-site-package-seo-agent.prompt", "SEO/GEO On-Site", "daily", None),
+    # seo: the list bl-shoroban's live job runs daily with (2026-12-10). Its prompt
+    # publishes only through bl_site_publish (bl_site_redirect is in that toolset)
+    # and reads the site's API over the shell.
+    "seo": ("onsite-seo/bl-site-package-seo-agent.prompt", "SEO/GEO On-Site", "daily",
+            ["bl_site_publish", "terminal"]),
     "onboarding-content": (
         "onboarding-content/bl-site-package-onboarding-content.prompt",
         "Onboarding Content Agent",
