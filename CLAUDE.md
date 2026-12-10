@@ -763,6 +763,7 @@ it writes from. Sold to a client without one it goes quiet on every run.
 - `BIGLOBSTER_SETUP.md` — BigLobster profile wiring
 - `hermes-already-has-routines.md` — what upstream provides before you build scheduling
 - `shorts/STUDIO.md` — BigLobster shorts pipeline; `shorts/CHECKLIST.md` — the manual checklist, revised
+- `ops/upstream-decoupling.md` — the plan for removing our patches in upstream files (plugins, upstream PRs, hooks to request); update its rows as items land
 - `ops/model-watch.md` — weekly model check (OpenRouter + OpenCode chains); upgrades queue until the next deploy
 - `ops/phone.md` — the BigLobster Android phone: Tailscale + adb path, approvals policy, reconnect runbook
 - `ops/local-tests.md` — the local test command, why not `.venv` or one process, the one known failure left on this Mac (the Linux-assuming tests are fixed)

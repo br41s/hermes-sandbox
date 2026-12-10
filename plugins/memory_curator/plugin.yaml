@@ -1,0 +1,5 @@
+name: memory_curator
+version: 1.0.0
+description: "Read-only memory lesson digest from recent sessions: `hermes memory-curator` CLI plus a periodic idle digest on the launch (default) profile. Opt-in via memory_curator.enabled."
+author: BigLobster
+kind: backend

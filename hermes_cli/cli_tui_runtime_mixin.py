@@ -445,14 +445,6 @@ class CLITuiRuntimeMixin:
                 idle_for_seconds=float("inf"),  # CLI startup = fully idle
                 on_summary=lambda msg: self._console_print(f"[dim #6b7684]💾 {msg}[/]"),
             )
-        # fork: memory curator — read-only lesson digest from recent sessions (opt-in via
-        # memory_curator.enabled).
-        with suppress(Exception):
-            from agent.memory_curator import maybe_run_memory_curator
-            maybe_run_memory_curator(
-                idle_for_seconds=float("inf"),  # CLI startup = fully idle
-                on_digest=lambda msg: self._console_print(f"[dim #6b7684]🧠 {msg}[/]"),
-            )
 
     def _tui_build_application(self, layout, kb, style):
         """Construct the prompt_toolkit Application for the REPL."""

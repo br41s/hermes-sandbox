@@ -4140,13 +4140,6 @@ def _housekeeping_curator(idle_fence=None) -> None:
     run_idle_jobs(idle_for_seconds=float("inf"), on_summary=lambda msg: logger.info("curator: %s", msg), fence=idle_fence)
 
 
-def _housekeeping_memory_curator() -> None:
-    """fork: read-only memory lesson digest from recent sessions; opt-in (memory_curator.enabled)."""
-    from agent.memory_curator import maybe_run_memory_curator
-    maybe_run_memory_curator(
-        idle_for_seconds=float("inf"), on_digest=lambda msg: logger.info("memory-curator: %s", msg))
-
-
 def _housekeeping_plugin_update_check() -> None:
     """Plugin update-check cadence (plugins_cadence): due-gated by
     plugins.auto_update_check_hours, read-only, receipt-surfaced; the
@@ -4308,8 +4301,6 @@ def _start_gateway_housekeeping(
     chores += [
         # Per served profile: each has its own skills tree, curator state, Nous login and state.db.
         (60, "Curator tick", profile_scoped_chore(runner, lambda: _housekeeping_curator(idle_fence))),
-        # fork: launch-profile only (not profile-scoped), as before the multiplex split.
-        (60, "Memory curator tick", _housekeeping_memory_curator),
         (60, "state.db maintenance tick", profile_scoped_chore(
             runner,
             # Default-bound now, i.e. OUTSIDE any profile scope: this is the launch home's override.

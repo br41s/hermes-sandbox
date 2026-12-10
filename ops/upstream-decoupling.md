@@ -1,0 +1,110 @@
+# Upstream decoupling — from fork to "upstream as a dependency"
+
+Owner's goal (Brais, 2026-12-10): BigLobster capability never patches an upstream file
+(`CLAUDE.md`, "Our capability never patches an upstream file"). This file is the living plan
+for removing the patches we already carry. Update a row when its item lands.
+
+## Where we start (inventory of 2026-12-10)
+
+Fork vs merge-base `a6d60eda2aa`: 512 files added (+118k lines, ours, no conflict cost) and
+240 upstream files patched. Leaving CI, tests and docs aside, **121 upstream runtime/build
+files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, checked against
+`upstream/main`):
+
+| Class | Meaning | Where it goes |
+|---|---|---|
+| A | Movable to a plugin now with an existing `register_*` / hook | Wave 1 (us) |
+| B | Generic bug fix any Hermes user wants | Wave 2: upstream PR, drop ours when it lands |
+| C | Ours, but needs a new upstream extension point | Wave 3: ask upstream for the hook |
+| D | Build / image / dependency pins | Wave 4: our own image layer |
+| E | 1–5 line seam into a fork module | Follows the class of what it calls |
+| X | Dead, cosmetic or already upstream | Wave 1: delete |
+
+## Wave 1 — ours alone, no upstream needed (lowest risk first)
+
+| Item | Core files freed | Plugin API | Status |
+|---|---|---|---|
+| Rental site tools (`bl_site_*`, `product_enrich`) | `tools/registry.py` | `register_tool` | PR #597 |
+| Memory curator (CLI + idle digest) | `hermes_cli/main.py` (2 hunks), `hermes_cli/cli_tui_runtime_mixin.py`, `gateway/run.py` | `register_cli_command`, `register_idle_task` | PR (`plugins/memory_curator/`, default profile only) |
+| `shorts` toolset in built-in TOOLSETS | `tools/toolsets.py`, `hermes_cli/plugins.py` (`_FORK_TOOLSETS`) | plugin toolset (already registered by `plugins/shorts`); stays default-on, the rented Social Shorts job sets no toolsets | PR #599 |
+| Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | plugin dashboard tab or `cron:top` slot + `register_locale_dir` | todo; **UX changes (row button → toolbar): ask Brais** |
+| `video_gen` model key | `plugins/video_gen/openrouter/__init__.py` | config only (`video_gen.model`; `docker/config.yaml` is first-boot only, so a `boot_reconcile` override) | todo; the file stays patched for the data policy until wave 2 item 8 lands, so do both together |
+| Dead (X): `holds_messaging_adapter` wrapper, stale hy3 "recommended" tag | `gateway/profile_routing.py`, `hermes_cli/models_catalog_static.py` | — | PR #600 |
+| Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/*`, `web/src/lib/api.ts`, `terminal_backends/*` | — | todo; check each with Brais's panel use before dropping |
+
+## Wave 2 — upstream PRs (each needs Brais's OK: it publishes under his account)
+
+Checked against `upstream/main` of 2026-12-09 (read, not run). Upstream closes a PR whose fix is already
+on main (`implemented_on_main`), so re-check each item against a fresh `upstream/main` right before
+porting it, and reproduce it there first.
+
+**PR candidates, in order** (small, high-confidence and generic first):
+1. Host-less HTTP/1.0 probes rejected even on a `0.0.0.0` bind (`hermes_cli/web_server_boundary.py`: the
+   `if not host_only: return False` runs before the all-interfaces branch). One line.
+2. `provider_routing.data_collection` missing on cron and auxiliary calls (`cron/scheduler.py` builds the
+   agent without `provider_data_collection`; `agent/auxiliary_client.py` never sends it), then image/video.
+   A privacy leak for anyone who sets `deny`.
+3. Timezone cache keyed on the config file's stat (`hermes_time.py` caches until `reset_cache()`).
+4. Truncated tool-call arguments get "write smaller" retries (`agent/turn_tool_validation.py` gives up at once).
+5. Cron: per-run wall-clock ceiling + stack dump when it fires (`HERMES_CRON_MAX_RUNTIME`; upstream has
+   only the idle watchdog). As config (`cron.max_runtime_seconds`), not an env var: upstream rejects
+   new `HERMES_*` env vars for behaviour. Then: fail a run ending on a leaked DSML tool call; mark a job
+   `interrupted` after a SIGKILL (upstream only flips the ledger row).
+6. SQLite exit-safe connections + registry `atexit` close (interpreter-exit hang; ~15 files, split it).
+7. Skills: an over-budget SKILL.md may shrink; whole-file writes need a read mark with a digest; then the
+   curator's per-skill size flags (upstream has one prompt sentence).
+8. Dashboard: HTML 503 when the auth provider is down, security headers on login pages, public URL
+   authoritative for prefix/origin. `?profile=` on public read routes goes to their security channel
+   first (`SECURITY.md`), never a public PR.
+9. Small ones: models.dev offline snapshot; quiet BrokenPipe in `hermes_cli/main.py`; desktop toast
+   teardown guard; terminal snapshot must not re-export HOME/HERMES_HOME; web_search backoff on the
+   configured provider before the keyless rescue.
+10. Turn-start "message received" ack: upstream acks by emoji reaction on Discord/Photon/Relay only, never
+    Telegram, no text, no config key. Offer it off by default. Moved here from wave 1: no plugin hook fits
+    (`pre_gateway_dispatch` runs before auth, `post_gateway_admission` binds no session, `pre_llm_call`
+    comes after the agent build).
+
+**Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
+`_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
+#124241 may still be open: support it, do not duplicate).
+
+**Checked and rejected as a swap (2026-12-10):** `agent.stream_max_lifetime` does not replace our
+streaming call deadline (`_kill_at_deadline`). Upstream's cap is per stream attempt and a cut counts as
+transient, so the stream reopens up to `HERMES_STREAM_RETRIES` (2) more times, each with the full cap:
+one call could again run 3 x 600s = the 1800s run ceiling, the 2026-09-30 auditor failure. Ours bounds
+the whole call and hands the error to the turn loop. Keep it; offer upstream an option that makes the
+cap cover the call, if ever.
+
+**Drop ours, nothing to send:** the k8s serviceaccount check (PR #600; Coolify is Docker). Not droppable
+after all: the image-modality retries are tangled with the fallback model and the data policy in one
+file; the version-probe fix still has a caller on our base (it goes away at the next upstream merge);
+the python-multipart floor is a CVE pin upstream does not hold in core; ddgs left no code.
+
+**Keep fork-only:** cross-turn repeat-tool-call notice (upstream's stall guard is per turn, 3rd
+consecutive repeat; ours is cross-turn from the 2nd, a threshold argument upstream would close);
+SIGUSR1 stack dump (SIGUSR1 is upstream's in-band restart); `hermes cron --profile` parser break
+(upstream honours `-p` after a subcommand on purpose; verify the reason still holds now that the
+per-job `profile` field is gone, then drop it).
+
+## Wave 3 — extension points to ask upstream for (open a discussion/issue first)
+
+| Hook to request | Unblocks |
+|---|---|
+| `register_http_router(router, public_paths=…)` at root, and a way to queue (not run) "Run now" | `hermes_cli/web_server.py` + `public_paths.py` seams; `fork_ext/web.py` (`/api/delegate`, rental webhook, cron trigger/copy, `/health`) |
+| Cron lifecycle: `on_cron_job_start/end`, `cron_pre_run` guard, job `metadata` dict, `cron_workdir_provider` | kickoff ping, run guard / profile dispatch, isolated `git clone --local`, `prompt_source`, `progress_ping` (`cron/scheduler.py`, `cron/jobs.py`, `tools/cronjob_tools.py`) |
+| `register_cron_cli_extension` | `hermes_cli/cron.py`, `hermes_cli/subcommands/cron.py` (6+2 seams) |
+| Webhook route modes | `trigger_cron_job_id` in `gateway/platforms/webhook.py` (auditor) |
+| Terminal spawn wrapper + file-access policy | tenant Landlock sandbox (`terminal_backends/*`, `agent/file_safety.py`, `tools/file_operations.py`). Highest risk: last |
+| `MessageEvent.topic_profile` | Telegram topic → profile routing (`plugins/platforms/telegram/adapter.py`) |
+| Extra hardline (never-approvable) command patterns from config or a plugin | `git commit --no-verify` / `-n` block in `approval/detection/patterns.py`. Not a `pre_tool_call` plugin: the hardline is fail-closed core, a plugin that fails to load fails open |
+| A "default off" flag for plugin toolsets (`register_tool(..., default_enabled=False)` or a manifest key) | `plugins/bl_site` registers with `default_platforms=("explicit-only",)` to stay off (#597); `social` in `_DEFAULT_OFF_TOOLSETS` (`tools/toolsets.py`) |
+| Secret source for the frozen launch env / child env overlay | `agent/secret_scope.py`, `gateway/run.py`, `terminal_backends/local.py` (multiplex launch scope); try `register_secret_source` first |
+
+## Wave 4 — the image and the package
+
+- Own Dockerfile `FROM` upstream's image (or a pinned build of it) with our layer: apt extras, cont-init `03-biglobster-config`, s6 grace, build-sha stamp, baked catalog plugins, `pyproject` constraint floors.
+- Our plugins and modules leave the repo as a pip package on the `hermes_agent.plugins` entry point; Hermes pinned by tag and bumped by a bot PR that waits for the next batched deploy (like `ops/model-watch.md`).
+
+## CI side effect to remember
+
+A patch in a hub module widens CI: the test selector follows imports, so a fork module named by a core file pulls the whole suite. Known remaining case: `hermes_cli/web_server.py` → `fork_ext/web.py` → `bl_rental_webhook` → `scripts/provision_bl_client.py` (wave 3, `register_http_router`).
