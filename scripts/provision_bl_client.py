@@ -612,13 +612,13 @@ def _sync_rental_env_now(env_path: Path, environ) -> None:
     Langfuse pin and the rental pass-through keys. A test holds the result
     equal to what the next boot writes.
     """
-    from hermes_cli.fork_ext import boot_reconcile as br
+    from hermes_cli.fork_ext import env_pins
 
     home = env_path.parent.parent.parent
-    br.sync_env_file(env_path, environ, exclude=br.TENANT_EXCLUDE)
-    public_key, secret_key = (br._resolve(home, environ, v) for v in br.RENTAL_LANGFUSE_SOURCE)
-    br._pin_vars(env_path, br.rental_langfuse_pin(public_key, secret_key))
-    br.pin_rental_passthrough(env_path, home, environ)
+    env_pins.sync_env_file(env_path, environ, exclude=env_pins.TENANT_EXCLUDE)
+    public_key, secret_key = (env_pins._resolve(home, environ, v) for v in env_pins.RENTAL_LANGFUSE_SOURCE)
+    env_pins._pin_vars(env_path, env_pins.rental_langfuse_pin(public_key, secret_key))
+    env_pins.pin_rental_passthrough(env_path, home, environ)
 
 
 # How often a recurring agent runs, chosen per client. Every agent CAN run daily

@@ -107,4 +107,14 @@ per-job `profile` field is gone, then drop it).
 
 ## CI side effect to remember
 
-A patch in a hub module widens CI: the test selector follows imports, so a fork module named by a core file pulls the whole suite. Known remaining case: `hermes_cli/web_server.py` → `fork_ext/web.py` → `bl_rental_webhook` → `scripts/provision_bl_client.py` (wave 3, `register_http_router`).
+A patch in a hub module widens CI: the test selector follows imports, so a fork module named by a core file pulls the whole suite. Measure with `CHANGED_FILES='["<path>"]' python3 scripts/ci/select_tests.py --out /tmp/sel.txt`.
+
+Measured 2026-12-10 (after #597-#600). The goal is narrow selection for the files we change often, not for every file:
+
+| Changed file | Selection | Why / status |
+|---|---|---|
+| `tools/bl_site_*_tool.py`, `plugins/shorts/*`, `agent/memory_curator.py` | 7-16 test files | done (#597-#599) |
+| `hermes_cli/fork_ext/boot_reconcile.py` | 36 test files | done: `.env` helpers moved to `fork_ext/env_pins.py`, so `process_env_scope` (reached from `agent/secret_scope.py`) and `provision_bl_client` no longer import it |
+| `scripts/provision_bl_client.py` | full suite | `web_server.py` → `fork_ext/web.py` → `bl_rental_webhook` → provision. Left as is (Brais, 2026-12-10): a full run now and then is acceptable. If it ever matters: the webhook as a dashboard plugin route (`/api/plugins/<name>/`) or `register_http_router` (wave 3); payment path, URL changes |
+| `cron/fork_ext/max_runtime.py` | full suite | patch inside `cron/scheduler.py`, no plugin hook. Left as is (Brais, 2026-12-10): 2 commits in 3 months. Wave 2 candidate as `cron.max_runtime_seconds` |
+| `hermes_cli/fork_ext/env_pins.py`, `process_env_scope.py` | full suite | by design: they are part of the secret scope every run reads |

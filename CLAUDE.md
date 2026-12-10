@@ -686,7 +686,7 @@ it writes from. Sold to a client without one it goes quiet on every run.
   per post and submits it, the Publisher collects and publishes. Neither waits on a
   render, and both run on main's unbounded pool, queued behind nothing. Their
   keys (`SHORTS_STUDIO_GITHUB_TOKEN`, `YOUTUBE_*`, `META_*`) live only in the
-  service env. **Do not add them to `INJECT` in `hermes_cli/fork_ext/boot_reconcile.py`**, which would copy
+  service env. **Do not add them to `INJECT` in `hermes_cli/fork_ext/env_pins.py`**, which would copy
   BigLobster's publishing tokens into every profile.
 - **Rendering is Remotion in `.github/workflows/shorts-studio.yml`**, never in the
   pod: ~1,800 browser frames a minute of video would starve the fleet.
