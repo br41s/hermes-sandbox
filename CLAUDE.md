@@ -38,6 +38,15 @@ Skip `## Contribution Rubric` unless opening an upstream PR — we run a fork.
 - **The core is a narrow waist; capability lives at the edges.** Every core tool is sent on
   every API call. New capability goes in a plugin or skill unless there is a concrete
   reason it cannot.
+- **Our capability never patches an upstream file (Brais, 2026-12-10).** The goal is upstream
+  as a dependency: every upstream file we patch is a merge conflict with a ~680-commit/day
+  upstream, and a patch in a hub module widens CI (fork tools listed in `tools/registry.py`
+  made every fork-only PR run the full ~30-min suite). Add tools, hooks, routes and commands
+  through upstream's plugin API (`hermes_cli/plugins_context.py`, ~38 `register_*`, ~40
+  hooks): a bundled `plugins/<name>/` with `kind: backend` loads on every profile, like
+  `plugins/shorts` and `plugins/bl_site`. When no hook fits, or the fix is a core bug, open an
+  upstream PR and keep the fork patch only until it lands; say in our PR why a core patch was
+  unavoidable. `git diff --diff-filter=A $(git merge-base HEAD upstream/main)` lists our files.
 
 ## How Hermes manages the other projects
 
@@ -518,7 +527,10 @@ those, and keys have leaked here that way before.
 
 The bl-site-package rentals (`AGENT_SOURCES` in `scripts/provision_bl_client.py`) all reach
 a client's site over HTTP with that profile's own panel password — never a database, never
-a repo. `bl_site_publish` covers blog and page text; `bl_site_product` covers product
+a repo. The tools live in `tools/bl_site_*_tool.py` and `tools/product_enrich_tool.py` but
+register through the bundled `plugins/bl_site/` plugin (each module's `register(ctx)`), not
+upstream's `_TOOL_MODULES` list: importing a module registers nothing.
+`bl_site_publish` covers blog and page text; `bl_site_product` covers product
 sheets; `bl_site_health` is the maintenance check (read-only on content; once a day it
 sends authenticated test submissions and the client's TEST e-mails); `bl_site_redirect` covers
 same-site 301s — `scan` detects a same-site URL that's gone (its own history file, confirmed
