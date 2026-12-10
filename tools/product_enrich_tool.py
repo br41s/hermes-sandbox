@@ -644,18 +644,20 @@ PRODUCT_ENRICH_SCHEMA = {
 }
 
 from tools.bl_site_product_tool import _tool_call
-from tools.registry import registry
 
-registry.register(
-    name="product_enrich",
-    toolset="bl_site_product",
-    schema=PRODUCT_ENRICH_SCHEMA,
-    handler=lambda args, **kw: _tool_call(
-        lambda a: product_enrich(
-            action=a.get("action", ""),
-            sku=a.get("sku"),
-            url=a.get("url"),
+
+def register(ctx) -> None:
+    """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
+    ctx.register_tool(
+        name="product_enrich",
+        toolset="bl_site_product",
+        schema=PRODUCT_ENRICH_SCHEMA,
+        handler=lambda args, **kw: _tool_call(
+            lambda a: product_enrich(
+                action=a.get("action", ""),
+                sku=a.get("sku"),
+                url=a.get("url"),
+            ),
+            args,
         ),
-        args,
-    ),
-)
+    )

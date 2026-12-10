@@ -847,29 +847,29 @@ BL_SITE_PUBLISH_SCHEMA = {
     },
 }
 
-from tools.registry import registry
-
-registry.register(
-    name="bl_site_publish",
-    toolset="bl_site_publish",
-    schema=BL_SITE_PUBLISH_SCHEMA,
-    handler=lambda args, **kw: bl_site_publish(
-        action=args.get("action", ""),
-        title=args.get("title"),
-        content=args.get("content"),
-        excerpt=args.get("excerpt"),
-        field=args.get("field"),
-        value=args.get("value"),
-        cta_url=args.get("cta_url"),
-        cta_label=args.get("cta_label"),
-        image_url=args.get("image_url"),
-        image_alt=args.get("image_alt"),
-        image_base64=args.get("image_base64"),
-        post_id=args.get("post_id"),
-        badges=args.get("badges"),
-        base_hash=args.get("base_hash"),
-        reason=args.get("reason"),
-        evidence=args.get("evidence"),
-        author=args.get("author"),
-    ),
-)
+def register(ctx) -> None:
+    """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
+    ctx.register_tool(
+        name="bl_site_publish",
+        toolset="bl_site_publish",
+        schema=BL_SITE_PUBLISH_SCHEMA,
+        handler=lambda args, **kw: bl_site_publish(
+            action=args.get("action", ""),
+            title=args.get("title"),
+            content=args.get("content"),
+            excerpt=args.get("excerpt"),
+            field=args.get("field"),
+            value=args.get("value"),
+            cta_url=args.get("cta_url"),
+            cta_label=args.get("cta_label"),
+            image_url=args.get("image_url"),
+            image_alt=args.get("image_alt"),
+            image_base64=args.get("image_base64"),
+            post_id=args.get("post_id"),
+            badges=args.get("badges"),
+            base_hash=args.get("base_hash"),
+            reason=args.get("reason"),
+            evidence=args.get("evidence"),
+            author=args.get("author"),
+        ),
+    )

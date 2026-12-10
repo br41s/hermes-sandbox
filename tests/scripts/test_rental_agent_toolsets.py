@@ -14,17 +14,19 @@ check they are reachable under the toolsets that agent is provisioned with.
 """
 
 import re
+import types
 from pathlib import Path
 
 import pytest
 
-# Imported for their side effect: each registers its toolset, and
-# resolve_toolset() only sees a fork toolset once its module has been imported.
-import tools.bl_site_product_tool
-import tools.bl_site_publish_tool
-import tools.product_enrich_tool
+from plugins.bl_site import register as _register_bl_site
 from scripts.provision_bl_client import AGENT_SOURCES, REPO_ROOT
+from tools.registry import registry as _registry
 from tools.toolsets import resolve_toolset
+
+# Registered through the bundled bl_site plugin, exactly as production does it:
+# resolve_toolset() only sees a fork toolset once its tool has been registered.
+_register_bl_site(types.SimpleNamespace(register_tool=_registry.register))
 
 # The fork's own tools. Core tools (web_search, terminal, read_file) are always
 # present and are not what goes missing; these are the ones a prompt can name

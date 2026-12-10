@@ -673,25 +673,25 @@ BL_SITE_REDIRECT_SCHEMA = {
     },
 }
 
-from tools.registry import registry
-
 # Registered into the EXISTING bl_site_publish toolset on purpose: every
 # rented profile already has it enabled, so no client config changes and no
 # new toolset gets switched on anywhere else — same reasoning bl_site_health
 # already documents for itself.
-registry.register(
-    name="bl_site_redirect",
-    toolset="bl_site_publish",
-    schema=BL_SITE_REDIRECT_SCHEMA,
-    handler=lambda args, **kw: _tool_call(
-        lambda a: bl_site_redirect(
-            action=a.get("action", ""),
-            old_path=a.get("old_path"),
-            new_path=a.get("new_path"),
-            match_tier=a.get("match_tier"),
-            evidence=a.get("evidence"),
-            redirect_id=a.get("redirect_id"),
+def register(ctx) -> None:
+    """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
+    ctx.register_tool(
+        name="bl_site_redirect",
+        toolset="bl_site_publish",
+        schema=BL_SITE_REDIRECT_SCHEMA,
+        handler=lambda args, **kw: _tool_call(
+            lambda a: bl_site_redirect(
+                action=a.get("action", ""),
+                old_path=a.get("old_path"),
+                new_path=a.get("new_path"),
+                match_tier=a.get("match_tier"),
+                evidence=a.get("evidence"),
+                redirect_id=a.get("redirect_id"),
+            ),
+            args,
         ),
-        args,
-    ),
-)
+    )

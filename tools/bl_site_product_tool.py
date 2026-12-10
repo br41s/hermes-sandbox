@@ -310,22 +310,22 @@ BL_SITE_PRODUCT_SCHEMA = {
     },
 }
 
-from tools.registry import registry
-
-registry.register(
-    name="bl_site_product",
-    toolset="bl_site_product",
-    schema=BL_SITE_PRODUCT_SCHEMA,
-    handler=lambda args, **kw: _tool_call(
-        lambda a: bl_site_product(
-            action=a.get("action", ""),
-            sku=a.get("sku"),
-            display_name=a.get("display_name"),
-            description_md=a.get("description_md"),
-            evidence=a.get("evidence"),
-            publish=a.get("publish"),
-            reason=a.get("reason"),
+def register(ctx) -> None:
+    """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
+    ctx.register_tool(
+        name="bl_site_product",
+        toolset="bl_site_product",
+        schema=BL_SITE_PRODUCT_SCHEMA,
+        handler=lambda args, **kw: _tool_call(
+            lambda a: bl_site_product(
+                action=a.get("action", ""),
+                sku=a.get("sku"),
+                display_name=a.get("display_name"),
+                description_md=a.get("description_md"),
+                evidence=a.get("evidence"),
+                publish=a.get("publish"),
+                reason=a.get("reason"),
+            ),
+            args,
         ),
-        args,
-    ),
-)
+    )

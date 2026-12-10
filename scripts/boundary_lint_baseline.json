@@ -1,5 +1,10 @@
 {
   "module_to_core": {
+    "plugins/bl_site/__init__.py tools.bl_site_health_tool": 1,
+    "plugins/bl_site/__init__.py tools.bl_site_product_tool": 1,
+    "plugins/bl_site/__init__.py tools.bl_site_publish_tool": 1,
+    "plugins/bl_site/__init__.py tools.bl_site_redirect_tool": 1,
+    "plugins/bl_site/__init__.py tools.product_enrich_tool": 1,
     "plugins/browser/browser_use/provider.py plugins.browser._common.CloudBrowserProvider": 1,
     "plugins/browser/browser_use/provider.py tools.managed_tool_gateway.peek_nous_access_token": 1,
     "plugins/browser/browser_use/provider.py tools.managed_tool_gateway.resolve_managed_tool_gateway": 1,

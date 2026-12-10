@@ -1842,21 +1842,21 @@ BL_SITE_HEALTH_SCHEMA = {
     },
 }
 
-from tools.registry import registry
-
 # Own toolset, deliberately separate from bl_site_publish: this tool used to
 # share that toolset, and every job whose enabled_toolsets included
 # "bl_site_publish" got bl_site_health schema-visible whether its prompt
 # asked for it or not — confirmed live on Shoroban's SEO/GEO On-Site job,
 # which reached for bl_site_health unprompted and never got back on script.
 # Only maintenance/bl-site-package-maintenance.prompt should ever see this.
-registry.register(
-    name="bl_site_health",
-    toolset="bl_site_health",
-    schema=BL_SITE_HEALTH_SCHEMA,
-    handler=lambda args, **kw: bl_site_health(
-        action=args.get("action", "check"),
-        period=args.get("period"),
-        summary=args.get("summary"),
-    ),
-)
+def register(ctx) -> None:
+    """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
+    ctx.register_tool(
+        name="bl_site_health",
+        toolset="bl_site_health",
+        schema=BL_SITE_HEALTH_SCHEMA,
+        handler=lambda args, **kw: bl_site_health(
+            action=args.get("action", "check"),
+            period=args.get("period"),
+            summary=args.get("summary"),
+        ),
+    )

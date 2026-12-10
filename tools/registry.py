@@ -123,13 +123,6 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.video_generation_tool",
     "tools.vision_tools",
     "tools.web_tools",
-    # fork: the rented agents' site tools (CLAUDE.md "Rented agents write to client sites"). Upstream
-    # v0.23.6 replaced the tools/*.py glob with this list; a module missing here never registers.
-    "tools.bl_site_health_tool",
-    "tools.bl_site_product_tool",
-    "tools.bl_site_publish_tool",
-    "tools.bl_site_redirect_tool",
-    "tools.product_enrich_tool",
 )
 
 
