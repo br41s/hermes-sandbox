@@ -76,7 +76,7 @@ from pathlib import Path
 from typing import Optional
 
 from tools.bl_site_client import request_json
-from tools.bl_site_health_tool import _sweepable
+from tools.bl_site_health_tool import _site_access_header, _sweepable
 from tools.bl_site_product_tool import _refuse_if_scripted, _tool_call
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
 from tools.product_enrich_tool import (
@@ -145,12 +145,48 @@ def _save_scan_history(history: dict) -> None:
     path.write_text(json.dumps(history, indent=2), encoding="utf-8")
 
 
+class _AuthDropRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Carry the site's Basic Auth through a redirect only while it stays there.
+
+    ``_site_access_header`` answers only for BL_SITE_URL's own scheme+host, but
+    urllib copies every header onto the redirected request, which would hand
+    the client's gate credentials to whatever host a redirect names.
+    """
+
+    def __init__(self, original_url: str):
+        super().__init__()
+        self._original = urllib.parse.urlsplit(original_url)
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        target = urllib.parse.urlsplit(new_req.full_url)
+        if (target.scheme.lower(), target.netloc.lower()) != (
+            self._original.scheme.lower(), self._original.netloc.lower()
+        ):
+            new_req.headers.pop("Authorization", None)
+            new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
+
+
 def _scan_fetch(url: str) -> dict:
     """One GET. Never raises — status 0 means a transport failure, same
-    convention as every other fetcher in this codebase."""
+    convention as every other fetcher in this codebase.
+
+    A client site with the access gate on answers 401 to every public page, so
+    its own URLs carry the profile's gate header; ``_site_access_header``
+    answers None for any other host (the Wayback Machine calls never qualify).
+    """
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    header = _site_access_header(url)
+    if header:
+        req.add_header("Authorization", header)
+        open_url = urllib.request.build_opener(_AuthDropRedirectHandler(url)).open
+    else:
+        open_url = urllib.request.urlopen
     try:
-        with urllib.request.urlopen(req, timeout=SCAN_REQUEST_TIMEOUT) as resp:
+        with open_url(req, timeout=SCAN_REQUEST_TIMEOUT) as resp:
             return {"status": resp.status, "body": resp.read(2_000_000).decode("utf-8", errors="replace")}
     except urllib.error.HTTPError as e:
         return {"status": e.code, "body": ""}
@@ -168,6 +204,21 @@ def _scan_sitemap(site_url: str) -> dict:
     enough on its own to justify a redirect.
     """
     sitemap = _scan_fetch(site_url.rstrip("/") + "/sitemap.xml")
+    if sitemap["status"] != 200:
+        # A sitemap that did not load is not a sitemap that lost URLs: parsing
+        # the empty body would diff every published URL away and overwrite the
+        # snapshot with [], destroying the only evidence a later run can
+        # compare against. An outage (0) is no more evidence than a 401.
+        error = (
+            f"sitemap.xml respondió {sitemap['status']}; "
+            "no se toca el historial del escaneo"
+        )
+        if sitemap["status"] == 401:
+            error += (
+                " — el sitio tiene la protección de acceso: añade "
+                "BL_SITE_ACCESS_USER y BL_SITE_ACCESS_PASSWORD al perfil"
+            )
+        return {"error": error, "status": sitemap["status"]}
     current_urls = {loc.strip() for loc in _LOC_VALUE_RE.findall(sitemap["body"]) if loc.strip()}
 
     history = _load_scan_history()
