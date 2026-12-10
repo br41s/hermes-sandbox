@@ -34,18 +34,56 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 
 ## Wave 2 — upstream PRs (each needs Brais's OK: it publishes under his account)
 
-Ordered by value; each is self-contained and has an incident behind it.
+Checked against `upstream/main` of 2026-12-09 (read, not run). Upstream closes a PR whose fix is already
+on main (`implemented_on_main`), so re-check each item against a fresh `upstream/main` right before
+porting it, and reproduce it there first.
 
-1. Overall request deadline for streaming and non-streaming calls (`agent/chat_completion_helpers.py`, stream monitor). OpenRouter trickle, 2026-09-22/30.
-2. SQLite `ExitSafeConnection`, atexit close of holders (~15 files: `sqlite_support.py`, `persistence/sqlite/*`, `hermes_cli/sqlite_*`, `gateway/platforms/api_server_*`, `kanban_db_connect.py`, code-health rule HX901). Interpreter-exit hang.
-3. Skills: size cap lets an over-budget SKILL.md shrink, whole-file writes need a current read mark, curator flags intra-skill bloat, review prompts patch SKILL.md (`tools/skill_manager_*`, `agent/curator.py`, `agent/background_review.py`). Auditor skill frozen at 100,529 chars.
-4. Cron robustness: per-run max runtime, watchdog stack dump, visible "interrupted" state, jobs.json pre-write backup, fail on a leaked DSML tool call (`cron/scheduler.py`, `cron/scheduler_provider.py`, `cron/jobs.py`).
-5. Truncated tool-call arguments get "write smaller" retries (`agent/turn_tool_validation.py`, `agent/turn_context.py`).
-6. Dashboard hardening: security headers on login pages, `?profile=` requires a session, HTML 503 when the auth provider is down, public URL authoritative for prefix/origin/status, Host-less HTTP/1.0 probes (`hermes_cli/dashboard_auth/*`, `web_routers/status.py`, `webapp_page_policy.py`, `web_server_boundary.py`, `web_server_dashboard.py`).
-7. Turn-start "message received" ack (`display.turn_start_ack` / `_text`, tier defaults, normaliser in `gateway/display_config.py`; fire-and-forget send in `gateway/run.py` + `gateway/run_inbound.py`; our patches in upstream's `tests/gateway/conftest.py` and `tests/e2e/` go with it). Moved here from wave 1 on 2026-12-10: no plugin hook fits — `pre_gateway_dispatch` runs before auth, `post_gateway_admission` binds no session (so `ctx.post_message` refuses) and also fires for queued messages, `pre_llm_call` comes after the agent build and would block it.
-8. Cross-turn repeat-tool-call notice (`agent/tool_executor.py` + `hermes_cli/fork_ext/duplicate_calls.py`; 14–44% of tool calls in long runs are exact repeats). Moved here from wave 1 on 2026-12-10: `transform_tool_result` runs BEFORE persistence, so an appended notice is hidden inside an oversized result's file and breaks JSON-aware paging; our hunk appends after persistence on purpose.
-9. `hermes cron … --profile` no longer switches the store it edits (`hermes_cli/_parser.py`, #57).
-10. Smaller ones, batchable: `provider_routing.data_collection` on auxiliary and cron calls; terminal snapshot must not override HOME/HERMES_HOME; `_ALWAYS_STRIP_KEYS` beats passthrough; web_search in-call retry and fallback; vision fallback when the model lacks image input; Moonshot free-form object params; models.dev offline snapshot; satellite delivery adapters (verify what v0.23 already fixed); timezone cache keyed on config stat; version probe without inherited pipes; k8s detection via serviceaccount; SIGUSR1 stack dump; quiet BrokenPipe; config defaults cache; Nous dashboard-auth User-Agent; Slack word-boundary continuation; ddgs lazy install; OpenRouter image_gen modality negotiation / Image-API redirect / 404 text; fal Seedream 4 catalog entry; python-multipart floor; desktop toast teardown guard.
+**PR candidates, in order** (small, high-confidence and generic first):
+1. Host-less HTTP/1.0 probes rejected even on a `0.0.0.0` bind (`hermes_cli/web_server_boundary.py`: the
+   `if not host_only: return False` runs before the all-interfaces branch). One line.
+2. `provider_routing.data_collection` missing on cron and auxiliary calls (`cron/scheduler.py` builds the
+   agent without `provider_data_collection`; `agent/auxiliary_client.py` never sends it), then image/video.
+   A privacy leak for anyone who sets `deny`.
+3. Timezone cache keyed on the config file's stat (`hermes_time.py` caches until `reset_cache()`).
+4. Truncated tool-call arguments get "write smaller" retries (`agent/turn_tool_validation.py` gives up at once).
+5. Cron: per-run wall-clock ceiling + stack dump when it fires (`HERMES_CRON_MAX_RUNTIME`; upstream has
+   only the idle watchdog). As config (`cron.max_runtime_seconds`), not an env var: upstream rejects
+   new `HERMES_*` env vars for behaviour. Then: fail a run ending on a leaked DSML tool call; mark a job
+   `interrupted` after a SIGKILL (upstream only flips the ledger row).
+6. SQLite exit-safe connections + registry `atexit` close (interpreter-exit hang; ~15 files, split it).
+7. Skills: an over-budget SKILL.md may shrink; whole-file writes need a read mark with a digest; then the
+   curator's per-skill size flags (upstream has one prompt sentence).
+8. Dashboard: HTML 503 when the auth provider is down, security headers on login pages, public URL
+   authoritative for prefix/origin. `?profile=` on public read routes goes to their security channel
+   first (`SECURITY.md`), never a public PR.
+9. Small ones: models.dev offline snapshot; quiet BrokenPipe in `hermes_cli/main.py`; desktop toast
+   teardown guard; terminal snapshot must not re-export HOME/HERMES_HOME; web_search backoff on the
+   configured provider before the keyless rescue.
+10. Turn-start "message received" ack: upstream acks by emoji reaction on Discord/Photon/Relay only, never
+    Telegram, no text, no config key. Offer it off by default. Moved here from wave 1: no plugin hook fits
+    (`pre_gateway_dispatch` runs before auth, `post_gateway_admission` binds no session, `pre_llm_call`
+    comes after the agent build).
+
+**Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
+`_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
+#124241 may still be open: support it, do not duplicate).
+
+**Config instead of a PR (upstream already has it, off by default):**
+- Streaming call deadline: set `agent.stream_max_lifetime` (600, auditor 420) in `boot_reconcile.py`
+  and drop our `_kill_at_deadline`. Upstream re-opens the stream once before the turn loop takes over;
+  cover that with a test. Keep `_InlineRequest._on_deadline` only if the non-stream stale budget can
+  exceed ~600s on large contexts (it scales with context), and offer that piece upstream.
+
+**Drop ours, nothing to send:** k8s container detection (upstream `hermes_platform/host/runtime.py`);
+OpenRouter image modality (upstream routes image models to `/images/generations`); ddgs lazy install
+and the agent-browser version probe (the code they patched is gone); python-multipart floor (pinned
+upstream).
+
+**Keep fork-only:** cross-turn repeat-tool-call notice (upstream's stall guard is per turn, 3rd
+consecutive repeat; ours is cross-turn from the 2nd, a threshold argument upstream would close);
+SIGUSR1 stack dump (SIGUSR1 is upstream's in-band restart); `hermes cron --profile` parser break
+(upstream honours `-p` after a subcommand on purpose; verify the reason still holds now that the
+per-job `profile` field is gone, then drop it).
 
 ## Wave 3 — extension points to ask upstream for (open a discussion/issue first)
 
