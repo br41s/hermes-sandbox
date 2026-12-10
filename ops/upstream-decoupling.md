@@ -26,7 +26,7 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 |---|---|---|---|
 | Rental site tools (`bl_site_*`, `product_enrich`) | `tools/registry.py` | `register_tool` | PR #597 |
 | Memory curator (CLI + idle digest) | `hermes_cli/main.py` (2 hunks), `hermes_cli/cli_tui_runtime_mixin.py`, `gateway/run.py` | `register_cli_command`, `register_idle_task` | PR (`plugins/memory_curator/`, default profile only) |
-| `shorts` toolset in built-in TOOLSETS | `tools/toolsets.py`, `hermes_cli/plugins.py` (`_FORK_TOOLSETS`) | plugin toolset (already registered by `plugins/shorts`); stays default-on, the rented Social Shorts job sets no toolsets | in progress |
+| `shorts` toolset in built-in TOOLSETS | `tools/toolsets.py`, `hermes_cli/plugins.py` (`_FORK_TOOLSETS`) | plugin toolset (already registered by `plugins/shorts`); stays default-on, the rented Social Shorts job sets no toolsets | PR #599 |
 | Repeat-tool-call notice | `agent/tool_executor.py` | `transform_tool_result` (verify it sees the raw result) | todo |
 | Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | plugin dashboard tab or `cron:top` slot + `register_locale_dir` | todo; **UX changes (row button → toolbar): ask Brais** |
 | `video_gen` model key | `plugins/video_gen/openrouter/__init__.py` | config only (`video_gen.model` in `docker/config.yaml`) | todo |
