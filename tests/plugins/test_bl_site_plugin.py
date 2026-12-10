@@ -49,6 +49,25 @@ class TestBlSitePlugin:
         for call in ctx.calls:
             assert callable(call["handler"]), call["name"]
             assert isinstance(call["schema"], dict), call["name"]
+            # Never default-on: a plugin toolset without default_platforms is on for every platform.
+            assert call["default_platforms"] == ("explicit-only",), call["name"]
+
+    def test_toolsets_stay_off_by_default_and_on_when_named(self, tmp_path, monkeypatch):
+        """Loaded for real, no platform turns them on by itself; a job's explicit list still does."""
+        home = tmp_path / ".hermes"
+        home.mkdir()
+        monkeypatch.setenv("HERMES_HOME", str(home))
+
+        from hermes_cli import plugins as pmod
+        from tools.toolsets import _enabled_plugin_toolsets
+
+        pmod.get_plugin_manager().discover_and_load()  # the manager the toolset view reads
+        scoped = pmod.get_plugin_toolset_default_platforms()
+        assert scoped == {ts: frozenset({"explicit-only"}) for ts in EXPECTED_TOOLSETS.values()}
+        keys = set(EXPECTED_TOOLSETS.values())
+        for platform in ("cli", "telegram", "cron"):
+            assert not keys & _enabled_plugin_toolsets({}, platform, [], keys, scoped), platform
+        assert _enabled_plugin_toolsets({}, "cron", ["bl_site_publish"], keys, scoped) == {"bl_site_publish"}
 
     def test_plugin_manager_loads_it_on_a_fresh_profile(self, tmp_path, monkeypatch):
         """A bundled backend needs no ``plugins.enabled`` opt-in: every profile gets it."""
