@@ -227,7 +227,7 @@ topic 1904. Upstream's `cron_job` route (`run_event_job`) still runs without ada
 no live route uses it.
 
 **A satellite borrows the primary's bot only while it holds no messaging adapter of its own,
-and `local` does not count** (`gateway/profile_routing.py` `holds_messaging_adapter`, one
+and `local` does not count** (upstream's `cron/scheduler_preflight.py` `has_credential_platform`, one
 definition for both sides: cron's `satellite_delivery_adapters` for the ticker,
 `live_adapters_for` and the restart-safe drain; the gateway's `_adapters_for_profile` for
 restored sources, restart notices, goal wakeups and completion notices, which merges the
@@ -240,7 +240,8 @@ part tested alone still worked. The tell was the satellite's shutdown line
 `✓ local disconnected (profile: <name>)`. The gateway side failed silently (DEBUG-level skips)
 and only ever failed closed: live messages resolve through the receiving bot, and Telegram's
 inbound verdict comes from the env allowlists. The kanban notifier never had the bug (its rule
-is per platform, upstream #115460). Upstream `main` still has the emptiness test.
+is per platform, upstream #115460). Upstream v0.23.0 fixed the emptiness test in
+`has_credential_platform`; the fork's own wrapper is gone.
 
 ## Deployment — Coolify on Netcup, Nuremberg
 
