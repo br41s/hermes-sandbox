@@ -502,6 +502,134 @@ def test_scan_url_reappearing_alive_clears_the_watch(monkeypatch):
     assert result["pending_confirmation"] == []
 
 
+# --- scan: the client's access gate (HTTP Basic Auth on public pages) ------
+#
+# A bl-site-package client site can have the access gate on while it is shown
+# before DNS moves or as our test instance: every public page answers 401 to an
+# unauthenticated GET, while /api/* stays exempt. Two things broke there: the
+# scan's own fetches carried no credentials, and the 401 sitemap body parsed as
+# an empty sitemap, which overwrote the stored snapshot with [] and threw away
+# the history every later run diffs against.
+
+
+def _seed_history(known_sitemap_urls):
+    """Write the history file and return its bytes, for an exact comparison."""
+    path = mod._scan_history_path()
+    path.write_text(json.dumps({"known_sitemap_urls": known_sitemap_urls}), encoding="utf-8")
+    return path.read_bytes()
+
+
+class _FakeResponse:
+    status = 200
+
+    def read(self, _n=None):
+        return b"<html></html>"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+
+class _FakeOpener:
+    """Stands in for urllib's opener, handing every request to ``open_``."""
+
+    def __init__(self, open_):
+        self.open = open_
+
+
+def test_scan_fetch_sends_the_gate_credentials_on_the_sites_own_pages(monkeypatch):
+    monkeypatch.setattr(mod, "_site_access_header", lambda _url: "Basic abc")
+    seen = {}
+
+    def fake_open(req, timeout=None):
+        seen["authorization"] = req.get_header("Authorization")
+        seen["timeout"] = timeout
+        return _FakeResponse()
+
+    monkeypatch.setattr(
+        mod.urllib.request, "build_opener", lambda *_handlers: _FakeOpener(fake_open)
+    )
+
+    out = mod._scan_fetch(SITE + "/productos/viejo.html")
+
+    assert out == {"status": 200, "body": "<html></html>"}
+    assert seen["authorization"] == "Basic abc"
+    assert seen["timeout"] == mod.SCAN_REQUEST_TIMEOUT
+
+
+def test_scan_fetch_without_gate_credentials_stays_anonymous(monkeypatch):
+    monkeypatch.setattr(mod, "_site_access_header", lambda _url: None)
+    seen = {}
+
+    def fake_urlopen(req, timeout=None):
+        seen["authorization"] = req.get_header("Authorization")
+        return _FakeResponse()
+
+    def unexpected(*_a, **_k):
+        raise AssertionError("no credential-free fetch may build an opener")
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(mod.urllib.request, "build_opener", unexpected)
+
+    out = mod._scan_fetch(SITE + "/productos/viejo.html")
+
+    assert out["status"] == 200
+    assert seen["authorization"] is None
+
+
+def test_a_redirect_off_the_site_drops_the_gate_credentials():
+    import urllib.request
+
+    handler = mod._AuthDropRedirectHandler(SITE + "/a")
+    req = urllib.request.Request(SITE + "/a", headers={"Authorization": "Basic abc"})
+
+    new_req = handler.redirect_request(req, None, 302, "Found", {}, "https://other.example/b")
+
+    assert new_req.get_header("Authorization") is None
+
+
+def test_a_redirect_within_the_site_keeps_the_gate_credentials():
+    import urllib.request
+
+    handler = mod._AuthDropRedirectHandler(SITE + "/a")
+    req = urllib.request.Request(SITE + "/a", headers={"Authorization": "Basic abc"})
+
+    new_req = handler.redirect_request(req, None, 302, "Found", {}, SITE + "/c")
+
+    assert new_req.get_header("Authorization") == "Basic abc"
+
+
+def test_a_401_sitemap_stops_the_scan_without_touching_history(monkeypatch):
+    before = _seed_history([f"{SITE}/x"])
+
+    result = run_scan(monkeypatch, "", overrides={f"{SITE}/sitemap.xml": {"status": 401}})
+
+    assert result["status"] == 401
+    assert "BL_SITE_ACCESS_USER" in result["error"]
+    assert mod._scan_history_path().read_bytes() == before
+
+
+@pytest.mark.parametrize("status", [503, 0])
+def test_a_failed_sitemap_fetch_never_counts_as_lost_urls(monkeypatch, status):
+    before = _seed_history([f"{SITE}/x"])
+
+    result = run_scan(monkeypatch, "", overrides={f"{SITE}/sitemap.xml": {"status": status}})
+
+    assert result["status"] == status
+    assert result["error"]
+    assert "BL_SITE_ACCESS_USER" not in result["error"]
+    assert mod._scan_history_path().read_bytes() == before
+
+
+def test_a_healthy_sitemap_still_saves_the_snapshot(monkeypatch):
+    run_scan(monkeypatch, SITEMAP_TWO_URLS)
+
+    history = json.loads(mod._scan_history_path().read_text(encoding="utf-8"))
+    assert history["known_sitemap_urls"] == sorted([f"{SITE}/", DEAD_PATH])
+
+
 # --- scan_legacy -------------------------------------------------------
 
 LEGACY_PATH = SITE + "/product/15302-diccionario-vox.html"
