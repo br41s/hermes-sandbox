@@ -293,7 +293,7 @@ async function handleConversation({ accountId, entry, conversation, channelType,
       );
       summary.shadow += 1;
     } catch (err) {
-      // Claimed, so never retried; the Telegram alert below still carries the draft.
+      // Claimed, so never retried; the alert email below still carries the draft.
       summary.errors += 1;
       countReason(summary, "note_failed");
       console.error(`follow-up note failed account=${accountId} conversation=${conversation.id}: ${err.message}`);
