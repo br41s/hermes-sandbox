@@ -134,6 +134,19 @@ Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de lo
    docker compose up -d asterisk
    ```
 
+### Agente «Recepción BigLobster» (workflow 1)
+
+El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio, con los
+hechos de biglobster.top). Si se cambia en la UI, se copia aquí; si cambia la web, se cambia
+aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
+
+- Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo
+  que respalda el «He tomado nota» del agente.
+- Ajustes: duración máxima 480 s, silencio máximo 15 s, diccionario con la marca y los
+  productos, caché de prompt activada.
+- Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`), así que el recurso
+  de voz va en `westeurope`.
+
 ## Comprobaciones
 
 ```bash
