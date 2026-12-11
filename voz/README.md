@@ -151,11 +151,15 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
 - Modelos: configuración «Recepción voz UE», por defecto de la organización. LLM
   `openai/gpt-oss-120b` por OpenRouter con orden de proveedores `groq`, `cerebras` (los dos ZDR;
   Amazon Bedrock `eu-west-1` también es ZDR y en la UE, si se quiere el LLM dentro de la UE),
-  temperatura 0,1. STT Azure `latest_long` en `es-ES`; TTS Azure `es-ES-ElviraNeural`.
+  temperatura 0,1. STT Azure `latest_long` en `es-ES`; TTS Azure `es-ES-XimenaMultilingualNeural` (Elvira sonaba robótica en la primera llamada).
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
-- Publicado como versión 2 («Fase 0: BYOK, modelos UE»), 11/12/2026.
+- Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
+  la IA contestó a una frase mal transcrita).
+- Publicado como versión 3 («Tras primera llamada»), 11/12/2026.
+- La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
+  altavoz; la prueba de calidad de voz es siempre por teléfono.
 
 ## Comprobaciones
 

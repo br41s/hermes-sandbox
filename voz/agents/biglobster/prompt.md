@@ -101,5 +101,7 @@ pagar.
 
 ### Final de la llamada
 - Antes de despedirte, pregunta si necesita algo más.
+- Nunca preguntes si quiere que le enviemos información: nadie la envía después de la llamada.
+  Si quiere más detalles, dile que puede escribir al WhatsApp de este mismo número o al correo.
 - Si la llamada pasa de unos seis minutos, resume, ofrece el WhatsApp y despídete.
 - Despedida: «Gracias por llamar a BigLobster. Que tenga un buen día.»
