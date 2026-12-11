@@ -30,12 +30,15 @@ function stubFetch(handler) {
   return calls;
 }
 
-test("alert text: company, channel, reason in words, quoted message, lead, link; HTML escaped", () => {
+test("alert text: company, channel, reason in words and link; no visitor data", () => {
   const t = handoffAlertText({ companyName: "BigLobster", ...details });
-  assert.match(t, /^🔔 <b>BigLobster<\/b> · web chat · el visitante pide hablar con una persona/);
-  assert.match(t, /«can I talk to a &lt;person&gt;\?»/);
-  assert.match(t, /👤 Marta\n🎯 web para panadería/);
-  assert.match(t, /<a href="https:\/\/cw\.example\/app\/accounts\/2\/conversations\/7">Responder en Chatwoot<\/a>/);
+  assert.equal(
+    t,
+    '🔔 <b>BigLobster</b> · web chat · el visitante pide hablar con una persona\n' +
+      '➡️ <a href="https://cw.example/app/accounts/2/conversations/7">Responder en Chatwoot</a>',
+  );
+  // Telegram has no processing agreement: the message, name and need stay in the email.
+  for (const pii of ["talk to a", "Marta", "panadería"]) assert.ok(!t.includes(pii), pii);
 });
 
 test("alert text: unknown reason and no lead degrade gracefully", () => {

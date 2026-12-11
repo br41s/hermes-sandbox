@@ -6,6 +6,7 @@
  * send-only, never poll) is optional and used only by BigLobster's own
  * account: never configure it for a customer (CEO 2026-12-11: Telegram would
  * be an undeclared sub-processor of the customer's visitor data).
+ * Telegram gets no visitor data even then: reason and Chatwoot link only.
  *
  * Nothing here may break a turn: no configuration -> false, any error ->
  * logged and false. The handoff itself (status, label, reply) is already
@@ -79,16 +80,14 @@ export function followUpAlertEmail({ companyName, channel, mode, draft, conversa
 }
 
 // Pure, exported for tests. Telegram HTML parse mode: only the tags we emit.
-export function handoffAlertText({ companyName, channel, reason, visitorMessage, lead, conversationUrl }) {
+// No visitor data on Telegram, ever (CEO 2026-12-11): no message, name, email
+// or need, only the reason and the Chatwoot link. Telegram offers bot owners
+// no processing agreement, so the details travel only by email (Brevo, EU).
+export function handoffAlertText({ companyName, channel, reason, conversationUrl }) {
   const label = REASON_LABEL[reason] || reason || "traspaso";
-  const quote = String(visitorMessage || "").trim();
   const lines = [
     `🔔 <b>${escapeHtml(companyName || "Cliente")}</b> · ${escapeHtml(channel || "chat")} · ${escapeHtml(label)}`,
   ];
-  if (quote) lines.push(`«${escapeHtml(quote.length > MAX_QUOTE ? quote.slice(0, MAX_QUOTE) + "…" : quote)}»`);
-  const who = [lead?.name, lead?.email].filter(Boolean).join(" · ");
-  if (who) lines.push(`👤 ${escapeHtml(who)}`);
-  if (lead?.need) lines.push(`🎯 ${escapeHtml(lead.need)}`);
   if (conversationUrl) lines.push(`➡️ <a href="${escapeHtml(conversationUrl)}">Responder en Chatwoot</a>`);
   return lines.join("\n");
 }
@@ -108,17 +107,16 @@ async function sendMessage(token, body) {
   return { ok: res.ok && data.ok !== false, status: res.status, description: data.description || "" };
 }
 
-// Pure, exported for tests. Shadow posts a draft (a private note, nothing
-// reaches the lead); live announces the message that did.
-export function followUpAlertText({ companyName, channel, mode, draft, conversationUrl }) {
+// Pure, exported for tests. Shadow announces a draft (a private note, nothing
+// reaches the lead); live announces the message that did. Like the handoff
+// alert, no text on Telegram: the draft is in the email and in Chatwoot.
+export function followUpAlertText({ companyName, channel, mode, conversationUrl }) {
   const live = mode === "live";
   const prefix = live ? "📨" : "📝";
   const label = live ? "seguimiento enviado" : "seguimiento (borrador, no enviado)";
-  const quote = String(draft || "").trim();
   const lines = [
     `${prefix} <b>${escapeHtml(companyName || "Cliente")}</b> · ${escapeHtml(channel || "chat")} · ${label}`,
   ];
-  if (quote) lines.push(`«${escapeHtml(quote.length > MAX_QUOTE ? quote.slice(0, MAX_QUOTE) + "…" : quote)}»`);
   if (conversationUrl) lines.push(`➡️ <a href="${escapeHtml(conversationUrl)}">Ver en Chatwoot</a>`);
   return lines.join("\n");
 }

@@ -455,19 +455,16 @@ test("sweep: a website-chat conversation is never fetched", async () => {
 
 // --- followUpAlertText ------------------------------------------------------
 
-test("follow-up alert: shadow and live first lines, escaping and truncation", () => {
+test("follow-up alert: shadow and live first lines and link; never the draft", () => {
   const url = "https://cw.example/app/accounts/2/conversations/7";
   const shadow = followUpAlertText({ companyName: "BigLobster", channel: "WhatsApp", mode: "shadow", draft: "Hola <b>Marta</b>", conversationUrl: url });
   assert.match(shadow, /^📝 <b>BigLobster<\/b> · WhatsApp · seguimiento \(borrador, no enviado\)/);
-  assert.match(shadow, /«Hola &lt;b&gt;Marta&lt;\/b&gt;»/);
   assert.match(shadow, /<a href="https:\/\/cw\.example\/app\/accounts\/2\/conversations\/7">Ver en Chatwoot<\/a>/);
+  assert.ok(!shadow.includes("Marta"));
 
   const live = followUpAlertText({ companyName: "BigLobster", channel: "WhatsApp", mode: "live", draft: "Te paso el enlace", conversationUrl: url });
   assert.match(live, /^📨 <b>BigLobster<\/b> · WhatsApp · seguimiento enviado/);
-
-  const long = followUpAlertText({ companyName: "X", channel: "WhatsApp", mode: "shadow", draft: "a".repeat(350), conversationUrl: null });
-  assert.ok(long.includes("a".repeat(300) + "…"));
-  assert.ok(!long.includes("a".repeat(301)));
+  assert.ok(!live.includes("enlace"));
 });
 
 // --- getFollowUpReply -------------------------------------------------------
