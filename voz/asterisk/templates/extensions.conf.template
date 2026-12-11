@@ -2,7 +2,7 @@
 static=yes
 writeprotect=yes
 
-[from-zadarma]
+[from-pstn]
 exten => _X.,1,NoOp(Inbound ${CALLERID(num)} -> ${EXTEN})
  same => n,Stasis(${DOGRAH_STASIS_APP})
  same => n,Goto(voz-fallback,s,1)

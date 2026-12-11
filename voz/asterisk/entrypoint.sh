@@ -7,14 +7,13 @@ set -eu
 # envsubst as its SHELL-FORMAT argument is what keeps Asterisk's own dialplan
 # variables (${EXTEN}, ${CALLERID(num)}, ${STASISSTATUS}) literal.
 
-VOZ_SUBST_VARS='${ZADARMA_SIP_LOGIN} ${ZADARMA_SIP_PASSWORD} ${ZADARMA_SIP_SERVER} ${VOZ_PUBLIC_IP} ${ARI_PASSWORD} ${DOGRAH_STASIS_APP} ${VOZ_FALLBACK_NUMBER}'
+VOZ_SUBST_VARS='${ZADARMA_SIP_LOGIN} ${ZADARMA_SIP_PASSWORD} ${ZADARMA_SIP_SERVER} ${TWILIO_SIP_SIGNALING_CIDRS} ${VOZ_PUBLIC_IP} ${ARI_PASSWORD} ${DOGRAH_STASIS_APP} ${VOZ_FALLBACK_NUMBER}'
 
 TEMPLATE_DIR=/etc/asterisk/templates
 CONF_DIR=/etc/asterisk
 
 missing=0
-for name in ZADARMA_SIP_LOGIN ZADARMA_SIP_PASSWORD ZADARMA_SIP_SERVER \
-            VOZ_PUBLIC_IP ARI_PASSWORD; do
+for name in VOZ_PUBLIC_IP ARI_PASSWORD; do
     # printenv keeps values with spaces or quotes intact (no eval).
     value=$(printenv "$name" || true)
     if [ -z "$value" ]; then
@@ -36,6 +35,50 @@ fi
 export DOGRAH_STASIS_APP
 export VOZ_FALLBACK_NUMBER="${VOZ_FALLBACK_NUMBER:-}"
 
+# Two independent inbound lines, each one optional: Zadarma (we register out
+# to it) and Twilio (it dials us, identified by IP). A half-configured Zadarma
+# line is a mistake, not a choice, so it aborts instead of being ignored.
+zadarma_set=0
+zadarma_missing=
+for name in ZADARMA_SIP_LOGIN ZADARMA_SIP_PASSWORD ZADARMA_SIP_SERVER; do
+    value=$(printenv "$name" || true)
+    if [ -z "$value" ]; then
+        zadarma_missing="$zadarma_missing $name"
+    else
+        zadarma_set=$((zadarma_set + 1))
+    fi
+done
+
+zadarma_enabled=0
+if [ "$zadarma_set" -eq 3 ]; then
+    zadarma_enabled=1
+elif [ "$zadarma_set" -gt 0 ]; then
+    echo "voz-asterisk: Zadarma line incomplete; missing:$zadarma_missing" >&2
+    exit 1
+else
+    echo "voz-asterisk: Zadarma line disabled (no credentials)" >&2
+fi
+
+twilio_cidrs=$(printenv TWILIO_SIP_SIGNALING_CIDRS || true)
+twilio_enabled=0
+if [ -n "$twilio_cidrs" ]; then
+    twilio_enabled=1
+else
+    echo "voz-asterisk: Twilio line disabled (TWILIO_SIP_SIGNALING_CIDRS empty)" >&2
+fi
+
+if [ "$zadarma_enabled" -eq 0 ] && [ "$twilio_enabled" -eq 0 ]; then
+    echo "voz-asterisk: no phone line configured" >&2
+    exit 1
+fi
+
+# envsubst expands unset variables to nothing and warns, so every optional
+# variable is exported with an explicit empty value instead.
+export ZADARMA_SIP_LOGIN="${ZADARMA_SIP_LOGIN:-}"
+export ZADARMA_SIP_PASSWORD="${ZADARMA_SIP_PASSWORD:-}"
+export ZADARMA_SIP_SERVER="${ZADARMA_SIP_SERVER:-}"
+export TWILIO_SIP_SIGNALING_CIDRS="${TWILIO_SIP_SIGNALING_CIDRS:-}"
+
 for template in "$TEMPLATE_DIR"/*.template; do
     [ -e "$template" ] || continue
     name=$(basename "$template" .template)
@@ -50,7 +93,17 @@ for file in "$TEMPLATE_DIR"/*; do
     esac
 done
 
-# Credentials live in these two files.
-chmod 600 "$CONF_DIR/pjsip.conf" "$CONF_DIR/ari.conf"
+# A disabled line still needs its file to exist, because pjsip.conf includes it
+# unconditionally: overwrite the rendered file with a single comment.
+if [ "$zadarma_enabled" -eq 0 ]; then
+    echo '; Zadarma disabled: no configuration' > "$CONF_DIR/pjsip_zadarma.conf"
+fi
+if [ "$twilio_enabled" -eq 0 ]; then
+    echo '; Twilio disabled: no configuration' > "$CONF_DIR/pjsip_twilio.conf"
+fi
+
+# Credentials live in these four files.
+chmod 600 "$CONF_DIR/pjsip.conf" "$CONF_DIR/pjsip_zadarma.conf" \
+          "$CONF_DIR/pjsip_twilio.conf" "$CONF_DIR/ari.conf"
 
 exec "$@"

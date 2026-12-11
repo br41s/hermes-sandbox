@@ -11,7 +11,9 @@ Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP d
 
 ## Arquitectura en 6 líneas
 
-1. Zadarma (número SIP) → Asterisk, en red de host: señalización **5060/udp**, RTP **10000-10199/udp**.
+1. Dos líneas entrantes independientes, cada una opcional: Zadarma (número SIP, registramos
+   contra él) y Twilio (nos llama con `<Dial><Sip>`, identificado por IP). Asterisk, en red de
+   host: señalización **5060/udp**, RTP **10000-10199/udp**.
 2. Asterisk expone ARI en **10.250.250.1:8088** (gateway del bridge `br-voz`).
 3. Dograh `api` (contenedor en la red `voz`) habla con ARI por ese 10.250.250.1:8088.
 4. Asterisk abre la media hacia Dograh con un WebSocket a **ws://127.0.0.1:18000**.
@@ -34,8 +36,9 @@ Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP d
    chmod 600 .env
    ```
 
-3. Rellena `.env`: secretos (con el comando que indica cada línea), credenciales de Zadarma y
-   `VOZ_PUBLIC_IP`. `DOGRAH_STASIS_APP` se rellena después de configurar Dograh; hasta entonces
+3. Rellena `.env`: secretos (con el comando que indica cada línea) y `VOZ_PUBLIC_IP`. Hace falta al
+   menos una línea: Twilio (`TWILIO_SIP_SIGNALING_CIDRS`, ya rellena con los rangos publicados) o
+   Zadarma (las tres variables `ZADARMA_*`, todas o ninguna). `DOGRAH_STASIS_APP` se rellena después de configurar Dograh; hasta entonces
    Asterisk arranca igual y manda cada llamada a `[voz-fallback]`. `VOZ_FALLBACK_NUMBER` es opcional.
 
 4. Construye y arranca:
@@ -62,6 +65,19 @@ que se bloquean:
 ```bash
 # Sustituir <Zadarma signalling IP> por la IP real; nunca "from Anywhere".
 sudo ufw allow from <Zadarma signalling IP> to any port 5060 proto udp
+```
+
+### Línea Twilio
+
+Twilio sí necesita 5060/udp abierto, pero **solo** desde cada CIDR de su señalización SIP;
+`TWILIO_SIP_SIGNALING_CIDRS` es la lista separada por comas del `.env`:
+
+```bash
+for cidr in $(printf '%s' "$TWILIO_SIP_SIGNALING_CIDRS" | tr ',' ' '); do
+  sudo ufw allow from "$cidr" to any port 5060 proto udp
+done
+# RTP de la media de Twilio; sustituir por su rango real.
+sudo ufw allow from <Twilio media CIDR> to any port 10000:10199 proto udp
 ```
 
 ## Primer acceso
@@ -92,6 +108,8 @@ sudo ufw allow from <Zadarma signalling IP> to any port 5060 proto udp
    - Añade la extensión que Dograh debe atender: la que Zadarma pone en la llamada entrante,
      normalmente tu login SIP. Confírmala en el log de Asterisk (`docker compose logs asterisk`,
      línea `Inbound <origen> -> <extensión>`) con una llamada de prueba.
+     Con la línea Twilio, la extensión es la parte de usuario de la URI SIP del TwiML Bin
+     (usamos el número en dígitos E.164 sin `+`, p. ej. `15755735553`).
 3. Guarda y copia el **Stasis App Name** que genera Dograh. Pégalo en `.env` como
    `DOGRAH_STASIS_APP` y recarga Asterisk:
 

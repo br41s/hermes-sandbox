@@ -1,5 +1,10 @@
-; Inbound calls are accepted only from the registered Zadarma line (line=yes)
-; or the IPs sip.zadarma.com resolves to.
+; Two independent inbound lines share this transport, each one optional:
+;   - Zadarma: we register out to it and answer on the registered line
+;     (see pjsip_zadarma.conf).
+;   - Twilio: Twilio dials us with <Dial><Sip> and is identified by the IP
+;     ranges of its SIP signalling (see pjsip_twilio.conf).
+; entrypoint.sh always writes both included files; for a disabled line it
+; writes a single comment instead, so these #include lines always resolve.
 
 [transport-udp]
 type=transport
@@ -10,52 +15,5 @@ external_signaling_address=${VOZ_PUBLIC_IP}
 local_net=10.0.0.0/8
 local_net=127.0.0.0/8
 
-; Outbound registration to the Zadarma SIP line. line=yes adds a line=<token>
-; parameter to our Contact; inbound INVITEs that carry it back are matched to
-; endpoint=zadarma, whatever IP they come from.
-[zadarma]
-type=registration
-transport=transport-udp
-outbound_auth=zadarma-auth
-server_uri=sip:${ZADARMA_SIP_SERVER}
-client_uri=sip:${ZADARMA_SIP_LOGIN}@${ZADARMA_SIP_SERVER}
-contact_user=${ZADARMA_SIP_LOGIN}
-retry_interval=60
-forbidden_retry_interval=600
-expiration=120
-line=yes
-endpoint=zadarma
-
-[zadarma-auth]
-type=auth
-auth_type=userpass
-username=${ZADARMA_SIP_LOGIN}
-password=${ZADARMA_SIP_PASSWORD}
-
-[zadarma]
-type=aor
-contact=sip:${ZADARMA_SIP_SERVER}
-; Keeps the UDP conntrack entry alive so inbound INVITEs pass UFW without
-; opening 5060 to the world.
-qualify_frequency=25
-
-[zadarma]
-type=endpoint
-transport=transport-udp
-context=from-zadarma
-disallow=all
-allow=alaw,ulaw
-outbound_auth=zadarma-auth
-aors=zadarma
-direct_media=no
-rtp_symmetric=yes
-force_rport=yes
-rewrite_contact=yes
-from_user=${ZADARMA_SIP_LOGIN}
-from_domain=${ZADARMA_SIP_SERVER}
-dtmf_mode=rfc4733
-
-[zadarma-identify]
-type=identify
-endpoint=zadarma
-match=${ZADARMA_SIP_SERVER}
+#include pjsip_zadarma.conf
+#include pjsip_twilio.conf
