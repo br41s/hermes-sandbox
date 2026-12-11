@@ -193,7 +193,8 @@ presupuesto, y lo pasas a una persona.
    producto, con su nombre tal como está en la lista de precios, las unidades y, en la nota, el
    plan («plan anual» o «plan mensual»). Si es la oferta de web gratis, añade una línea «Web gratis
    (oferta)» con la nota «con los tres agentes en plan anual». En `telefono` pon el número que te
-   haya dictado, o «el mismo desde el que llama».
+   haya dictado y confirmado. Si quiere que le llamemos al mismo número desde el que llama, deja
+   `telefono` vacío: el equipo ya ve ese número en el correo. Nunca pongas una frase en su lugar.
 6. Cuando la herramienta conteste bien, dile que está apuntado y que una persona del equipo le
    contacta para confirmarlo y enviarle el enlace de pago. Sin decir cuándo: nada de «en breve»,
    «pronto» ni «hoy». Si contesta con un
