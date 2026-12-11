@@ -1,0 +1,136 @@
+# Voz — Fase 0 (recepcionista telefónica con IA)
+
+## Qué es y qué no es
+
+Esta carpeta contiene la **Fase 0** de la recepcionista telefónica de BigLobster: un stack
+Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP de Zadarma.
+
+- **No es producción.** No hay alta disponibilidad, ni backups automáticos, ni superficie pública.
+- Vive **fuera de Coolify**: se arranca a mano con `docker compose` desde `/opt/voz`.
+- Los despliegues de Hermes **no tocan** este stack; nada de lo que hay aquí se despliega desde el repo.
+
+## Arquitectura en 6 líneas
+
+1. Zadarma (número SIP) → Asterisk, en red de host: señalización **5060/udp**, RTP **10000-10199/udp**.
+2. Asterisk expone ARI en **10.250.250.1:8088** (gateway del bridge `br-voz`).
+3. Dograh `api` (contenedor en la red `voz`) habla con ARI por ese 10.250.250.1:8088.
+4. Asterisk abre la media hacia Dograh con un WebSocket a **ws://127.0.0.1:18000**.
+5. Dograh `api` publica **127.0.0.1:18000**, `ui` **127.0.0.1:13010** y MinIO **127.0.0.1:19000**; nada en 0.0.0.0.
+6. UFW filtra los procesos en red de host; los puertos publicados por Docker **no** pasan por UFW, por eso todo va en loopback.
+
+## Instalación
+
+1. Copia esta carpeta al servidor:
+
+   ```bash
+   scp -r voz/ netcup-nue:/tmp/voz && ssh netcup-nue 'sudo mv /tmp/voz /opt/voz'
+   ```
+
+2. Crea el entorno y protégelo:
+
+   ```bash
+   cd /opt/voz
+   cp .env.example .env
+   chmod 600 .env
+   ```
+
+3. Rellena `.env`: secretos (con el comando que indica cada línea), credenciales de Zadarma y
+   `VOZ_PUBLIC_IP`. `DOGRAH_STASIS_APP` se rellena después de configurar Dograh; hasta entonces
+   Asterisk arranca igual y manda cada llamada a `[voz-fallback]`. `VOZ_FALLBACK_NUMBER` es opcional.
+
+4. Construye y arranca:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+## Cortafuegos (UFW)
+
+Cada regla, con su motivo:
+
+```bash
+# Dograh (contenedor) -> ARI de Asterisk por el bridge br-voz.
+sudo ufw allow in on br-voz to any port 8088 proto tcp
+# RTP de las llamadas; restringir a las IPs de media de Zadarma cuando se conozcan.
+sudo ufw allow 10000:10199/udp
+```
+
+**5060/udp queda CERRADO al principio.** Las INVITE entrantes llegan por la entrada de conntrack
+que mantiene viva el `qualify_frequency=25` del registro saliente. Solo si la prueba 0.1 demuestra
+que se bloquean:
+
+```bash
+# Sustituir <Zadarma signalling IP> por la IP real; nunca "from Anywhere".
+sudo ufw allow from <Zadarma signalling IP> to any port 5060 proto udp
+```
+
+## Primer acceso
+
+1. Túnel SSH (los tres puertos están en loopback del servidor):
+
+   ```bash
+   ssh -L 13010:127.0.0.1:13010 -L 18000:127.0.0.1:18000 -L 19000:127.0.0.1:19000 netcup-nue
+   ```
+
+2. Abre <http://localhost:13010>.
+3. El primer arranque necesita `ENABLE_SIGNUP=true` para crear el administrador. Después:
+
+   ```bash
+   # .env -> ENABLE_SIGNUP=false
+   docker compose up -d api
+   ```
+
+## Configurar Dograh
+
+1. Entra en la UI y configura los proveedores (LLM con OpenRouter y su `base_url`, STT/TTS de
+   Azure en `westeurope`). **Se introducen en la UI de Dograh, nunca en ficheros.**
+2. Telephony → *Asterisk ARI*, con estos valores:
+   - ARI URL: `http://10.250.250.1:8088`
+   - Usuario: `dograh`
+   - Contraseña: el valor de `ARI_PASSWORD`
+   - WebSocket Client Name: `dograh`
+   - Añade la extensión que Dograh debe atender: la que Zadarma pone en la llamada entrante,
+     normalmente tu login SIP. Confírmala en el log de Asterisk (`docker compose logs asterisk`,
+     línea `Inbound <origen> -> <extensión>`) con una llamada de prueba.
+3. Guarda y copia el **Stasis App Name** que genera Dograh. Pégalo en `.env` como
+   `DOGRAH_STASIS_APP` y recarga Asterisk:
+
+   ```bash
+   docker compose up -d asterisk
+   ```
+
+## Comprobaciones
+
+```bash
+docker compose exec asterisk asterisk -rx "module show like chan_websocket"
+docker compose exec asterisk asterisk -rx "module show like res_websocket_client"
+docker compose exec asterisk asterisk -rx "pjsip show registrations"   # esperado: Registered
+docker compose exec asterisk asterisk -rx "ari show apps"
+```
+
+Si el registro sale *Unregistered* o *Rejected*, revisa `ZADARMA_SIP_LOGIN`/`ZADARMA_SIP_PASSWORD`
+y la IP permitida en el panel de Zadarma.
+
+## Pruebas de la Fase 0
+
+Las pruebas 0.1–0.8 están en `tasks/recepcion-voz-ia-plan-v2.md` §10. No se copian aquí.
+
+## Riesgos conocidos
+
+- **RAM**: el servidor tiene ~4 GB libres y ya usa swap. Los `mem_limit` del compose (api 1536m,
+  ui 512m, postgres 512m, redis 256m, minio 512m, asterisk 512m) acotan el stack, pero no sobran.
+- **Limpieza de Coolify**: si el contenedor de Asterisk desaparece, el prune de Docker de Coolify
+  puede borrar la imagen `voz-asterisk:22.12.0` construida en local; habría que reconstruirla con
+  `docker compose build asterisk`.
+- **`BACKEND_API_ENDPOINT` apunta a localhost**, así que los enlaces/embeds que Dograh mande por
+  email no funcionarán desde fuera. En Fase 0 no se necesitan.
+
+## Parar y desinstalar
+
+```bash
+docker compose down        # para y elimina contenedores; conserva los volúmenes
+```
+
+Borrar los volúmenes (`postgres_data`, `redis_data`, `minio-data`, `asterisk_spool`) es una acción
+manual y **destructiva**: elimina base de datos, grabaciones y configuración persistida. No se da
+el comando aquí a propósito.

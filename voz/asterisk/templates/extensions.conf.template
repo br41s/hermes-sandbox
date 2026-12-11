@@ -1,0 +1,21 @@
+[general]
+static=yes
+writeprotect=yes
+
+[from-zadarma]
+exten => _X.,1,NoOp(Inbound ${CALLERID(num)} -> ${EXTEN})
+ same => n,Stasis(${DOGRAH_STASIS_APP})
+ same => n,Goto(voz-fallback,s,1)
+; Calls that arrive with the literal `s` extension take the same path.
+exten => s,1,NoOp(Inbound ${CALLERID(num)} -> s)
+ same => n,Stasis(${DOGRAH_STASIS_APP})
+ same => n,Goto(voz-fallback,s,1)
+
+[voz-fallback]
+exten => s,1,NoOp(Dograh unavailable or call returned from Stasis: ${STASISSTATUS})
+; ===== TODO(Brais): fallback when Dograh is down =====
+; Decide what a caller hears when the AI is unavailable.
+; VOZ_FALLBACK_NUMBER is available. NEVER dial the shop's own number here:
+; it forwards to us on no-answer, so that would loop.
+ same => n,Hangup()
+; ======================================================

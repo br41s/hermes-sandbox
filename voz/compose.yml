@@ -1,0 +1,253 @@
+# BigLobster AI phone receptionist — Phase 0 stack.
+#
+# Runs with `docker compose` from /opt/voz, outside Coolify. No Dograh port is
+# published on a public interface: postgres/redis are reachable only on the
+# `voz` bridge, and the three published ports bind to 127.0.0.1. Asterisk uses
+# the host network namespace, so it is filtered by UFW and its SIP/RTP ports
+# (5060/udp, 10000-10199/udp) stay closed until the firewall rules in the
+# README say otherwise.
+name: voz
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      # Sourced from .env. No default: the password is baked into the volume
+      # on first init, so a silent fallback would create a database nobody can
+      # reach intentionally.
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}"
+      POSTGRES_DB: postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks:
+      - voz
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    mem_limit: 256m
+    command: >
+      --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+    networks:
+      - voz
+
+  minio:
+    # Built from the community MinIO fork by github.com/dograh-hq/minio; upstream
+    # MinIO no longer publishes images.
+    image: dograhai/minio:2026.09.22
+    restart: unless-stopped
+    mem_limit: 512m
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}"
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+    ports:
+      # API only, and only on loopback. The console (9001) stays private.
+      - "127.0.0.1:19000:9000"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - voz
+
+  api:
+    image: dograhai/dograh-api:1.53.0
+    restart: unless-stopped
+    mem_limit: 1536m
+    environment:
+      # Core application config
+      ENVIRONMENT: "${ENVIRONMENT:-local}"
+      LOG_LEVEL: "INFO"
+
+      # Invite-only install. Flip to true only to create the first admin.
+      ENABLE_SIGNUP: "${ENABLE_SIGNUP:-false}"
+
+      # Public origin for this deployment. Left empty on purpose: Phase 0 has
+      # no public HTTP surface.
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      PUBLIC_HOST: "${PUBLIC_HOST:-}"
+
+      # Browser-facing API URL. Points at the host-side port of `api`.
+      BACKEND_API_ENDPOINT: "${BACKEND_API_ENDPOINT:-http://localhost:18000}"
+
+      # Database configuration (using containerized postgres)
+      DATABASE_URL: "postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/postgres"
+
+      # Redis configuration (using containerized redis)
+      REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379"
+
+      # Storage configuration - bundled MinIO by default. Set ENABLE_AWS_S3=true
+      # in .env to make the API use AWS S3 or another S3-compatible server.
+      ENABLE_AWS_S3: "${ENABLE_AWS_S3:-false}"
+
+      # S3 backend configuration. Compose's .env file is used for interpolation,
+      # but those values are not automatically injected into containers, so pass
+      # the S3 settings through explicitly.
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+      AWS_SESSION_TOKEN: "${AWS_SESSION_TOKEN:-}"
+      S3_BUCKET: "${S3_BUCKET:-}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+
+      S3_ENDPOINT_URL: "${S3_ENDPOINT_URL:-}"
+      S3_SIGNATURE_VERSION: "${S3_SIGNATURE_VERSION:-}"
+      S3_ADDRESSING_STYLE: "${S3_ADDRESSING_STYLE:-}"
+
+      # MinIO
+      MINIO_ENDPOINT: "minio:9000"
+      # Full URL (with scheme) browsers use to reach MinIO.
+      MINIO_PUBLIC_ENDPOINT: "${MINIO_PUBLIC_ENDPOINT:-http://localhost:19000}"
+      MINIO_ACCESS_KEY: "${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}"
+      MINIO_SECRET_KEY: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}"
+      MINIO_BUCKET: "voice-audio"
+      MINIO_SECURE: "false"
+
+      # Uvicorn worker processes.
+      FASTAPI_WORKERS: "${FASTAPI_WORKERS:-1}"
+
+      # Singleton background services. Only the ARI bridge is needed here: the
+      # outbound campaign loop is out of scope in Phase 0.
+      ENABLE_ARI_MANAGER: "true"
+      ENABLE_CAMPAIGN_ORCHESTRATOR: "false"
+
+      ENABLE_PROMETHEUS_METRICS: "${ENABLE_PROMETHEUS_METRICS:-false}"
+      DOGRAH_DEVOPS_SECRET: "${DOGRAH_DEVOPS_SECRET:-}"
+
+      # Trust X-Forwarded-* only from the `voz` bridge, never from anywhere.
+      FORWARDED_ALLOW_IPS: "10.250.250.0/24"
+
+      LANGFUSE_TRACES_PUBLIC: "${LANGFUSE_TRACES_PUBLIC:-false}"
+
+      # No TURN server in Phase 0.
+      ENABLE_COTURN: "false"
+      TURN_HOST: "${TURN_HOST:-}"
+      TURN_SECRET: "${TURN_SECRET:-}"
+      FORCE_TURN_RELAY: "${FORCE_TURN_RELAY:-false}"
+      SERVER_IP: "${SERVER_IP:-}"
+
+      OSS_JWT_SECRET: "${OSS_JWT_SECRET:?OSS_JWT_SECRET must be set}"
+
+      TELEPHONY_WS_TOKEN_SECRET: "${TELEPHONY_WS_TOKEN_SECRET:-}"
+      TELEPHONY_WS_TOKEN_ENFORCE: "${TELEPHONY_WS_TOKEN_ENFORCE:-false}"
+
+      # Telemetry off; no outbound analytics, key or collector endpoint.
+      ENABLE_TELEMETRY: "false"
+      POSTHOG_API_KEY: ""
+      POSTHOG_HOST: ""
+
+    ports:
+      - "127.0.0.1:18000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8000/api/v1/health'').read()"',
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - voz
+
+  ui:
+    image: dograhai/dograh-ui:1.53.0
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      # Bind the Next.js standalone server to all interfaces
+      HOSTNAME: "0.0.0.0"
+
+      # Server-side URL (SSR, internal Docker network)
+      BACKEND_URL: "${BACKEND_URL:-http://api:8000}"
+      NODE_ENV: "oss"
+
+      # Telemetry off; no outbound analytics, key or collector endpoint.
+      ENABLE_TELEMETRY: "false"
+      POSTHOG_KEY: ""
+      POSTHOG_HOST: ""
+    ports:
+      - "127.0.0.1:13010:3010"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget --no-verbose --tries=1 --spider http://127.0.0.1:3010 || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    networks:
+      - voz
+
+  asterisk:
+    # Host networking: SIP/RTP need the host's public address, and UFW filters
+    # host-network processes (a published Docker port would bypass it).
+    build: ./asterisk
+    image: voz-asterisk:22.12.0
+    restart: unless-stopped
+    mem_limit: 512m
+    network_mode: host
+    env_file: .env
+    depends_on:
+      - api
+    volumes:
+      # Voicemail/recordings spool only; configuration is rendered into the
+      # image's /etc/asterisk at container start.
+      - asterisk_spool:/var/spool/asterisk
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio-data:
+    driver: local
+  asterisk_spool:
+    driver: local
+
+networks:
+  voz:
+    driver: bridge
+    driver_opts:
+      # Fixed bridge name so UFW can reference `br-voz` and the ARI HTTP
+      # server can bind 10.250.250.1:8088.
+      com.docker.network.bridge.name: br-voz
+    ipam:
+      config:
+        - subnet: 10.250.250.0/24
+          gateway: 10.250.250.1
