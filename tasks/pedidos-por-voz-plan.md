@@ -93,10 +93,9 @@ reales hace falta un número (decisión abajo).
    construye en esta fase.
 
 ## Memoria por teléfono (aprobada 12/12/2026: se construye cuando los pedidos estén en marcha)
-- Aviso al inicio (Brais): fórmula corta en el saludo, del tipo «Tu llamada se graba y recordamos
-  tu número para atenderte mejor». Que diga «se graba» si siempre se graba, y que nombre lo de
-  recordar el número: sin eso el aviso cubre la grabación pero no la memoria. El resto (para qué,
-  cuánto tiempo, cómo borrarlo) va en la política de privacidad de la web.
+- Aviso al inicio (Brais, texto fijo): «Tu llamada y tu número pueden ser grabados para darte
+  mejor servicio.» «Pueden» porque no todas las llamadas se graban. Va en el saludo, tal cual. El
+  resto (para qué, cuánto tiempo, cómo borrarlo) va en la política de privacidad de la web.
 - «Olvida mis datos»: el agente lo ofrece al final de las llamadas que no son pedido, y lo
   cumple siempre que se pida, en cualquier momento de la llamada.
 - Clientes: cada uno tendrá su propia cuenta o subcuenta, controlada por él (es el responsable).
