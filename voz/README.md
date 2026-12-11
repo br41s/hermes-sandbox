@@ -116,7 +116,7 @@ Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de lo
 ## Configurar Dograh
 
 1. Entra en la UI y configura los proveedores (LLM con OpenRouter y su `base_url`, STT/TTS de
-   Azure en `westeurope`). **Se introducen en la UI de Dograh, nunca en ficheros.**
+   Azure en `germanywestcentral`). **Se introducen en la UI de Dograh, nunca en ficheros.**
 2. Telephony → *Asterisk ARI*, con estos valores:
    - ARI URL: `http://10.250.250.1:8088`
    - Usuario: `dograh`
@@ -144,8 +144,10 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   que respalda el «He tomado nota» del agente.
 - Ajustes: duración máxima 480 s, silencio máximo 15 s, diccionario con la marca y los
   productos, caché de prompt activada.
-- Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`), así que el recurso
-  de voz va en `westeurope`.
+- Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`). `westeurope` rechazó
+  el recurso («not accepting new customers», 11/12/2026), así que va en `germanywestcentral`
+  (Fráncfort, lo más cerca de Núremberg): recurso `biglobster-voz-gwc`, grupo `biglobster-voz`,
+  plan F0. El `biglobster-voz` de Sweden Central es del narrador de los shorts: no tocarlo.
 
 ## Comprobaciones
 
