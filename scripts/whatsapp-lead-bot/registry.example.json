@@ -6,7 +6,7 @@
     "openrouterApiKey": "replace-with-the-cliente-ejemplo-openrouter-key",
     "companyName": "Cliente Ejemplo S.L.",
     "alertEmail": "equipo@cliente-ejemplo.com",
-    "voiceWebhookSecret": "replace-with-a-random-64-hex-secret",
+    "voiceWebhookSecret": "REPLACE_WITH_64_HEX",
     "enabled": true
   }
 }

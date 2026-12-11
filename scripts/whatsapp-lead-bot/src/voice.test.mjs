@@ -248,3 +248,35 @@ test("processCallEnded: an entry without alertEmail is 200, not emailed", async 
   assert.deepEqual(result, { status: 200, json: { ok: true, emailed: false } });
   assert.equal(sent.length, 0);
 });
+
+test("processCallEnded: a run_id that is not a plain id is 400 (never logged)", async () => {
+  setRegistry({ "2": account() });
+  resetVoiceStateForTests();
+  const result = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody({ run_id: "11\nvoice call note sent for X" }) });
+  assert.equal(result.status, 400);
+});
+
+test("processCallEnded: two customers without chatwootAccountId do not share a run id", async () => {
+  setRegistry({
+    "a": account({ chatwootAccountId: undefined }),
+    "b": account({ chatwootAccountId: undefined, companyName: "Taller", voiceWebhookSecret: OTHER_SECRET }),
+  });
+  resetVoiceStateForTests();
+  const sent = [];
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+  try {
+    const first = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    const second = await processCallEnded({ authorization: `Bearer ${OTHER_SECRET}`, body: callBody() });
+    assert.deepEqual([first.json, second.json], [{ ok: true, emailed: true }, { ok: true, emailed: true }]);
+    assert.equal(sent.length, 2);
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+});
+
+test("the registry example's placeholder secret never authenticates", async () => {
+  const { readFileSync } = await import("node:fs");
+  const example = JSON.parse(readFileSync(new URL("../registry.example.json", import.meta.url), "utf8"));
+  setRegistry(example);
+  for (const entry of Object.values(example)) assert.equal(findEntryByVoiceSecret(entry.voiceWebhookSecret), null);
+});

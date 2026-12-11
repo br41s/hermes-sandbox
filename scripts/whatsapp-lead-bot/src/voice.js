@@ -21,6 +21,7 @@ const router = Router();
 // Bounded so a long-running process cannot grow without limit; insertion order
 // is completion order, so the oldest key is the first to go.
 const MAX_DONE = 1000;
+const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const doneKeys = new Map();
 
 export function resetVoiceStateForTests() {
@@ -41,9 +42,12 @@ export async function processCallEnded({ authorization, body } = {}) {
   if (!entry) return { status: 401, json: { ok: false } };
 
   const runId = String(body?.run_id ?? "").trim();
-  if (!runId) return { status: 400, json: { ok: false, error: "run_id required" } };
+  // Dograh run ids are integers; anything else is refused before it is logged.
+  if (!RUN_ID.test(runId)) return { status: 400, json: { ok: false, error: "run_id required" } };
 
-  const key = `${entry.chatwootAccountId}:${runId}`;
+  // Keyed by the secret that identified the customer: unique per customer by
+  // contract, and present on every entry that got this far.
+  const key = `${entry.voiceWebhookSecret}:${runId}`;
   if (doneKeys.has(key)) return { status: 200, json: { ok: true, duplicate: true } };
 
   const note = parseCallNote(body?.note);
