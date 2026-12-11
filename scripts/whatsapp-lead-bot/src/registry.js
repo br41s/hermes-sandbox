@@ -1,6 +1,6 @@
 /**
- * account_id -> { chatwootAccountId, siteUrl, knowledgeToken, companyName,
- * enabled, answersPricing } lookup.
+ * account_id -> { chatwootAccountId, siteUrl, knowledgeToken, openrouterApiKey,
+ * alertEmail, companyName, enabled, answersPricing } lookup.
  *
  * `answersPricing: true` means the site publishes its prices and its
  * /api/knowledge carries them (products with price_eur/price_usd), so the
@@ -15,9 +15,21 @@
  * Bot (Chatwoot scopes bots to one account; create one per customer with the
  * platform API, same webhook URL). Without it CHATWOOT_AGENT_BOT_TOKEN is used.
  *
- * `telegram: { chatId, threadId }` (optional): where handoff alerts go --
- * the shared bot (TELEGRAM_BOT_TOKEN) posts into that chat, and into that
- * forum topic when threadId is set. One topic per customer in Hermes HQ.
+ * `openrouterApiKey` (required for the bot to answer): the customer's own
+ * OpenRouter key (BYOK, CEO 2026-12-11). Every model call for this account
+ * uses it; there is no shared key. Without it the bot cannot answer: each
+ * conversation is handed to a person and escalation_detail says the key is
+ * missing. Ask the customer to enable zero data retention / no training on
+ * their OpenRouter account too (the request also sends data_collection: deny).
+ *
+ * `alertEmail` (optional): where handoff and follow-up alerts are emailed
+ * (Brevo SMTP, BREVO_SMTP_USER / BREVO_SMTP_PASSWORD). A comma-separated list
+ * is allowed. The team also gets Chatwoot's own app notifications.
+ *
+ * `telegram: { chatId, threadId }` (optional, BigLobster's own account ONLY):
+ * the shared bot (TELEGRAM_BOT_TOKEN) also posts the alert into that chat /
+ * forum topic. Never set it for a customer: Telegram would become an
+ * undeclared sub-processor of their visitors' data (CEO 2026-12-11).
  *
  * MVP storage: a single JSON blob, loaded once at startup. No hot-reload,
  * no database -- restart the service to pick up a new/changed customer

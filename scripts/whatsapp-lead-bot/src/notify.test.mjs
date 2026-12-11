@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handoffAlertText, notifyHandoff, conversationUrl } from "./notify.js";
+import {
+  handoffAlertText,
+  handoffAlertEmail,
+  followUpAlertEmail,
+  notifyHandoff,
+  notifyFollowUp,
+  conversationUrl,
+  setMailTransportForTests,
+} from "./notify.js";
 
 const entry = { companyName: "BigLobster", telegram: { chatId: "-1001234567890", threadId: 42 } };
 const details = {
@@ -74,4 +82,103 @@ test("unconfigured (no token or no chat) is a quiet no-op; network failure retur
   assert.equal(calls.length, 0);
   globalThis.fetch = async () => { throw new Error("ECONNRESET"); };
   assert.equal(await notifyHandoff(entry, details), false);
+});
+
+// --- email alerts -----------------------------------------------------------
+
+test("handoff email: subject, plain-text body, no HTML escaping, Chatwoot link", () => {
+  const { subject, text } = handoffAlertEmail({ companyName: "BigLobster", ...details });
+  assert.equal(subject, "Conversación para tu equipo · BigLobster · el visitante pide hablar con una persona");
+  assert.match(text, /^El asistente de BigLobster ha pasado una conversación a tu equipo\.\n\nCanal: web chat\nMotivo: el visitante pide hablar con una persona\n/);
+  assert.ok(text.includes("Mensaje del visitante: «can I talk to a <person>?»"), text);
+  assert.ok(text.includes("Visitante: Marta"), text);
+  assert.ok(text.includes("Necesita: web para panadería"), text);
+  assert.ok(text.includes("Responder en Chatwoot: https://cw.example/app/accounts/2/conversations/7"), text);
+});
+
+test("handoff email: a newline in the company name never reaches the subject", () => {
+  const { subject } = handoffAlertEmail({ companyName: "Evil\r\nBcc: x@y.z", ...details });
+  assert.ok(!subject.includes("\r") && !subject.includes("\n"), JSON.stringify(subject));
+});
+
+test("follow-up email: live and shadow subjects say which one it is", () => {
+  const live = followUpAlertEmail({ companyName: "Shop", channel: "WhatsApp", mode: "live", draft: "¿Seguimos?" });
+  const shadow = followUpAlertEmail({ companyName: "Shop", channel: "WhatsApp", mode: "shadow", draft: "¿Seguimos?" });
+  assert.ok(live.subject.startsWith("Seguimiento enviado"), live.subject);
+  assert.ok(shadow.subject.startsWith("Seguimiento (borrador, no enviado)"), shadow.subject);
+});
+
+test("notifyHandoff emails the account's alert address; an account without telegram never calls fetch", async () => {
+  const sent = [];
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+  process.env.TELEGRAM_BOT_TOKEN = "123:abc";
+  const calls = stubFetch(() => ({ ok: true, status: 200, json: { ok: true } }));
+  try {
+    assert.equal(await notifyHandoff({ companyName: "Shop", alertEmail: "equipo@shop.example" }, details), true);
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].from, '"BigLobster" <hola@biglobster.top>');
+  assert.equal(sent[0].to, "equipo@shop.example");
+  assert.equal(sent[0].subject, "Conversación para tu equipo · Shop · el visitante pide hablar con una persona");
+});
+
+test("notifyHandoff with alertEmail AND telegram sends both", async () => {
+  const sent = [];
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+  process.env.TELEGRAM_BOT_TOKEN = "123:abc";
+  const calls = stubFetch(() => ({ ok: true, status: 200, json: { ok: true } }));
+  try {
+    const both = { ...entry, alertEmail: "equipo@shop.example" };
+    assert.equal(await notifyHandoff(both, details), true);
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.equal(sent.length, 1);
+  assert.equal(calls.length, 1);
+});
+
+test("a failing SMTP send is false, not a throw; with a working telegram it is still true", async () => {
+  setMailTransportForTests({ sendMail: async () => { throw new Error("smtp down"); } });
+  try {
+    assert.equal(await notifyHandoff({ companyName: "Shop", alertEmail: "equipo@shop.example" }, details), false);
+    process.env.TELEGRAM_BOT_TOKEN = "123:abc";
+    stubFetch(() => ({ ok: true, status: 200, json: { ok: true } }));
+    assert.equal(await notifyHandoff({ ...entry, alertEmail: "equipo@shop.example" }, details), true);
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+});
+
+test("SMTP not configured is a quiet false", async () => {
+  const prev = { user: process.env.BREVO_SMTP_USER, pass: process.env.BREVO_SMTP_PASSWORD };
+  delete process.env.BREVO_SMTP_USER;
+  delete process.env.BREVO_SMTP_PASSWORD;
+  try {
+    assert.equal(await notifyHandoff({ companyName: "Shop", alertEmail: "equipo@shop.example" }, details), false);
+  } finally {
+    setMailTransportForTests(undefined);
+    if (prev.user !== undefined) process.env.BREVO_SMTP_USER = prev.user;
+    if (prev.pass !== undefined) process.env.BREVO_SMTP_PASSWORD = prev.pass;
+  }
+});
+
+test("notifyFollowUp emails a subject that says it is a follow-up", async () => {
+  const sent = [];
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+  try {
+    assert.equal(
+      await notifyFollowUp(
+        { companyName: "Shop", alertEmail: "equipo@shop.example" },
+        { channel: "WhatsApp", mode: "shadow", draft: "¿Seguimos?", conversationUrl: null },
+      ),
+      true,
+    );
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].subject.startsWith("Seguimiento"), sent[0].subject);
 });

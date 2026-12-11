@@ -231,6 +231,7 @@ function makeDeps(overrides = {}) {
     sendPrivateNote: [],
     setCustomAttributes: [],
     notify: [],
+    replyArgs: [],
     events: [],
   };
   const conv = conversation();
@@ -273,15 +274,17 @@ function makeDeps(overrides = {}) {
         calls.events.push(`attrs:${args[2].followup_mode}`);
       },
     },
-    getFollowUpReply: async () =>
-      overrides.reply
+    getFollowUpReply: async (args) => {
+      calls.replyArgs.push(args);
+      return overrides.reply
         ? overrides.reply()
-        : { reply: "¿Te paso el enlace?", detected_language: "es", skip: false },
+        : { reply: "¿Te paso el enlace?", detected_language: "es", skip: false };
+    },
     fetchKnowledge: async () => ("knowledge" in overrides ? overrides.knowledge : { business: { name: "X" } }),
     getRegistryEntry: (id) =>
       overrides.registryEntry
         ? overrides.registryEntry(id)
-        : { companyName: "X", siteUrl: "https://x.example", telegram: {} },
+        : { companyName: "X", siteUrl: "https://x.example", openrouterApiKey: "acct-key", telegram: {} },
     notifyFollowUp: async (entry, details) => {
       calls.notify.push(details);
       calls.events.push("notify");
@@ -298,6 +301,7 @@ test("sweep: shadow posts a private note, marks shadow and never sends to the le
   assert.equal(calls.sendPrivateNote.length, 1);
   assert.equal(calls.sendPrivateNote[0][0], "2");
   assert.equal(calls.sendPrivateNote[0][1], 7);
+  assert.equal(calls.replyArgs[0].apiKey, "acct-key");
   assert.match(calls.sendPrivateNote[0][2], /^📝 Seguimiento automático \(borrador, NO enviado al cliente\):\n\n¿Te paso el enlace\?$/);
   assert.equal(calls.sendMessage.length, 0);
   assert.equal(calls.notify.length, 1);
@@ -470,8 +474,7 @@ test("follow-up alert: shadow and live first lines, escaping and truncation", ()
 
 test("follow-up model call ends on the system instruction and caps tokens", async () => {
   const realFetch = globalThis.fetch;
-  const env = { key: process.env.OPENROUTER_API_KEY, model: process.env.VISITOR_AGENT_MODEL };
-  process.env.OPENROUTER_API_KEY = "test-key";
+  const env = { model: process.env.VISITOR_AGENT_MODEL };
   process.env.VISITOR_AGENT_MODEL = "some/model";
   let sent;
   globalThis.fetch = async (url, opts) => {
@@ -485,6 +488,7 @@ test("follow-up model call ends on the system instruction and caps tokens", asyn
   };
   try {
     await getFollowUpReply({
+      apiKey: "test-key",
       knowledge: {},
       chatwootMessages: baseMessages(),
       siteUrl: "https://x.example",
@@ -492,7 +496,6 @@ test("follow-up model call ends on the system instruction and caps tokens", asyn
     });
   } finally {
     globalThis.fetch = realFetch;
-    if (env.key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = env.key;
     if (env.model === undefined) delete process.env.VISITOR_AGENT_MODEL; else process.env.VISITOR_AGENT_MODEL = env.model;
   }
 
@@ -503,4 +506,27 @@ test("follow-up model call ends on the system instruction and caps tokens", asyn
   assert.match(sent.messages[0].content, /Reglas del seguimiento/);
   assert.match(sent.messages[0].content, /precio del plan/);
   assert.deepEqual(sent.provider, { data_collection: "deny", sort: "price" });
+});
+
+test("follow-up: no apiKey is an error even with a global OPENROUTER_API_KEY in the env", async () => {
+  const realFetch = globalThis.fetch;
+  const env = { key: process.env.OPENROUTER_API_KEY, model: process.env.VISITOR_AGENT_MODEL };
+  process.env.OPENROUTER_API_KEY = "global-key";
+  process.env.VISITOR_AGENT_MODEL = "some/model";
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    return { ok: true, json: async () => ({}) };
+  };
+  try {
+    await assert.rejects(
+      () => getFollowUpReply({ knowledge: {}, chatwootMessages: baseMessages(), siteUrl: "https://x.example" }),
+      /no openrouterApiKey/,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    if (env.key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = env.key;
+    if (env.model === undefined) delete process.env.VISITOR_AGENT_MODEL; else process.env.VISITOR_AGENT_MODEL = env.model;
+  }
+  assert.equal(called, false);
 });

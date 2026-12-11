@@ -145,8 +145,8 @@ test("the webhook secret is bound to the account named in the payload", async ()
 
 // One whole turn with every outside service stubbed: Chatwoot, the site, the
 // model and Telegram. `modelOutput` null makes the model call fail.
-async function runTurn({ content, modelOutput, status = "pending", attributes = {}, knowledgeOk = true }) {
-  const calls = { models: [], sent: [], statuses: [], labels: 0, telegram: 0, search: 0 };
+async function runTurn({ content, modelOutput, status = "pending", attributes = {}, knowledgeOk = true, entryOverrides = {} }) {
+  const calls = { models: [], modelsAuth: [], sent: [], statuses: [], labels: 0, telegram: 0, search: 0 };
   let liveStatus = status;
   const realFetch = globalThis.fetch;
   const saved = { ...process.env };
@@ -154,11 +154,10 @@ async function runTurn({ content, modelOutput, status = "pending", attributes = 
     CHATWOOT_BASE_URL: "https://chat.example",
     CHATWOOT_AGENT_BOT_TOKEN: "bot-token",
     CHATWOOT_USER_API_TOKEN: "user-token",
-    OPENROUTER_API_KEY: "test-key",
     VISITOR_AGENT_MODEL: "some/model",
     TELEGRAM_BOT_TOKEN: "telegram-token",
     REGISTRY_JSON_BASE64: Buffer.from(
-      JSON.stringify({ "3": { chatwootAccountId: 3, companyName: "Shop", siteUrl: "https://shop.example", knowledgeToken: "k", enabled: true, telegram: { chatId: "-100" } } }),
+      JSON.stringify({ "3": { ...{ chatwootAccountId: 3, companyName: "Shop", siteUrl: "https://shop.example", knowledgeToken: "k", openrouterApiKey: "acct-key", enabled: true, telegram: { chatId: "-100" } }, ...entryOverrides } }),
     ).toString("base64"),
   });
   loadRegistry();
@@ -171,6 +170,7 @@ async function runTurn({ content, modelOutput, status = "pending", attributes = 
     if (u.startsWith("https://api.telegram.org")) { calls.telegram += 1; return json({ ok: true }); }
     if (u.startsWith("https://openrouter.ai")) {
       calls.models.push(body);
+      calls.modelsAuth.push(opts.headers?.Authorization);
       if (!modelOutput) return { ok: false, status: 502, text: async () => "bad gateway" };
       return json({ choices: [{ message: { content: JSON.stringify(modelOutput) } }] });
     }
@@ -246,7 +246,18 @@ test("the 2026-11-04 incident: 'hola' in a reclaimed conversation, model gives u
 test("a greeting skips the catalogue search: 'no products found for hola' is not a useful fact", async () => {
   const calls = await runTurn({ content: "hola", modelOutput: CANNOT_ANSWER });
   assert.equal(calls.search, 0);
+  assert.equal(calls.modelsAuth[0], "Bearer acct-key");
   assert.doesNotMatch(calls.models[0].messages[0].content, /no ha encontrado productos/);
+});
+
+test("an account with no openrouterApiKey is escalated without a model call", async () => {
+  const calls = await runTurn({
+    content: "¿Hacéis envíos a Canarias?",
+    modelOutput: CANNOT_ANSWER,
+    entryOverrides: { openrouterApiKey: undefined },
+  });
+  assert.equal(calls.models.length, 0);
+  assert.ok(calls.statuses.includes("open"), JSON.stringify(calls.statuses));
 });
 
 test("a greeting the model answers normally goes out as the model wrote it", async () => {

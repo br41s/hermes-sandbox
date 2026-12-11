@@ -356,9 +356,8 @@ async function requestCompletion({ apiKey, model, messages, maxTokens }) {
   return { data, raw };
 }
 
-export async function getAssistantReply({ knowledge, chatwootMessages, visitorMessage, siteUrl, matches = null }) {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error("OPENROUTER_API_KEY is not configured");
+export async function getAssistantReply({ apiKey, knowledge, chatwootMessages, visitorMessage, siteUrl, matches = null }) {
+  if (!apiKey) throw new Error("this account has no openrouterApiKey in the registry");
   const model = process.env.VISITOR_AGENT_MODEL;
   if (!model) throw new Error("VISITOR_AGENT_MODEL is not configured");
 
@@ -412,9 +411,8 @@ export async function getAssistantReply({ knowledge, chatwootMessages, visitorMe
 // One follow-up message for a lead who went quiet. Same model, provider
 // policy and request shape as the main reply; the prompt is the follow-up
 // rules and the chat ends on the system instruction, never on visitor text.
-export async function getFollowUpReply({ knowledge, chatwootMessages, siteUrl, leadNeed = null }) {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error("OPENROUTER_API_KEY is not configured");
+export async function getFollowUpReply({ apiKey, knowledge, chatwootMessages, siteUrl, leadNeed = null }) {
+  if (!apiKey) throw new Error("this account has no openrouterApiKey in the registry");
   const model = process.env.VISITOR_AGENT_MODEL;
   if (!model) throw new Error("VISITOR_AGENT_MODEL is not configured");
 
