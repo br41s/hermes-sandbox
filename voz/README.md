@@ -157,8 +157,8 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 4 («v4 resolver antes de derivar», prompt de `agents/biglobster/prompt.md`),
-  11/12/2026. La versión 3 queda en el historial de versiones de Dograh para volver atrás.
+- Publicado como versión 5 («v5 tras llamada 5», prompt de `agents/biglobster/prompt.md`),
+  11/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
   altavoz; la prueba de calidad de voz es siempre por teléfono.
 
