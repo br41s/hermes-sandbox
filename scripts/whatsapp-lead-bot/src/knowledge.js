@@ -58,14 +58,14 @@ export function knowledgeCacheState() {
 // catalogue; without this the model guessed products, prices and URLs for a
 // "pluma de buena calidad" (Shoroban, 2026-10-15). Never throws: null means
 // "no matches available", and the model falls back to the sample + categories.
-export async function searchCatalogue(entry, knowledge, query) {
+export async function searchCatalogue(entry, knowledge, query, { limit = 8, timeoutMs } = {}) {
   const path = knowledge?.catalogue?.search_path;
   if (!path || !query) return null;
-  const url = `${entry.siteUrl.replace(/\/+$/, "")}${path}?q=${encodeURIComponent(String(query).slice(0, 300))}&limit=8`;
+  const url = `${entry.siteUrl.replace(/\/+$/, "")}${path}?q=${encodeURIComponent(String(query).slice(0, 300))}&limit=${limit}`;
   try {
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${entry.knowledgeToken}` },
-      signal: AbortSignal.timeout(Number(process.env.KNOWLEDGE_SEARCH_TIMEOUT_MS || 6000)),
+      signal: AbortSignal.timeout(timeoutMs !== undefined ? timeoutMs : Number(process.env.KNOWLEDGE_SEARCH_TIMEOUT_MS || 6000)),
     });
     if (!res.ok) throw new Error(`catalogue search failed: ${res.status}`);
     const data = await res.json();
