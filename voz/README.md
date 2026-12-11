@@ -157,14 +157,24 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 7 («v7 aviso de silencio», prompt de `agents/biglobster/prompt.md`),
-  11/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
+- Publicado como versión 9 («v9 teléfono del pedido», prompt de `agents/biglobster/prompt.md`),
+  12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
   `https://wa.biglobster.top/voice/call-ended` (el lead bot, PR #607), que la manda por email al
   `alertEmail` del cliente. Autenticación: credencial Bearer de Dograh igual al
   `voiceWebhookSecret` del registry del lead bot. Por eso el agente puede decir que una persona
   le llamará.
+- Pedidos (v8): el nodo de inicio lleva la herramienta `registrar_pedido` (POST a
+  `https://wa.biglobster.top/voice/order`, misma credencial; `run_id` =
+  `{{initial_context.workflow_run_id}}`). El lead bot guarda el pedido por llamada y la nota por
+  email lo lleva en tabla y CSV (PR #609). Frases de espera al azar en la propia herramienta. Existe
+  también `buscar_producto` (`/voice/catalog-search`, buscador del catálogo de la web del
+  cliente), sin conectar a BigLobster, que no tiene buscador: es para Shoroban. La nota QA añade
+  `pedido` como respaldo. Probado en el Test Chat (llamada 15): pedido registrado y email enviado.
+  Si quien llama quiere que le llamen al mismo número, `telefono` va vacío (v9): el correo ya
+  muestra el número de origen («Llamó desde»). Con número oculto el correo dice «número oculto»
+  y el equipo solo tiene el número que se haya dictado: el agente no sabe si el número está oculto.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (15 s).
