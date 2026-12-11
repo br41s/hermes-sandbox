@@ -227,12 +227,23 @@ function isCallback(value) {
   return ["true", "sí", "si", "yes"].includes(value.trim().toLowerCase());
 }
 
+// The transcript order is the model's own summary of what the caller asked
+// for: names may not match the catalogue, so it is a fallback for the email
+// only, never a stored order. At most 30 items.
+function parseTranscriptOrder(pedido) {
+  if (!Array.isArray(pedido)) return [];
+  return pedido.slice(0, 30).map((item) => ({
+    producto: cutField(item?.producto),
+    unidades: cutField(item?.unidades),
+  }));
+}
+
 // Pure, exported for tests. The note is the raw text of a model answer, so
 // anything can be in it: a fenced or bare object, or no JSON at all. A note
 // that is not an object still has a summary (its own text) so the caller is
 // told what the receptionist heard.
 export function parseCallNote(note) {
-  const empty = { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "" };
+  const empty = { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] };
   let raw;
   try {
     raw = JSON.parse(stripFence(note));
@@ -249,6 +260,7 @@ export function parseCallNote(note) {
     reason: cutField(raw.motivo),
     wantsCallback: isCallback(raw.quiere_que_le_llamen),
     recommendation: cutField(raw.recomendacion),
+    orderFromTranscript: parseTranscriptOrder(raw.pedido),
   };
 }
 
@@ -274,13 +286,115 @@ function callTimeLabel(callTime) {
   return d.toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "short", timeStyle: "short" }) + " (hora de Madrid)";
 }
 
+// --- voice order helpers ----------------------------------------------------
+
+// "12,50": the team reads Spanish decimals. No € here so the CSV stays plain.
+export function formatEur(n) {
+  const value = Number(n);
+  return Number.isFinite(value) ? value.toFixed(2).replace(".", ",") : "";
+}
+
+// Rounded to cents; null when any line has no price, so no total is invented.
+function orderTotal(lines) {
+  let sum = 0;
+  for (const line of lines) {
+    if (!Number.isFinite(line.precio_eur)) return null;
+    sum += line.precio_eur * line.unidades;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+// One text line per item: what the agent registered, with the site's data when
+// the reference was verified.
+function orderItemLine(line, answersPricing) {
+  let text = `- ${line.unidades} × ${line.nombre}`;
+  if (line.ref) text += ` (ref ${line.ref})`;
+  if (answersPricing && Number.isFinite(line.precio_eur)) text += ` · ${formatEur(line.precio_eur)} € /u`;
+  if (line.verificado === false) text += " · sin verificar";
+  if (line.nota) text += ` · nota: ${line.nota}`;
+  return text;
+}
+
+// Every cell is quoted and internal quotes are doubled. A cell that starts with
+// = + - @ or a tab/CR gets a leading apostrophe so a spreadsheet never runs it
+// as a formula (CSV injection).
+function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+// Pure, exported for tests: the order as a spreadsheet the team can open. UTF-8
+// BOM and ; with decimal commas so Excel in Spain reads accents and numbers.
+export function orderCsv(order, { answersPricing = false } = {}) {
+  const lines = Array.isArray(order?.lineas) ? order.lineas : [];
+  const rows = [
+    ["ref", "producto", "unidades", "precio_unitario_eur", "subtotal_eur", "disponible", "verificado", "nota"],
+  ];
+  for (const line of lines) {
+    const priced = answersPricing && Number.isFinite(line.precio_eur);
+    rows.push([
+      line.ref ?? "",
+      line.nombre ?? "",
+      line.unidades,
+      priced ? formatEur(line.precio_eur) : "",
+      priced ? formatEur(line.precio_eur * line.unidades) : "",
+      line.disponible === true ? "si" : line.disponible === false ? "no" : "",
+      line.verificado === true ? "si" : line.verificado === false ? "no" : "",
+      line.nota ?? "",
+    ]);
+  }
+  return "\uFEFF" + rows.map((cells) => cells.map(csvCell).join(";")).join("\r\n") + "\r\n";
+}
+
+function orderAttachment({ order, answersPricing, runId }) {
+  const id = String(runId ?? "").replace(/[^A-Za-z0-9_-]/g, "") || "llamada";
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  return {
+    filename: `pedido-${stamp}-${id}.csv`,
+    content: orderCsv(order, { answersPricing }),
+    contentType: "text/csv; charset=utf-8",
+  };
+}
+
+const TABLE_HEAD = 'style="border:1px solid #ddd; padding:6px; text-align:left; background:#f3f3f3"';
+const TABLE_CELL = 'style="border:1px solid #ddd; padding:6px; text-align:left"';
+
+// The same columns as the CSV, price ones only when the customer publishes
+// prices. Every value goes through escapeHtml; styles are inline only.
+function orderTableHtml(lines, answersPricing) {
+  const head = ["Ref", "Producto", "Unidades"];
+  if (answersPricing) head.push("Precio/u", "Subtotal");
+  head.push("Disponible", "Nota");
+  const rows = lines.map((line) => {
+    const cells = [line.ref ?? "", line.nombre ?? "", line.unidades];
+    if (answersPricing) {
+      cells.push(Number.isFinite(line.precio_eur) ? `${formatEur(line.precio_eur)} €` : "");
+      cells.push(Number.isFinite(line.precio_eur) ? `${formatEur(line.precio_eur * line.unidades)} €` : "");
+    }
+    cells.push(line.disponible === true ? "Sí" : line.disponible === false ? "No" : "");
+    cells.push(line.nota ?? "");
+    return `<tr>${cells.map((cell) => `<td ${TABLE_CELL}>${escapeHtml(cell)}</td>`).join("")}</tr>`;
+  }).join("");
+  return (
+    `<table style="border-collapse: collapse; width: 100%">` +
+    `<thead><tr>${head.map((h) => `<th ${TABLE_HEAD}>${escapeHtml(h)}</th>`).join("")}</tr></thead>` +
+    `<tbody>${rows}</tbody></table>`
+  );
+}
+
 // Pure, exported for tests. Same rules as handoffAlertEmail: plain text to the
 // customer's own team, and nothing the caller said ever reaches the subject.
-export function callNoteEmail({ companyName, runId, callTime, callerNumber, durationSeconds, disposition, note }) {
+export function callNoteEmail({ companyName, runId, callTime, callerNumber, durationSeconds, disposition, note, order, answersPricing }) {
   const company = companyName || "tu negocio";
   const ended = oneLine(disposition);
   const endedLabel = CALL_ENDED_LABEL[ended] || ended;
   const duration = callDuration(durationSeconds);
+  const orderLines = Array.isArray(order?.lineas) ? order.lineas : [];
+  const hasOrder = orderLines.length > 0;
+  const transcript = Array.isArray(note.orderFromTranscript) ? note.orderFromTranscript : [];
+  const transcriptOnly = !hasOrder && transcript.length > 0;
+
   const lines = [`El recepcionista de voz de ${company} ha atendido una llamada.`, ""];
   if (oneLine(callTime)) lines.push(`Hora: ${callTimeLabel(callTime)}`);
   lines.push(`Llamó desde: ${oneLine(callerNumber) || "número oculto"}`);
@@ -292,12 +406,68 @@ export function callNoteEmail({ companyName, runId, callTime, callerNumber, dura
   if (note.reason) lines.push(`Motivo: ${note.reason}`);
   if (note.summary) lines.push(`Resumen: ${note.summary}`);
   if (note.recommendation) lines.push(`Le recomendamos: ${note.recommendation}`);
+
+  if (hasOrder) {
+    lines.push("", "Pedido");
+    if (order.nombre_cliente) lines.push(`A nombre de: ${oneLine(order.nombre_cliente)}`);
+    if (order.telefono) lines.push(`Teléfono para el pedido: ${oneLine(order.telefono)}`);
+    for (const line of orderLines) lines.push(orderItemLine(line, answersPricing));
+    const total = orderTotal(orderLines);
+    if (total !== null) lines.push(`Total: ${formatEur(total)} €`);
+    lines.push("El pedido no está confirmado: confirma con el cliente precio, stock y entrega.");
+  } else if (transcriptOnly) {
+    lines.push("", "Pedido según la transcripción (sin referencias, revisar):");
+    for (const item of transcript) lines.push(`- ${item.unidades} × ${item.producto}`);
+  }
+
   lines.push("");
   if (oneLine(runId)) lines.push(`Llamada n.º ${oneLine(runId)} en Dograh.`, "");
   lines.push(VOICE_EMAIL_FOOTER);
+
+  const html = [];
+  html.push(`<p>${escapeHtml(`El recepcionista de voz de ${company} ha atendido una llamada.`)}</p>`);
+  const meta = [];
+  if (oneLine(callTime)) meta.push(`Hora: ${escapeHtml(callTimeLabel(callTime))}`);
+  meta.push(`Llamó desde: ${escapeHtml(oneLine(callerNumber) || "número oculto")}`);
+  if (duration) meta.push(`Duración: ${escapeHtml(duration)}`);
+  if (endedLabel) meta.push(`Cómo acabó: ${escapeHtml(endedLabel)}`);
+  meta.push(`¿Pide que le llamen?: ${note.wantsCallback ? "Sí" : "No"}`);
+  if (note.name) meta.push(`Nombre: ${escapeHtml(note.name)}`);
+  if (note.phone) meta.push(`Teléfono que dio: ${escapeHtml(note.phone)}`);
+  if (note.reason) meta.push(`Motivo: ${escapeHtml(note.reason)}`);
+  if (note.summary) meta.push(`Resumen: ${escapeHtml(note.summary)}`);
+  if (note.recommendation) meta.push(`Le recomendamos: ${escapeHtml(note.recommendation)}`);
+  html.push(`<p>${meta.join("<br>")}</p>`);
+
+  if (hasOrder) {
+    html.push("<p><strong>Pedido</strong></p>");
+    const who = [];
+    if (order.nombre_cliente) who.push(`A nombre de: ${escapeHtml(oneLine(order.nombre_cliente))}`);
+    if (order.telefono) who.push(`Teléfono para el pedido: ${escapeHtml(oneLine(order.telefono))}`);
+    if (who.length) html.push(`<p>${who.join("<br>")}</p>`);
+    html.push(orderTableHtml(orderLines, answersPricing));
+    const total = orderTotal(orderLines);
+    if (total !== null) html.push(`<p>Total: ${escapeHtml(formatEur(total))} €</p>`);
+    html.push(`<p>${escapeHtml("El pedido no está confirmado: confirma con el cliente precio, stock y entrega.")}</p>`);
+  } else if (transcriptOnly) {
+    html.push(`<p><strong>${escapeHtml("Pedido según la transcripción (sin referencias, revisar):")}</strong></p>`);
+    html.push(`<ul>${transcript.map((item) => `<li>${escapeHtml(`${item.unidades} × ${item.producto}`)}</li>`).join("")}</ul>`);
+  }
+
+  if (oneLine(runId)) html.push(`<p>${escapeHtml(`Llamada n.º ${oneLine(runId)} en Dograh.`)}</p>`);
+  html.push(`<p>${escapeHtml(VOICE_EMAIL_FOOTER)}</p>`);
+
+  const attachments = hasOrder
+    ? [orderAttachment({ order: { lineas: orderLines }, answersPricing, runId })]
+    : [];
+
   return {
-    subject: `Llamada · ${oneLine(companyName || "Cliente")}${note.wantsCallback ? " · pide que le llamen" : ""}`,
+    subject: hasOrder
+      ? `Pedido · ${oneLine(companyName || "Cliente")} · ${orderLines.length} ${orderLines.length === 1 ? "producto" : "productos"}`
+      : `Llamada · ${oneLine(companyName || "Cliente")}${note.wantsCallback ? " · pide que le llamen" : ""}`,
     text: lines.join("\n"),
+    html: html.join(""),
+    attachments,
   };
 }
 
@@ -311,9 +481,12 @@ export async function notifyCallEnded(entry, details) {
     console.error(`voice call note not sent for ${entry.companyName}: BREVO_SMTP_USER/BREVO_SMTP_PASSWORD not set`);
     return "failed";
   }
-  const email = callNoteEmail({ companyName: entry.companyName, ...details });
+  const email = callNoteEmail({ companyName: entry.companyName, ...details, answersPricing: entry.answersPricing === true });
   try {
-    await transport.sendMail({ from: ALERT_FROM, to: entry.alertEmail, subject: email.subject, text: email.text });
+    const message = { from: ALERT_FROM, to: entry.alertEmail, subject: email.subject, text: email.text };
+    if (email.html) message.html = email.html;
+    if (email.attachments?.length) message.attachments = email.attachments;
+    await transport.sendMail(message);
     return "sent";
   } catch (err) {
     console.error(`voice call note email failed for ${entry.companyName}: ${err.message}`);

@@ -1,8 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadRegistry, findEntryByVoiceSecret } from "./registry.js";
-import { parseCallNote, callNoteEmail, setMailTransportForTests } from "./notify.js";
-import { processCallEnded, resetVoiceStateForTests } from "./voice.js";
+import { clearKnowledgeCache } from "./knowledge.js";
+import { parseCallNote, callNoteEmail, orderCsv, formatEur, setMailTransportForTests } from "./notify.js";
+import {
+  processCallEnded,
+  processCatalogSearch,
+  processOrder,
+  rankByWholeWords,
+  resetVoiceStateForTests,
+  voiceOrderForTests,
+} from "./voice.js";
 
 const SECRET = "a".repeat(64);
 const OTHER_SECRET = "b".repeat(64);
@@ -31,6 +39,38 @@ function callBody(overrides = {}) {
 
 function stubTransport(sent) {
   setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+}
+
+const realFetch = globalThis.fetch;
+
+function shopAccount(overrides = {}) {
+  return account({ siteUrl: "https://shop.example", knowledgeToken: "tok", ...overrides });
+}
+
+// Stubs the site: /api/knowledge returns the payload, the search path returns
+// `search` (a value or a function of the URL). restoreFetch() puts it back.
+function stubSite({ knowledge = {}, search = { products: [], categories: [] } } = {}) {
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/api/search")) {
+      const data = typeof search === "function" ? search(String(url)) : search;
+      return { ok: true, status: 200, json: async () => data };
+    }
+    return { ok: true, status: 200, json: async () => knowledge };
+  };
+}
+
+function restoreFetch() {
+  globalThis.fetch = realFetch;
+}
+
+// Every route shares the knowledge cache and the run state: start each test clean.
+function resetVoice() {
+  resetVoiceStateForTests();
+  clearKnowledgeCache();
+}
+
+function orderBody(overrides = {}) {
+  return { run_id: "11", lineas: [{ nombre: "Sustrato de coco", unidades: 2 }], ...overrides };
 }
 
 // --- findEntryByVoiceSecret -------------------------------------------------
@@ -73,6 +113,7 @@ test("parseCallNote: fenced JSON is unwrapped and mapped", () => {
     reason: "presupuesto",
     wantsCallback: true,
     recommendation: "Llamarle por la mañana",
+    orderFromTranscript: [],
   });
 });
 
@@ -99,12 +140,12 @@ test("parseCallNote: only known truthy values mean wantsCallback", () => {
 
 test("parseCallNote: garbage text falls back to the note as summary", () => {
   const note = parseCallNote("  El cliente quiere que le llamen  ");
-  assert.deepEqual(note, { summary: "El cliente quiere que le llamen", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "" });
+  assert.deepEqual(note, { summary: "El cliente quiere que le llamen", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] });
 });
 
 test("parseCallNote: empty note is all empty", () => {
-  assert.deepEqual(parseCallNote(""), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "" });
-  assert.deepEqual(parseCallNote(undefined), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "" });
+  assert.deepEqual(parseCallNote(""), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] });
+  assert.deepEqual(parseCallNote(undefined), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] });
 });
 
 test("parseCallNote: a 5000-char summary is cut to 1000 plus an ellipsis", () => {
@@ -315,4 +356,347 @@ test("processCallEnded: missing SMTP credentials are 503, and the retry still se
   } finally {
     setMailTransportForTests(undefined);
   }
+});
+
+// --- /voice/catalog-search --------------------------------------------------
+
+test("catalog search: a wrong secret is 401", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const result = await processCatalogSearch({ authorization: `Bearer ${OTHER_SECRET}`, body: { run_id: "11", q: "sustrato" } });
+  assert.deepEqual(result, { status: 401, json: { ok: false } });
+});
+
+test("catalog search: a bad run_id or an empty/too-long q is 400", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const badRun = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: " ", q: "sustrato" } });
+  assert.equal(badRun.status, 400);
+  const badQ = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "   " } });
+  assert.equal(badQ.status, 400);
+  const longQ = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "x".repeat(201) } });
+  assert.equal(longQ.status, 400);
+});
+
+test("catalog search: no search_path says sin_catalogo", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  stubSite({ knowledge: {} });
+  try {
+    const result = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "sustrato" } });
+    assert.deepEqual(result, { status: 200, json: { ok: true, sin_catalogo: true, resultados: [] } });
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("catalog search: whole-word ranking puts the real match first", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: {
+      products: [
+        { sku: "xilo", name: "Xilófono cocodrilo", in_stock: true },
+        { sku: "coco", name: "Sustrato de coco 50 L", in_stock: true },
+      ],
+    },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "sustrato coco" } });
+    assert.deepEqual(json.resultados.map((r) => r.ref), ["coco", "xilo"]);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("catalog search: plurals match the singular product word", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: {
+      products: [
+        { sku: "maceta", name: "Maceta de barro", in_stock: true },
+        { sku: "led", name: "Lámpara LED 600W", in_stock: true },
+      ],
+    },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lamparas led" } });
+    assert.equal(json.resultados[0].ref, "led");
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("catalog search: price stays hidden unless the customer publishes prices", async () => {
+  setRegistry({ "2": shopAccount() }); // no answersPricing
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: [{ sku: "P1", name: "Lámpara LED", in_stock: true, price_eur: 12.5 }] },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+    assert.equal(Object.prototype.hasOwnProperty.call(json.resultados[0], "precio_eur"), false);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("catalog search: price is shown when the customer publishes prices", async () => {
+  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: [{ sku: "P1", name: "Lámpara LED", in_stock: true, price_eur: 12.5 }] },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+    assert.equal(json.resultados[0].precio_eur, 12.5);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("catalog search: at most five results", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: Array.from({ length: 8 }, (_, i) => ({ sku: `P${i}`, name: `Sustrato ${i}`, in_stock: true })) },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "sustrato" } });
+    assert.equal(json.resultados.length, 5);
+  } finally {
+    restoreFetch();
+  }
+});
+
+// --- /voice/order -----------------------------------------------------------
+
+test("order: a wrong secret is 401", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const result = await processOrder({ authorization: `Bearer ${OTHER_SECRET}`, body: orderBody() });
+  assert.deepEqual(result, { status: 401, json: { ok: false } });
+});
+
+test("order: validation rejects the shapes the agent must ask again for", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const bad = [
+    { lineas: [] },
+    { lineas: Array.from({ length: 31 }, () => ({ nombre: "X", unidades: 1 })) },
+    { lineas: [{ nombre: "X", unidades: 0 }] },
+    { lineas: [{ nombre: "X", unidades: 2.5 }] },
+    { lineas: [{ nombre: "X", unidades: 10000 }] },
+    { lineas: [{ nombre: "X", unidades: 1, ref: "no vale!" }] },
+    { lineas: [{ nombre: "", unidades: 1 }] },
+  ];
+  for (const body of bad) {
+    const result = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody(body) });
+    assert.equal(result.status, 400, JSON.stringify(body));
+    assert.equal(result.json.ok, false);
+    assert.equal(typeof result.json.error, "string");
+  }
+});
+
+test("order: units accept numeric strings", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const result = await processOrder({
+    authorization: `Bearer ${SECRET}`,
+    body: orderBody({ lineas: [{ nombre: "Sustrato de coco", unidades: "2" }] }),
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.json.lineas, 1);
+});
+
+test("order: a verified reference takes the site's name and price", async () => {
+  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: [{ sku: "P1", name: "Lámpara LED 600W", in_stock: true, price_eur: 12.5 }] },
+  });
+  try {
+    await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+  } finally {
+    restoreFetch();
+  }
+  const result = await processOrder({
+    authorization: `Bearer ${SECRET}`,
+    body: orderBody({ lineas: [{ ref: "P1", nombre: "la lampara", unidades: "2" }] }),
+  });
+  assert.deepEqual(result, { status: 200, json: { ok: true, lineas: 1, sin_verificar: [], total_eur: 25 } });
+  const stored = voiceOrderForTests(findEntryByVoiceSecret(SECRET), "11");
+  assert.equal(stored.lineas[0].nombre, "Lámpara LED 600W");
+  assert.equal(stored.lineas[0].precio_eur, 12.5);
+  assert.equal(stored.lineas[0].verificado, true);
+});
+
+test("order: an unknown reference is unverified and has no total", async () => {
+  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  resetVoice();
+  const result = await processOrder({
+    authorization: `Bearer ${SECRET}`,
+    body: orderBody({ lineas: [{ ref: "NOPE", nombre: "Cosa rara", unidades: 1 }] }),
+  });
+  assert.deepEqual(result, { status: 200, json: { ok: true, lineas: 1, sin_verificar: ["Cosa rara"] } });
+  assert.equal(Object.prototype.hasOwnProperty.call(result.json, "total_eur"), false);
+});
+
+test("order: a second call replaces the first", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ lineas: [{ nombre: "Vieja", unidades: 1 }] }) });
+  await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ lineas: [{ nombre: "Nueva", unidades: 3 }] }) });
+  const stored = voiceOrderForTests(findEntryByVoiceSecret(SECRET), "11");
+  assert.equal(stored.lineas.length, 1);
+  assert.equal(stored.lineas[0].nombre, "Nueva");
+});
+
+// --- call-ended with an order -----------------------------------------------
+
+test("call-ended: the email carries the order subject, table and CSV", async () => {
+  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: [{ sku: "P1", name: "Lámpara LED 600W", in_stock: true, price_eur: 12.5 }] },
+  });
+  try {
+    await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+  } finally {
+    restoreFetch();
+  }
+  await processOrder({
+    authorization: `Bearer ${SECRET}`,
+    body: orderBody({
+      lineas: [
+        { ref: "P1", nombre: "lampara", unidades: 2 },
+        { nombre: "<Cosa>", unidades: 1, nota: '=HYPERLINK("http://evil")' },
+      ],
+      nombre_cliente: "Ana <b>",
+      telefono: "600 111 222",
+    }),
+  });
+
+  const sent = [];
+  stubTransport(sent);
+  try {
+    const result = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    assert.deepEqual(result.json, { ok: true, emailed: true });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+
+  const mail = sent[0];
+  assert.equal(mail.subject, "Pedido · Panadería · 2 productos");
+  assert.ok(mail.html.includes("<table"), mail.html);
+  assert.ok(mail.html.includes("Lámpara LED 600W"), mail.html);
+  assert.ok(mail.html.includes("&lt;Cosa&gt;"), mail.html);
+  assert.ok(mail.html.includes("A nombre de: Ana &lt;b&gt;"), mail.html);
+  assert.ok(mail.text.includes("Teléfono para el pedido: 600 111 222"), mail.text);
+  assert.equal(mail.attachments.length, 1);
+  const [attachment] = mail.attachments;
+  assert.match(attachment.filename, /^pedido-\d{8}-11\.csv$/);
+  assert.equal(attachment.contentType, "text/csv; charset=utf-8");
+  assert.ok(attachment.content.startsWith("\uFEFF"), "BOM");
+  assert.ok(attachment.content.includes(";"), "semicolon separator");
+  assert.ok(attachment.content.includes('"12,50"'), attachment.content);
+  assert.ok(attachment.content.includes('"25,00"'), attachment.content);
+  assert.ok(attachment.content.includes("'=HYPERLINK"), attachment.content);
+  assert.ok(mail.text.includes("- 2 × Lámpara LED 600W (ref P1) · 12,50 € /u"), mail.text);
+  assert.ok(mail.text.includes("· sin verificar"), mail.text);
+  assert.ok(mail.text.includes("El pedido no está confirmado"), mail.text);
+});
+
+test("call-ended: a failed send keeps the order, a sent one consumes it", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody() });
+  const entry = findEntryByVoiceSecret(SECRET);
+
+  setMailTransportForTests({ sendMail: async () => { throw new Error("smtp down"); } });
+  try {
+    assert.deepEqual(await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() }), { status: 503, json: { ok: false } });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.ok(voiceOrderForTests(entry, "11"), "order kept after a failed send");
+
+  const sent = [];
+  stubTransport(sent);
+  try {
+    assert.deepEqual(await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() }), { status: 200, json: { ok: true, emailed: true } });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.equal(sent[0].subject, "Pedido · Panadería · 1 producto");
+  assert.equal(voiceOrderForTests(entry, "11"), null, "order consumed after a sent email");
+});
+
+test("call-ended: a transcript-only order is listed without references or CSV", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const note = '{"summary":"Quiere sustrato","pedido":[{"producto":"Sustrato de coco","unidades":"2"}]}';
+  const sent = [];
+  stubTransport(sent);
+  try {
+    await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody({ note }) });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  const mail = sent[0];
+  assert.equal(mail.subject, "Llamada · Panadería");
+  assert.ok(mail.text.includes("Pedido según la transcripción (sin referencias, revisar):"), mail.text);
+  assert.ok(mail.text.includes("- 2 × Sustrato de coco"), mail.text);
+  assert.ok(mail.html.includes("Pedido según la transcripción"), mail.html);
+  assert.equal(mail.attachments, undefined);
+});
+
+// --- pure helpers -----------------------------------------------------------
+
+test("rankByWholeWords: whole words and plurals, stable on ties", () => {
+  const products = [
+    { name: "Xilófono cocodrilo" },
+    { name: "Sustrato de coco 50 L" },
+  ];
+  assert.deepEqual(rankByWholeWords(products, "sustrato coco"), [products[1], products[0]]);
+  const lamp = { name: "Lámpara LED 600W" };
+  assert.deepEqual(rankByWholeWords([lamp], "lamparas led"), [lamp]);
+  const saco = { name: "Saco de coco" };
+  assert.deepEqual(rankByWholeWords([saco], "sacos"), [saco]);
+  const a = { name: "Maceta barro" };
+  const b = { name: "Tiesto barro" };
+  assert.deepEqual(rankByWholeWords([a, b], "regadera"), [a, b]);
+  assert.deepEqual(rankByWholeWords([a, b], ""), [a, b]);
+});
+
+test("orderCsv: BOM, header, quotes, decimal comma and formula guard", () => {
+  const order = {
+    lineas: [
+      { ref: "P1", nombre: 'Lámpara "LED"', unidades: 2, verificado: true, precio_eur: 12.5, disponible: true, nota: '=HYPERLINK("http://evil")' },
+      { ref: null, nombre: "Cosa", unidades: 1, verificado: false, precio_eur: null, disponible: null, nota: "" },
+    ],
+  };
+  const csv = orderCsv(order, { answersPricing: true, runId: "11" });
+  assert.ok(csv.startsWith("\uFEFF"), "BOM");
+  const rows = csv.slice(1).split("\r\n");
+  assert.equal(rows[0], '"ref";"producto";"unidades";"precio_unitario_eur";"subtotal_eur";"disponible";"verificado";"nota"');
+  assert.ok(csv.includes('"Lámpara ""LED"""'), csv);
+  assert.ok(csv.includes('"12,50"'), csv);
+  assert.ok(csv.includes('"25,00"'), csv);
+  assert.ok(csv.includes(`"'=HYPERLINK(""http://evil"")"`), csv);
+  assert.ok(csv.includes('"si"'), csv);
+  assert.ok(csv.includes('"no"'), csv);
+
+  const withoutPrices = orderCsv(order, { answersPricing: false });
+  assert.ok(!withoutPrices.includes("12,50"), withoutPrices);
+  assert.equal(formatEur(12.5), "12,50");
+  assert.equal(formatEur(0), "0,00");
 });
