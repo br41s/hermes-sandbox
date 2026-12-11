@@ -193,6 +193,7 @@ async function handleConversation({ accountId, entry, conversation, channelType,
   let out;
   try {
     out = await deps.getFollowUpReply({
+      apiKey: entry.openrouterApiKey,
       knowledge,
       chatwootMessages: messages,
       siteUrl: entry.siteUrl,

@@ -3,7 +3,9 @@
     "chatwootAccountId": 1,
     "siteUrl": "https://cliente-ejemplo.com",
     "knowledgeToken": "replace-with-the-cliente-ejemplo-KNOWLEDGE_API_TOKEN",
+    "openrouterApiKey": "replace-with-the-cliente-ejemplo-openrouter-key",
     "companyName": "Cliente Ejemplo S.L.",
+    "alertEmail": "equipo@cliente-ejemplo.com",
     "enabled": true
   }
 }

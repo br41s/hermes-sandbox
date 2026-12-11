@@ -382,7 +382,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
         chatwoot.getMessages(accountId, conversationId),
         smallTalkLang ? null : searchCatalogue(entry, knowledge, visitorMessage),
       ]);
-      modelOutput = await getAssistantReply({ knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches });
+      modelOutput = await getAssistantReply({ apiKey: entry.openrouterApiKey, knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches });
     } catch (err) {
       modelError = err;
       console.error(
@@ -466,7 +466,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     console.log(
       `escalated conversation ${conversationId} (account ${accountId}, ${maskPhone(payload?.sender?.phone_number)}): ${decision.reason}`,
     );
-    // Someone has to pick this up now: tell the customer's Telegram topic.
+    // Someone has to pick this up now: email the customer's alert address (and Telegram, for BigLobster's own account only).
     // Fire-and-forget by design -- the handoff is already done above.
     notifyHandoff(entry, {
       channel: channelLabel(payload),

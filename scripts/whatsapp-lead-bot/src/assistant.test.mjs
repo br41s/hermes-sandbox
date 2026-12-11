@@ -83,8 +83,7 @@ test("trims whitespace on string fields", () => {
 
 test("every OpenRouter request asks for providers that neither store nor train on the prompt", async () => {
   const realFetch = globalThis.fetch;
-  const env = { key: process.env.OPENROUTER_API_KEY, model: process.env.VISITOR_AGENT_MODEL };
-  process.env.OPENROUTER_API_KEY = "test-key";
+  const env = { model: process.env.VISITOR_AGENT_MODEL };
   process.env.VISITOR_AGENT_MODEL = "some/model";
   let sent;
   globalThis.fetch = async (url, opts) => {
@@ -92,10 +91,9 @@ test("every OpenRouter request asks for providers that neither store nor train o
     return { ok: true, json: async () => ({ choices: [{ message: { content: validRaw() } }] }) };
   };
   try {
-    await getAssistantReply({ knowledge: { items: [] }, chatwootMessages: [], visitorMessage: "hola" });
+    await getAssistantReply({ apiKey: "test-key", knowledge: { items: [] }, chatwootMessages: [], visitorMessage: "hola" });
   } finally {
     globalThis.fetch = realFetch;
-    if (env.key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = env.key;
     if (env.model === undefined) delete process.env.VISITOR_AGENT_MODEL; else process.env.VISITOR_AGENT_MODEL = env.model;
   }
   assert.deepEqual(sent.provider, { data_collection: "deny", sort: "price" });
@@ -109,6 +107,47 @@ test("every OpenRouter request asks for providers that neither store nor train o
   assert.ok(sent.max_tokens >= 1000, `max_tokens ${sent.max_tokens} leaves no room for reasoning + answer`);
   assert.deepEqual(PROVIDER_POLICY, { data_collection: "deny", sort: "price" });
   assert.equal(sent.model, "some/model");
+});
+
+test("the account's own OpenRouter key travels in the Authorization header", async () => {
+  const realFetch = globalThis.fetch;
+  const env = { model: process.env.VISITOR_AGENT_MODEL };
+  process.env.VISITOR_AGENT_MODEL = "some/model";
+  let headers;
+  globalThis.fetch = async (url, opts) => {
+    headers = opts.headers;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: validRaw() } }] }) };
+  };
+  try {
+    await getAssistantReply({ apiKey: "acct-key", knowledge: {}, chatwootMessages: [], visitorMessage: "hola" });
+  } finally {
+    globalThis.fetch = realFetch;
+    if (env.model === undefined) delete process.env.VISITOR_AGENT_MODEL; else process.env.VISITOR_AGENT_MODEL = env.model;
+  }
+  assert.equal(headers.Authorization, "Bearer acct-key");
+});
+
+test("no apiKey is an error even with a global OPENROUTER_API_KEY in the env: there is no fallback", async () => {
+  const realFetch = globalThis.fetch;
+  const env = { key: process.env.OPENROUTER_API_KEY, model: process.env.VISITOR_AGENT_MODEL };
+  process.env.OPENROUTER_API_KEY = "global-key";
+  process.env.VISITOR_AGENT_MODEL = "some/model";
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: validRaw() } }] }) };
+  };
+  try {
+    await assert.rejects(
+      () => getAssistantReply({ knowledge: {}, chatwootMessages: [], visitorMessage: "hola" }),
+      /no openrouterApiKey/,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    if (env.key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = env.key;
+    if (env.model === undefined) delete process.env.VISITOR_AGENT_MODEL; else process.env.VISITOR_AGENT_MODEL = env.model;
+  }
+  assert.equal(called, false);
 });
 
 test("knowledge block carries the whole catalogue with both currencies, the yearly price and absolute URLs", () => {
@@ -292,8 +331,7 @@ test("the reference block before the per-turn marker is identical for different 
 
 test("the model only sees what the visitor saw, and the visitor's message is its last turn", async () => {
   const realFetch = globalThis.fetch;
-  const env = { key: process.env.OPENROUTER_API_KEY, model: process.env.VISITOR_AGENT_MODEL };
-  process.env.OPENROUTER_API_KEY = "test-key";
+  const env = { model: process.env.VISITOR_AGENT_MODEL };
   process.env.VISITOR_AGENT_MODEL = "some/model";
   let sent;
   globalThis.fetch = async (url, opts) => {
@@ -302,6 +340,7 @@ test("the model only sees what the visitor saw, and the visitor's message is its
   };
   try {
     await getAssistantReply({
+      apiKey: "test-key",
       knowledge: {},
       visitorMessage: "hola",
       // Out of order on purpose: Chatwoot's order depends on its version.
@@ -316,7 +355,6 @@ test("the model only sees what the visitor saw, and the visitor's message is its
     });
   } finally {
     globalThis.fetch = realFetch;
-    if (env.key === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = env.key;
     if (env.model === undefined) delete process.env.VISITOR_AGENT_MODEL; else process.env.VISITOR_AGENT_MODEL = env.model;
   }
   assert.deepEqual(sent.messages.slice(1), [
