@@ -204,3 +204,119 @@ export async function notifyFollowUp(entry, details) {
   ]);
   return emailed || telegraphed;
 }
+
+// --- voice call notes -------------------------------------------------------
+
+const MAX_NOTE_FIELD = 1000;
+
+function cutField(s) {
+  const v = String(s ?? "").trim();
+  return v.length > MAX_NOTE_FIELD ? v.slice(0, MAX_NOTE_FIELD) + "…" : v;
+}
+
+// The model answers in a template that often wraps its JSON in a ```json
+// fence. Keep the fence handling here so callers never see it.
+function stripFence(text) {
+  const s = String(text ?? "").trim();
+  return s.startsWith("```") ? s.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "").trim() : s;
+}
+
+function isCallback(value) {
+  if (value === true) return true;
+  if (typeof value !== "string") return false;
+  return ["true", "sí", "si", "yes"].includes(value.trim().toLowerCase());
+}
+
+// Pure, exported for tests. The note is the raw text of a model answer, so
+// anything can be in it: a fenced or bare object, or no JSON at all. A note
+// that is not an object still has a summary (its own text) so the caller is
+// told what the receptionist heard.
+export function parseCallNote(note) {
+  const empty = { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "" };
+  let raw;
+  try {
+    raw = JSON.parse(stripFence(note));
+  } catch {
+    return { ...empty, summary: cutField(note) };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...empty, summary: cutField(note) };
+  }
+  return {
+    summary: cutField(raw.summary ?? raw.resumen),
+    name: cutField(raw.nombre),
+    phone: cutField(raw.telefono),
+    reason: cutField(raw.motivo),
+    wantsCallback: isCallback(raw.quiere_que_le_llamen),
+    recommendation: cutField(raw.recomendacion),
+  };
+}
+
+// `durationSeconds` arrives as a string from the template; anything that is
+// not a number means the value was missing, and the line is left out.
+function callDuration(durationSeconds) {
+  const raw = String(durationSeconds ?? "").trim();
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)} min ${total % 60} s`;
+}
+
+const CALL_ENDED_LABEL = { user_hangup: "colgó quien llamaba" };
+const VOICE_EMAIL_FOOTER = "Aviso automático del recepcionista de voz. Para dejar de recibirlo, responde a este correo.";
+
+// Dograh sends UTC ISO; the team reads Spain time. Unparseable -> as sent.
+function callTimeLabel(callTime) {
+  const raw = oneLine(callTime);
+  const d = new Date(raw);
+  if (!raw || Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "short", timeStyle: "short" }) + " (hora de Madrid)";
+}
+
+// Pure, exported for tests. Same rules as handoffAlertEmail: plain text to the
+// customer's own team, and nothing the caller said ever reaches the subject.
+export function callNoteEmail({ companyName, runId, callTime, callerNumber, durationSeconds, disposition, note }) {
+  const company = companyName || "tu negocio";
+  const ended = oneLine(disposition);
+  const endedLabel = CALL_ENDED_LABEL[ended] || ended;
+  const duration = callDuration(durationSeconds);
+  const lines = [`El recepcionista de voz de ${company} ha atendido una llamada.`, ""];
+  if (oneLine(callTime)) lines.push(`Hora: ${callTimeLabel(callTime)}`);
+  lines.push(`Llamó desde: ${oneLine(callerNumber) || "número oculto"}`);
+  if (duration) lines.push(`Duración: ${duration}`);
+  if (endedLabel) lines.push(`Cómo acabó: ${endedLabel}`);
+  lines.push("", `¿Pide que le llamen?: ${note.wantsCallback ? "Sí" : "No"}`);
+  if (note.name) lines.push(`Nombre: ${note.name}`);
+  if (note.phone) lines.push(`Teléfono que dio: ${note.phone}`);
+  if (note.reason) lines.push(`Motivo: ${note.reason}`);
+  if (note.summary) lines.push(`Resumen: ${note.summary}`);
+  if (note.recommendation) lines.push(`Le recomendamos: ${note.recommendation}`);
+  lines.push("");
+  if (oneLine(runId)) lines.push(`Llamada n.º ${oneLine(runId)} en Dograh.`, "");
+  lines.push(VOICE_EMAIL_FOOTER);
+  return {
+    subject: `Llamada · ${oneLine(companyName || "Cliente")}${note.wantsCallback ? " · pide que le llamen" : ""}`,
+    text: lines.join("\n"),
+  };
+}
+
+// Never throws. No Telegram here: a caller's number and note never leave the
+// email path (same sub-processor rule as the handoff alert).
+export async function notifyCallEnded(entry, details) {
+  if (!entry?.alertEmail) return "not_configured";
+  const transport = getMailTransport();
+  if (!transport) {
+    // A deploy without SMTP is fixable: fail so Dograh retries, never drop.
+    console.error(`voice call note not sent for ${entry.companyName}: BREVO_SMTP_USER/BREVO_SMTP_PASSWORD not set`);
+    return "failed";
+  }
+  const email = callNoteEmail({ companyName: entry.companyName, ...details });
+  try {
+    await transport.sendMail({ from: ALERT_FROM, to: entry.alertEmail, subject: email.subject, text: email.text });
+    return "sent";
+  } catch (err) {
+    console.error(`voice call note email failed for ${entry.companyName}: ${err.message}`);
+    return "failed";
+  }
+}
