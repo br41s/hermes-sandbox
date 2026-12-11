@@ -280,3 +280,39 @@ test("the registry example's placeholder secret never authenticates", async () =
   setRegistry(example);
   for (const entry of Object.values(example)) assert.equal(findEntryByVoiceSecret(entry.voiceWebhookSecret), null);
 });
+
+test("processCallEnded: an overlapping retry of the same run emails once", async () => {
+  setRegistry({ "2": account() });
+  resetVoiceStateForTests();
+  const sent = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); await gate; } });
+  try {
+    const first = processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    const second = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    release();
+    assert.deepEqual(second.json, { ok: true, duplicate: true });
+    assert.deepEqual((await first).json, { ok: true, emailed: true });
+    assert.equal(sent.length, 1);
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+});
+
+test("processCallEnded: missing SMTP credentials are 503, and the retry still sends", async () => {
+  setRegistry({ "2": account() });
+  resetVoiceStateForTests();
+  setMailTransportForTests(null); // null = BREVO_SMTP_USER/PASSWORD not set
+  try {
+    const down = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    assert.deepEqual(down, { status: 503, json: { ok: false } });
+    const sent = [];
+    setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+    const retry = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    assert.deepEqual(retry.json, { ok: true, emailed: true });
+    assert.equal(sent.length, 1);
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+});

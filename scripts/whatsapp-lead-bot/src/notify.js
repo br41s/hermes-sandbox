@@ -307,8 +307,9 @@ export async function notifyCallEnded(entry, details) {
   if (!entry?.alertEmail) return "not_configured";
   const transport = getMailTransport();
   if (!transport) {
+    // A deploy without SMTP is fixable: fail so Dograh retries, never drop.
     console.error(`voice call note not sent for ${entry.companyName}: BREVO_SMTP_USER/BREVO_SMTP_PASSWORD not set`);
-    return "not_configured";
+    return "failed";
   }
   const email = callNoteEmail({ companyName: entry.companyName, ...details });
   try {

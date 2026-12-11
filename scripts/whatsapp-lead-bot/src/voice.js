@@ -12,6 +12,7 @@
  * Dograh retries with backoff, so a failed email must NOT be marked done.
  */
 
+import { createHash } from "node:crypto";
 import { Router, json } from "express";
 import { findEntryByVoiceSecret } from "./registry.js";
 import { parseCallNote, notifyCallEnded } from "./notify.js";
@@ -45,10 +46,14 @@ export async function processCallEnded({ authorization, body } = {}) {
   // Dograh run ids are integers; anything else is refused before it is logged.
   if (!RUN_ID.test(runId)) return { status: 400, json: { ok: false, error: "run_id required" } };
 
-  // Keyed by the secret that identified the customer: unique per customer by
-  // contract, and present on every entry that got this far.
-  const key = `${entry.voiceWebhookSecret}:${runId}`;
+  // Keyed by a digest of the secret that identified the customer: unique per
+  // customer by contract, present on every entry that got this far, and never
+  // the raw secret.
+  const key = `${createHash("sha256").update(entry.voiceWebhookSecret).digest("hex").slice(0, 32)}:${runId}`;
   if (doneKeys.has(key)) return { status: 200, json: { ok: true, duplicate: true } };
+  // Claimed before the send, so a retry overlapping a slow send is a duplicate.
+  doneKeys.set(key, true);
+  if (doneKeys.size > MAX_DONE) doneKeys.delete(doneKeys.keys().next().value);
 
   const note = parseCallNote(body?.note);
   const result = await notifyCallEnded(entry, {
@@ -61,9 +66,10 @@ export async function processCallEnded({ authorization, body } = {}) {
   });
   console.log(`voice call note ${result} for ${entry.companyName} (run ${runId})`);
 
-  if (result === "failed") return { status: 503, json: { ok: false } };
-  doneKeys.set(key, true);
-  if (doneKeys.size > MAX_DONE) doneKeys.delete(doneKeys.keys().next().value);
+  if (result === "failed") {
+    doneKeys.delete(key); // released, so Dograh's retry can still send
+    return { status: 503, json: { ok: false } };
+  }
   return { status: 200, json: { ok: true, emailed: result === "sent" } };
 }
 
