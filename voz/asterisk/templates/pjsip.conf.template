@@ -1,0 +1,19 @@
+; Two independent inbound lines share this transport, each one optional:
+;   - Zadarma: we register out to it and answer on the registered line
+;     (see pjsip_zadarma.conf).
+;   - Twilio: Twilio dials us with <Dial><Sip> and is identified by the IP
+;     ranges of its SIP signalling (see pjsip_twilio.conf).
+; entrypoint.sh always writes both included files; for a disabled line it
+; writes a single comment instead, so these #include lines always resolve.
+
+[transport-udp]
+type=transport
+protocol=udp
+bind=0.0.0.0:5060
+external_media_address=${VOZ_PUBLIC_IP}
+external_signaling_address=${VOZ_PUBLIC_IP}
+local_net=10.0.0.0/8
+local_net=127.0.0.0/8
+
+#include pjsip_zadarma.conf
+#include pjsip_twilio.conf

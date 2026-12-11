@@ -1,0 +1,19 @@
+; Inbound-only line from Twilio Programmable Voice <Dial><Sip>.
+; Only Twilio's published SIP signalling ranges reach this endpoint; UFW also limits 5060/udp to them.
+[twilio]
+type=endpoint
+transport=transport-udp
+context=from-pstn
+disallow=all
+allow=ulaw
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+dtmf_mode=rfc4733
+; no auth and no aor: Twilio never registers; we never call out through it.
+
+[twilio-identify]
+type=identify
+endpoint=twilio
+match=${TWILIO_SIP_SIGNALING_CIDRS}

@@ -1,0 +1,210 @@
+# Voz — Fase 0 (recepcionista telefónica con IA)
+
+## Qué es y qué no es
+
+Esta carpeta contiene la **Fase 0** de la recepcionista telefónica de BigLobster: un stack
+Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP de Zadarma.
+
+- **No es producción.** No hay alta disponibilidad, ni backups automáticos, ni superficie pública.
+- Vive **fuera de Coolify**: se arranca a mano con `docker compose` desde `/opt/voz`.
+- Los despliegues de Hermes **no tocan** este stack; nada de lo que hay aquí se despliega desde el repo.
+
+## Arquitectura en 6 líneas
+
+1. Dos líneas entrantes independientes, cada una opcional: Zadarma (número SIP, registramos
+   contra él) y Twilio (nos llama con `<Dial><Sip>`, identificado por IP). Asterisk, en red de
+   host: señalización **5060/udp**, RTP **10000-10199/udp**.
+2. Asterisk expone ARI en **10.250.250.1:8088** (gateway del bridge `br-voz`).
+3. Dograh `api` (contenedor en la red `voz`) habla con ARI por ese 10.250.250.1:8088.
+4. Asterisk abre la media hacia Dograh con un WebSocket a **ws://127.0.0.1:18000**.
+5. Dograh `api` publica **127.0.0.1:18000**, `ui` **127.0.0.1:13010** y MinIO **127.0.0.1:19000**; nada en 0.0.0.0.
+6. UFW filtra los procesos en red de host; los puertos publicados por Docker **no** pasan por UFW, por eso todo va en loopback.
+
+## Instalación
+
+1. Copia esta carpeta al servidor:
+
+   ```bash
+   scp -r voz/ netcup-nue:/tmp/voz && ssh netcup-nue 'sudo mv /tmp/voz /opt/voz'
+   ```
+
+2. Crea el entorno y protégelo:
+
+   ```bash
+   cd /opt/voz
+   cp .env.example .env
+   chmod 600 .env
+   ```
+
+3. Rellena `.env`: secretos (con el comando que indica cada línea) y `VOZ_PUBLIC_IP`. Hace falta al
+   menos una línea: Twilio (`TWILIO_SIP_SIGNALING_CIDRS`, ya rellena con los rangos publicados) o
+   Zadarma (las tres variables `ZADARMA_*`, todas o ninguna). `DOGRAH_STASIS_APP` se rellena después de configurar Dograh; hasta entonces
+   Asterisk arranca igual y manda cada llamada a `[voz-fallback]`. `VOZ_FALLBACK_NUMBER` es opcional.
+
+4. Construye y arranca:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+## Cortafuegos (UFW)
+
+Cada regla, con su motivo:
+
+```bash
+# Dograh (contenedor) -> ARI de Asterisk por el bridge br-voz.
+sudo ufw allow in on br-voz to any port 8088 proto tcp
+# RTP de las llamadas; restringir a las IPs de media de Zadarma cuando se conozcan.
+sudo ufw allow 10000:10199/udp
+```
+
+**5060/udp queda CERRADO al principio.** Las INVITE entrantes llegan por la entrada de conntrack
+que mantiene viva el `qualify_frequency=25` del registro saliente. Solo si la prueba 0.1 demuestra
+que se bloquean:
+
+```bash
+# Sustituir <Zadarma signalling IP> por la IP real; nunca "from Anywhere".
+sudo ufw allow from <Zadarma signalling IP> to any port 5060 proto udp
+```
+
+### Línea Twilio
+
+Twilio sí necesita 5060/udp abierto, pero **solo** desde cada CIDR de su señalización SIP;
+`TWILIO_SIP_SIGNALING_CIDRS` es la lista separada por comas del `.env`:
+
+```bash
+for cidr in $(printf '%s' "$TWILIO_SIP_SIGNALING_CIDRS" | tr ',' ' '); do
+  sudo ufw allow from "$cidr" to any port 5060 proto udp comment 'voz: Twilio SIP signalling'
+done
+# RTP de la media de Twilio (rango global publicado).
+sudo ufw allow from 168.86.128.0/18 to any port 10000:10199 proto udp comment 'voz: Twilio RTP'
+```
+
+#### Enrutado del número en Twilio
+
+El número no apunta a Asterisk directamente, sino a un servicio de Functions (`voz`,
+entorno `ui`, dominio `voz-<n>.twil.io`) con dos funciones protegidas:
+
+- `/inbound`: `<Dial answerOnBridge timeout=15 action=/after-dial><Sip>` a
+  `sip:15755735553@62.83.91.62:5060;transport=udp`.
+- `/after-dial`: si `DialCallStatus` es `completed` cuelga; si no (Asterisk no contesta,
+  Dograh caído o sin configurar), redirige al TwiML Bin `voicemail`.
+
+En el número: *A call comes in* → Function `voz` / `ui` / `/inbound`; *Primary handler
+fails* → TwiML Bin `voicemail`. **Volver atrás** = seleccionar otra vez el TwiML Bin
+`voicemail` en *A call comes in*; el bin no se ha tocado.
+
+Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de los CIDR), cae en
+`Stasis(voz_unconfigured)`, falla, cuelga y Twilio reproduce el buzón.
+
+## Primer acceso
+
+1. Túnel SSH (los tres puertos están en loopback del servidor):
+
+   ```bash
+   ssh -L 13010:127.0.0.1:13010 -L 18000:127.0.0.1:18000 -L 19000:127.0.0.1:19000 netcup-nue
+   ```
+
+2. Abre <http://localhost:13010>.
+3. El primer arranque necesita `ENABLE_SIGNUP=true` para crear el administrador. Después:
+
+   ```bash
+   # .env -> ENABLE_SIGNUP=false
+   docker compose up -d api
+   ```
+
+## Configurar Dograh
+
+1. Entra en la UI y configura los proveedores (LLM con OpenRouter y su `base_url`, STT/TTS de
+   Azure en `germanywestcentral`). **Se introducen en la UI de Dograh, nunca en ficheros.**
+2. Telephony → *Asterisk ARI*, con estos valores:
+   - ARI URL: `http://10.250.250.1:8088`
+   - Usuario: `dograh`
+   - Contraseña: el valor de `ARI_PASSWORD`
+   - WebSocket Client Name: `dograh`
+   - Añade la extensión que Dograh debe atender: la que Zadarma pone en la llamada entrante,
+     normalmente tu login SIP. Confírmala en el log de Asterisk (`docker compose logs asterisk`,
+     línea `Inbound <origen> -> <extensión>`) con una llamada de prueba.
+     Con la línea Twilio, la extensión es la parte de usuario de la URI SIP de la Function `/inbound`
+     (usamos el número en dígitos E.164 sin `+`, p. ej. `15755735553`).
+3. Guarda y copia el **Stasis App Name** que genera Dograh. Pégalo en `.env` como
+   `DOGRAH_STASIS_APP` y recarga Asterisk:
+
+   ```bash
+   docker compose up -d asterisk
+   ```
+
+### Agente «Recepción BigLobster» (workflow 1)
+
+El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio, con los
+hechos de biglobster.top). Si se cambia en la UI, se copia aquí; si cambia la web, se cambia
+aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
+
+- Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo
+  que respalda el «He tomado nota» del agente.
+- Ajustes: duración máxima 480 s, silencio máximo 15 s, diccionario con la marca y los
+  productos, caché de prompt activada.
+- Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`). `westeurope` rechazó
+  el recurso («not accepting new customers», 11/12/2026), así que va en `germanywestcentral`
+  (Fráncfort, lo más cerca de Núremberg): recurso `biglobster-voz-gwc`, grupo `biglobster-voz`,
+  plan F0. El `biglobster-voz` de Sweden Central es del narrador de los shorts: no tocarlo.
+- Modelos: configuración «Recepción voz UE», por defecto de la organización. LLM
+  `openai/gpt-oss-120b` por OpenRouter con orden de proveedores `groq`, `cerebras` (los dos ZDR;
+  Amazon Bedrock `eu-west-1` también es ZDR y en la UE, si se quiere el LLM dentro de la UE),
+  temperatura 0,1. STT Azure `latest_long` en `es-ES`; TTS Azure `es-ES-XimenaMultilingualNeural` (Elvira sonaba robótica en la primera llamada).
+  El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
+- Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
+  (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
+- Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
+  la IA contestó a una frase mal transcrita).
+- Publicado como versión 7 («v7 aviso de silencio», prompt de `agents/biglobster/prompt.md`),
+  11/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
+- Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
+  transcripción en JSON y el webhook «Nota por email» (#4) la envía a
+  `https://wa.biglobster.top/voice/call-ended` (el lead bot, PR #607), que la manda por email al
+  `alertEmail` del cliente. Autenticación: credencial Bearer de Dograh igual al
+  `voiceWebhookSecret` del registry del lead bot. Por eso el agente puede decir que una persona
+  le llamará.
+- Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
+  propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
+  user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (15 s).
+  En la llamada 6 el aviso llegó 0,1 s antes de que hablara y el agente contestó «¿Sigue ahí?» a
+  lo que había dicho. Desde v7 el prompt le dice que ignore el aviso si hay palabras detrás.
+- La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
+  altavoz; la prueba de calidad de voz es siempre por teléfono.
+
+## Comprobaciones
+
+```bash
+docker compose exec asterisk asterisk -rx "module show like chan_websocket"
+docker compose exec asterisk asterisk -rx "module show like res_websocket_client"
+docker compose exec asterisk asterisk -rx "pjsip show registrations"   # esperado: Registered
+docker compose exec asterisk asterisk -rx "ari show apps"
+```
+
+Si el registro sale *Unregistered* o *Rejected*, revisa `ZADARMA_SIP_LOGIN`/`ZADARMA_SIP_PASSWORD`
+y la IP permitida en el panel de Zadarma.
+
+## Pruebas de la Fase 0
+
+Las pruebas 0.1–0.8 están en `tasks/recepcion-voz-ia-plan-v2.md` §10. No se copian aquí.
+
+## Riesgos conocidos
+
+- **RAM**: el servidor tiene ~4 GB libres y ya usa swap. Los `mem_limit` del compose (api 1536m,
+  ui 512m, postgres 512m, redis 256m, minio 512m, asterisk 512m) acotan el stack, pero no sobran.
+- **Limpieza de Coolify**: si el contenedor de Asterisk desaparece, el prune de Docker de Coolify
+  puede borrar la imagen `voz-asterisk:22.12.0` construida en local; habría que reconstruirla con
+  `docker compose build asterisk`.
+- **`BACKEND_API_ENDPOINT` apunta a localhost**, así que los enlaces/embeds que Dograh mande por
+  email no funcionarán desde fuera. En Fase 0 no se necesitan.
+
+## Parar y desinstalar
+
+```bash
+docker compose down        # para y elimina contenedores; conserva los volúmenes
+```
+
+Borrar los volúmenes (`postgres_data`, `redis_data`, `minio-data`, `asterisk_spool`) es una acción
+manual y **destructiva**: elimina base de datos, grabaciones y configuración persistida. No se da
+el comando aquí a propósito.
