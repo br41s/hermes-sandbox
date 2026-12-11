@@ -157,8 +157,14 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 5 («v5 tras llamada 5», prompt de `agents/biglobster/prompt.md`),
+- Publicado como versión 6 («v6 notas por email», prompt de `agents/biglobster/prompt.md`),
   11/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
+- Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
+  transcripción en JSON y el webhook «Nota por email» (#4) la envía a
+  `https://wa.biglobster.top/voice/call-ended` (el lead bot, PR #607), que la manda por email al
+  `alertEmail` del cliente. Autenticación: credencial Bearer de Dograh igual al
+  `voiceWebhookSecret` del registry del lead bot. Por eso el agente puede decir que una persona
+  le llamará.
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
   altavoz; la prueba de calidad de voz es siempre por teléfono.
 
