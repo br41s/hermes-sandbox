@@ -74,11 +74,28 @@ Twilio sí necesita 5060/udp abierto, pero **solo** desde cada CIDR de su señal
 
 ```bash
 for cidr in $(printf '%s' "$TWILIO_SIP_SIGNALING_CIDRS" | tr ',' ' '); do
-  sudo ufw allow from "$cidr" to any port 5060 proto udp
+  sudo ufw allow from "$cidr" to any port 5060 proto udp comment 'voz: Twilio SIP signalling'
 done
-# RTP de la media de Twilio; sustituir por su rango real.
-sudo ufw allow from <Twilio media CIDR> to any port 10000:10199 proto udp
+# RTP de la media de Twilio (rango global publicado).
+sudo ufw allow from 168.86.128.0/18 to any port 10000:10199 proto udp comment 'voz: Twilio RTP'
 ```
+
+#### Enrutado del número en Twilio
+
+El número no apunta a Asterisk directamente, sino a un servicio de Functions (`voz`,
+entorno `ui`, dominio `voz-<n>.twil.io`) con dos funciones protegidas:
+
+- `/inbound`: `<Dial answerOnBridge timeout=15 action=/after-dial><Sip>` a
+  `sip:15755735553@62.83.91.62:5060;transport=udp`.
+- `/after-dial`: si `DialCallStatus` es `completed` cuelga; si no (Asterisk no contesta,
+  Dograh caído o sin configurar), redirige al TwiML Bin `voicemail`.
+
+En el número: *A call comes in* → Function `voz` / `ui` / `/inbound`; *Primary handler
+fails* → TwiML Bin `voicemail`. **Volver atrás** = seleccionar otra vez el TwiML Bin
+`voicemail` en *A call comes in*; el bin no se ha tocado.
+
+Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de los CIDR), cae en
+`Stasis(voz_unconfigured)`, falla, cuelga y Twilio reproduce el buzón.
 
 ## Primer acceso
 
@@ -108,7 +125,7 @@ sudo ufw allow from <Twilio media CIDR> to any port 10000:10199 proto udp
    - Añade la extensión que Dograh debe atender: la que Zadarma pone en la llamada entrante,
      normalmente tu login SIP. Confírmala en el log de Asterisk (`docker compose logs asterisk`,
      línea `Inbound <origen> -> <extensión>`) con una llamada de prueba.
-     Con la línea Twilio, la extensión es la parte de usuario de la URI SIP del TwiML Bin
+     Con la línea Twilio, la extensión es la parte de usuario de la URI SIP de la Function `/inbound`
      (usamos el número en dígitos E.164 sin `+`, p. ej. `15755735553`).
 3. Guarda y copia el **Stasis App Name** que genera Dograh. Pégalo en `.env` como
    `DOGRAH_STASIS_APP` y recarga Asterisk:
