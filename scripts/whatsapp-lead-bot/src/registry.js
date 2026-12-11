@@ -31,6 +31,11 @@
  * forum topic. Never set it for a customer: Telegram would become an
  * undeclared sub-processor of their visitors' data (CEO 2026-12-11).
  *
+ * `voiceWebhookSecret` (optional): the Bearer secret the voice receptionist
+ * (Dograh) sends to `POST /voice/call-ended`. It identifies the customer:
+ * each customer gets its own. At least 32 characters; shorter values are
+ * ignored.
+ *
  * MVP storage: a single JSON blob, loaded once at startup. No hot-reload,
  * no database -- restart the service to pick up a new/changed customer
  * entry. This matches the project's "no new infra unless it earns it"
@@ -55,6 +60,11 @@
  */
 
 import { readFileSync } from "node:fs";
+import { createHash, timingSafeEqual } from "node:crypto";
+
+// A voice secret identifies the customer, so it must be long enough to be a
+// secret and not a label. Anything shorter is ignored as if unconfigured.
+const MIN_VOICE_SECRET = 32;
 
 let registry = null;
 
@@ -96,4 +106,24 @@ export function getRegistryEntry(chatwootAccountId) {
 export function registrySize() {
   if (registry === null) loadRegistry();
   return Object.values(registry).filter((e) => e.enabled !== false).length;
+}
+
+function digest(s) {
+  return createHash("sha256").update(s).digest();
+}
+
+// The voice receptionist presents one secret per customer, so the registry is
+// the only way to tell whose call this is. Digests first: timingSafeEqual needs
+// equal lengths, and hashing keeps the comparison from leaking the length.
+export function findEntryByVoiceSecret(secret) {
+  if (typeof secret !== "string" || secret.length < MIN_VOICE_SECRET) return null;
+  if (registry === null) loadRegistry();
+  const wanted = digest(secret);
+  for (const entry of Object.values(registry)) {
+    if (!entry || entry.enabled === false) continue;
+    const configured = entry.voiceWebhookSecret;
+    if (typeof configured !== "string" || configured.length < MIN_VOICE_SECRET) continue;
+    if (timingSafeEqual(wanted, digest(configured))) return entry;
+  }
+  return null;
 }

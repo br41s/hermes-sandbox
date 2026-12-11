@@ -1,5 +1,6 @@
 import express from "express";
 import webhookRouter from "./webhook.js";
+import voiceRouter from "./voice.js";
 import { registrySize } from "./registry.js";
 import { knowledgeCacheState } from "./knowledge.js";
 import { openRouterState } from "./health.js";
@@ -18,6 +19,7 @@ app.get("/health", (req, res) => {
 });
 
 app.use("/webhook", webhookRouter);
+app.use("/voice", voiceRouter);
 
 const port = Number(process.env.PORT || 8090);
 app.listen(port, () => {
