@@ -151,7 +151,8 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   decide por el audio si quien llama ha terminado la frase; si no, espera hasta 1,2 s
   (`smart_turn_stop_secs`). Antes era la regla fija de 0,6 s de silencio («transcription»), que
   con Azure ya a 0,43 s marcaba el suelo de la pausa (llamada 22, 2,0 s de mediana).
-- Ajustes: duración máxima 480 s, silencio máximo 15 s, diccionario con la marca y los
+- Ajustes: duración máxima 480 s, silencio máximo 5 s (15 s hasta el 13/12; Dograh cuelga al segundo
+  silencio seguido, a los 10 s), diccionario con la marca y los
   productos, caché de prompt activada.
 - Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`). `westeurope` rechazó
   el recurso («not accepting new customers», 11/12/2026), así que va en `germanywestcentral`
@@ -207,7 +208,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 14 («v14 agentes en español», prompt y saludo de
+- Publicado como versión 15 («v15 nombres en inglés solo en inglés, silencio 5 s», prompt y saludo de
   `agents/biglobster/prompt.md`), 13/12/2026. El flujo 2 («Recepción BigLobster - Duplicate») es
   una copia para probar Gemini Live; el número de teléfono solo enruta al flujo 1. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
@@ -228,7 +229,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   y el equipo solo tiene el número que se haya dictado: el agente no sabe si el número está oculto.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
-  user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (15 s).
+  user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).
   En la llamada 6 el aviso llegó 0,1 s antes de que hablara y el agente contestó «¿Sigue ahí?» a
   lo que había dicho. Desde v7 el prompt le dice que ignore el aviso si hay palabras detrás.
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
