@@ -28,6 +28,9 @@ from pipecat.utils.time import time_now_iso8601
 
 from api.services.pipecat.voz_langdetect import detect_language
 
+# Milliseconds of silence after which Azure finalizes a phrase (see LanguageIdAzureSTTService).
+SEGMENTATION_SILENCE_MS = "300"
+
 
 def parse_language_list(value) -> list[str]:
     """"es-ES, en-US" -> ["es-ES", "en-US"]; anything without a comma -> []."""
@@ -49,6 +52,12 @@ class LanguageIdAzureSTTService(AzureSTTService):
         super().__init__(**kwargs)
         self._speech_config.set_property(
             PropertyId.SpeechServiceConnection_LanguageIdMode, "Continuous"
+        )
+        # Azure closes a phrase after this much silence (default ~0.75 s later in our test).
+        # Dograh still waits 0.6 s of silence before ending the turn, so 300 ms only removes
+        # Azure's lag; it cannot cut the caller off mid-sentence.
+        self._speech_config.set_property(
+            PropertyId.Speech_SegmentationSilenceTimeoutMs, SEGMENTATION_SILENCE_MS
         )
         logger.info(f"Azure STT continuous language ID: {languages}")
 

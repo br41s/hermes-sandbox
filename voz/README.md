@@ -166,7 +166,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid1`, carpeta `dograh/`): una
+- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid2`, carpeta `dograh/`): una
   imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
   (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
   STT de Azure en la UI es una lista con coma, p. ej. `es-ES,en-US`; con un solo idioma todo
@@ -176,12 +176,16 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   frase entre `es-ES-Chirp3-HD-Aoede` y `en-US-Chirp3-HD-Aoede` según las palabras de la frase
   (`voz_langdetect.py`; si duda, mantiene la voz anterior). STT y TTS cambian por separado porque
   viven en pipelines distintos. Al subir de versión de Dograh hay que reconstruir esta imagen.
+  Con la identificación activa, Azure cierra cada frase tras 300 ms de silencio
+  (`SEGMENTATION_SILENCE_MS`); por defecto lo hacía unos 0,5 s más tarde, y ese retraso era lo que
+  marcaba la pausa antes de cada respuesta (Dograh espera además 0,6 s de silencio, así que no
+  corta a nadie a media frase).
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 10 («v10 personalidad y conexión», prompt de
+- Publicado como versión 11 («v11 precios en el idioma de la llamada», prompt de
   `agents/biglobster/prompt.md`), 12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
