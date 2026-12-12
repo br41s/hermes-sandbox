@@ -147,6 +147,10 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
 
 - Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo
   que respalda el «He tomado nota» del agente.
+- Fin de turno: Smart Turn v3 (`turn_stop_strategy: turn_analyzer`, viene en la imagen), que
+  decide por el audio si quien llama ha terminado la frase; si no, espera hasta 1,2 s
+  (`smart_turn_stop_secs`). Antes era la regla fija de 0,6 s de silencio («transcription»), que
+  con Azure ya a 0,43 s marcaba el suelo de la pausa (llamada 22, 2,0 s de mediana).
 - Ajustes: duración máxima 480 s, silencio máximo 15 s, diccionario con la marca y los
   productos, caché de prompt activada.
 - Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`). `westeurope` rechazó
@@ -185,7 +189,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 11 («v11 precios en el idioma de la llamada», prompt de
+- Publicado como versión 12 («v12 precios en inglés y Smart Turn», prompt de
   `agents/biglobster/prompt.md`), 12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
