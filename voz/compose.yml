@@ -77,7 +77,7 @@ services:
 
   api:
     build: ./dograh
-    image: voz-dograh-api:1.53.0-lid4
+    image: voz-dograh-api:1.53.0-lid6
     restart: unless-stopped
     mem_limit: 1536m
     environment:

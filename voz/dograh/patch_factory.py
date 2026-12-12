@@ -1,6 +1,7 @@
-"""Build-time patch of Dograh's service_factory.py.
+"""Build-time patch of Dograh's service_factory.py and run_pipeline.py.
 
-Run during `docker build`: `python3 patch_factory.py /app/api/services/pipecat/service_factory.py`.
+Run during `docker build`:
+`python3 patch_factory.py <service_factory.py> <run_pipeline.py>`.
 Every `old` must occur exactly once; otherwise the build fails loudly, so a
 Dograh upgrade that changes this code cannot silently undo the patch.
 """
@@ -84,12 +85,26 @@ REPLACEMENTS = [
     ),
 ]
 
+RUN_PIPELINE_REPLACEMENTS = [
+    (
+        "region greeting",
+        """    # Use the actual run ID even if persisted context contains a stale value.
+    merged_call_context_vars["workflow_run_id"] = workflow_run_id""",
+        """    # Use the actual run ID even if persisted context contains a stale value.
+    merged_call_context_vars["workflow_run_id"] = workflow_run_id
 
-def main() -> None:
-    path = sys.argv[1]
+    # voz: callers from countries that do not speak Spanish are greeted in English.
+    from api.services.pipecat.voz_region import region_greeting_vars
+
+    merged_call_context_vars.update(region_greeting_vars(merged_call_context_vars))""",
+    ),
+]
+
+
+def apply(path: str, replacements, label: str) -> None:
     with open(path, encoding="utf-8") as f:
         source = f.read()
-    for name, old, new in REPLACEMENTS:
+    for name, old, new in replacements:
         occurrences = source.count(old)
         if occurrences != 1:
             print(f"{name} replacement matched {occurrences} times; expected exactly once")
@@ -97,7 +112,12 @@ def main() -> None:
         source = source.replace(old, new)
     with open(path, "w", encoding="utf-8") as f:
         f.write(source)
-    print("patched service_factory.py")
+    print(f"patched {label}")
+
+
+def main() -> None:
+    apply(sys.argv[1], REPLACEMENTS, "service_factory.py")
+    apply(sys.argv[2], RUN_PIPELINE_REPLACEMENTS, "run_pipeline.py")
 
 
 if __name__ == "__main__":
