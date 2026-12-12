@@ -12,7 +12,8 @@ import re
 from loguru import logger
 
 from azure.cognitiveservices.speech import PropertyId, ResultReason
-from pipecat.frames.frames import LLMFullResponseStartFrame
+from pipecat.frames.frames import LLMFullResponseStartFrame, TranscriptionFrame
+from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.azure.stt import AzureSTTService, AzureSTTSettings
 from pipecat.services.google.tts import GoogleTTSService, GoogleTTSSettings
 from pipecat.transcriptions.language import Language
@@ -60,6 +61,15 @@ class SpanishFirstAzureSTTService(AzureSTTService):
             PropertyId.Speech_SegmentationSilenceTimeoutMs, SEGMENTATION_SILENCE_MS
         )
         logger.info(f"Azure STT listens in {languages[0]}, switches among {languages}")
+
+    async def push_frame(self, frame, direction: FrameDirection = FrameDirection.DOWNSTREAM):
+        # A short answer ("No tengo.") arrives as a partial and its final a few ms apart. The
+        # partial starts the user turn, and the turn start broadcasts an interruption that
+        # clears the user aggregator's queue, final included: the caller's words were lost and
+        # the turn timed out empty (calls 25-27). Pipecat keeps uninterruptible frames.
+        if isinstance(frame, TranscriptionFrame):
+            frame.interruptible = False
+        await super().push_frame(frame, direction)
 
     def _voz_target(self, base: str | None) -> str | None:
         for code in self._voz_languages:
