@@ -29,14 +29,21 @@ EN_WORDS = frozenset(
 )
 
 
-def detect_language(text: str) -> str | None:
-    """Return "es", "en" or None (not sure) for one sentence the agent is about to say."""
+def language_scores(text: str) -> dict[str, int]:
+    """Count the Spanish and English words in `text` ({"es": n, "en": m})."""
     lowered = text.lower()
     tokens = re.findall(r"[a-záéíóúüñ]+", lowered)
     es_score = sum(1 for token in tokens if token in ES_WORDS)
     en_score = sum(1 for token in tokens if token in EN_WORDS)
     if any(mark in lowered for mark in "¿¡ñáéíóú"):
         es_score += 2
+    return {"es": es_score, "en": en_score}
+
+
+def detect_language(text: str) -> str | None:
+    """Return "es", "en" or None (not sure) for one sentence the agent is about to say."""
+    scores = language_scores(text)
+    es_score, en_score = scores["es"], scores["en"]
     if es_score >= 2 and es_score > en_score:
         return "es"
     if en_score >= 2 and en_score > es_score:

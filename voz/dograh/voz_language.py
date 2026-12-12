@@ -11,24 +11,14 @@ import re
 
 from loguru import logger
 
-from azure.cognitiveservices.speech import (
-    AutoDetectSourceLanguageResult,
-    PropertyId,
-    ResultReason,
-    SpeechRecognizer,
-)
-# Same import paths as pipecat/services/azure/stt.py.
-from azure.cognitiveservices.speech.audio import AudioStreamFormat, PushAudioInputStream
-from azure.cognitiveservices.speech.dialog import AudioConfig
-from azure.cognitiveservices.speech.languageconfig import AutoDetectSourceLanguageConfig
-from pipecat.frames.frames import InterimTranscriptionFrame, TranscriptionFrame
-from pipecat.services.azure.stt import AzureSTTService
+from azure.cognitiveservices.speech import PropertyId, ResultReason
+from pipecat.services.azure.stt import AzureSTTService, AzureSTTSettings
 from pipecat.services.google.tts import GoogleTTSService, GoogleTTSSettings
-from pipecat.utils.time import time_now_iso8601
+from pipecat.transcriptions.language import Language
 
-from api.services.pipecat.voz_langdetect import detect_language
+from api.services.pipecat.voz_langdetect import detect_language, language_scores
 
-# Milliseconds of silence after which Azure finalizes a phrase (see LanguageIdAzureSTTService).
+# Milliseconds of silence after which Azure finalizes a phrase (see SpanishFirstAzureSTTService).
 SEGMENTATION_SILENCE_MS = "300"
 
 
@@ -44,75 +34,59 @@ def parse_language_list(value) -> list[str]:
     return languages if len(languages) >= 2 else []
 
 
-class LanguageIdAzureSTTService(AzureSTTService):
-    """Azure STT with continuous language identification among `languages`."""
+class SpanishFirstAzureSTTService(AzureSTTService):
+    """Azure STT that listens in `languages[0]` and switches when a phrase reads as another.
+
+    Azure's own language identification guessed per phrase and was tipped by line noise: on
+    call 23 a noise "Yes." during the greeting led it to hear "Quiero información" as English
+    ("Kirin Pharmacia"). Spanish recognition writes English speech as readable English words,
+    so the switch is decided from the transcript instead (voz_langdetect, at least two words of
+    the other language and more than of this one). The phrase that triggers a switch is still
+    passed on as recognized; the recognizer reconnects in the new language for the next one.
+    """
 
     def __init__(self, *, languages: list[str], **kwargs):
-        self._lid_languages = languages
+        self._voz_languages = languages
+        self._voz_current = languages[0]
         super().__init__(**kwargs)
-        self._speech_config.set_property(
-            PropertyId.SpeechServiceConnection_LanguageIdMode, "Continuous"
-        )
-        # Azure closes a phrase after this much silence (default ~0.75 s later in our test).
-        # Dograh still waits 0.6 s of silence before ending the turn, so 300 ms only removes
-        # Azure's lag; it cannot cut the caller off mid-sentence.
+        # Azure closes a phrase after this much silence (about 0.5 s sooner than its default
+        # in our test). Dograh's own end-of-turn rule still decides when the caller is done.
         self._speech_config.set_property(
             PropertyId.Speech_SegmentationSilenceTimeoutMs, SEGMENTATION_SILENCE_MS
         )
-        logger.info(f"Azure STT continuous language ID: {languages}")
+        logger.info(f"Azure STT listens in {languages[0]}, switches among {languages}")
 
-    def build_recognizer(self, audio_config) -> SpeechRecognizer:
-        return SpeechRecognizer(
-            speech_config=self._speech_config,
-            audio_config=audio_config,
-            auto_detect_source_language_config=AutoDetectSourceLanguageConfig(
-                languages=self._lid_languages
-            ),
-        )
+    def _voz_target(self, base: str | None) -> str | None:
+        for code in self._voz_languages:
+            if base and code.split("-")[0].lower() == base:
+                return code
+        return None
 
-    async def _connect(self):
-        if self._audio_stream:
-            return
-        try:
-            stream_format = AudioStreamFormat(samples_per_second=self.sample_rate, channels=1)
-            self._audio_stream = PushAudioInputStream(stream_format)
-            audio_config = AudioConfig(stream=self._audio_stream)
-            self._speech_recognizer = self.build_recognizer(audio_config)
-            self._speech_recognizer.recognizing.connect(self._on_handle_recognizing)
-            self._speech_recognizer.recognized.connect(self._on_handle_recognized)
-            self._speech_recognizer.canceled.connect(self._on_handle_canceled)
-            self._speech_recognizer.start_continuous_recognition_async()
-        except Exception as e:
-            await self.push_error(error_msg=f"Uncaught exception during initialization: {e}", exception=e)
-
-    def _detected_language(self, result) -> str:
-        try:
-            language = AutoDetectSourceLanguageResult(result).language
-        except Exception:
-            language = None
-        return language or self._lid_languages[0]
+    def _voz_decide(self, text: str) -> str | None:
+        """Leaving the default language needs a clearly foreign phrase; coming back needs only
+        one word of it and none of the current language, because the English recognizer turns
+        Spanish into fragments ("Hola career information gratis…", or just "Hola.")."""
+        default = self._voz_languages[0]
+        if self._voz_current != default:
+            counts = language_scores(text)
+            home, here = default.split("-")[0].lower(), self._voz_current.split("-")[0].lower()
+            if counts.get(home, 0) >= 1 and counts.get(here, 0) == 0:
+                return default
+        return self._voz_target(detect_language(text))
 
     def _on_handle_recognized(self, event):
-        if event.result.reason == ResultReason.RecognizedSpeech and len(event.result.text) > 0:
-            language = self._detected_language(event.result)
-            logger.info(f"Azure STT detected language: {language}")
-            frame = TranscriptionFrame(
-                event.result.text, self._user_id, time_now_iso8601(), language,
-                result=event, finalized=True,
-            )
+        super()._on_handle_recognized(event)
+        result = event.result
+        if result.reason != ResultReason.RecognizedSpeech or not result.text:
+            return
+        target = self._voz_decide(result.text)
+        if target and target != self._voz_current:
+            self._voz_current = target
+            logger.info(f"Azure STT switching recognition language -> {target}")
             asyncio.run_coroutine_threadsafe(
-                self._handle_transcription(event.result.text, True, language), self.get_event_loop()
+                self._update_settings(AzureSTTSettings(language=Language(target))),
+                self.get_event_loop(),
             )
-            asyncio.run_coroutine_threadsafe(self.emit_stt_usage_metrics(), self.get_event_loop())
-            asyncio.run_coroutine_threadsafe(self.push_frame(frame), self.get_event_loop())
-
-    def _on_handle_recognizing(self, event):
-        if event.result.reason == ResultReason.RecognizingSpeech and len(event.result.text) > 0:
-            language = self._detected_language(event.result)
-            frame = InterimTranscriptionFrame(
-                event.result.text, self._user_id, time_now_iso8601(), language, result=event,
-            )
-            asyncio.run_coroutine_threadsafe(self.push_frame(frame), self.get_event_loop())
 
 
 class LanguageSwitchGoogleTTSService(GoogleTTSService):

@@ -13,7 +13,7 @@ REPLACEMENTS = [
         "from pipecat.services.google.tts import GoogleTTSService, GoogleTTSSettings\n",
         "from pipecat.services.google.tts import GoogleTTSService, GoogleTTSSettings\n"
         "from api.services.pipecat.voz_language import (\n"
-        "    LanguageIdAzureSTTService,\n"
+        "    SpanishFirstAzureSTTService,\n"
         "    LanguageSwitchGoogleTTSService,\n"
         "    language_switch_voices,\n"
         "    parse_language_list,\n"
@@ -34,7 +34,7 @@ REPLACEMENTS = [
         region = getattr(user_config.stt, "region", None) or "eastus"
         lid_languages = parse_language_list(getattr(user_config.stt, "language", None))
         if lid_languages:
-            return LanguageIdAzureSTTService(
+            return SpanishFirstAzureSTTService(
                 languages=lid_languages,
                 api_key=user_config.stt.api_key,
                 region=region,

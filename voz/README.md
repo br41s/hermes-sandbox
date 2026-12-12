@@ -170,20 +170,24 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid2`, carpeta `dograh/`): una
+- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid3`, carpeta `dograh/`): una
   imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
   (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
   STT de Azure en la UI es una lista con coma, p. ej. `es-ES,en-US`; con un solo idioma todo
-  queda como en la imagen original. Entonces Azure identifica el idioma de forma continua
-  (`AutoDetectSourceLanguageConfig`, modo `Continuous`) y transcribe cada frase en el idioma
-  detectado, el LLM contesta en ese idioma (lo pide el prompt) y la voz de Google cambia por
-  frase entre `es-ES-Chirp3-HD-Aoede` y `en-US-Chirp3-HD-Aoede` según las palabras de la frase
-  (`voz_langdetect.py`; si duda, mantiene la voz anterior). STT y TTS cambian por separado porque
-  viven en pipelines distintos. Al subir de versión de Dograh hay que reconstruir esta imagen.
-  Con la identificación activa, Azure cierra cada frase tras 300 ms de silencio
-  (`SEGMENTATION_SILENCE_MS`); por defecto lo hacía unos 0,5 s más tarde, y ese retraso era lo que
-  marcaba la pausa antes de cada respuesta (Dograh espera además 0,6 s de silencio, así que no
-  corta a nadie a media frase).
+  queda como en la imagen original. Azure escucha en el primero (español) y cambia a inglés
+  cuando una frase transcrita se lee claramente en inglés (al menos dos palabras inglesas y más
+  que españolas, `voz_langdetect.py`): el reconocimiento español escribe el inglés hablado como
+  palabras inglesas legibles. Vuelve al español con una sola palabra española y ninguna inglesa,
+  porque el reconocimiento inglés convierte el español en fragmentos («Hola career information
+  gratis…»). La identificación de idioma de Azure (`AutoDetectSourceLanguageConfig`) se probó y
+  se quitó: el ruido de la línea durante el saludo la inclinó al inglés y «Quiero información»
+  salió como «Kirin Pharmacia» (llamada 23). El LLM contesta en el idioma de quien llama (lo pide
+  el prompt) y la voz de Google cambia por frase entre `es-ES-Chirp3-HD-Aoede` y
+  `en-US-Chirp3-HD-Aoede` según las palabras de la frase (si duda, mantiene la voz anterior). STT y
+  TTS cambian por separado porque viven en pipelines distintos. Al subir de versión de Dograh hay
+  que reconstruir esta imagen.
+  Azure cierra cada frase tras 300 ms de silencio (`SEGMENTATION_SILENCE_MS`); por defecto lo
+  hacía unos 0,5 s más tarde.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
