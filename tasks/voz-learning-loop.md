@@ -175,11 +175,9 @@ escritura que proteger. OpenRouter usa la clave de siempre del store `default`.
    Team (9014).
 2. **¿Las ediciones solo de llamadas con la versión publicada?** Recomiendo que sí. Ojo: en la
    primera ejecución eso son 3 llamadas (23–25, v12); las otras 11 entran solo en las métricas.
-3. **¿Dónde quieres revisar las lecciones?** Resuelto: el job informa y no abre PRs. Falta saber
-   dónde está ese «aquí». Recomiendo los dos sitios: el informe en Telegram trae las lecciones
-   enteras para leerlas y elegir, y una sesión de Claude Code aplica las elegidas y abre el PR.
-   La alternativa es solo Claude Code: sin lecciones en Telegram, abres una sesión cada semana y
-   las revisamos ahí.
+3. **Dónde se revisan las lecciones — decidido (Brais, 12/12): en los dos sitios.** El informe
+   de Telegram trae las lecciones enteras para leerlas y elegir. Una sesión de Claude Code aplica
+   las elegidas y abre el PR. El job no abre PRs.
 4. **¿Te vale la lectura con una transacción `READ ONLY` con el usuario actual de Postgres?** La
    alternativa es crear un rol de solo lectura en Dograh, que es un cambio en la base.
 5. **¿Te vale un timer de systemd en netcup-nue?** Se instala a mano y es fuera de Coolify, como
