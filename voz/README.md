@@ -165,7 +165,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (abajo). Deepgram `flux-general-multi` (conexión «Biglobster Deepgram», base URL
   `https://api.eu.deepgram.com`) se probó el 12/12/2026 y se descartó: respuestas rápidas, pero
   oyó «Farmación» por «información» y nombres inventados (run 20).
-  TTS Google `chirp_3_hd`, voz `es-ES-Chirp3-HD-Aoede`, conexión «Google Cloud Text-to-Speech»
+  TTS Google `chirp_3_hd`, voz `es-ES-Chirp3-HD-Achernar`, conexión «Google Cloud Text-to-Speech»
   (cuenta de servicio del proyecto `biglobster-shorts`) con Location `eu`: con `global` la librería
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
@@ -182,8 +182,8 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   gratis…»). La identificación de idioma de Azure (`AutoDetectSourceLanguageConfig`) se probó y
   se quitó: el ruido de la línea durante el saludo la inclinó al inglés y «Quiero información»
   salió como «Kirin Pharmacia» (llamada 23). El LLM contesta en el idioma de quien llama (lo pide
-  el prompt) y la voz de Google cambia por frase entre `es-ES-Chirp3-HD-Aoede` y
-  `en-US-Chirp3-HD-Aoede` según las palabras de la frase (si duda, mantiene la voz anterior). STT y
+  el prompt) y la voz de Google cambia por frase entre `es-ES-Chirp3-HD-Achernar` y
+  `en-US-Chirp3-HD-Achernar` según las palabras de la frase (si duda, mantiene la voz anterior). STT y
   TTS cambian por separado porque viven en pipelines distintos. Al subir de versión de Dograh hay
   que reconstruir esta imagen.
   Azure cierra cada frase tras 300 ms de silencio (`SEGMENTATION_SILENCE_MS`); por defecto lo
