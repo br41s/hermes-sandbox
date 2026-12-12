@@ -12,11 +12,16 @@ import re
 from loguru import logger
 
 from azure.cognitiveservices.speech import PropertyId, ResultReason
+from pipecat.frames.frames import LLMFullResponseStartFrame
 from pipecat.services.azure.stt import AzureSTTService, AzureSTTSettings
 from pipecat.services.google.tts import GoogleTTSService, GoogleTTSSettings
 from pipecat.transcriptions.language import Language
 
 from api.services.pipecat.voz_langdetect import detect_language, language_scores
+
+# A question mark that ends a sentence: followed by space, an opening ¿/¡ (the LLM sometimes
+# writes "…BigLobster?¿En qué…" with no space) or the end of the text.
+_SENTENCE_FINAL_QUESTION = re.compile(r"\?(?=\s|[¿¡]|$)")
 
 # Milliseconds of silence after which Azure finalizes a phrase (see SpanishFirstAzureSTTService).
 SEGMENTATION_SILENCE_MS = "300"
@@ -95,7 +100,8 @@ class LanguageSwitchGoogleTTSService(GoogleTTSService):
     It also stops a reply after its first question. The prompt asks for one question per turn,
     but on call 24 one LLM reply chained seven questions, wrote "The user has been quiet." itself
     and went on, for 34 s of speech. What is never spoken never reaches the conversation history
-    either, so the next turn sees only what the caller heard.
+    either, so the next turn sees only what the caller heard. Anything that must always be said
+    (a recording notice, for instance) has to come before the question in its reply.
     """
 
     def __init__(self, *, voices: dict[str, tuple[str, str]], **kwargs):
@@ -104,16 +110,22 @@ class LanguageSwitchGoogleTTSService(GoogleTTSService):
         self._voz_current = None
         self._voz_asked_in = None  # context id (one per reply) that has already asked a question
 
+    async def process_frame(self, frame, direction):
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._voz_asked_in = None  # every LLM reply may ask its own question
+        await super().process_frame(frame, direction)
+
     async def run_tts(self, text: str, context_id: str):
         if context_id == self._voz_asked_in:
-            logger.info(f"TTS dropped text after this reply's question: {text[:80]!r}")
+            logger.info(f"TTS dropped {len(text)} chars after this reply's question")
             return
-        question_end = text.find("?")
-        if question_end != -1:
+        match = _SENTENCE_FINAL_QUESTION.search(text)
+        if match:
             self._voz_asked_in = context_id
-            if text[question_end + 1:].strip():
-                logger.info(f"TTS cut reply after its question: {text[question_end + 1:][:80]!r}")
-            text = text[: question_end + 1]
+            rest = text[match.end():]
+            if rest.strip():
+                logger.info(f"TTS cut {len(rest.strip())} chars after this reply's question")
+            text = text[: match.end()]
         lang = detect_language(text)
         if lang in self._voices and lang != self._voz_current:
             code, voice = self._voices[lang]
