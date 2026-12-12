@@ -151,7 +151,8 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   decide por el audio si quien llama ha terminado la frase; si no, espera hasta 1,2 s
   (`smart_turn_stop_secs`). Antes era la regla fija de 0,6 s de silencio («transcription»), que
   con Azure ya a 0,43 s marcaba el suelo de la pausa (llamada 22, 2,0 s de mediana).
-- Ajustes: duración máxima 480 s, silencio máximo 15 s, diccionario con la marca y los
+- Ajustes: duración máxima 480 s, silencio máximo 5 s (15 s hasta el 13/12; Dograh cuelga al segundo
+  silencio seguido, a los 10 s), diccionario con la marca y los
   productos, caché de prompt activada.
 - Azure Speech: Dograh solo ofrece algunas regiones (no `swedencentral`). `westeurope` rechazó
   el recurso («not accepting new customers», 11/12/2026), así que va en `germanywestcentral`
@@ -165,12 +166,12 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (abajo). Deepgram `flux-general-multi` (conexión «Biglobster Deepgram», base URL
   `https://api.eu.deepgram.com`) se probó el 12/12/2026 y se descartó: respuestas rápidas, pero
   oyó «Farmación» por «información» y nombres inventados (run 20).
-  TTS Google `chirp_3_hd`, voz `es-ES-Chirp3-HD-Aoede`, conexión «Google Cloud Text-to-Speech»
+  TTS Google `chirp_3_hd`, voz `es-ES-Chirp3-HD-Achernar`, conexión «Google Cloud Text-to-Speech»
   (cuenta de servicio del proyecto `biglobster-shorts`) con Location `eu`: con `global` la librería
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid4`, carpeta `dograh/`): una
+- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid6`, carpeta `dograh/`): una
   imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
   (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
   STT de Azure en la UI es una lista con coma, p. ej. `es-ES,en-US`; con un solo idioma todo
@@ -182,23 +183,34 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   gratis…»). La identificación de idioma de Azure (`AutoDetectSourceLanguageConfig`) se probó y
   se quitó: el ruido de la línea durante el saludo la inclinó al inglés y «Quiero información»
   salió como «Kirin Pharmacia» (llamada 23). El LLM contesta en el idioma de quien llama (lo pide
-  el prompt) y la voz de Google cambia por frase entre `es-ES-Chirp3-HD-Aoede` y
-  `en-US-Chirp3-HD-Aoede` según las palabras de la frase (si duda, mantiene la voz anterior). STT y
+  el prompt) y la voz de Google cambia por frase entre `es-ES-Chirp3-HD-Achernar` y
+  `en-US-Chirp3-HD-Achernar` según las palabras de la frase (si duda, mantiene la voz anterior). STT y
   TTS cambian por separado porque viven en pipelines distintos. Al subir de versión de Dograh hay
   que reconstruir esta imagen.
   Azure cierra cada frase tras 300 ms de silencio (`SEGMENTATION_SILENCE_MS`); por defecto lo
-  hacía unos 0,5 s más tarde.
+  hacía unos 0,5 s más tarde. Con eso, en una respuesta corta («No tengo.») el parcial y el
+  final llegan con milisegundos de diferencia: el parcial abre el turno, la interrupción que
+  emite el agregador al abrirlo vacía su cola y el final se perdía; el turno se cerraba vacío
+  y Ali se quedaba callada hasta el siguiente «Hola» (llamadas 25 a 27). El STT marca cada
+  transcripción final como no interrumpible y pipecat la conserva.
   La voz corta cada respuesta tras su primera pregunta: el prompt pide una pregunta por turno,
   pero en la llamada 24 una sola respuesta del LLM encadenó siete preguntas y siguió hablando
   34 s (escribió hasta «The user has been quiet.»). Lo que no se dice tampoco entra en el
   historial de la conversación.
+  Saludo según el país (`voz_region.py`, parche en `run_pipeline.py`): a quien llama desde un
+  prefijo de un país que no habla español se le saluda en inglés con la variable
+  `greeting_override` de Dograh; sin número o con prefijo hispanohablante, el saludo del nodo de
+  inicio. Solo cambia el saludo: Azure sigue escuchando primero en español para todos, porque el
+  reconocedor español escribe el inglés de forma legible y cambia, y el inglés convierte el
+  español en ruido. Está activo siempre que corre esta imagen.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 12 («v12 precios en inglés y Smart Turn», prompt de
-  `agents/biglobster/prompt.md`), 12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
+- Publicado como versión 15 («v15 nombres en inglés solo en inglés, silencio 5 s», prompt y saludo de
+  `agents/biglobster/prompt.md`), 13/12/2026. El flujo 2 («Recepción BigLobster - Duplicate») es
+  una copia para probar Gemini Live; el número de teléfono solo enruta al flujo 1. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
   `https://wa.biglobster.top/voice/call-ended` (el lead bot, PR #607), que la manda por email al
@@ -217,7 +229,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   y el equipo solo tiene el número que se haya dictado: el agente no sabe si el número está oculto.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
-  user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (15 s).
+  user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).
   En la llamada 6 el aviso llegó 0,1 s antes de que hablara y el agente contestó «¿Sigue ahí?» a
   lo que había dicho. Desde v7 el prompt le dice que ignore el aviso si hay palabras detrás.
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
