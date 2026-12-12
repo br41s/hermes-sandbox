@@ -7,7 +7,6 @@ import {
   processCallEnded,
   processCatalogSearch,
   processOrder,
-  rankByWholeWords,
   resetVoiceStateForTests,
   voiceOrderForTests,
 } from "./voice.js";
@@ -390,41 +389,27 @@ test("catalog search: no search_path says sin_catalogo", async () => {
   }
 });
 
-test("catalog search: whole-word ranking puts the real match first", async () => {
+test("catalog search: keeps the site's order and asks it for five", async () => {
   setRegistry({ "2": shopAccount() });
   resetVoice();
+  let searchUrl = null;
   stubSite({
     knowledge: { catalogue: { search_path: "/api/search" } },
-    search: {
-      products: [
-        { sku: "xilo", name: "Xilófono cocodrilo", in_stock: true },
-        { sku: "coco", name: "Sustrato de coco 50 L", in_stock: true },
-      ],
+    search: (url) => {
+      searchUrl = url;
+      return {
+        products: [
+          { sku: "xilo", name: "Xilófono cocodrilo", in_stock: true },
+          { sku: "coco", name: "Sustrato de coco 50 L", in_stock: true },
+        ],
+      };
     },
   });
   try {
     const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "sustrato coco" } });
-    assert.deepEqual(json.resultados.map((r) => r.ref), ["coco", "xilo"]);
-  } finally {
-    restoreFetch();
-  }
-});
-
-test("catalog search: plurals match the singular product word", async () => {
-  setRegistry({ "2": shopAccount() });
-  resetVoice();
-  stubSite({
-    knowledge: { catalogue: { search_path: "/api/search" } },
-    search: {
-      products: [
-        { sku: "maceta", name: "Maceta de barro", in_stock: true },
-        { sku: "led", name: "Lámpara LED 600W", in_stock: true },
-      ],
-    },
-  });
-  try {
-    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lamparas led" } });
-    assert.equal(json.resultados[0].ref, "led");
+    // The site ranks; the bot never re-sorts, even when a substring hit comes first.
+    assert.deepEqual(json.resultados.map((r) => r.ref), ["xilo", "coco"]);
+    assert.equal(new URL(searchUrl).searchParams.get("limit"), "5");
   } finally {
     restoreFetch();
   }
@@ -660,22 +645,6 @@ test("call-ended: a transcript-only order is listed without references or CSV", 
 });
 
 // --- pure helpers -----------------------------------------------------------
-
-test("rankByWholeWords: whole words and plurals, stable on ties", () => {
-  const products = [
-    { name: "Xilófono cocodrilo" },
-    { name: "Sustrato de coco 50 L" },
-  ];
-  assert.deepEqual(rankByWholeWords(products, "sustrato coco"), [products[1], products[0]]);
-  const lamp = { name: "Lámpara LED 600W" };
-  assert.deepEqual(rankByWholeWords([lamp], "lamparas led"), [lamp]);
-  const saco = { name: "Saco de coco" };
-  assert.deepEqual(rankByWholeWords([saco], "sacos"), [saco]);
-  const a = { name: "Maceta barro" };
-  const b = { name: "Tiesto barro" };
-  assert.deepEqual(rankByWholeWords([a, b], "regadera"), [a, b]);
-  assert.deepEqual(rankByWholeWords([a, b], ""), [a, b]);
-});
 
 test("orderCsv: BOM, header, quotes, decimal comma and formula guard", () => {
   const order = {

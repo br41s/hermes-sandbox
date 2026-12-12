@@ -32,11 +32,13 @@ Todo pasa por el lead bot con el **mismo secreto Bearer** que ya usa el webhook:
 cliente, y el lead bot ya tiene la URL y el token de su web en el registry.
 
 ### A. Lead bot (código, delegado con spec; PR + deploy)
-1. `POST /voice/catalog-search` `{q}` → llama a la búsqueda de la web, **reordena dando prioridad a
-   palabras enteras** (arregla «coco» → «cocodrilo» sin tocar la web) y devuelve ≤5 productos
+1. `POST /voice/catalog-search` `{q}` → llama a la búsqueda de la web (pide 5, en el orden de la web)
+   y devuelve ≤5 productos
    compactos: `ref`, `nombre`, `disponible`, `precio_eur` (solo si el cliente tiene
    `answersPricing`). Sin descripciones: menos tokens, respuesta más rápida. Recuerda lo que
    devolvió en esa llamada (ref → producto) para que el pedido use datos de la web, no del modelo.
+   (Hasta 2026-12-12 el bot reordenaba por palabras enteras para arreglar «coco» → «cocodrilo»;
+   lo hace ya la web: bl-site-package #160 y #161, v1.36.4/1.36.5.)
 2. `POST /voice/order` `{run_id, lineas:[{ref, nombre, unidades, nota}], nombre_cliente, telefono}`
    → valida (≤30 líneas, unidades enteras 1–9999), guarda por (cliente, run) 2 h; si se llama otra
    vez, sustituye (el cliente corrigió). Precio y disponibilidad salen de lo que devolvió la web.

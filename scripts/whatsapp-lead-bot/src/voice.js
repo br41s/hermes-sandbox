@@ -37,7 +37,6 @@ const RUN_TTL_MS = 2 * 60 * 60 * 1000;
 const runs = new Map();
 
 // Catalogue search for the live call: the voice agent needs a short answer.
-const CATALOG_LIMIT = 20;
 const CATALOG_TIMEOUT_MS = 3000;
 const CATALOG_RESULTS = 5;
 const MAX_QUERY = 200;
@@ -103,51 +102,6 @@ export function voiceOrderForTests(entry, runId) {
   return getRun(runKey(entry, runId))?.order ?? null;
 }
 
-// --- catalogue re-ranking ---------------------------------------------------
-
-function normalisedWords(text) {
-  return String(text ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-}
-
-// Same word with a trailing plural removed; both forms are kept so
-// "lamparas" ~ "lampara" and "leds" ~ "led".
-function wordForms(word) {
-  const forms = [word];
-  if (word.length > 4 && word.endsWith("es")) forms.push(word.slice(0, -2));
-  if (word.length > 3 && word.endsWith("s")) forms.push(word.slice(0, -1));
-  return forms;
-}
-
-function matchesWholeWord(queryWord, nameWord) {
-  const nameForms = wordForms(nameWord);
-  return wordForms(queryWord).some((form) => nameForms.includes(form));
-}
-
-// Pure, exported for tests. The site's search matches substrings, which puts
-// "Xilófono cocodrilo" next to "Sustrato de coco"; the voice agent gets a list
-// ordered by how many query words appear as whole words in the product name.
-// Stable: ties keep the site's order.
-export function rankByWholeWords(products, query) {
-  const list = Array.isArray(products) ? products : [];
-  const queryWords = [...new Set(normalisedWords(query).filter((word) => word.length >= 3))];
-  return list
-    .map((product, index) => {
-      const nameWords = normalisedWords(product?.name);
-      const score = queryWords.reduce(
-        (total, word) => total + (nameWords.some((nameWord) => matchesWholeWord(word, nameWord)) ? 1 : 0),
-        0,
-      );
-      return { product, index, score };
-    })
-    .sort((a, b) => b.score - a.score || a.index - b.index)
-    .map((item) => item.product);
-}
-
 function cutName(name) {
   const value = String(name ?? "");
   return value.length > MAX_NAME ? value.slice(0, MAX_NAME) + "…" : value;
@@ -209,16 +163,18 @@ export async function processCatalogSearch({ authorization, body } = {}) {
 
   const knowledge = await fetchKnowledge(entry);
   const search = await searchCatalogue(entry, knowledge, query, {
-    limit: CATALOG_LIMIT,
+    limit: CATALOG_RESULTS,
     timeoutMs: CATALOG_TIMEOUT_MS,
   });
   // No search path, error or timeout: the agent is told to use the sample, not
   // that the catalogue is empty.
   if (!search) return { status: 200, json: { ok: true, sin_catalogo: true, resultados: [] } };
 
-  const sorted = rankByWholeWords(search.products, query).slice(0, CATALOG_RESULTS);
+  // The site ranks whole words and plurals first (bl-site-package 1.36.4), so
+  // its order is kept; the slice only guards a site that ignores `limit`.
+  const products = search.products.slice(0, CATALOG_RESULTS);
   const run = runFor(runKey(entry, runId));
-  const resultados = sorted.map((product) => {
+  const resultados = products.map((product) => {
     const ref = product?.sku ?? null;
     // Remembered by sku so a later /voice/order can trust the site's data.
     if (ref != null) run.seen.set(String(ref), product);
