@@ -1,0 +1,9 @@
+[Unit]
+Description=Voz: extrae y enmascara las llamadas de la semana para el aprendizaje de Ali
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/voz
+ExecStart=/usr/bin/python3 /opt/voz/learning/extraer_semana.py --compose-dir /opt/voz --salida /data/hermes/opt-data/voz-learning/entrada --owner 10000:10000

@@ -1,6 +1,6 @@
 # Ali aprende de sus llamadas — diseño (12/12/2026)
 
-**Estado: borrador, esperando el OK de Brais. No hay código escrito.**
+**Estado: aprobado por Brais el 12/12/2026 (decisiones 1, 2, 4 y 5 como se recomiendan; 3: revisión en Telegram y en Claude Code). Construido: `voz/learning/`; uso en `voz/README.md`.**
 
 Objetivo: cada semana, un informe con lecciones propuestas para el prompt de Ali, sacadas de sus
 llamadas reales, sin que nadie tenga que leer cada transcripción. El job **solo informa**: no abre
