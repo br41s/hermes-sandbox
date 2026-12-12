@@ -109,6 +109,7 @@ from hermes_cli.profiles import (  # profile-create: ok — a rental gets no bun
 )
 from cron.jobs import create_job
 from scripts.bl_site_setup import apply_site_template, validate_answers
+from tools.site_adapters.base import PUBLISH_MODES
 
 # agent key -> (prompt_source relative to repo root, display name, schedule kind,
 #               enabled toolsets)
@@ -562,6 +563,7 @@ def _write_env(
     fal_key: str | None = None,
     pexels_key: str | None = None,
     maint_tz: str | None = None,
+    publish_mode: str = "live",
 ) -> Path:
     env_path = profile_dir / ".env"
     contents = (
@@ -587,6 +589,11 @@ def _write_env(
     # report on their local day and not the server's.
     if maint_tz:
         contents += f"MAINT_TZ={maint_tz}\n"
+    # The customer chose to review new posts before they go live
+    # (tools/site_adapters/base.py). Written only for drafts: a profile without the
+    # key publishes live, as every rental always has, so "live" adds no line.
+    if publish_mode == "draft":
+        contents += "SITE_PUBLISH_MODE=draft\n"
     env_path.write_text(contents, encoding="utf-8")
     os.chmod(env_path, 0o600)
     return env_path
@@ -693,6 +700,14 @@ def pick_stagger_schedule(slug: str, agent_key: str, runs_per_week: int = 7) -> 
     return f"{minute} {hour} * * {','.join(map(str, days))}"
 
 
+def _check_publish_mode(publish_mode: str) -> None:
+    """Refuse an unknown ``--publish-mode`` before the profile or any job exists."""
+    if publish_mode not in PUBLISH_MODES:
+        raise ValueError(
+            f"--publish-mode {publish_mode!r}: use one of {', '.join(PUBLISH_MODES)}."
+        )
+
+
 def provision(
     slug: str,
     client_name: str,
@@ -711,7 +726,9 @@ def provision(
     runs_per_week: int = DEFAULT_RUNS_PER_WEEK,
     maint_tz: str = DEFAULT_MAINT_TZ,
     maint_ready_hour: int = DEFAULT_MAINT_READY_HOUR,
+    publish_mode: str = "live",
 ) -> dict:
+    _check_publish_mode(publish_mode)
     if (deliver or "local").strip() != "local":
         # The jobs live in the rental's own store, where delivery goes through a
         # profile route or nowhere: a rental has neither routing.env nor a route,
@@ -827,6 +844,7 @@ def provision(
         fal_key=fal_key,
         pexels_key=pexels_key,
         maint_tz=maint_tz if "maintenance" in agents else None,
+        publish_mode=publish_mode,
     )
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
@@ -962,6 +980,13 @@ def main() -> int:
         default=None,
         help="Client's existing site to migrate/read content from — required if --agents includes onboarding-content",
     )
+    parser.add_argument(
+        "--publish-mode",
+        choices=PUBLISH_MODES,
+        default="live",
+        help="live (default): new posts go live at once. draft: they wait for the client "
+             "to publish them from their panel.",
+    )
     args = parser.parse_args()
 
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
@@ -994,6 +1019,7 @@ def main() -> int:
             runs_per_week=args.runs_per_week,
             maint_tz=args.maint_tz,
             maint_ready_hour=args.maint_ready_hour,
+            publish_mode=args.publish_mode,
         )
     except (ValueError, FileExistsError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)

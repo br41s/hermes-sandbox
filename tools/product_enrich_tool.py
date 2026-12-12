@@ -37,6 +37,7 @@ import urllib.parse
 import urllib.request
 
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
+from tools.site_adapters import platform_refusal
 
 FETCH_TIMEOUT = 25
 MAX_PAGE_BYTES = 3_000_000
@@ -449,6 +450,11 @@ def judge_archived_snapshot(dead_url: str, ours: dict) -> dict:
 
 
 def _our_product(sku: str) -> dict:
+    # The tool's first contact with the client's site: a platform without an adapter
+    # stops here, before any request (product_enrich reports it as a failed read).
+    unsupported = platform_refusal("product_enrich")
+    if unsupported:
+        raise RuntimeError(unsupported)
     site_url, password = _get_site_credentials()
     if not site_url or not password:
         raise RuntimeError(

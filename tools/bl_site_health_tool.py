@@ -51,6 +51,7 @@ from zoneinfo import ZoneInfo
 
 from hermes_cli import config as hermes_config
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
+from tools.site_adapters import platform_refusal
 
 # The five-page structure is fixed by the product, plus the catalog, the three
 # legal pages and the two crawler files Eleventy generates. A client cannot add
@@ -1741,6 +1742,10 @@ def _run_check(site_url: str, token: str) -> dict:
 
 def bl_site_health(action: str = "check", period: Optional[str] = None, summary: Optional[str] = None) -> str:
     from tools.registry import tool_error
+
+    unsupported = platform_refusal("bl_site_health")
+    if unsupported:
+        return tool_error(unsupported)
 
     site_url, password = _get_site_credentials()
     if not site_url or not password:

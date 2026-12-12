@@ -93,10 +93,21 @@ than the site's `gpt-oss-120b` translator would add little. It reviews every
 translation, newest first, with no traffic gate: rentals have no Search Console
 connector.
 
-**There is no draft step.** `create_blog_post` hardcodes `"status":
+**There is no draft step by default.** `create_blog_post` sends `"status":
 "published"` (`tools/bl_site_publish_tool.py`), so everything these agents
 write is live on the client's public blog the moment the call returns — no
 human reads it first.
+
+The one exception is a client who chose to review new posts:
+`--publish-mode draft` at provisioning writes `SITE_PUBLISH_MODE=draft` into the
+profile's `.env`, and `create_blog_post` then saves the post (and the site's
+translations of it) as drafts the client publishes from their panel. The tool's
+answer says `"status": "draft"` and tells the agent not to create it again or
+link to it. Nothing else changes: `update_blog_post` never touches status, so
+repairs and infographics still apply to what is published. A profile without the
+key — every rental before 2026-12-12 — publishes live. The prompts below are
+still written for live publication; that is the stricter bar, so a draft-mode
+client loses nothing by it.
 
 Every prompt that calls it says so, and ties its quality rules to it: since
 nothing catches a bad article afterwards, the rules have to hold *before* the
@@ -292,6 +303,32 @@ is confined to its own folder"). In practice:
 - Scripts under `/opt/hermes` (the validator, palette tools) can be read and run; nothing under
   `/opt/data` outside the profile can be read, listed or written.
 - When writing or changing a rental prompt, never point it at another directory.
+
+## Which platform a profile writes to (`SITE_PLATFORM`)
+
+Phase 0 of the platform-agnostic agents (bl-site-package
+`docs/platform-agnostic-agents.md`). Every site tool (`bl_site_publish`,
+`bl_site_redirect`, `bl_site_health`, `bl_site_product`, `product_enrich`) first
+asks `tools/site_adapters` which platform the profile's site runs on:
+`SITE_PLATFORM` in its `.env`, **unset = `bl-site`**, so no existing profile needed
+a change. Only `bl-site` has an adapter today. A profile set to a platform we
+recognise but cannot write to yet (`wordpress`, `shopify`, `ghost`, `webflow`,
+`wix`, `squarespace`) or to an unknown value is refused before any request, so a
+profile provisioned ahead of its adapter never sends bl-site calls to someone
+else's CMS.
+
+`bl_site_publish action="site_manifest"` returns what the site can do —
+live languages, which of the four pages are real, and capabilities (`revisions`,
+`translations`, `products`, `inline_svg`, `test_mode`, `buy_buttons`…) — plus the
+profile's `publish_mode`. bl-site-package >= 1.37.0 answers it itself
+(`GET /api/agent/v1/manifest`); an older site gets one derived from
+`/api/site/config`, `/api/site/status` and `/api/products/count`, each capability
+tied to the release that shipped it (`"source": "derived"`). It is the shape every
+future adapter returns, so prompts can move from "needs bl-site-package >= 1.8.0"
+to "needs `revisions`" one at a time; none has been changed yet.
+
+`tools/site_adapters/detect.py` recognises a site's platform from three public
+URLs; it is for the self-serve connect page (phase 1) and nothing calls it yet.
 
 ## Website Maintenance — the bounded product
 
@@ -709,7 +746,7 @@ default. What the script does, in order:
 3. `hermes profile create <slug> --no-skills` — an isolated `~/.hermes/profiles/<slug>/` (empty, no clone — this client needs none of BigLobster's own skills/config).
 4. Writes that profile's `SOUL.md`, matching the terse style of `docker/profiles/grow-shop/SOUL.md` — scope, working boundaries, nothing more.
 5. Writes that profile's `config.yaml` with `model.default`/`model.provider: openrouter`, plus `image_gen.model` when a FAL image model was resolved and `web.search_backend: ddgs` (always — see "Web research is bundled, not BYOK" above; this is what stops the client's web_search calls landing on BigLobster's own Exa account) — **without the base model the profile has no model and every cron run 400s with `No models provided`** (the Shoroban bug). Only these blocks are written; all other config is deep-merged from defaults at runtime.
-6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `FAL_KEY` if `--fal-key` was given and `OLD_SITE_URL` if `--old-site-url` was.
+6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `FAL_KEY` if `--fal-key` was given, `OLD_SITE_URL` if `--old-site-url` was, and `SITE_PUBLISH_MODE=draft` only with `--publish-mode draft`.
    **Not written by the script:** `BL_SITE_ACCESS_USER` / `BL_SITE_ACCESS_PASSWORD`. Add them by hand when the client's site has bl-site-package's access gate on (`SITE_ACCESS_USER` / `SITE_ACCESS_PASSWORD`: a site shown before its DNS moves, or our test instance). Without them `bl_site_health` and the redirect scan (`bl_site_redirect`) see a 401 on every public page; the scan then stops without touching its history. It sends them only to `BL_SITE_URL`'s own scheme and host, and drops them on a redirect to another host. The publish tools need nothing: they only talk to `/api/*`, which the gate leaves out. Remove them at go-live together with the site's variables.
 6b. Applies the boot's per-rental `.env` sync to it straight away: the shared `INJECT` keys minus `TENANT_EXCLUDE` (so the client's own keys stay and BigLobster's research and Langfuse keys never arrive), the `HERMES_CRON_*` tuning, the rental Langfuse pin, and the pass-through keys BigLobster supplies to every rental (`RENTAL_PASSTHROUGH`: `BL_SITE_AUTOMATION_KEY` for the Turnstile bypass, `TYPESAFE_API_KEY` for the maintenance boilerplate check). The jobs below read that `.env` alone, and the first one fires in 5 minutes, long before the next boot would sync it.
 7. Creates one cron job per ordered agent **in the profile's own cron store** (`profiles/<slug>/cron/jobs.json`), with no `profile` field, and `prompt_source=<the shared prompt file above>`. recurring agents get a deterministic off-peak time staggered by client+agent, on `--runs-per-week` days (default 2; maintenance always daily); `onboarding-content` and `site-setup` get a one-shot run 5 minutes out instead. Every per-job command for them needs `hermes -p <slug> cron …`. `--deliver` must stay `local`: a rental has no Telegram route, so from its own store any other target would fail on every run, and the script refuses it. Rentals provisioned before 2026-10-01 were `profile=<slug>` jobs in BigLobster's store; stage 3 moved them all (`hermes cron move`, `ops/multiplex-stage3-plan.md`), and a default-store record still carrying `profile` is refused at run time. A rental's jobs run one at a time on its own pool, side by side with every other profile's.

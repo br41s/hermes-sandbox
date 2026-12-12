@@ -76,6 +76,7 @@ from pathlib import Path
 from typing import Optional
 
 from tools.bl_site_client import request_json
+from tools.site_adapters import platform_refusal
 from tools.bl_site_health_tool import _site_access_header, _sweepable
 from tools.bl_site_product_tool import _refuse_if_scripted, _tool_call
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
@@ -529,6 +530,10 @@ def bl_site_redirect(
     scripted = _refuse_if_scripted()
     if scripted:
         return scripted
+
+    unsupported = platform_refusal("bl_site_redirect")
+    if unsupported:
+        return tool_error(unsupported)
 
     site_url, password = _get_site_credentials()
     if not site_url or not password:
