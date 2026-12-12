@@ -170,7 +170,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid3`, carpeta `dograh/`): una
+- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid4`, carpeta `dograh/`): una
   imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
   (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
   STT de Azure en la UI es una lista con coma, p. ej. `es-ES,en-US`; con un solo idioma todo
@@ -188,6 +188,10 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   que reconstruir esta imagen.
   Azure cierra cada frase tras 300 ms de silencio (`SEGMENTATION_SILENCE_MS`); por defecto lo
   hacía unos 0,5 s más tarde.
+  La voz corta cada respuesta tras su primera pregunta: el prompt pide una pregunta por turno,
+  pero en la llamada 24 una sola respuesta del LLM encadenó siete preguntas y siguió hablando
+  34 s (escribió hasta «The user has been quiet.»). Lo que no se dice tampoco entra en el
+  historial de la conversación.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.

@@ -90,14 +90,30 @@ class SpanishFirstAzureSTTService(AzureSTTService):
 
 
 class LanguageSwitchGoogleTTSService(GoogleTTSService):
-    """Google TTS that picks `voices[lang]` for each sentence it is asked to speak."""
+    """Google TTS that picks `voices[lang]` for each sentence it is asked to speak.
+
+    It also stops a reply after its first question. The prompt asks for one question per turn,
+    but on call 24 one LLM reply chained seven questions, wrote "The user has been quiet." itself
+    and went on, for 34 s of speech. What is never spoken never reaches the conversation history
+    either, so the next turn sees only what the caller heard.
+    """
 
     def __init__(self, *, voices: dict[str, tuple[str, str]], **kwargs):
         super().__init__(**kwargs)
         self._voices = voices
         self._voz_current = None
+        self._voz_asked_in = None  # context id (one per reply) that has already asked a question
 
     async def run_tts(self, text: str, context_id: str):
+        if context_id == self._voz_asked_in:
+            logger.info(f"TTS dropped text after this reply's question: {text[:80]!r}")
+            return
+        question_end = text.find("?")
+        if question_end != -1:
+            self._voz_asked_in = context_id
+            if text[question_end + 1:].strip():
+                logger.info(f"TTS cut reply after its question: {text[question_end + 1:][:80]!r}")
+            text = text[: question_end + 1]
         lang = detect_language(text)
         if lang in self._voices and lang != self._voz_current:
             code, voice = self._voices[lang]
