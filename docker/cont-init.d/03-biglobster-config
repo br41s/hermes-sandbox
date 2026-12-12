@@ -530,6 +530,24 @@ chmod +x "$HERMES_HOME/scripts/seo_tech_check.sh"
 chown hermes:hermes "$HERMES_HOME/scripts/seo_tech_check.sh" 2>/dev/null || true
 echo "[03-biglobster] Seeded scripts/seo_tech_check.sh"
 
+# --- 5j: seed Ali's weekly learning loop (overwrite every boot to stay current) ---
+# Weekly review of the voice receptionist's calls: reads the masked file the host
+# timer writes to $HERMES_HOME/voz-learning/entrada (voz/learning/extraer_semana.py),
+# judges calls with a model that has no tools and prints numbered lesson proposals.
+# no_agent, default store; silent when there are no new calls. Never opens PRs.
+# Register the job ONCE (after deploy, in the container shell):
+#   hermes cron create "0 9 * * 1" --no-agent --script voz_learning.sh --deliver telegram --name "Ali — aprendizaje semanal"
+as_hermes mkdir -p "$HERMES_HOME/scripts" "$HERMES_HOME/voz-learning/entrada" "$HERMES_HOME/voz-learning/salida"
+cat > "$HERMES_HOME/scripts/voz_learning.sh" <<'VOZLEARN'
+#!/usr/bin/env bash
+# Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
+cd /opt/hermes 2>/dev/null || exit 0
+exec .venv/bin/python voz/learning/analizar_semana.py
+VOZLEARN
+chmod +x "$HERMES_HOME/scripts/voz_learning.sh"
+chown hermes:hermes "$HERMES_HOME/scripts/voz_learning.sh" 2>/dev/null || true
+echo "[03-biglobster] Seeded scripts/voz_learning.sh"
+
 # --- 5i: seed the daily biglobster.top check (overwrite every boot to stay current) ---
 # Every morning: pages up, /health flags, WhatsApp/phone links and an authenticated test
 # submission of the contact form (the site emails "TEST: el formulario funciona").

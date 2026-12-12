@@ -223,6 +223,37 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
   altavoz; la prueba de calidad de voz es siempre por teléfono.
 
+## Aprendizaje semanal (Ali aprende de sus llamadas)
+
+Diseño y decisiones: `tasks/voz-learning-loop.md`. Dos piezas, con el enmascarado de datos
+personales en medio:
+
+- **Extractor, en este host**: `learning/extraer_semana.py` (solo biblioteca estándar). Lee las
+  llamadas reales (`mode = 'ari'`) de los últimos 7 días del Postgres de Dograh en una transacción
+  `READ ONLY`, enmascara teléfonos, números dictados, correos y nombres (los de la nota QA y los
+  presentados con «me llamo / soy…»), y escribe
+  `/data/hermes/opt-data/voz-learning/entrada/<año>-W<semana>.json` (dueño 10000, el `hermes` del
+  pod). El JSON lleva también el prompt publicado y su sha256. Guarda 8 semanas.
+  Lo lanza el timer `voz-learning-extract.timer`, los domingos a las 20:00 UTC. Instalación,
+  a mano como todo `/opt/voz`:
+
+  ```bash
+  cp learning/voz-learning-extract.service learning/voz-learning-extract.timer /etc/systemd/system/
+  systemctl daemon-reload && systemctl enable --now voz-learning-extract.timer
+  ```
+
+  A mano: `python3 learning/extraer_semana.py`, o `--stdout-json` para verlo sin escribir.
+- **Analizador, en Hermes**: `voz/learning/analizar_semana.py`, job sin agente
+  «Ali — aprendizaje semanal» (store default, lunes 09:00 hora de Bangkok, la del perfil default). Saca métricas (latencia, respuestas
+  largas, interrupciones, preguntas repetidas, cambios de idioma, errores, llamadas sin siguiente
+  paso), pide a un modelo sin herramientas que juzgue cada llamada y proponga como mucho 5
+  ediciones ancladas al prompt, las pasa por guardas de código (sin cifras ni hechos nuevos, sin
+  datos enmascarados, anclas únicas, run ids reales) y manda el informe a Telegram.
+  **No abre PRs ni toca Dograh**: Brais elige las lecciones del informe y una sesión de Claude
+  Code las aplica a `agents/biglobster/prompt.md` y abre el PR. Publicar sigue siendo el paso
+  manual de siempre. Las lecciones solo salen de llamadas con la versión publicada
+  (`--version-minima N` para otra). Resultado completo: `/opt/data/voz-learning/salida/<semana>.json`.
+
 ## Comprobaciones
 
 ```bash

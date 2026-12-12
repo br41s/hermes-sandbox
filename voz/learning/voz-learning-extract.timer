@@ -1,0 +1,9 @@
+[Unit]
+Description=Voz: extracción semanal para el aprendizaje de Ali
+
+[Timer]
+OnCalendar=Sun *-*-* 20:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
