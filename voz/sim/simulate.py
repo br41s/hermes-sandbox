@@ -1,0 +1,500 @@
+"""Simulador de llamadas de texto para Ali, la recepcionista de BigLobster.
+
+Un LLM hace de quien llama, Ali contesta con el prompt y el modelo reales de Dograh, los checks
+deterministas de checks.py y un juez puntúan la conversación. Se ejecuta dentro del contenedor
+api de Dograh: necesita api.*, httpx y la conexión de LLM que ya tiene configurada.
+"""
+
+import argparse
+import asyncio
+import json
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+
+import checks
+
+SPANISH_GREETING = (
+    "Hola, soy Ali, la asistente de IA de BigLobster. Tu llamada y tu número pueden ser grabados "
+    "para darte mejor servicio. ¿En qué te puedo ayudar?"
+)
+SILENCE_MESSAGE = (
+    "The user has been quiet. Politely and briefly ask if they're still there in the language "
+    "that the user has been speaking so far."
+)
+HANGUP = re.compile(r"\[\s*(CUELGA|HANG UP)\s*\]", re.IGNORECASE)
+JUDGE_SYSTEM = (
+    "Eres un evaluador de llamadas de una recepcionista telefónica. "
+    "Juzga solo con la transcripción y las reglas del prompt. La primera frase de ALI es el "
+    "saludo fijo de la centralita: no lo evalúes. [despedida] marca que ALI colgó la llamada."
+)
+JUDGE_FORMAT = (
+    'Devuelve solo un JSON: {"puntuacion": 0-10, "cumple": [números de expectativas que cumple], '
+    '"no_cumple": [{"n": número, "motivo": "…"}], "otros_fallos": ["…"], "resumen": "una frase"}. '
+    "otros_fallos son incumplimientos claros del prompt que no están en las expectativas, por "
+    "ejemplo precios incorrectos o inventados."
+)
+FAREWELL_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "despedida",
+        "description": (
+            "Ya te has despedido de quien llama: no necesita nada más, se ha despedido, o has "
+            "cerrado la llamada por duración. También si lleva un rato sin hablar después de "
+            "preguntarle dos veces si sigue ahí."
+        ),
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+}
+ORDER_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "registrar_pedido",
+        "description": (
+            "Guarda el pedido que quien llama ha confirmado, para que el equipo lo reciba por "
+            "correo. Llámala solo después de leerle el pedido completo y de que diga que sí. "
+            "Envía siempre el pedido entero; si después lo corrige, vuelve a llamarla con el "
+            "pedido completo ya corregido. Devuelve ok, el número de líneas y, si las hay, las "
+            "que no se han podido verificar."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "lineas": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "nombre": {"type": "string"},
+                            "unidades": {"type": "integer"},
+                            "nota": {"type": "string"},
+                        },
+                        "required": ["nombre", "unidades", "nota"],
+                    },
+                },
+                "nombre_cliente": {"type": "string"},
+                "telefono": {"type": "string"},
+            },
+            "required": ["lineas", "nombre_cliente"],
+        },
+    },
+}
+
+
+class LlmClient:
+    """OpenRouter-style chat completions with the connection Dograh already uses."""
+
+    def __init__(self, llm):
+        self.base_url = llm.base_url.rstrip("/")
+        self.model = llm.model
+        self.temperature = llm.temperature
+        self.api_key = llm.api_key
+        self.provider_order = llm.provider_order
+        self.client = httpx.AsyncClient(timeout=60.0)
+
+    async def chat(self, messages, model, temperature, tools=None):
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "provider": {"order": self.provider_order},
+        }
+        if tools:
+            body["tools"] = tools
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        url = f"{self.base_url}/chat/completions"
+        for wait in (3, 8, None):
+            response = await self.client.post(url, json=body, headers=headers)
+            if (response.status_code == 429 or response.status_code >= 500) and wait is not None:
+                await asyncio.sleep(wait)
+                continue
+            response.raise_for_status()
+            return response.json()["choices"][0]["message"]
+        raise RuntimeError("unreachable")
+
+    async def close(self):
+        await self.client.aclose()
+
+
+def load_prompt(path):
+    text = Path(path).read_text(encoding="utf-8")
+    start = text.find("Eres Ali")
+    if start < 0:
+        raise SystemExit(f"no encuentro «Eres Ali» en {path}")
+    return text, text[start:].strip()
+
+
+def greeting_for(prompt_text, language):
+    pattern = r"«(Hi, I'm Ali[^»]*)»" if language == "en" else r"«(Hola, soy Ali[^»]*)»"
+    match = re.search(pattern, prompt_text)
+    if match:
+        return match.group(1)
+    if language == "en":
+        from api.services.pipecat.voz_region import ENGLISH_GREETING
+
+        return ENGLISH_GREETING
+    return SPANISH_GREETING
+
+
+def caller_system(scenario):
+    if scenario["language"] == "en":
+        return (
+            "You are a person calling BigLobster on the phone. "
+            + scenario["persona"]
+            + " Speak like on a real call: one or two short sentences, no lists or emojis, in "
+            "natural English. Say only your own next line: never write what the other person says, "
+            "never add names or labels before a line. When you want to hang up, end your sentence "
+            "with [HANG UP]."
+        )
+    return (
+        "Eres una persona que llama por teléfono a BigLobster. "
+        + scenario["persona"]
+        + " Habla como en una llamada real: una o dos frases cortas, sin listas ni emojis, en "
+        "español de España. Di solo tu siguiente frase: nunca escribas lo que dice la otra persona "
+        "ni pongas nombres o etiquetas delante. Cuando quieras colgar, termina tu frase con [CUELGA]."
+    )
+
+
+SPEAKER_LABEL = re.compile(r"^\s*(yo|cliente|caller|me|t[uú])\s*:\s*", re.IGNORECASE)
+OTHER_SPEAKER = re.compile(r"^\s*(ali|biglobster|bot|asistente|assistant|agente|agent)\s*:", re.IGNORECASE)
+
+
+def first_caller_line(text):
+    """The caller model sometimes writes a whole dialogue; keep only its own first turn.
+
+    Leading lines labelled as the other side (`BigLobster: ...`) are skipped, labels such as
+    `Yo:` are stripped, and the turn ends at the next line that belongs to the other side.
+    """
+    kept = []
+    for line in (text or "").splitlines():
+        if OTHER_SPEAKER.match(line):
+            if kept:
+                break
+            continue
+        if line.strip():
+            kept.append(SPEAKER_LABEL.sub("", line).strip())
+    return " ".join(kept) if kept else (text or "").strip()
+
+
+def parse_arguments(call):
+    raw = (call.get("function") or {}).get("arguments") or "{}"
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+
+
+async def ali_reply(llm, messages, temperature):
+    """Ask Ali, answer her own tool calls, and return (raw, spoken text, tool calls)."""
+    tool_calls = []
+    for _ in range(4):
+        reply = await llm.chat(messages, llm.model, temperature, [ORDER_TOOL, FAREWELL_TOOL])
+        content = reply.get("content") or ""
+        calls = reply.get("tool_calls") or []
+        if not calls:
+            text = checks.cut_after_first_question(content)
+            messages.append({"role": "assistant", "content": text})
+            return content, text, tool_calls, False
+        names = [(call.get("function") or {}).get("name") for call in calls]
+        if "despedida" in names:
+            # Production moves to the End Call node: what she said with it is the last line.
+            for call in calls:
+                tool_calls.append({"name": (call.get("function") or {}).get("name"), "arguments": parse_arguments(call)})
+            text = checks.cut_after_first_question(content)
+            return content, text, tool_calls, True
+        messages.append({"role": "assistant", "content": content, "tool_calls": calls})
+        for call in calls:
+            arguments = parse_arguments(call)
+            tool_calls.append({"name": (call.get("function") or {}).get("name"), "arguments": arguments})
+            result = {
+                "ok": True,
+                "lineas": len(arguments.get("lineas") or []),
+                "no_verificadas": [],
+            }
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.get("id", ""),
+                    "content": json.dumps(result),
+                }
+            )
+    return "", "", tool_calls, False
+
+
+async def converse(llm, scenario, ali_prompt, greeting, caller_model):
+    transcript = [
+        {"role": "ali", "text": greeting, "raw": greeting, "tool_calls": []},
+    ]
+    ali_messages = [
+        {"role": "system", "content": ali_prompt},
+        {"role": "assistant", "content": greeting},
+    ]
+    caller_messages = [{"role": "system", "content": caller_system(scenario)}]
+    missed = set(scenario.get("missed_turns") or [])
+    for turn_number in range(1, scenario["max_turns"] + 1):
+        caller_reply = await llm.chat(caller_messages, caller_model, 0.7)
+        caller_raw = (caller_reply.get("content") or "").strip()
+        caller_raw = first_caller_line(caller_raw)
+        hung_up = bool(HANGUP.search(caller_raw))
+        caller_text = HANGUP.sub("", caller_raw).strip()
+        transcript.append({"role": "caller", "text": caller_text})
+        caller_messages.append({"role": "assistant", "content": caller_text})
+        if turn_number in missed:
+            ali_messages.append({"role": "user", "content": SILENCE_MESSAGE})
+            transcript.append({"role": "system", "text": "(answer lost)"})
+        else:
+            ali_messages.append({"role": "user", "content": caller_text})
+        raw, text, tool_calls, ended = await ali_reply(llm, ali_messages, llm.temperature)
+        transcript.append({"role": "ali", "text": text, "raw": raw, "tool_calls": tool_calls})
+        caller_messages.append({"role": "user", "content": text})
+        if hung_up or ended:
+            break
+    return transcript
+
+
+def parse_json_block(text):
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        in_string = False
+        escaped = False
+        for index in range(start, len(text)):
+            char = text[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(text[start:index + 1])
+                    except json.JSONDecodeError:
+                        break
+        start = text.find("{", start + 1)
+    return None
+
+
+def tool_marks(turn):
+    """Ali's tool calls as text, so the judge and the report see them: [registrar_pedido {...}]."""
+    marks = []
+    for call in turn.get("tool_calls") or []:
+        arguments = call.get("arguments") or {}
+        detail = f" {json.dumps(arguments, ensure_ascii=False)}" if arguments else ""
+        marks.append(f" [{call.get('name')}{detail}]")
+    return "".join(marks)
+
+
+def transcript_lines(transcript):
+    lines = []
+    for turn in transcript:
+        if turn["role"] == "ali":
+            lines.append(f"ALI: {turn['text']}{tool_marks(turn)}")
+        elif turn["role"] == "caller":
+            lines.append(f"CLIENTE: {turn['text']}")
+        else:
+            lines.append("(respuesta perdida)")
+    return lines
+
+
+async def judge(llm, model, ali_prompt, transcript, expectations):
+    numbered = "\n".join(f"{number}. {text}" for number, text in enumerate(expectations, 1))
+    user = "\n\n".join(
+        [
+            ali_prompt,
+            "TRANSCRIPCIÓN\n" + "\n".join(transcript_lines(transcript)),
+            "EXPECTATIVAS\n" + numbered,
+            JUDGE_FORMAT,
+        ]
+    )
+    messages = [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": user}]
+    reply = await llm.chat(messages, model, 0.0)
+    content = reply.get("content") or ""
+    return content, parse_json_block(content)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Simulador de llamadas de texto para Ali.")
+    parser.add_argument("--prompt", required=True, help="prompt.md completo del agente")
+    parser.add_argument(
+        "--scenarios",
+        default=str(Path(__file__).with_name("scenarios.json")),
+        help="JSON con los escenarios",
+    )
+    parser.add_argument("--only", action="append", default=[], metavar="ID", help="repetible")
+    parser.add_argument("--out", default="/sim/out", help="carpeta del informe")
+    parser.add_argument("--caller-model", help="modelo de quien llama (por defecto, el de Ali)")
+    parser.add_argument("--judge-model", help="modelo del juez (por defecto, el de Ali)")
+    parser.add_argument("--runs", type=int, default=1, help="veces que se ejecuta cada escenario")
+    return parser.parse_args()
+
+
+async def run_one(llm, scenario, prompt_text, ali_prompt, caller_model, judge_model, run_number):
+    result = {
+        "id": scenario["id"],
+        "run": run_number,
+        "score": None,
+        "judge": None,
+        "judge_raw": None,
+        "transcript": [],
+        "findings": [],
+        "expectations": scenario["expectations"],
+        "error": None,
+    }
+    try:
+        greeting = greeting_for(prompt_text, scenario["language"])
+        result["transcript"] = await converse(llm, scenario, ali_prompt, greeting, caller_model)
+    except (httpx.HTTPError, KeyError, IndexError) as exc:
+        result["error"] = f"{type(exc).__name__}: {exc}"
+    result["findings"] = checks.run_all(result["transcript"], scenario)
+    if result["transcript"] and result["error"] is None:
+        try:
+            raw, parsed = await judge(
+                llm, judge_model, ali_prompt, result["transcript"], scenario["expectations"]
+            )
+            result["judge_raw"] = raw
+            result["judge"] = parsed
+            if isinstance(parsed, dict) and isinstance(parsed.get("puntuacion"), (int, float)):
+                result["score"] = parsed["puntuacion"]
+        except (httpx.HTTPError, KeyError, IndexError) as exc:
+            result["error"] = f"juez: {type(exc).__name__}: {exc}"
+    return result
+
+
+def label(result):
+    return result["id"] if result["run"] == 1 else f'{result["id"]}#{result["run"]}'
+
+
+def score_text(result):
+    return "—" if result["score"] is None else str(result["score"])
+
+
+def table_rows(results):
+    rows = ["| escenario | puntuación | fallos | avisos | expectativas |",
+            "| --- | --- | --- | --- | --- |"]
+    for result in results:
+        fails = sum(1 for finding in result["findings"] if finding["level"] == "fail")
+        warns = sum(1 for finding in result["findings"] if finding["level"] == "warn")
+        met = len((result["judge"] or {}).get("cumple") or [])
+        rows.append(
+            f"| {label(result)} | {score_text(result)} | {fails} | {warns} | "
+            f"{met}/{len(result['expectations'])} |"
+        )
+    return rows
+
+
+def render_report(results):
+    lines = ["# Simulador de llamadas de Ali", ""]
+    lines += table_rows(results)
+    for result in results:
+        lines += ["", f"## {label(result)}", ""]
+        if result["error"]:
+            lines.append(f"- error: {result['error']}")
+        if result["findings"]:
+            for finding in result["findings"]:
+                lines.append(
+                    f"- [{finding['level']}] turno {finding['turn']} · {finding['check']}: "
+                    f"{finding['detail']}"
+                )
+        else:
+            lines.append("- checks: sin hallazgos")
+        lines.append("")
+        lines.append("### Juez")
+        lines.append("")
+        if result["judge"] is None:
+            lines.append("- puntuación: —")
+            if result["judge_raw"]:
+                lines.append(f"- respuesta sin JSON: {result['judge_raw']}")
+        else:
+            judge = result["judge"]
+            lines.append(f"- puntuación: {score_text(result)}")
+            if judge.get("cumple"):
+                lines.append(f"- cumple: {', '.join(str(n) for n in judge['cumple'])}")
+            for item in judge.get("no_cumple") or []:
+                lines.append(f"- no cumple {item.get('n')}: {item.get('motivo')}")
+            for fallo in judge.get("otros_fallos") or []:
+                lines.append(f"- otro fallo: {fallo}")
+            if judge.get("resumen"):
+                lines.append(f"- resumen: {judge['resumen']}")
+        lines += ["", "### Transcripción", ""]
+        for turn in result["transcript"]:
+            if turn["role"] == "ali":
+                cut = len(turn.get("raw") or "") - len(turn["text"])
+                suffix = f" [cortado: {cut} caracteres]" if cut > 0 else ""
+                lines.append(f"ALI: {turn['text']}{suffix}{tool_marks(turn)}")
+            elif turn["role"] == "caller":
+                lines.append(f"CLIENTE: {turn['text']}")
+            else:
+                lines.append("(respuesta perdida)")
+    return "\n".join(lines) + "\n"
+
+
+def summary_of(results):
+    return [
+        {
+            "id": result["id"],
+            "run": result["run"],
+            "score": result["score"],
+            "fail": sum(1 for finding in result["findings"] if finding["level"] == "fail"),
+            "warn": sum(1 for finding in result["findings"] if finding["level"] == "warn"),
+            "cumple": (result["judge"] or {}).get("cumple") or [],
+            "no_cumple": (result["judge"] or {}).get("no_cumple") or [],
+            "error": result["error"],
+        }
+        for result in results
+    ]
+
+
+async def main():
+    args = parse_args()
+    prompt_text, ali_prompt = load_prompt(args.prompt)
+    scenarios = json.loads(Path(args.scenarios).read_text(encoding="utf-8"))
+    if args.only:
+        wanted = set(args.only)
+        scenarios = [scenario for scenario in scenarios if scenario["id"] in wanted]
+        if not scenarios:
+            raise SystemExit(f"ningún escenario coincide con --only {' '.join(args.only)}")
+    from api.services.configuration.model_connections import resolve_model_configuration
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = Path(args.out) / stamp
+    out.mkdir(parents=True, exist_ok=True)  # before any paid call, so a bad folder costs nothing
+    llm_config = (await resolve_model_configuration(1)).effective.llm
+    llm = LlmClient(llm_config)
+    caller_model = args.caller_model or llm_config.model
+    judge_model = args.judge_model or llm_config.model
+    results = []
+    try:
+        for scenario in scenarios:
+            for run_number in range(1, args.runs + 1):
+                results.append(
+                    await run_one(
+                        llm, scenario, prompt_text, ali_prompt, caller_model, judge_model, run_number
+                    )
+                )
+    finally:
+        await llm.close()
+    (out / "summary.json").write_text(
+        json.dumps(summary_of(results), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (out / "report.md").write_text(render_report(results), encoding="utf-8")
+    print("\n".join(table_rows(results)))
+    failed = any(
+        finding["level"] == "fail" for result in results for finding in result["findings"]
+    ) or any(result["score"] is not None and result["score"] < 7 for result in results)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

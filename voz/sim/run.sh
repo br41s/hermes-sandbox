@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Ejecuta el simulador de llamadas en el contenedor api de Dograh y trae el informe.
+# Uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N]
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+SIM_DIR="$REPO_ROOT/voz/sim"
+PROMPT=""
+PASSED=()
+
+usage() {
+  echo "uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N]" >&2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --prompt) PROMPT="${2:?falta el fichero del prompt}"; shift 2 ;;
+    --only) PASSED+=(--only "${2:?falta el id del escenario}"); shift 2 ;;
+    --runs) PASSED+=(--runs "${2:?falta el número de pasadas}"); shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "argumento desconocido: $1" >&2; usage; exit 2 ;;
+  esac
+done
+
+[[ -n "$PROMPT" ]] || PROMPT="$REPO_ROOT/voz/agents/biglobster/prompt.md"
+[[ "$PROMPT" = /* ]] || PROMPT="$REPO_ROOT/$PROMPT"
+
+ARGS=""
+if [[ ${#PASSED[@]} -gt 0 ]]; then
+  for arg in "${PASSED[@]}"; do
+    ARGS+=" $(printf '%q' "$arg")"
+  done
+fi
+
+# A private folder per run (mktemp: 0700, owned by the ssh user). The container runs with the api's
+# whole env, so the scripts it executes must not sit where anyone else on the server can write.
+# The folder stays in /tmp (no rm from here); the server clears /tmp on reboot.
+RDIR=$(ssh netcup-nue 'mktemp -d /tmp/voz-sim.XXXXXX')
+ssh netcup-nue "mkdir -m 700 $RDIR/out"
+scp -q "$SIM_DIR/simulate.py" "$SIM_DIR/checks.py" "$SIM_DIR/scenarios.json" "netcup-nue:$RDIR/"
+scp -q "$PROMPT" "netcup-nue:$RDIR/prompt.md"
+
+# pipefail inside the remote shell, so the simulator's exit code survives the secret filter.
+set +e
+ssh netcup-nue "bash -lc 'set -o pipefail; cd /opt/voz && API=\$(docker compose ps -q api) && IMG=\$(docker inspect -f \"{{.Config.Image}}\" \$API) && docker run --rm --user \$(id -u):\$(id -g) --network container:\$API --env-file <(docker inspect -f \"{{range .Config.Env}}{{println .}}{{end}}\" \$API) -v $RDIR:/sim --entrypoint sh \$IMG -c \"PYTHONPATH=/app python3 /sim/simulate.py --prompt /sim/prompt.md --out /sim/out${ARGS}\" 2>&1 | grep -v -i -E \"api_key|secret|token|password\"'"
+STATUS=$?
+set -e
+
+STAMP=$(ssh netcup-nue "ls -1 $RDIR/out 2>/dev/null | sort | tail -n 1" || true)
+if [[ -n "$STAMP" ]]; then
+  mkdir -p "$SIM_DIR/out"
+  scp -q -r "netcup-nue:$RDIR/out/$STAMP" "$SIM_DIR/out/"
+  echo "$SIM_DIR/out/$STAMP/report.md"
+else
+  echo "no hay informe en $RDIR/out" >&2
+fi
+
+exit "$STATUS"
