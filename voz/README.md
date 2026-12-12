@@ -170,7 +170,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid4`, carpeta `dograh/`): una
+- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid5`, carpeta `dograh/`): una
   imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
   (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
   STT de Azure en la UI es una lista con coma, p. ej. `es-ES,en-US`; con un solo idioma todo
@@ -192,12 +192,18 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   pero en la llamada 24 una sola respuesta del LLM encadenó siete preguntas y siguió hablando
   34 s (escribió hasta «The user has been quiet.»). Lo que no se dice tampoco entra en el
   historial de la conversación.
+  Saludo según el país (`voz_region.py`, parche en `run_pipeline.py`): a quien llama desde un
+  prefijo de un país que no habla español se le saluda en inglés con la variable
+  `greeting_override` de Dograh; sin número o con prefijo hispanohablante, el saludo del nodo de
+  inicio. Solo cambia el saludo: Azure sigue escuchando primero en español para todos, porque el
+  reconocedor español escribe el inglés de forma legible y cambia, y el inglés convierte el
+  español en ruido. Está activo siempre que corre esta imagen.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 12 («v12 precios en inglés y Smart Turn», prompt de
+- Publicado como versión 13 («v13 quien llama lleva la conversación», prompt y saludo de
   `agents/biglobster/prompt.md`), 12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
