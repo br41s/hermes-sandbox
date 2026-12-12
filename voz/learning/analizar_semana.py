@@ -729,7 +729,12 @@ def informe(resultado, previas, n_runs, n_elegibles):
     def montar():
         lineas = list(cabecera)
         lineas.append("")
-        lineas.append("Hallazgos:")
+        if hallazgos_lineas:
+            lineas.append("Hallazgos:")
+        elif resultado.get("modelo"):
+            lineas.append("Hallazgos: ninguno.")
+        else:
+            lineas.append("Hallazgos: sin juicio del modelo esta semana.")
         lineas.extend(hallazgos_lineas)
         lineas.append("")
         lineas.extend(lecciones_lineas)

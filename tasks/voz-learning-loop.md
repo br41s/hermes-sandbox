@@ -182,3 +182,13 @@ escritura que proteger. OpenRouter usa la clave de siempre del store `default`.
    alternativa es crear un rol de solo lectura en Dograh, que es un cambio en la base.
 5. **¿Te vale un timer de systemd en netcup-nue?** Se instala a mano y es fuera de Coolify, como
    el resto de `/opt/voz`; lo instalo cuando lo confirmes.
+
+## 8. Primera ejecución (12/12/2026)
+
+Semana 2026-W50, 14 llamadas reales, `--version-minima 12` (aún no hay llamadas con la v13).
+El enmascarado se auditó en el fichero real: ningún resto de 6+ dígitos, números dictados,
+correos ni nombres presentados. **Corrió sin juez, por decisión de Brais**: la clave compartida
+de OpenRouter de Hermes devolvía 403 «weekly limit». Solo salieron las métricas; las lecciones de
+esa semana se revisan luego con `analizar_semana.py --forzar --version-minima 12` cuando la
+clave tenga saldo.
+

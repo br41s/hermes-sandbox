@@ -452,6 +452,11 @@ class TestMain(unittest.TestCase):
         _, out, _ = self._main("--sin-modelo", "--prompt-repo", str(repo), "--forzar")
         self.assertIn("no coincide con", out)
 
+    def test_informe_sin_juicio_lo_dice(self):
+        self._escribir()
+        _, out, _ = self._main("--sin-modelo")
+        self.assertIn("Hallazgos: sin juicio del modelo esta semana.", out)
+
     def test_informe_corto_con_muchos_hallazgos(self):
         resultado = {
             "semana": "2026-W50",
