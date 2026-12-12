@@ -50,7 +50,9 @@ _SPOKEN_EMAIL_RE = re.compile(
     r"\b\w+\s+(?:arroba|at)\s+\w+(?:\s+(?:punto|dot)\s+\w+)+",
     re.IGNORECASE,
 )
-_PHONE_RE = re.compile(r"(?<![\w])\+?\(?\d(?:[ .\-()]*\d)*")
+# Separators a transcript may put inside a dictated number, incl. commas, slashes and
+# non-breaking spaces. Over-masking a long price ("1.299,99") is accepted.
+_PHONE_RE = re.compile(r"(?<![\w])\+?\(?\d(?:[\s.,/_\-()  ]{0,2}\d)*")
 _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 _NAME_TRIGGER_RE = re.compile(
     r"\b(?:mi nombre es|me llamo|de parte de|my name is|this is|soy|i am|i'm)\b",
@@ -615,8 +617,9 @@ def _chown(path: Path, owner: str) -> None:
 
 def _write_output(output: dict, salida: Path, owner: str) -> Path:
     """Escritura atómica: tmpfile en la misma carpeta, chmod 0640, os.replace."""
-    # Las carpetas que crea root aquí son del analizador (corre como hermes): se le dan.
-    creadas = [p for p in (salida, *salida.parents) if not p.exists()]
+    # Las carpetas que crea root aquí son del analizador (corre como hermes): se le dan,
+    # pero solo la de salida y su padre (voz-learning/), nunca otras superiores.
+    creadas = [p for p in (salida, salida.parent) if not p.exists()]
     salida.mkdir(parents=True, exist_ok=True)
     for carpeta in creadas:
         _chown(carpeta, owner)

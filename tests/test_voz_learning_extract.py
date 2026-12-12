@@ -101,6 +101,10 @@ def _runner_returning(data):
 
 
 class TestMask:
+    def test_phone_with_commas_and_slashes_mask(self):
+        for texto in ("654,321,098", "654/321/098", "654\u00a0321\u00a0098"):
+            assert mod.mask_text(texto, set(), "", True)[0] == "[TEL]", texto
+
     def test_spaced_phone_mask(self):
         texto, counts = mod.mask_text("6 5 4 3 2 1 0 9 8", set(), "", False)
         assert texto == "[TEL]"
