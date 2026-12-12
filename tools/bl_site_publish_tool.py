@@ -25,6 +25,8 @@ import urllib.request
 from urllib.parse import urlparse
 
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
+from tools.site_adapters import platform_refusal, publish_mode
+from tools.site_adapters import bl_site as bl_site_adapter
 
 # Cap on the image we'll pull from FAL before base64-ing it into the upload
 # body. The bl-site endpoint re-encodes to WebP and enforces its own 10 MB
@@ -455,6 +457,10 @@ def bl_site_publish(
 ) -> str:
     from tools.registry import tool_error
 
+    unsupported = platform_refusal("bl_site_publish")
+    if unsupported:
+        return tool_error(unsupported)
+
     site_url, password = _get_site_credentials()
     if not site_url or not password:
         return tool_error(
@@ -497,7 +503,12 @@ def bl_site_publish(
             refusal = _new_post_refusal(content, site_url)
             if refusal:
                 return tool_error(refusal)
-            payload = {"title": title, "content": content, "excerpt": excerpt or "", "status": "published"}
+            # SITE_PUBLISH_MODE=draft (chosen by the customer when connecting) leaves the
+            # post for the owner to publish from their panel. Unset is "live", exactly
+            # what every rental has always done.
+            draft = publish_mode() == "draft"
+            status = "draft" if draft else "published"
+            payload = {"title": title, "content": content, "excerpt": excerpt or "", "status": status}
             if cta_url:
                 payload["cta_url"] = cta_url
                 payload["cta_label"] = cta_label or "Ver ficha original"
@@ -522,9 +533,16 @@ def bl_site_publish(
                 "success": True,
                 "id": new_id,
                 "slug": result.get("slug"),
-                "status": "published",
-                "note": "Published immediately — live on the blog now.",
+                "status": status,
+                "note": (
+                    "Saved as a DRAFT, not live: this site's owner reviews and publishes "
+                    "new posts from their panel (Blog). Do not create it again, and do not "
+                    "link to it from other posts until it is published."
+                    if draft else "Published immediately — live on the blog now."
+                ),
             }
+            # A translation copies its original's status, so in draft mode the
+            # translations are drafts too, listed beside the original in the panel.
             _add_translations(
                 published,
                 site_url,
@@ -532,10 +550,16 @@ def bl_site_publish(
                 langs,
                 f"/api/blog/posts/{new_id}/translate" if new_id else None,
                 {"refresh": False},
-                "The post is live",
+                "The post is saved as a draft" if draft else "The post is live",
                 "do not create the post again",
             )
             return json.dumps(published)
+
+        if action == "site_manifest":
+            # What this site can do (revisions, translations, catalogue, which pages
+            # are real…), in the shape every platform adapter returns. Read-only.
+            manifest = bl_site_adapter.manifest(site_url, token, _http_json)
+            return json.dumps({**manifest, "publish_mode": publish_mode()})
 
         if action == "update_page_text":
             if not field or value is None:
@@ -715,7 +739,9 @@ BL_SITE_PUBLISH_SCHEMA = {
     "description": (
         "Publish content to the bl-site-package client site this profile is dedicated to. "
         "Use action='create_blog_post' to publish a new blog article immediately — it goes live "
-        "on the client's blog right away, no draft/review step. "
+        "on the client's blog right away, no draft/review step, unless this site's owner chose to "
+        "review new posts first: then it is saved as a draft for them, and the result's 'status' "
+        "and 'note' say so. "
         "Use action='update_page_text' to directly update one page-text field (e.g. "
         "'page_servicios_desc') — this applies immediately, no draft step, matching how the "
         "client's own built-in agent already edits page text. "
@@ -742,6 +768,9 @@ BL_SITE_PUBLISH_SCHEMA = {
         "(the site re-encodes to optimized WebP). Attach the returned URL as a blog cover "
         "(create_blog_post 'image_url' + 'image_alt') or a page image (update_page_text on a "
         "'page_<name>_image' field, with 'page_<name>_image_alt' for its alt text). "
+        "Use action='site_manifest' to read what this site can do: its live languages, which "
+        "pages are real, and capabilities such as 'revisions', 'translations', 'products', "
+        "'inline_svg' and 'test_mode', plus 'publish_mode' ('live' or 'draft'). Read-only. "
         "Only ever touches the one site configured for this profile (BL_SITE_URL) — never another client's."
     ),
     "parameters": {
@@ -752,7 +781,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "enum": [
                     "create_blog_post", "update_blog_post", "propose_edit",
                     "update_page_text", "get_post", "list_posts", "list_translations",
-                    "upload_image",
+                    "upload_image", "site_manifest",
                 ],
                 "description": "Which operation to perform.",
             },

@@ -37,6 +37,7 @@ import urllib.parse
 import urllib.request
 
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
+from tools.site_adapters import platform_refusal
 
 FETCH_TIMEOUT = 25
 MAX_PAGE_BYTES = 3_000_000
@@ -473,6 +474,10 @@ def product_enrich(action: str, sku: Optional[str] = None, url: Optional[str] = 
     scripted = _refuse_if_scripted()
     if scripted:
         return scripted
+
+    unsupported = platform_refusal("product_enrich")
+    if unsupported:
+        return tool_error(unsupported)
 
     if action not in ("verify", "verify_dead_url"):
         return tool_error(f"Acción desconocida '{action}'. Usa 'verify' o 'verify_dead_url'.")

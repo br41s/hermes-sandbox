@@ -532,7 +532,7 @@ _SERVICE_ENV = {
 }
 
 
-def _provision_rental(tmp_path, monkeypatch, slug="bl-acme"):
+def _provision_rental(tmp_path, monkeypatch, slug="bl-acme", **extra):
     import scripts.provision_bl_client as mod
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
@@ -541,7 +541,7 @@ def _provision_rental(tmp_path, monkeypatch, slug="bl-acme"):
     monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
     return provision(
         slug=slug, client_name="Acme", site_url="https://acme.example", panel_password="pw",
-        openrouter_key="sk-or-client", agents=["maintenance"], skip_key_check=True,
+        openrouter_key="sk-or-client", agents=["maintenance"], skip_key_check=True, **extra,
     )
 
 
@@ -633,3 +633,37 @@ def test_an_invalid_maintenance_timezone_is_refused_before_anything_exists(tmp_p
                   panel_password="pw", openrouter_key="sk-or-client", agents=["maintenance"],
                   maint_tz="Not/AZone", skip_key_check=True)
     assert not (tmp_path / "profiles" / "bl-acme").exists()
+
+
+# ── Publish mode (docs/platform-agnostic-agents.md, phase 0) ────────────────
+
+def test_a_rental_publishes_live_unless_told_otherwise(tmp_path, monkeypatch):
+    """No new line in a default rental's .env: it reads exactly as before."""
+    result = _provision_rental(tmp_path, monkeypatch, slug="bl-live")
+    env = _env(Path(result["env_path"]))
+    assert "SITE_PUBLISH_MODE" not in env
+    assert "SITE_PLATFORM" not in env
+
+
+def test_a_draft_rental_records_its_choice(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch, slug="bl-draft", publish_mode="draft")
+    assert _env(Path(result["env_path"]))["SITE_PUBLISH_MODE"] == "draft"
+
+
+def test_an_unknown_publish_mode_is_refused_before_anything_exists(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="--publish-mode"):
+        _provision_rental(tmp_path, monkeypatch, slug="bl-typo", publish_mode="borrador")
+    assert not (tmp_path / "profiles" / "bl-typo").exists()
+
+
+def test_the_next_boot_keeps_a_draft_rentals_choice(tmp_path, monkeypatch):
+    import os
+
+    from hermes_cli.fork_ext import boot_reconcile as br
+
+    result = _provision_rental(tmp_path, monkeypatch, slug="bl-draft-boot", publish_mode="draft")
+    env_path = Path(result["env_path"])
+    before = _env(env_path)
+    br.sync_envs(tmp_path, dict(os.environ))
+    assert _env(env_path) == before
+    assert before["SITE_PUBLISH_MODE"] == "draft"

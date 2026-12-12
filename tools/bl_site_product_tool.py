@@ -40,6 +40,7 @@ import urllib.parse
 import urllib.request
 
 from tools.bl_site_client import request_json
+from tools.site_adapters import platform_refusal
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
 
 # True only while the registry is dispatching a real tool call.
@@ -105,6 +106,10 @@ def bl_site_product(
     scripted = _refuse_if_scripted()
     if scripted:
         return scripted
+
+    unsupported = platform_refusal("bl_site_product")
+    if unsupported:
+        return tool_error(unsupported)
 
     site_url, password = _get_site_credentials()
     if not site_url or not password:
