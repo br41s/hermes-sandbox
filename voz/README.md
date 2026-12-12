@@ -154,16 +154,28 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (Fráncfort, lo más cerca de Núremberg): recurso `biglobster-voz-gwc`, grupo `biglobster-voz`,
   plan F0. El `biglobster-voz` de Sweden Central es del narrador de los shorts: no tocarlo.
 - Modelos: configuración «Recepción voz UE», por defecto de la organización. LLM
-  `openai/gpt-oss-120b` por OpenRouter con orden de proveedores `cerebras`, `baseten` (desde el
-  12/12/2026; antes `groq`, `cerebras`. Amazon Bedrock `eu-west-1` es ZDR y en la UE, si se quiere
-  el LLM dentro de la UE), temperatura 0,1. STT Deepgram `flux-general-multi`, idioma `multi` con
-  pistas español e inglés (Flux decide el fin de turno y reconoce varios idiomas); conexión
-  «Biglobster Deepgram» con base URL `https://api.eu.deepgram.com` (audio procesado en la UE).
+  `openai/gpt-oss-120b` por OpenRouter con orden de proveedores `groq`, `cerebras` (con
+  `cerebras` primero el primer token tardaba más: 0,61 s frente a 0,49 s de mediana; Amazon
+  Bedrock `eu-west-1` es ZDR y en la UE, si se quiere el LLM dentro de la UE), temperatura 0,1.
+  STT Azure `latest_long`; idioma `es-ES`, o `es-ES,en-US` para el cambio automático de idioma
+  (abajo). Deepgram `flux-general-multi` (conexión «Biglobster Deepgram», base URL
+  `https://api.eu.deepgram.com`) se probó el 12/12/2026 y se descartó: respuestas rápidas, pero
+  oyó «Farmación» por «información» y nombres inventados (run 20).
   TTS Google `chirp_3_hd`, voz `es-ES-Chirp3-HD-Aoede`, conexión «Google Cloud Text-to-Speech»
   (cuenta de servicio del proyecto `biglobster-shorts`) con Location `eu`: con `global` la librería
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
-  Las conexiones de Azure siguen dadas de alta para volver atrás. Con Azure (STT y TTS) la
-  respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google, 2,0 s (run 19).
+  Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
+  2,0 s (run 19).
+- Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid1`, carpeta `dograh/`): una
+  imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
+  (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
+  STT de Azure en la UI es una lista con coma, p. ej. `es-ES,en-US`; con un solo idioma todo
+  queda como en la imagen original. Entonces Azure identifica el idioma de forma continua
+  (`AutoDetectSourceLanguageConfig`, modo `Continuous`) y transcribe cada frase en el idioma
+  detectado, el LLM contesta en ese idioma (lo pide el prompt) y la voz de Google cambia por
+  frase entre `es-ES-Chirp3-HD-Aoede` y `en-US-Chirp3-HD-Aoede` según las palabras de la frase
+  (`voz_langdetect.py`; si duda, mantiene la voz anterior). STT y TTS cambian por separado porque
+  viven en pipelines distintos. Al subir de versión de Dograh hay que reconstruir esta imagen.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
