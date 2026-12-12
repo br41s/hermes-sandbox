@@ -450,6 +450,11 @@ def judge_archived_snapshot(dead_url: str, ours: dict) -> dict:
 
 
 def _our_product(sku: str) -> dict:
+    # The tool's first contact with the client's site: a platform without an adapter
+    # stops here, before any request (product_enrich reports it as a failed read).
+    unsupported = platform_refusal("product_enrich")
+    if unsupported:
+        raise RuntimeError(unsupported)
     site_url, password = _get_site_credentials()
     if not site_url or not password:
         raise RuntimeError(
@@ -474,10 +479,6 @@ def product_enrich(action: str, sku: Optional[str] = None, url: Optional[str] = 
     scripted = _refuse_if_scripted()
     if scripted:
         return scripted
-
-    unsupported = platform_refusal("product_enrich")
-    if unsupported:
-        return tool_error(unsupported)
 
     if action not in ("verify", "verify_dead_url"):
         return tool_error(f"Acción desconocida '{action}'. Usa 'verify' o 'verify_dead_url'.")

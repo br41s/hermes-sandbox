@@ -116,7 +116,7 @@ def test_every_site_tool_checks_the_platform(env, monkeypatch):
     env["SITE_PLATFORM"] = "shopify"
     for module in (bl_site_health_tool, bl_site_product_tool, bl_site_redirect_tool):
         monkeypatch.setattr(module, "_get_site_credentials", lambda: pytest.fail("credentials read"))
-    monkeypatch.setattr(product_enrich_tool, "_our_product", lambda _sku: pytest.fail("site read"))
+    monkeypatch.setattr(product_enrich_tool, "_get_site_credentials", lambda: pytest.fail("credentials read"))
     for module in (bl_site_product_tool, bl_site_redirect_tool):
         monkeypatch.setattr(module, "_refuse_if_scripted", lambda: None)
     monkeypatch.setattr(bl_site_product_tool, "_refuse_if_scripted", lambda: None)

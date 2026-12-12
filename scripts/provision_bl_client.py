@@ -700,6 +700,14 @@ def pick_stagger_schedule(slug: str, agent_key: str, runs_per_week: int = 7) -> 
     return f"{minute} {hour} * * {','.join(map(str, days))}"
 
 
+def _check_publish_mode(publish_mode: str) -> None:
+    """Refuse an unknown ``--publish-mode`` before the profile or any job exists."""
+    if publish_mode not in PUBLISH_MODES:
+        raise ValueError(
+            f"--publish-mode {publish_mode!r}: use one of {', '.join(PUBLISH_MODES)}."
+        )
+
+
 def provision(
     slug: str,
     client_name: str,
@@ -720,10 +728,7 @@ def provision(
     maint_ready_hour: int = DEFAULT_MAINT_READY_HOUR,
     publish_mode: str = "live",
 ) -> dict:
-    if publish_mode not in PUBLISH_MODES:
-        raise ValueError(
-            f"--publish-mode {publish_mode!r}: use one of {', '.join(PUBLISH_MODES)}."
-        )
+    _check_publish_mode(publish_mode)
     if (deliver or "local").strip() != "local":
         # The jobs live in the rental's own store, where delivery goes through a
         # profile route or nowhere: a rental has neither routing.env nor a route,

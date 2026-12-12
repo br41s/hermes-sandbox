@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from hermes_cli import config as hermes_config
+
 CONTRACT_VERSION = "1"
 
 DEFAULT_PLATFORM = "bl-site"
@@ -25,9 +27,7 @@ DEFAULT_PUBLISH_MODE = "live"
 
 
 def _env(key: str) -> str:
-    from hermes_cli.config import get_env_value
-
-    return (get_env_value(key) or "").strip()
+    return (hermes_config.get_env_value(key) or "").strip()
 
 
 def configured_platform() -> str:
