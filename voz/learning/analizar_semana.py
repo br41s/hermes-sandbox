@@ -36,7 +36,7 @@ from pathlib import Path
 _DOGRAH = Path(__file__).resolve().parents[1] / "dograh"
 sys.path.insert(0, str(_DOGRAH))
 
-from voz_langdetect import detect_language  # noqa: E402  (path set above)
+from voz_langdetect import detect_language
 
 CHAT_API = "https://openrouter.ai/api/v1/chat/completions"
 MODELO_POR_DEFECTO = "moonshotai/kimi-k3.1-pro"
@@ -806,7 +806,7 @@ def _leer_fichero(ruta):
 
 def _tomar_lock(salida):
     salida.mkdir(parents=True, exist_ok=True)
-    fh = open(salida / ".lock", "a+")
+    fh = open(salida / ".lock", "a+", encoding="utf-8")
     try:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -886,7 +886,7 @@ def main(argv=None):
                         ]
                     )
                     hallazgos[run_id] = validar_hallazgos(obj, len(run.get("turnos") or []))
-                except Exception as exc:  # one failed judgement never aborts the run
+                except Exception as exc:  # health: allow BLE001 -- model output is untrusted; one failed judgement never aborts the week
                     sin_juicio.append(run_id)
                     print(f"voz-learning: run {run_id} sin juicio: {type(exc).__name__}: {str(exc)[:80]}", file=sys.stderr)
 
@@ -906,7 +906,7 @@ def main(argv=None):
                     lecciones, descartadas, _ = aplicar_lecciones(
                         propuestas, prompt, saludo, ids_validos
                     )
-                except Exception as exc:
+                except Exception as exc:  # health: allow BLE001 -- a failed synthesis still sends the metrics report
                     sintesis_ok = False
                     print(f"voz-learning: síntesis no disponible: {type(exc).__name__}", file=sys.stderr)
 

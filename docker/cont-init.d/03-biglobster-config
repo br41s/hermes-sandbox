@@ -539,7 +539,7 @@ echo "[03-biglobster] Seeded scripts/seo_tech_check.sh"
 #   hermes cron create "0 9 * * 1" --no-agent --script voz_learning.sh --deliver telegram --name "Ali — aprendizaje semanal"
 as_hermes mkdir -p "$HERMES_HOME/scripts" "$HERMES_HOME/voz-learning/entrada" "$HERMES_HOME/voz-learning/salida"
 cat > "$HERMES_HOME/scripts/voz_learning.sh" <<'VOZLEARN'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python voz/learning/analizar_semana.py

@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voz" / "learning"))
 
-import analizar_semana  # noqa: E402
+import analizar_semana
 
 PALABRA31 = " ".join("palabra" for _ in range(31))
 

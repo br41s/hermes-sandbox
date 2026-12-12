@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voz" / "learning"))
 
-import extraer_semana as mod  # noqa: E402
+import extraer_semana as mod
 
 HASTA = datetime(2026, 12, 14, 0, 0, 0, tzinfo=UTC)
 DESDE = datetime(2026, 12, 7, 0, 0, 0, tzinfo=UTC)
@@ -316,7 +316,7 @@ class TestOutput:
         publicada = output["version_publicada"]
         assert publicada["prompt"] == prompt
         assert publicada["saludo"] == "Hola, soy Ali"
-        assert publicada["prompt_sha256"] == hashlib.sha256("Prompt de Ali".encode("utf-8")).hexdigest()
+        assert publicada["prompt_sha256"] == hashlib.sha256(b"Prompt de Ali").hexdigest()
 
     def test_main_writes_file_and_prints_one_masked_line(self, tmp_path, capsys):
         data = _data(runs=[_raw_run()])
