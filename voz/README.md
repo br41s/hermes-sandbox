@@ -17,6 +17,9 @@ Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP d
 2. Asterisk expone ARI en **10.250.250.1:8088** (gateway del bridge `br-voz`).
 3. Dograh `api` (contenedor en la red `voz`) habla con ARI por ese 10.250.250.1:8088.
 4. Asterisk abre la media hacia Dograh con un WebSocket a **ws://127.0.0.1:18000**.
+   El cliente espera hasta 2 s la respuesta (`connection_timeout=2000` en
+   `asterisk/templates/websocket_client.conf`): con 500 ms el primer intento caducaba, Asterisk
+   reintentaba y el saludo llegaba tarde (run 17).
 5. Dograh `api` publica **127.0.0.1:18000**, `ui` **127.0.0.1:13010** y MinIO **127.0.0.1:19000**; nada en 0.0.0.0.
 6. UFW filtra los procesos en red de host; los puertos publicados por Docker **no** pasan por UFW, por eso todo va en loopback.
 
@@ -86,7 +89,9 @@ El número no apunta a Asterisk directamente, sino a un servicio de Functions (`
 entorno `ui`, dominio `voz-<n>.twil.io`) con dos funciones protegidas:
 
 - `/inbound`: `<Dial answerOnBridge timeout=15 action=/after-dial><Sip>` a
-  `sip:15755735553@62.83.91.62:5060;transport=udp`.
+  `sip:15755735553@62.83.91.62:5060;transport=udp;edge=frankfurt`. El `edge=frankfurt` (desde
+  el 12/12/2026) saca el tramo SIP y su audio por Fráncfort, a 4 ms del servidor; por Ashburn eran
+  136 ms con un 4 % de pérdida de paquetes.
 - `/after-dial`: si `DialCallStatus` es `completed` cuelga; si no (Asterisk no contesta,
   Dograh caído o sin configurar), redirige al TwiML Bin `voicemail`.
 
@@ -149,16 +154,23 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (Fráncfort, lo más cerca de Núremberg): recurso `biglobster-voz-gwc`, grupo `biglobster-voz`,
   plan F0. El `biglobster-voz` de Sweden Central es del narrador de los shorts: no tocarlo.
 - Modelos: configuración «Recepción voz UE», por defecto de la organización. LLM
-  `openai/gpt-oss-120b` por OpenRouter con orden de proveedores `groq`, `cerebras` (los dos ZDR;
-  Amazon Bedrock `eu-west-1` también es ZDR y en la UE, si se quiere el LLM dentro de la UE),
-  temperatura 0,1. STT Azure `latest_long` en `es-ES`; TTS Azure `es-ES-XimenaMultilingualNeural` (Elvira sonaba robótica en la primera llamada).
+  `openai/gpt-oss-120b` por OpenRouter con orden de proveedores `cerebras`, `baseten` (desde el
+  12/12/2026; antes `groq`, `cerebras`. Amazon Bedrock `eu-west-1` es ZDR y en la UE, si se quiere
+  el LLM dentro de la UE), temperatura 0,1. STT Deepgram `flux-general-multi`, idioma `multi` con
+  pistas español e inglés (Flux decide el fin de turno y reconoce varios idiomas); conexión
+  «Biglobster Deepgram» con base URL `https://api.eu.deepgram.com` (audio procesado en la UE).
+  TTS Google `chirp_3_hd`, voz `es-ES-Chirp3-HD-Aoede`, conexión «Google Cloud Text-to-Speech»
+  (cuenta de servicio del proyecto `biglobster-shorts`) con Location `eu`: con `global` la librería
+  llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
+  Las conexiones de Azure siguen dadas de alta para volver atrás. Con Azure (STT y TTS) la
+  respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google, 2,0 s (run 19).
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 9 («v9 teléfono del pedido», prompt de `agents/biglobster/prompt.md`),
-  12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
+- Publicado como versión 10 («v10 personalidad y conexión», prompt de
+  `agents/biglobster/prompt.md`), 12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
   `https://wa.biglobster.top/voice/call-ended` (el lead bot, PR #607), que la manda por email al
