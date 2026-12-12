@@ -207,8 +207,9 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 13 («v13 quien llama lleva la conversación», prompt y saludo de
-  `agents/biglobster/prompt.md`), 12/12/2026. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
+- Publicado como versión 14 («v14 agentes en español», prompt y saludo de
+  `agents/biglobster/prompt.md`), 13/12/2026. El flujo 2 («Recepción BigLobster - Duplicate») es
+  una copia para probar Gemini Live; el número de teléfono solo enruta al flujo 1. Las versiones anteriores quedan en el historial de versiones de Dograh para volver atrás.
 - Notas de llamada (v6): tras cada llamada, el nodo QA «Notas de llamada» (#3) resume la
   transcripción en JSON y el webhook «Nota por email» (#4) la envía a
   `https://wa.biglobster.top/voice/call-ended` (el lead bot, PR #607), que la manda por email al
