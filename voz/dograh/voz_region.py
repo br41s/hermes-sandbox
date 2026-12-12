@@ -32,8 +32,7 @@ SPANISH_PREFIXES = (
 def caller_speaks_spanish(caller_number) -> bool:
     """Whether `caller_number` looks like a number from a Spanish-speaking country."""
     text = str(caller_number or "").strip()
-    if text.startswith("00"):
-        text = text[2:]
+    text = text.removeprefix("00")
     digits = "".join(char for char in text if char.isdigit())
     if len(digits) < 8:
         return True
