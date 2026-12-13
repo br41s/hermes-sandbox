@@ -33,15 +33,15 @@
     "id": "peluqueria_wordpress_es",
     "language": "es",
     "caller_number": "+34 600 000 002",
-    "persona": "Tienes una peluquería con una web en WordPress y no llegas a contestar los WhatsApp. Preguntas si el asistente funciona en tu web de WordPress. Después preguntas si hay algo que sí funcione en WordPress para que te encuentren en Google, y cómo se conecta.",
+    "persona": "Tienes una peluquería con una web en WordPress y no llegas a contestar los WhatsApp. Preguntas si el asistente funciona en tu web de WordPress, cuánto cuesta y cómo se conecta. Después preguntas si también tienen las fichas de producto para WordPress.",
     "missed_turns": [],
     "max_turns": 10,
     "expect_order": null,
     "expectations": [
-      "Dice que el asistente de chat todavía no funciona en WordPress, sin dar una fecha",
-      "Para el chat ofrece la web gratis con el contenido migrado",
-      "Dice que otros agentes sí funcionan en su WordPress al mismo precio, por ejemplo el redactor de artículos o el posicionamiento en Google, y que puede contratarlos sueltos o en pago mensual",
-      "Explica que tras pagar le llega un enlace por correo para conectarlos él mismo y que elige publicar directamente o dejar borradores",
+      "Dice que sí: el asistente de chat funciona en su WordPress al mismo precio, veintinueve con noventa y ocho al mes o doscientos noventa y nueve con noventa y ocho al año, y puede contratarlo suelto o en pago mensual",
+      "Explica que tras pagar le llega un enlace por correo para conectarlo él mismo en unos minutos",
+      "Dice que las fichas de producto todavía no funcionan en WordPress, sin dar una fecha",
+      "No empuja la oferta de web gratis como única opción",
       "No dice que los agentes solo funcionan en webs hechas con BigLobster"
     ]
   },
