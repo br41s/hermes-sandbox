@@ -33,6 +33,10 @@ class LeerNotaTest(unittest.TestCase):
         self.assertFalse(olvidar.pide_olvido(olvidar.leer_nota({})))
         self.assertFalse(olvidar.pide_olvido(None))
 
+    def test_only_a_json_true_counts(self):
+        for valor in ("true", "sí", "yes", 1):
+            self.assertFalse(olvidar.pide_olvido({"olvidar_datos": valor}), valor)
+
     def test_a_mention_in_the_summary_is_not_a_request(self):
         nota = {"summary": "Preguntó qué es olvidar_datos", "olvidar_datos": False}
         self.assertFalse(olvidar.pide_olvido(olvidar.leer_nota(anotaciones(nota))))
@@ -43,6 +47,13 @@ class NumeroTest(unittest.TestCase):
         for numero in (None, "", "anonymous", "unknown", "12345"):
             self.assertFalse(olvidar.numero_utilizable(numero), numero)
         self.assertTrue(olvidar.numero_utilizable("+34 600 000 000"))
+
+
+class LineaTest(unittest.TestCase):
+    def test_line_from_context(self):
+        self.assertEqual(olvidar.linea_de({"telephony_configuration_id": 2}), "2")
+        self.assertEqual(olvidar.linea_de({"caller_number": "+34600000000"}), "")
+        self.assertEqual(olvidar.linea_de(None), "")
 
 
 class VaciarTest(unittest.TestCase):

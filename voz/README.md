@@ -258,7 +258,7 @@ las llamadas sin pedido (prompt v18). Con su «sí»:
    `motivo` con «Pide borrar sus datos.», así que el correo de la nota ya lo dice.
 2. Cada 15 minutos, `voz-olvido.timer` ejecuta `olvido/olvidar.sh --aplicar`, que corre
    `olvidar.py` dentro de la imagen del api (base de datos y MinIO de Dograh). Para cada llamada
-   marcada, con su correo ya enviado, vacía **todas las llamadas de ese número**: borra grabación y
+   marcada, con su correo ya enviado, vacía **todas las llamadas de ese número a la misma línea** (una petición a BigLobster no toca las llamadas a la línea de otro cliente): borra grabación y
    transcripción de MinIO; deja `logs`, `annotations`, `gathered_context` y `extra` vacíos; quita el
    número del contexto y del nombre de la llamada; vacía el cuerpo de sus envíos de webhook. Las
    filas se vacían, no se borran: siguen contando duración y coste, y no se rompen las claves de

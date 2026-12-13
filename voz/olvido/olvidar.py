@@ -5,7 +5,8 @@ Ali confirma la petición en la llamada y el nodo «Notas de llamada» de Dograh
 apunta como ``"olvidar_datos": true`` en su JSON. Este script corre en el
 servidor de voz (timer systemd, cada 15 min) dentro de la imagen del api de
 Dograh, que trae la base de datos y el cliente de MinIO, y para cada llamada
-marcada vacía TODAS las llamadas de ese número:
+marcada vacía TODAS las llamadas de ese número a la misma línea (la petición
+hecha a BigLobster no toca las llamadas a la línea de otro cliente):
 
   * borra la grabación y la transcripción de MinIO;
   * vacía en ``workflow_runs`` las transcripciones (``logs``), las notas
@@ -77,8 +78,8 @@ def leer_nota(annotations) -> dict | None:
 
 
 def pide_olvido(nota: dict | None) -> bool:
-    valor = (nota or {}).get("olvidar_datos")
-    return valor is True or (isinstance(valor, str) and valor.strip().lower() in ("true", "sí", "si"))
+    # Strict JSON true: the notes model's output is the only trigger, so nothing looser counts.
+    return (nota or {}).get("olvidar_datos") is True
 
 
 def contexto_vaciado(contexto) -> dict:
@@ -120,6 +121,8 @@ SQL_DEL_NUMERO = """
 SELECT id, name, initial_context, recording_url, transcript_url
 FROM workflow_runs
 WHERE regexp_replace(coalesce(initial_context->>'caller_number', ''), '\\D', '', 'g') = :digitos
+  AND initial_context->>'telephony_configuration_id' = :linea
+  AND is_completed
 ORDER BY id
 """
 
@@ -147,10 +150,17 @@ async def _filas(conexion, sql, **parametros):
     return [dict(fila._mapping) for fila in resultado]
 
 
+def linea_de(contexto) -> str:
+    """The phone line the call came in on: a request only covers calls to that same line."""
+    linea = (contexto or {}).get("telephony_configuration_id") if isinstance(contexto, dict) else None
+    return str(linea) if linea not in (None, "") else ""
+
+
 async def llamadas_a_vaciar(conexion, marcada: dict) -> list[dict]:
-    numero = (marcada.get("initial_context") or {}).get("caller_number")
-    if numero_utilizable(numero):
-        return await _filas(conexion, SQL_DEL_NUMERO, digitos=digitos(numero))
+    contexto = marcada.get("initial_context") or {}
+    numero, linea = contexto.get("caller_number"), linea_de(contexto)
+    if numero_utilizable(numero) and linea:
+        return await _filas(conexion, SQL_DEL_NUMERO, digitos=digitos(numero), linea=linea)
     return await _filas(conexion, SQL_UNA, id=marcada["id"])
 
 
