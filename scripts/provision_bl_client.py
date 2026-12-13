@@ -339,6 +339,18 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_health", "todo"],
     ),
+    # Rewrites only posts an agent wrote, and only when WordPress already holds the current
+    # text as a revision (the owner's undo, Entradas -> Revisiones); for the owner's own
+    # posts, or when it may not write, its report carries the proposed change instead.
+    # update_blog_post enforces both for author "content-updater" (wordpress_publish.py
+    # check_undoable_edit). Same toolset as the bl-site lane, which already had no terminal;
+    # the shared rules are held by tests/tools/test_content_updater_wordpress_contract.py.
+    "content-updater": (
+        "content-updater/wordpress-content-updater.prompt",
+        "Content Updater",
+        "daily",
+        ["bl_site_publish", "web", "file", "todo"],
+    ),
 }
 # WordPress agents that need a WooCommerce catalogue (wc/store/v1 with at least one product).
 WORDPRESS_AGENTS_REQUIRING_CATALOGUE = {"product-articles"}

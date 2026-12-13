@@ -388,6 +388,7 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
   is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
   word for word to the bl-site prompt by `tests/tools/test_bl_site_shorts_contract.py`.
 - `product-articles`, the Product Guide: WooCommerce shops only (see below).
+- `content-updater`, the Content Updater: rewrites only agent posts (see below).
 - `maintenance`, Website Maintenance: checks only (see below).
 
 The sign-in and the user's capabilities are checked with the keys, before the
@@ -488,6 +489,37 @@ address`. It checks:
 tests, security headers, release drift, image `alt`); the prompt never reports those as
 checked. Its shared passages are held to the bl-site lane by
 `tests/tools/test_maintenance_wordpress_contract.py`.
+
+**Content Updater on WordPress** (`content-updater/wordpress-content-updater.prompt`,
+`bl_site_publish web file todo`, no terminal; its sourcing bar, edit limits and ledger are
+held word for word to the bl-site lane by `tests/tools/test_content_updater_wordpress_contract.py`).
+The undo is WordPress's own: every update saves a revision, restored from Entradas → the
+post → Revisiones. With `author="content-updater"`, `update_blog_post`
+(`wordpress_publish.py` `check_undoable_edit`) writes only when all hold, and otherwise
+changes nothing and the agent puts the proposed change (current text, new text, why,
+source) in its report:
+
+- the post is an agent's (`<!-- bl-agent -->`) and published. An owner's post is never
+  written, not even its title (title-only edits stay open to other authors);
+- a revision holds the current text. WordPress saves none when a post is created
+  (`wp_save_post_revision_on_insert` skips new posts), so a never-edited agent post has
+  none: the tool first sends an update with no fields, which makes WordPress save one
+  and changes nothing, and refuses if the site has revisions off. bl-site's check is
+  that `content_hash` exists; on WordPress the hash is computed by the adapter, so it is
+  always there and proves nothing. `get_post` → `revisions` is informational;
+- the profile is not in draft mode: a customer who reviews agent writing gets
+  proposals, since WordPress has no queue for a pending edit of a live post;
+- `content` is Markdown, and the edit changes ≤ 30% of the body's words. `get_post`
+  gives it `content_markdown`, the exact Markdown of the stored HTML
+  (`wordpress_markdown.py`, verified by rendering it back), or `null` when the body
+  was touched in the block editor or holds anything the renderer never makes. A `null`
+  body is not rewritten either.
+
+The result carries `revision_url` (`wp-admin/revision.php`, the before/after screen with
+the restore button), which the report links. Revisions are recorded under the WordPress
+user the site connected with, not the agent, so the report is the attribution.
+`base_hash` is checked against a fresh read: it narrows the lost-update race, it does not
+close it. A body rewrite by any agent now keeps the post's closing CTA button.
 
 ## Website Maintenance — the bounded product
 

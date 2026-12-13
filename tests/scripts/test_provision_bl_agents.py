@@ -719,6 +719,16 @@ def test_a_wordpress_site_rents_checks_only_maintenance(tmp_path, monkeypatch):
     assert _env(Path(result["env_path"]))["MAINT_TZ"] == "Europe/Lisbon"
 
 
+def test_a_wordpress_rental_can_rent_the_content_updater(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-cu", agents=["content-updater"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "content-updater/wordpress-content-updater.prompt"
+    assert job["enabled_toolsets"] == ["bl_site_publish", "web", "file", "todo"]
+
+
 @pytest.mark.parametrize("extra, message", [
     ({"agents": ["site-setup"]}, "for a wordpress site"),
     ({"wp_app_password": None}, "--wp-app-password"),
