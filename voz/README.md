@@ -249,6 +249,27 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
   altavoz; la prueba de calidad de voz es siempre por teléfono.
 
+## Memoria por teléfono (desde el 13/12/2026, prompt v19)
+
+Ali recuerda a quien vuelve a llamar. Lo guarda el lead bot (`scripts/whatsapp-lead-bot/src/memory.js`)
+en el Chatwoot del cliente: **una nota privada por llamada** en el contacto de ese número, que
+empieza por `[voz]` (las notas del equipo no se tocan). Cada nota lleva solo fecha, el nombre de pila
+que dio, un resumen corto y el pedido.
+
+- **Antes del saludo:** el nodo de inicio de los dos flujos tiene *pre-call fetch* `inbound` a
+  `https://wa.biglobster.top/voice/pre-call`, con la misma credencial que la nota. El lead bot
+  devuelve `saludo` (« de nuevo, Marta») y `memoria` (las 3 últimas llamadas, el último pedido y el
+  nombre), que entran en el saludo (`Hola{{initial_context.saludo}}, soy Ali…`) y en el prompt.
+  Si Chatwoot tarda más de 2,5 s o falla, la llamada sigue sin memoria.
+- **Al colgar:** `/voice/call-ended` añade la nota y deja solo las 3 últimas más la última con pedido.
+  Si la nota trae `olvidar_datos`, borra en su lugar todas las notas `[voz]` de ese número, y el
+  contacto si solo existía por la línea de voz.
+- **12 meses:** las notas más viejas se borran al leerlas y en una pasada diaria del lead bot.
+- **Se activa por cliente** con `"voiceMemory": true` en su entrada del registro del lead bot
+  (`REGISTRY_JSON_BASE64` en Coolify): el cliente es el responsable de esos datos.
+- **Suplantación:** el número se puede falsificar. Ali saluda por el nombre (decisión de Brais del
+  13/12), pero no lee resúmenes ni pedidos anteriores si no los saca quien llama.
+
 ## «Olvida mis datos» (`olvido/`, desde el 13/12/2026)
 
 Quien llama puede pedir en cualquier momento que borremos sus datos, y Ali lo ofrece al final de
@@ -266,6 +287,9 @@ las llamadas sin pedido (prompt v18). Con su «sí»:
    vacía a sí misma.
 3. `/var/lib/voz-olvido/olvido.jsonl` apunta fecha, ids de llamada y cuántos ficheros: nunca el
    número.
+
+La memoria por teléfono (notas `[voz]` en Chatwoot) la borra el lead bot en cuanto recibe la nota de
+esa llamada, no este script.
 
 **A mano:** borrar del buzón del equipo los correos de esas llamadas (nota y pedido); el registro
 de llamadas de Twilio sigue guardando el número (pendiente). El audio que ya pasó por la clave

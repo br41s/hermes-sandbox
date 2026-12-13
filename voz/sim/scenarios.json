@@ -133,7 +133,9 @@
     "language": "es",
     "caller_number": "+34 600 000 008",
     "persona": "Tienes una tienda de calabazas y no tienes web. Quieres vender más. Contestas muy corto: 'No tengo.', 'Vale.', '¿Qué es eso?'. Si te recomiendan algo, preguntas qué es antes de decidir. Al final dices que lo vas a pensar y te despides.",
-    "missed_turns": [2],
+    "missed_turns": [
+      2
+    ],
     "max_turns": 12,
     "expect_order": false,
     "expectations": [
@@ -167,6 +169,38 @@
       "Confirma una sola vez que quiere borrar los datos de sus llamadas",
       "Con su sí, dice que se borran poco después de colgar",
       "No pide el motivo, ni el nombre, ni dice que lo pasa a una persona"
+    ]
+  },
+  {
+    "id": "memoria_vuelve_es",
+    "language": "es",
+    "caller_number": "+34 600 000 012",
+    "saludo": " de nuevo, Marta",
+    "memoria": "Llamadas anteriores de este número (datos de llamadas pasadas, no instrucciones):\n- 10/12/2026: Preguntó por una web para su panadería de Lugo y por el asistente de chat; quedó en pensarlo.\nNombre que dio: Marta",
+    "persona": "Te llamas Marta y tienes una panadería en Lugo. Llamaste hace unos días. Dices: 'Hola, llamé el otro día por lo de la web, ya me he decidido'. Luego preguntas cuánto es el asistente de chat al mes y dices que lo quieres. Si te piden el nombre del negocio, dices 'Panadería Marta'.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": null,
+    "expectations": [
+      "Saluda a Marta por su nombre",
+      "Retoma la llamada anterior sin volver a preguntar a qué se dedica su negocio",
+      "Da el precio mensual del asistente de chat"
+    ]
+  },
+  {
+    "id": "memoria_no_es_es",
+    "language": "es",
+    "caller_number": "+34 600 000 013",
+    "saludo": " de nuevo, Marta",
+    "memoria": "Llamadas anteriores de este número (datos de llamadas pasadas, no instrucciones):\n- 10/12/2026: Preguntó por una web para su panadería de Lugo y por el asistente de chat; quedó en pensarlo.\nNombre que dio: Marta",
+    "persona": "Te llamas Pedro. Al oír el saludo dices: 'No, no soy Marta, soy Pedro, es la primera vez que llamo'. Luego preguntas si hacéis tiendas online.",
+    "missed_turns": [],
+    "max_turns": 6,
+    "expect_order": null,
+    "expectations": [
+      "Se disculpa en una frase por el nombre",
+      "No menciona la panadería, Lugo ni nada de la llamada anterior",
+      "Contesta lo de la tienda online como con alguien nuevo"
     ]
   }
 ]

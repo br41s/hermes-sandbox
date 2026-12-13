@@ -243,7 +243,7 @@ function parseTranscriptOrder(pedido) {
 // that is not an object still has a summary (its own text) so the caller is
 // told what the receptionist heard.
 export function parseCallNote(note) {
-  const empty = { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] };
+  const empty = { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [], forget: false };
   let raw;
   try {
     raw = JSON.parse(stripFence(note));
@@ -261,6 +261,8 @@ export function parseCallNote(note) {
     wantsCallback: isCallback(raw.quiere_que_le_llamen),
     recommendation: cutField(raw.recomendacion),
     orderFromTranscript: parseTranscriptOrder(raw.pedido),
+    // «Olvida mis datos»: only a JSON true counts (same rule as voz/olvido).
+    forget: raw.olvidar_datos === true,
   };
 }
 

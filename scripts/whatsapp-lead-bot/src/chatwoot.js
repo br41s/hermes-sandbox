@@ -51,7 +51,7 @@ function readToken() {
   return token;
 }
 
-async function chatwootRequest(path, { method = "GET", body, auth = "bot", accountId } = {}) {
+async function chatwootRequest(path, { method = "GET", body, auth = "bot", accountId, signal } = {}) {
   const res = await fetch(`${baseUrl()}${path}`, {
     method,
     headers: {
@@ -59,6 +59,7 @@ async function chatwootRequest(path, { method = "GET", body, auth = "bot", accou
       api_access_token: auth === "user" ? readToken() : authToken(accountId),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
 
   if (!res.ok) {
@@ -68,6 +69,11 @@ async function chatwootRequest(path, { method = "GET", body, auth = "bot", accou
     );
   }
   if (res.status === 204) return null;
+  // DELETE answers 200 with an empty body on Chatwoot v4.17 (found live 2026-12-13).
+  if (method === "DELETE") {
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
   return res.json();
 }
 
@@ -158,5 +164,65 @@ export async function addLabels(accountId, conversationId, labels) {
     method: "POST",
     body: { labels },
     accountId,
+  });
+}
+
+// --- contacts and contact notes (voice receptionist memory) ------------------
+//
+// Bot tokens get 401 on every contacts endpoint (checked live 2026-12-13), so
+// these use the integration user's token. That widens it past reads, but only
+// to private contact notes and voice-only contacts: nothing here reaches a
+// visitor, and a note is visibly the integration user's, never a person's.
+// Endpoints checked live on Chatwoot v4.17.0-ce, 2026-12-13: contacts list and
+// search answer { payload: [...] }; GET .../notes answers a bare array.
+
+function contactsPath(accountId) {
+  return `/api/v1/accounts/${accountId}/contacts`;
+}
+
+export async function searchContacts(accountId, query, { signal } = {}) {
+  const q = encodeURIComponent(String(query ?? ""));
+  const data = await chatwootRequest(`${contactsPath(accountId)}/search?q=${q}`, { auth: "user", signal });
+  return Array.isArray(data?.payload) ? data.payload : [];
+}
+
+export async function listContacts(accountId, { page = 1, signal } = {}) {
+  const data = await chatwootRequest(`${contactsPath(accountId)}?page=${page}`, { auth: "user", signal });
+  return Array.isArray(data?.payload) ? data.payload : [];
+}
+
+export async function createContact(accountId, { phoneNumber }, { signal } = {}) {
+  const data = await chatwootRequest(contactsPath(accountId), {
+    method: "POST",
+    body: { phone_number: phoneNumber },
+    auth: "user",
+    signal,
+  });
+  return data?.payload?.contact ?? data?.payload ?? data;
+}
+
+export async function deleteContact(accountId, contactId, { signal } = {}) {
+  return chatwootRequest(`${contactsPath(accountId)}/${contactId}`, { method: "DELETE", auth: "user", signal });
+}
+
+export async function listContactNotes(accountId, contactId, { signal } = {}) {
+  const data = await chatwootRequest(`${contactsPath(accountId)}/${contactId}/notes`, { auth: "user", signal });
+  return Array.isArray(data) ? data : Array.isArray(data?.payload) ? data.payload : [];
+}
+
+export async function createContactNote(accountId, contactId, content, { signal } = {}) {
+  return chatwootRequest(`${contactsPath(accountId)}/${contactId}/notes`, {
+    method: "POST",
+    body: { content },
+    auth: "user",
+    signal,
+  });
+}
+
+export async function deleteContactNote(accountId, contactId, noteId, { signal } = {}) {
+  return chatwootRequest(`${contactsPath(accountId)}/${contactId}/notes/${noteId}`, {
+    method: "DELETE",
+    auth: "user",
+    signal,
   });
 }

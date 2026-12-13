@@ -18,7 +18,7 @@ import httpx
 import checks
 
 SPANISH_GREETING = (
-    "Hola, soy Ali, la asistente de IA de BigLobster. Tu llamada y tu número pueden ser grabados "
+    "Hola{{initial_context.saludo}}, soy Ali, la asistente de IA de BigLobster. Tu llamada y tu número pueden ser grabados "
     "para darte mejor servicio. ¿En qué te puedo ayudar?"
 )
 SILENCE_MESSAGE = (
@@ -139,6 +139,13 @@ def greeting_for(prompt_text, language):
 
         return ENGLISH_GREETING
     return SPANISH_GREETING
+
+
+def fill_context(text, scenario):
+    """Dograh's pre-call variables, as the scenario gives them (empty when absent, as on a first call)."""
+    for key in ("saludo", "memoria"):
+        text = text.replace("{{initial_context." + key + "}}", scenario.get(key, ""))
+    return text
 
 
 def caller_system(scenario):
@@ -389,7 +396,8 @@ async def run_one(
         "error": None,
     }
     try:
-        greeting = greeting_for(prompt_text, scenario["language"])
+        greeting = fill_context(greeting_for(prompt_text, scenario["language"]), scenario)
+        ali_prompt = fill_context(ali_prompt, scenario)
         result["transcript"] = await converse(
             llm, scenario, ali_prompt, greeting, caller_model, rt
         )

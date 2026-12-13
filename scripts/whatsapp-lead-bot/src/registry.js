@@ -36,6 +36,12 @@
  * each customer gets its own. At least 32 characters; shorter values are
  * ignored.
  *
+ * `voiceMemory: true` (optional, voice customers only): per-phone memory. Each
+ * call leaves a private `[voz]` note on the caller's Chatwoot contact, and
+ * `POST /voice/pre-call` reads them back for the next call (`src/memory.js`).
+ * Off unless set: the customer is the controller and must have agreed to it.
+ * «Olvida mis datos» clears the notes whether it is set or not.
+ *
  * MVP storage: a single JSON blob, loaded once at startup. No hot-reload,
  * no database -- restart the service to pick up a new/changed customer
  * entry. This matches the project's "no new infra unless it earns it"
@@ -106,6 +112,14 @@ export function getRegistryEntry(chatwootAccountId) {
 export function registrySize() {
   if (registry === null) loadRegistry();
   return Object.values(registry).filter((e) => e.enabled !== false).length;
+}
+
+// Enabled entries that have a voice receptionist (a valid voiceWebhookSecret).
+export function voiceEntries() {
+  if (registry === null) loadRegistry();
+  return Object.values(registry).filter(
+    (e) => e && e.enabled !== false && typeof e.voiceWebhookSecret === "string" && e.voiceWebhookSecret.length >= MIN_VOICE_SECRET,
+  );
 }
 
 function digest(s) {
