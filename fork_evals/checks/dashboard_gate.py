@@ -62,6 +62,13 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     "/conectar",
     "/conectar/wp",
     "/conectar/openrouter",
+    # The Chat Assistant's knowledge for non-bl-site customers (fork-specific; hermes_cli/bl_knowledge),
+    # read by the lead bot, which has no dashboard login. Read-only. It fails closed:
+    # KnowledgeService.authenticate refuses every request unless ``client`` names an existing profile
+    # (get_profile_dir, exact name) whose .env sets CHAT_KNOWLEDGE_TOKEN of the minimum length, and the
+    # Bearer matches it (hmac.compare_digest on SHA-256 digests). The token, not this list, is the boundary.
+    "/api/bl/knowledge",
+    "/api/bl/knowledge/search",
 })
 
 # Substrings that must NEVER appear in any public path. These mark write /
