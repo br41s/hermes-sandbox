@@ -42,6 +42,11 @@
  * Off unless set: the customer is the controller and must have agreed to it.
  * «Olvida mis datos» clears the notes whether it is set or not.
  *
+ * `businessRules` (optional): the stem of a file in `negocio/` (e.g.
+ * "biglobster"); its text is the business rules shared with the voice
+ * receptionist and goes into every prompt for this account. A missing file
+ * stops the service at startup (`src/business.js`).
+ *
  * MVP storage: a single JSON blob, loaded once at startup. No hot-reload,
  * no database -- restart the service to pick up a new/changed customer
  * entry. This matches the project's "no new infra unless it earns it"

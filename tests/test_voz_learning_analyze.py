@@ -466,6 +466,56 @@ class TestMain(unittest.TestCase):
         _, out, _ = self._main("--sin-modelo", "--prompt-repo", str(repo), "--forzar")
         self.assertIn("no coincide con", out)
 
+    def test_deriva_desde_texto(self):
+        prompt = self._prompt()
+        sha = hashlib.sha256(prompt.strip().encode("utf-8")).hexdigest()
+        self.assertFalse(analizar_semana.comprobar_deriva("## Prompt\n" + prompt + "\n", sha))
+        self.assertTrue(
+            analizar_semana.comprobar_deriva("## Prompt\n" + prompt + " Algo distinto.\n", sha)
+        )
+        self.assertIsNone(analizar_semana.comprobar_deriva(None, sha))
+
+    def test_leccion_aceptada_dice_de_que_fichero_sale(self):
+        resultado = {
+            "semana": "2026-W50",
+            "version_publicada": {"version_number": 21},
+            "version_minima": 21,
+            "metricas": analizar_semana.metricas_semana([_run(1)]),
+            "hallazgos": {},
+            "sin_juicio": [],
+            "lecciones": [
+                {
+                    "titulo": "Aclara el tono",
+                    "seccion": "Cómo hablas",
+                    "texto_viejo": "### Cómo hablas",
+                    "texto_nuevo": "### Cómo hablas (tono)",
+                    "porque": "x",
+                    "run_ids": [1],
+                },
+                {
+                    "titulo": "Regla inventada",
+                    "seccion": "Otra",
+                    "texto_viejo": "No existe esta frase.",
+                    "texto_nuevo": "Otra.",
+                    "porque": "x",
+                    "run_ids": [1],
+                },
+            ],
+            "descartadas": [],
+            "fuera_del_prompt": [],
+            "deriva": False,
+            "_detalle": "/tmp/salida/2026-W50.json",
+            "_sintesis_ok": True,
+        }
+        texto = analizar_semana.informe(resultado, None, 1, 1)
+        self.assertIn(
+            "1. Aclara el tono — sección «Cómo hablas» (en voz/agents/biglobster/prompt.md)",
+            texto,
+        )
+        self.assertIn(
+            "2. Regla inventada — sección «Otra» (texto no encontrado en el repo)", texto
+        )
+
     def test_informe_sin_juicio_lo_dice(self):
         self._escribir()
         _, out, _ = self._main("--sin-modelo")
