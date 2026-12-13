@@ -351,6 +351,17 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "web", "file", "todo"],
     ),
+    # SEO/GEO On-Site. Fixes what agents wrote (internal links, title, excerpt, meta
+    # description) and reports everything on pages and owner posts as recommendations.
+    # bl_site_redirect rides in the bl_site_publish toolset; on WordPress it needs the
+    # Redirection plugin and saves redirects disabled. Shared rules pinned by
+    # tests/tools/test_bl_site_seo_contract.py.
+    "seo": (
+        "onsite-seo/wordpress-seo-agent.prompt",
+        "SEO/GEO On-Site",
+        "daily",
+        ["bl_site_publish"],
+    ),
 }
 # WordPress agents that need a WooCommerce catalogue (wc/store/v1 with at least one product).
 WORDPRESS_AGENTS_REQUIRING_CATALOGUE = {"product-articles"}
