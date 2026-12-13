@@ -141,9 +141,12 @@ Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de lo
 
 ### Agente «Recepción BigLobster» (workflow 1)
 
-El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio, con los
-hechos de biglobster.top). Si se cambia en la UI, se copia aquí; si cambia la web, se cambia
-aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
+El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio) y las reglas
+del negocio, en `scripts/whatsapp-lead-bot/negocio/biglobster.md`, la fuente que comparte con el
+asistente de chat. En Dograh se pega la salida de `python3 voz/agents/build_prompt.py biglobster`,
+que pone esas reglas en el lugar de `{{NEGOCIO}}`; `prompt.md` nunca se pega tal cual. Si se
+cambia en la UI, se copia aquí; si cambia la web, se cambia en `negocio/biglobster.md` primero.
+Resto de la configuración, hecha en la UI el 11/12/2026:
 
 - Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo
   que respalda el «He tomado nota» del agente.

@@ -19,6 +19,7 @@ import * as chatwoot from "./chatwoot.js";
 import { getFollowUpReply } from "./assistant.js";
 import { fetchKnowledge } from "./knowledge.js";
 import { getRegistryEntry } from "./registry.js";
+import { businessRulesFor } from "./business.js";
 import { notifyFollowUp, conversationUrl } from "./notify.js";
 import { redactBody } from "./redact.js";
 import { recordFollowUpSweep, setFollowUpRunning, followUpSweepSnapshot } from "./health.js";
@@ -198,6 +199,7 @@ async function handleConversation({ accountId, entry, conversation, channelType,
       chatwootMessages: messages,
       siteUrl: entry.siteUrl,
       leadNeed: conversation.custom_attributes?.lead_need || null,
+      businessRules: businessRulesFor(entry),
     });
   } catch (err) {
     // Do not mark: the next sweep retries while the window is still open.

@@ -1,11 +1,16 @@
 import express from "express";
 import webhookRouter from "./webhook.js";
 import voiceRouter from "./voice.js";
-import { registrySize, voiceEntries } from "./registry.js";
+import { loadRegistry, registrySize, voiceEntries } from "./registry.js";
+import { validateBusinessRules } from "./business.js";
 import { sweepExpired } from "./memory.js";
 import { knowledgeCacheState } from "./knowledge.js";
 import { openRouterState } from "./health.js";
 import { followUpState, startFollowUpSweeper } from "./followup.js";
+
+// Fail the container at boot, not on a visitor's first message, when an
+// account names a business-rules file that is not in the image.
+validateBusinessRules(loadRegistry());
 
 const app = express();
 

@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Ejecuta el simulador de llamadas en el contenedor api de Dograh y trae el informe.
 # Uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N] [--ali gemini|cascade]
+# Sin --prompt, el prompt se construye con voz/agents/build_prompt.py biglobster.
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
 SIM_DIR="$REPO_ROOT/voz/sim"
@@ -11,6 +12,7 @@ PASSED=()
 
 usage() {
   echo "uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N] [--ali gemini|cascade] [--caller-model MODELO]" >&2
+  echo "  --prompt FILE: un fichero ya construido, p. ej. la salida de voz/agents/build_prompt.py" >&2
 }
 
 while [[ $# -gt 0 ]]; do
@@ -25,8 +27,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -n "$PROMPT" ]] || PROMPT="$REPO_ROOT/voz/agents/biglobster/prompt.md"
-[[ "$PROMPT" = /* ]] || PROMPT="$REPO_ROOT/$PROMPT"
+# Sin --prompt se construye el fichero que se publica en Dograh: prompt.md lleva la línea
+# {{NEGOCIO}} y build_prompt.py la sustituye por las reglas del negocio.
+if [[ -z "$PROMPT" ]]; then
+  PROMPT="$(mktemp)"
+  trap 'rm -f "$PROMPT"' EXIT
+  if ! python3 "$REPO_ROOT/voz/agents/build_prompt.py" biglobster --full > "$PROMPT"; then
+    echo "no se pudo construir el prompt: voz/agents/build_prompt.py biglobster falló" >&2
+    exit 2
+  fi
+else
+  [[ "$PROMPT" = /* ]] || PROMPT="$REPO_ROOT/$PROMPT"
+fi
 
 ARGS=""
 if [[ ${#PASSED[@]} -gt 0 ]]; then
