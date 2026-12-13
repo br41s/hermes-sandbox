@@ -771,6 +771,24 @@ def _write_env(
     return env_path
 
 
+def _report_email(report_email: str | None, questionnaire: dict | None) -> str | None:
+    """Where Website Maintenance mails its reports (MAINT_REPORT_EMAIL): the explicit address,
+    else a bl-site questionnaire's ``notify_email``. A malformed explicit one is refused."""
+    report_email = (report_email or "").strip() or None
+    if report_email and not valid_address(report_email):
+        raise ValueError(f"--report-email {report_email!r} is not one plain e-mail address")
+    notify_email = str((questionnaire or {}).get("notify_email") or "").strip()
+    return report_email or (notify_email if valid_address(notify_email) else None)
+
+
+def _report_email_status(report_email: str | None, platform: str) -> str:
+    if report_email:
+        return "set"
+    if platform == DEFAULT_PLATFORM:
+        return "NOT SET: the reports go through the site's own notify until MAINT_REPORT_EMAIL is set"
+    return "NOT SET: the client gets no maintenance e-mails until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)"
+
+
 @contextlib.contextmanager
 def _profile_store(profile_dir: Path):
     """Create jobs in ``profile_dir``'s own cron store, under its home."""
@@ -973,14 +991,7 @@ def provision(
     if "maintenance" in agents:
         # Same reason: a bad hour must fail here, not inside the job loop.
         pick_maintenance_schedule(slug, maint_ready_hour)
-    report_email = (report_email or "").strip() or None
-    if report_email and not valid_address(report_email):
-        raise ValueError(f"--report-email {report_email!r} is not one plain e-mail address")
-    # A bl-site order's questionnaire already names where the client wants site mail: the
-    # maintenance reports go there too unless the order says otherwise.
-    notify_email = str((questionnaire or {}).get("notify_email") or "").strip()
-    if not report_email and valid_address(notify_email):
-        report_email = notify_email
+    report_email = _report_email(report_email, questionnaire)
     canon = normalize_profile_name(slug)
     validate_profile_name(canon)
     if profile_exists(canon):
@@ -1134,11 +1145,7 @@ def provision(
         "env_path": str(env_path),
         "site_setup": site_setup_report,
         "platform": platform,
-        "maintenance_report_email": ("set" if report_email else (
-            "NOT SET: the client gets no maintenance e-mails until MAINT_REPORT_EMAIL is set "
-            "(AGENT_RENTAL_SETUP.md)" if platform != DEFAULT_PLATFORM else
-            "NOT SET: the reports go through the site's own notify until MAINT_REPORT_EMAIL is set"))
-        if "maintenance" in agents else None,
+        "maintenance_report_email": _report_email_status(report_email, platform) if "maintenance" in agents else None,
         "jobs": created_jobs,
     }
 
