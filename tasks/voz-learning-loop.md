@@ -108,17 +108,21 @@ las versiones 5–12 ya arreglaron.
 - métricas de la semana frente a la anterior;
 - los hallazgos principales, cada uno con su run id y como mucho un fragmento enmascarado de
   ≤ 15 palabras;
-- **las lecciones propuestas, numeradas**: la sección de `prompt.md` donde iría, el texto nuevo
-  tal cual (≤ 60 palabras), el porqué y los run ids;
+- **las lecciones propuestas, numeradas**: la sección donde iría y el fichero que la contiene
+  (`voz/agents/biglobster/prompt.md`, la capa de voz, o
+  `scripts/whatsapp-lead-bot/negocio/biglobster.md`, las reglas del negocio que comparte con el
+  chat), el texto nuevo tal cual (≤ 60 palabras), el porqué y los run ids;
 - lo descartado por las guardas, y lo que no es del prompt (diccionario, modelos, hechos que
   faltan);
-- un aviso si el prompt publicado no coincide con `prompt.md`.
+- un aviso si el prompt publicado no coincide con el que construye
+  `voz/agents/build_prompt.py biglobster`.
 
 **Revisión y PR, por personas.** Brais lee el informe y dice qué lecciones se quedan («1 y 3», o
 con cambios). Después, en una sesión de Claude Code:
 1. se leen las lecciones aprobadas del `salida/<semana>.json` del pod;
-2. se vuelve a comprobar cada ancla contra `main` (el `prompt.md` de la imagen puede ir por
-   detrás);
+2. se vuelve a comprobar cada ancla contra `main`, en el fichero que dice el informe (el de la
+   imagen puede ir por detrás); una lección sobre las reglas del negocio cambia también lo que
+   dice el chat;
 3. se aplican y se abre el PR.
 
 **El repo es público**, así que el PR no lleva ni un fragmento de transcripción, ni siquiera
