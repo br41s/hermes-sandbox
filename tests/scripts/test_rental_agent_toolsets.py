@@ -57,10 +57,12 @@ FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish", "shorts_re
 # runs use.
 #
 # Shrinking this set is the point — do not add to it without a note here.
+#
+# shorts left this set on 2026-12-13 with its WordPress lane's list: the two prompts make the
+# same calls, and the WordPress list is checked against them below.
 AGENTS_WITHOUT_THEIR_TOOLS = {
     "onboarding-content",
     "site-setup",
-    "shorts",
 }
 
 

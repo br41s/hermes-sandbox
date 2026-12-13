@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 from fork_evals.checks.dashboard_gate import EXPECTED_PUBLIC
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, order_link, routes, sessions
+from hermes_cli.bl_connect import flow, order_link, pages, routes, sessions
 from hermes_cli.dashboard_auth.public_paths import PUBLIC_API_PATHS
 from tools.site_adapters import wordpress as wp
 
@@ -377,3 +377,43 @@ def test_the_page_sets_up_only_agents_it_can_finish():
     assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance"]) == []
     assert flow.unsupported_agents(["gap-hunter", "shorts"]) == ["shorts"]
     assert flow.unsupported_agents(["product-sheet-writer"]) == ["product-sheet-writer"]
+
+
+def test_the_settings_step_recommends_one_or_two_articles_a_week():
+    session = {"order": {"order_id": "o", "runs_per_week": 2}, "csrf": "x", "publish_modes": ["live", "draft"]}
+    page = pages._choices_step(session, None)
+    assert '<option value="1">1 vez por semana (recomendado)</option>' in page
+    assert '<option value="2" selected>2 veces por semana (recomendado)</option>' in page
+    assert '<option value="3">3 veces por semana</option>' in page
+    assert "Recomendado: 1 o 2 artículos por semana" in page
+
+
+def test_the_done_page_says_the_first_article_starts_in_five_minutes(client, monkeypatch, notes):
+    calls = []
+    jobs = [{"name": "Content Gap Hunter — Tienda", "job_id": "a", "first_run_job_id": "b"}]
+    monkeypatch.setattr(flow, "provision_wordpress", lambda order, session, mode, runs, fal: (
+        calls.append(runs) or (None, "", {"profile": order["slug"], "jobs": jobs})))
+    _to_choices(client)
+    _finish(client)
+    for page in (client.get("/conectar").text,
+                 _open_done(client)):  # a second visit reads the stored order, not the session
+        assert "Tu primer artículo empieza a escribirse en 5 minutos" in page
+        assert "A partir de ahí, escribirán 3 por semana." in page
+        assert "esperarán a que lo tenga" in page
+
+
+def _open_done(client):
+    reopened = TestClient(client.app, follow_redirects=False)
+    _open(reopened)
+    return reopened.get("/conectar").text
+
+
+def test_the_connect_page_asks_for_the_first_article_now(monkeypatch):
+    import scripts.provision_bl_client as mod
+
+    seen = {}
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
+    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["gap-hunter"]}
+    session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
+    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert seen["first_article_now"] is True and seen["runs_per_week"] == 1

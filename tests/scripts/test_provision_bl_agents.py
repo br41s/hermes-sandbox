@@ -890,3 +890,76 @@ def test_a_wordpress_shop_rents_the_product_guide(tmp_path, monkeypatch):
     guide = jobs["product-articles/wordpress-product-articles.prompt"]
     assert "terminal" not in guide["enabled_toolsets"]
     assert guide["name"] == "Product Guide Agent — Tienda"
+
+
+# ── First article right away (the connect page) ────────────────────────────────
+
+def test_the_cadence_can_start_on_the_setup_day():
+    for runs in range(1, 7):
+        for day in range(7):
+            days = [int(d) for d in pick_stagger_schedule("bl-wp", "gap-hunter", runs, first_day=day).split()[4].split(",")]
+            assert day in days and len(days) == runs
+    assert pick_stagger_schedule("bl-wp", "gap-hunter", 7, first_day=3).endswith("* * *")
+    with pytest.raises(ValueError):
+        pick_stagger_schedule("bl-wp", "gap-hunter", 2, first_day=7)
+
+
+def _freeze(monkeypatch, when):
+    import cron.jobs as cron_jobs
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setattr(cron_jobs, "_hermes_now", lambda: when)
+    monkeypatch.setattr(mod, "hermes_now", lambda: when)
+
+
+@pytest.mark.parametrize("hour", [1, 15, 23])
+@pytest.mark.parametrize("runs", [1, 2, 7])
+def test_the_first_article_starts_in_five_minutes_and_the_cadence_follows(tmp_path, monkeypatch, hour, runs):
+    from datetime import UTC, datetime, timedelta
+
+    import cron.jobs as cron_jobs
+
+    setup = datetime(2026, 12, 12, hour, 0, tzinfo=UTC)  # a Saturday
+    _freeze(monkeypatch, setup)
+    result = _provision_wordpress(tmp_path, monkeypatch, slug=f"bl-wp-{hour}-{runs}", runs_per_week=runs,
+                                  first_article_now=True)
+    (created,) = result["jobs"]
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        jobs = {job["id"]: job for job in cron_jobs.load_jobs()}
+    first, recurring = jobs[created["first_run_job_id"]], jobs[created["job_id"]]
+    assert first["schedule"]["kind"] == "once" and first["repeat"]["times"] == 1
+    assert first["prompt_source"] == recurring["prompt_source"] == "gap-hunter/wordpress-gap-hunter.prompt"
+    assert first["enabled_toolsets"] == recurring["enabled_toolsets"]
+    first_at = datetime.fromisoformat(first["next_run_at"])
+    assert first_at - setup == timedelta(minutes=5)
+    if runs < 7:
+        assert "6" in recurring["schedule"]["expr"].split()[4].split(","), "Saturday starts the cadence"
+    gap = datetime.fromisoformat(recurring["next_run_at"]) - first_at
+    interval = timedelta(days=7 / runs)
+    assert interval / 3 <= gap <= interval + timedelta(days=1)
+
+
+def test_without_the_connect_page_there_is_one_job_and_no_early_article(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-webhook")
+    assert "first_run_job_id" not in result["jobs"][0]
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        assert len(cron_jobs.load_jobs()) == 1
+
+
+def test_only_article_agents_get_a_first_article(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-mix", agents=["gap-hunter", "maintenance", "seo"],
+                                  first_article_now=True)
+    gap_hunter, maintenance, seo = result["jobs"]
+    assert "first_run_job_id" in gap_hunter
+    assert "first_run_job_id" not in maintenance and "first_run_job_id" not in seo
+
+
+def test_a_one_shot_agent_runs_once_not_every_five_minutes():
+    """A bare "5m" is a recurring interval: Site Launch would rewrite the site every 5 minutes."""
+    from cron.jobs import parse_schedule
+    from scripts.provision_bl_client import FIRST_ARTICLE_DELAY, ONBOARDING_CONTENT_DELAY
+
+    for delay in (ONBOARDING_CONTENT_DELAY, FIRST_ARTICLE_DELAY):
+        assert parse_schedule(delay)["kind"] == "once"
