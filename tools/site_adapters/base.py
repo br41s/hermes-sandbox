@@ -14,7 +14,11 @@ CONTRACT_VERSION = "1"
 
 DEFAULT_PLATFORM = "bl-site"
 # Platforms with an adapter in this Hermes. Grows one entry per phase.
-SUPPORTED_PLATFORMS = ("bl-site",)
+SUPPORTED_PLATFORMS = ("bl-site", "wordpress")
+# Which site tools each platform's adapter covers. A tool missing here runs on bl-site only:
+# bl_site_redirect, bl_site_health, bl_site_product and product_enrich speak bl-site-package's
+# own API and are refused on any other platform before they send a request.
+TOOL_PLATFORMS = {"bl_site_publish": ("bl-site", "wordpress")}
 # Platforms the connect flow can recognise (tools/site_adapters/detect.py). Knowing one is
 # not supporting it: a profile set to an unsupported platform is refused, never guessed at.
 KNOWN_PLATFORMS = ("bl-site", "wordpress", "shopify", "ghost", "webflow", "wix", "squarespace")
@@ -38,6 +42,16 @@ def configured_platform() -> str:
     profile's value.
     """
     return _env("SITE_PLATFORM").lower() or DEFAULT_PLATFORM
+
+
+def platforms_for(tool: str) -> tuple[str, ...]:
+    """The platforms ``tool`` can run on."""
+    return TOOL_PLATFORMS.get(tool, (DEFAULT_PLATFORM,))
+
+
+def env_value(key: str) -> str:
+    """A profile ``.env`` value, stripped; empty when unset. For the adapters' own keys."""
+    return _env(key)
 
 
 def publish_mode() -> str:

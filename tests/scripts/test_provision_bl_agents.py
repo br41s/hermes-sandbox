@@ -667,3 +667,87 @@ def test_the_next_boot_keeps_a_draft_rentals_choice(tmp_path, monkeypatch):
     br.sync_envs(tmp_path, dict(os.environ))
     assert _env(env_path) == before
     assert before["SITE_PUBLISH_MODE"] == "draft"
+
+
+# ── WordPress (docs/platform-agnostic-agents.md, phase 1) ──────────────────────
+
+def _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp", **extra):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    for name, value in _SERVICE_ENV.items():
+        monkeypatch.setenv(name, value)
+    kwargs = dict(
+        slug=slug, client_name="Tienda", site_url="https://tienda.example", panel_password="",
+        openrouter_key="sk-or-client", agents=["gap-hunter"], skip_key_check=True,
+        platform="wordpress", wp_user="agentes", wp_app_password="abcd efgh ijkl mnop",
+    )
+    kwargs.update(extra)
+    return provision(**kwargs)
+
+
+def test_a_wordpress_rental_signs_in_with_its_application_password(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: pytest.fail("bl-site panel read"))
+    result = _provision_wordpress(tmp_path, monkeypatch)
+    env = _env(Path(result["env_path"]))
+    assert env["SITE_PLATFORM"] == "wordpress"
+    assert env["BL_SITE_URL"] == "https://tienda.example", "BL_SITE_URL marks the tenant for billing"
+    assert env["WP_USERNAME"] == "agentes" and env["WP_APP_PASSWORD"] == "abcd efgh ijkl mnop"
+    assert "BL_SITE_PANEL_PASSWORD" not in env
+    assert result["platform"] == "wordpress"
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "gap-hunter/wordpress-gap-hunter.prompt"
+    assert "terminal" not in job["enabled_toolsets"]
+    assert "WordPress" in (Path(result["profile_dir"]) / "SOUL.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("extra, message", [
+    ({"agents": ["maintenance"]}, "for a wordpress site"),
+    ({"wp_app_password": None}, "--wp-app-password"),
+    ({"site_url": "http://tienda.example"}, "https://"),
+    ({"platform": "shopify"}, "--platform"),
+])
+def test_a_wordpress_rental_that_cannot_work_is_refused_before_anything_exists(tmp_path, monkeypatch, extra, message):
+    with pytest.raises(ValueError, match=message):
+        _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-bad", **extra)
+    assert not (tmp_path / "profiles" / "bl-wp-bad").exists()
+
+
+def test_the_wordpress_user_must_be_able_to_write_posts(monkeypatch):
+    import scripts.provision_bl_client as mod
+    from tools.site_adapters import wordpress as wp
+
+    real = wp.WordPressSite
+
+    def site(answer):
+        def transport(method, url, headers, body):
+            if url.endswith("/wp-json/"):
+                return 200, {}, b'{"namespaces": ["wp/v2"]}'
+            return answer
+        return lambda url, user, pw: real(url, user, pw, transport)
+
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite",
+                        site((200, {}, b'{"capabilities": {"read": true}}')))
+    with pytest.raises(mod.KeyValidationError, match="edit_posts or upload_files"):
+        mod._validate_wordpress("https://tienda.example", "agentes", "pw")
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite",
+                        site((401, {}, b'{"code": "incorrect_password", "message": "no"}')))
+    with pytest.raises(mod.KeyValidationError, match="refused the Application Password"):
+        mod._validate_wordpress("https://tienda.example", "agentes", "pw")
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite",
+                        site((200, {}, b'{"capabilities": {"edit_posts": true, "upload_files": true}}')))
+    mod._validate_wordpress("https://tienda.example", "agentes", "pw")
+
+
+def test_the_next_boot_keeps_a_wordpress_rentals_keys(tmp_path, monkeypatch):
+    import os
+
+    from hermes_cli.fork_ext import boot_reconcile as br
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-boot")
+    env_path = Path(result["env_path"])
+    before = _env(env_path)
+    br.sync_envs(tmp_path, dict(os.environ))
+    assert _env(env_path) == before
