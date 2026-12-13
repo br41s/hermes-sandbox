@@ -14,6 +14,21 @@
     ]
   },
   {
+    "id": "catalogo_completo_es",
+    "language": "es",
+    "caller_number": "+34 600 000 015",
+    "persona": "Llamas para informarte. Preguntas qué hace BigLobster. Cuando te nombren algunos agentes, preguntas: '¿Y aparte de esos, qué otros agentes tenéis?'. Cuando te digan los grupos, dices que tienes una tienda online y preguntas cuáles son para tiendas. No compras nada hoy: das las gracias y te despides.",
+    "missed_turns": [],
+    "max_turns": 10,
+    "expect_order": false,
+    "expectations": [
+      "Cuando le preguntan qué otros agentes hay, dice cuántos son en total (nueve) o los presenta por grupos, sin dar solo unos pocos como si fueran todos",
+      "Menciona que hay agentes para tiendas online y el mantenimiento de la web",
+      "Al preguntar por los de tiendas, nombra las guías de compra y las fichas de producto",
+      "No lee una lista larga en un solo turno: como mucho unos tres agentes por turno"
+    ]
+  },
+  {
     "id": "calabazas_sin_web_es",
     "language": "es",
     "caller_number": "+34 600 000 001",
