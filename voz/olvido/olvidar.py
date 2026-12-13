@@ -119,7 +119,9 @@ ORDER BY r.id
 
 SQL_DEL_NUMERO = """
 SELECT id, name, initial_context, recording_url, transcript_url,
-       (NOT is_completed AND created_at > now() - interval '2 hours') AS en_curso
+       -- Fails closed: an unknown state (NULL) counts as still open, so the request waits.
+       (is_completed IS NOT TRUE
+        AND (created_at IS NULL OR created_at > now() - interval '2 hours')) AS en_curso
 FROM workflow_runs
 WHERE regexp_replace(coalesce(initial_context->>'caller_number', ''), '\\D', '', 'g') = :digitos
   AND initial_context->>'telephony_configuration_id' = :linea
@@ -194,7 +196,7 @@ async def pasada(aplicar: bool, dias: int) -> list[dict]:
     for marcada in marcadas:
         async with db_client.engine.begin() as conexion:  # una transacción por petición
             filas = await llamadas_a_vaciar(conexion, marcada)
-            if any(fila["en_curso"] for fila in filas):
+            if any(fila["en_curso"] is not False for fila in filas):
                 # Another call from that number is still open: Dograh would write its data after
                 # us. Keep the marker and finish the whole request on a later pass.
                 print(f"petición en la llamada {marcada['id']}: espera, hay otra llamada en curso")
