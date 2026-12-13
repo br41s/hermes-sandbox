@@ -196,6 +196,15 @@ export function buildKnowledgeBlock(knowledge, visitorMessage, siteUrl = "", mat
       lines.push(`- ${c.name}${c.products != null ? ` (${c.products})` : ""}${url ? ` — ${url}` : ""}`);
     }
   }
+  if (matches?.articles?.length) {
+    // Pages and posts of the site that the search matched (sources that
+    // search them; bl-site's search sends none and this block never appears).
+    lines.push("Páginas y artículos de la web que coinciden con la consulta:");
+    for (const a of matches.articles.slice(0, MAX_KNOWLEDGE_ARTICLES)) {
+      const url = abs(a.url);
+      if (url) lines.push(`- ${a.title || url} (${url})${a.excerpt ? `: ${a.excerpt}` : ""}`);
+    }
+  }
   if (articles.length) {
     lines.push("Artículos del blog relacionados:");
     for (const a of articles) lines.push(`- ${a.title} (${abs(a.url) || ""}): ${a.excerpt || a.body?.slice(0, 300) || ""}`);
@@ -264,7 +273,7 @@ export function knownSiteUrls(knowledge, siteUrl = "", matches = null) {
   for (const p of [...(knowledge?.products || []), ...(matches?.products || [])]) { add(p.url); add(p.url_es); }
   for (const c of [...(knowledge?.categories || []), ...(matches?.categories || [])]) add(c.url);
   for (const u of Object.keys(knowledge?.pages || {})) add(u);
-  for (const a of knowledge?.articles || []) add(a.url);
+  for (const a of [...(knowledge?.articles || []), ...(matches?.articles || [])]) add(a.url);
   for (const items of Object.values(knowledge?.faq || {})) for (const it of items || []) add(it.url);
   if (siteUrl) { add(siteUrl); add(siteUrl + "/productos/"); add(siteUrl + "/contacto"); }
   return out;

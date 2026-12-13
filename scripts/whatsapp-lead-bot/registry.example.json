@@ -9,5 +9,15 @@
     "voiceWebhookSecret": "REPLACE_WITH_64_HEX",
     "voiceMemory": false,
     "enabled": true
+  },
+  "2": {
+    "chatwootAccountId": 2,
+    "siteUrl": "https://www.tienda-wordpress-ejemplo.com",
+    "knowledgeUrl": "https://hermes.biglobster.top/api/bl/knowledge?client=bl-tienda-ejemplo",
+    "knowledgeToken": "replace-with-the-profile-CHAT_KNOWLEDGE_TOKEN",
+    "openrouterApiKey": "replace-with-the-tienda-ejemplo-openrouter-key",
+    "companyName": "Tienda WordPress Ejemplo S.L.",
+    "alertEmail": "equipo@tienda-wordpress-ejemplo.com",
+    "enabled": true
   }
 }

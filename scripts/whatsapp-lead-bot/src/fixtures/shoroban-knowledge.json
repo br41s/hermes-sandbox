@@ -1,0 +1,20 @@
+{
+  "business": { "name": "Shoroban", "site_url": "https://shoroban.com", "description": "Papelería y escritura" },
+  "operational_facts": ["Envío gratis desde 50 €", "Atención de lunes a viernes"],
+  "products": [
+    { "name": "Pluma Lamy Safari", "sku": "LAMY-1", "description": "Plumín acero M", "price_eur": 29.9, "url": "/productos/lamy-safari", "in_stock": true },
+    { "name": "Cuaderno A5", "sku": "CU-5", "description": "Tapa dura", "price_eur": 12, "url": "https://shoroban.com/productos/cuaderno-a5", "in_stock": false }
+  ],
+  "categories": [
+    { "name": "Plumas estilográficas", "url": "/productos/categoria/plumas/", "products": 340 },
+    { "name": "Cuadernos", "url": "/productos/categoria/cuadernos/", "products": 120 }
+  ],
+  "pages": {
+    "/": { "title": "Inicio", "text": "Tienda de escritura en Galicia.", "lang": "es" },
+    "/contacto": { "title": "Contacto", "text": "Escríbenos desde el formulario.", "lang": "es" }
+  },
+  "faq": { "es": [{ "q": "¿Hacéis envíos a Canarias?", "a": "Sí, con aduana.", "url": "/faq" }] },
+  "articles": [{ "title": "Cómo elegir una pluma", "url": "/blog/elegir-pluma", "excerpt": "Plumín, carga y agarre." }],
+  "catalogue": { "product_count": 20000, "search_path": "/api/knowledge/search" },
+  "etag": "\"abc\""
+}

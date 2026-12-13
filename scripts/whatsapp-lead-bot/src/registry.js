@@ -1,6 +1,14 @@
 /**
- * account_id -> { chatwootAccountId, siteUrl, knowledgeToken, openrouterApiKey,
+ * account_id -> { chatwootAccountId, siteUrl, knowledgeUrl, knowledgeToken, openrouterApiKey,
  * alertEmail, companyName, enabled, answersPricing } lookup.
+ *
+ * `knowledgeUrl` (optional): where the knowledge payload lives when the
+ * customer's site is not bl-site (WordPress, ...): Hermes's
+ * `https://<hermes>/api/bl/knowledge?client=<profile>`, which builds the same
+ * payload from the customer's own site (ops/chat-assistant-wordpress.md).
+ * `knowledgeToken` is then that profile's CHAT_KNOWLEDGE_TOKEN, and `siteUrl`
+ * stays the customer's site, the only one a reply may link to. Unset: the
+ * bl-site site's own `<siteUrl>/api/knowledge`, as always.
  *
  * `answersPricing: true` means the site publishes its prices and its
  * /api/knowledge carries them (products with price_eur/price_usd), so the
