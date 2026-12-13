@@ -306,6 +306,16 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
     ),
+    # Website Maintenance, checks only (docs §5/§6): we do not host the site, so no
+    # restores, no form/order tests and no fixes. bl_site_health runs the WordPress check
+    # set (tools/site_adapters/wordpress_health.py); the agent has nothing that writes to
+    # the site, not even bl_site_publish, and no terminal. Daily, with the monthly report.
+    "maintenance": (
+        "maintenance/wordpress-maintenance.prompt",
+        "Website Maintenance",
+        "daily",
+        ["bl_site_health", "todo"],
+    ),
 }
 PLATFORMS = (DEFAULT_PLATFORM, "wordpress")
 
@@ -1071,7 +1081,7 @@ def main() -> int:
         "--platform",
         choices=PLATFORMS,
         default=DEFAULT_PLATFORM,
-        help="bl-site (default) or wordpress. A WordPress site rents gap-hunter only, and "
+        help="bl-site (default) or wordpress. A WordPress site rents the WORDPRESS_AGENT_SOURCES agents, and "
              "needs --wp-user and --wp-app-password instead of --panel-password.",
     )
     parser.add_argument("--wp-user", default=None, help="WordPress user the agents sign in as")

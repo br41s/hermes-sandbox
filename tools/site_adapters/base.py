@@ -16,9 +16,13 @@ DEFAULT_PLATFORM = "bl-site"
 # Platforms with an adapter in this Hermes. Grows one entry per phase.
 SUPPORTED_PLATFORMS = ("bl-site", "wordpress")
 # Which site tools each platform's adapter covers. A tool missing here runs on bl-site only:
-# bl_site_redirect, bl_site_health, bl_site_product and product_enrich speak bl-site-package's
-# own API and are refused on any other platform before they send a request.
-TOOL_PLATFORMS = {"bl_site_publish": ("bl-site", "wordpress")}
+# bl_site_redirect, bl_site_product and product_enrich speak bl-site-package's own API and are
+# refused on any other platform before they send a request. bl_site_health on WordPress is
+# the checks-only set (tools/site_adapters/wordpress_health.py).
+TOOL_PLATFORMS = {
+    "bl_site_publish": ("bl-site", "wordpress"),
+    "bl_site_health": ("bl-site", "wordpress"),
+}
 # Platforms the connect flow can recognise (tools/site_adapters/detect.py). Knowing one is
 # not supporting it: a profile set to an unsupported platform is refused, never guessed at.
 KNOWN_PLATFORMS = ("bl-site", "wordpress", "shopify", "ghost", "webflow", "wix", "squarespace")

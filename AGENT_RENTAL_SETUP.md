@@ -311,8 +311,8 @@ Phases 0 and 1 of the platform-agnostic agents (bl-site-package
 `bl_site_redirect`, `bl_site_health`, `bl_site_product`, `product_enrich`) first
 asks `tools/site_adapters` which platform the profile's site runs on:
 `SITE_PLATFORM` in its `.env`, **unset = `bl-site`**, so no existing profile needed
-a change. Adapters: `bl-site` (every tool) and `wordpress` (`bl_site_publish`
-only). A tool on a platform its adapter does not cover, a platform we recognise
+a change. Adapters: `bl-site` (every tool) and `wordpress` (`bl_site_publish`,
+and `bl_site_health` as checks only). A tool on a platform its adapter does not cover, a platform we recognise
 but cannot write to yet (`shopify`, `ghost`, `webflow`, `wix`, `squarespace`), or an
 unknown value is refused before any request, so a profile never sends bl-site
 calls to someone else's CMS.
@@ -362,12 +362,43 @@ What `bl_site_publish` does there:
   builder, and WordPress has no proposal queue. `list_translations` is empty.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
-`--panel-password`). Only `gap-hunter` is offered there, with its own prompt
+`--panel-password`). `gap-hunter` is offered there with its own prompt
 (`gap-hunter/wordpress-gap-hunter.prompt`, no terminal); its writing rules are held
 word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
 The sign-in and the user's capabilities are checked with the keys, before the
 profile exists. The payment webhook does not take WordPress orders yet: that comes
 with the connect page.
+
+**Website Maintenance on WordPress is checks only** (`maintenance`,
+`maintenance/wordpress-maintenance.prompt`, toolsets `bl_site_health` + `todo`: no
+`bl_site_publish`, no terminal). We do not host the site, so there are no restores, no
+form or order tests and no fixes; each notice tells the client what to do and whom to
+ask. `bl_site_health action="check"` branches on `SITE_PLATFORM` before reading any
+bl-site credential and runs `tools/site_adapters/wordpress_health.py`, read-only (GET and
+HEAD, public pages without the password):
+
+- uptime and response time of the home page and the 5 latest posts; TLS days left;
+- a sitemap that answers (`robots.txt` `Sitemap:`, then `/wp-sitemap.xml`,
+  `/sitemap_index.xml`, `/sitemap.xml`); `noindex` on the home page (meta or header);
+- broken internal links in those posts' bodies (flagged when the post is an agent's);
+  JSON-LD on them;
+- the REST sign-in, with the cause named: `authorization_header_stripped` (the host drops
+  the header; the common one), `application_password_rejected`,
+  `application_passwords_disabled`, `rest_api_unreachable`. A failed sign-in still reads
+  the public posts, so uptime and links keep working;
+- `software`: core version from the public generator tag, and plugins/themes only when
+  the user's role shows them (`activate_plugins`, `switch_themes`). WordPress's REST API
+  does not expose pending updates, so this is an inventory and the prompt never claims an
+  update is due;
+- `publish_drift`: an agent post (`<!-- bl-agent -->`) seen live on an earlier run that is
+  now unpublished, trashed or deleted is reported once; one still published that stops
+  answering, every run. The ledger is `wordpress_live_agent_posts` in the same history
+  file, which also gives the 30-day uptime and the monthly `report_due`.
+
+`not_checked` in the result lists what bl-site measures and WordPress cannot (form/order
+tests, security headers, release drift, image `alt`); the prompt never reports those as
+checked. Its shared passages are held to the bl-site lane by
+`tests/tools/test_maintenance_wordpress_contract.py`.
 
 ## Website Maintenance — the bounded product
 
