@@ -55,6 +55,7 @@ from urllib.parse import urlparse
 import resvg_py
 from PIL import Image, ImageDraw
 
+from hermes_cli._startup_fast import project_root_str
 from hermes_constants import get_hermes_home
 from infographic import compose as plate_compose
 from infographic import palette as palette_lib
@@ -63,7 +64,7 @@ from tools.site_adapters.svg_sanitize import sanitize_svg, sanitize_table
 from tools.site_adapters.wordpress import AGENT_MARKER, WordPressSite, content_hash, site_from_profile
 from tools.site_adapters.wordpress_publish import _LIST_STATUSES, Refusal, _read_post, _upload
 
-INFOGRAPHIC_DIR = Path(__file__).resolve().parents[2] / "infographic"
+INFOGRAPHIC_DIR = Path(project_root_str()) / "infographic"
 LEDGER_FILE = Path("infographic") / "wordpress-ledger.json"
 PLATES_DIR = Path("infographic") / "plates"
 DONE_CLASS = "article-infographic"
@@ -102,7 +103,7 @@ def _home() -> Path:
 def load_ledger() -> dict:
     """``{"posts": {id: entry}, "history": [...], "palette": {...}}``; empty when new."""
     try:
-        data = json.loads((_home() / LEDGER_FILE).read_text(encoding="utf-8"))
+        data = json.loads((_home() / LEDGER_FILE).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         data = {}
     data.setdefault("posts", {})
@@ -208,7 +209,7 @@ def _plate_source(image_url: str, download: Callable[[str], bytes]) -> bytes:
 def _run_script(name: str, *argv: str) -> tuple[int, str]:
     try:
         done = subprocess.run([sys.executable, str(INFOGRAPHIC_DIR / name), *argv],
-                              capture_output=True, text=True, timeout=120, check=False)
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         return 1, f"{name} could not run: {error}"
     return done.returncode, (done.stdout + done.stderr).strip()
