@@ -64,10 +64,40 @@ def test_an_image_from_another_host_is_removed_and_the_text_kept(markdown):
     assert "<a " not in html, "a link left with nothing in it is dropped as well"
 
 
+ADVERSARIAL_SRCS = [
+    "https:\\\\evil.com/x.png",
+    "https:/\\evil.com/x.png",
+    "\\\\evil.com/x.png",
+    "//evil.com/x.png",
+    "/\\evil.com/x.png",
+    "HTTPS://EVIL.com/x.png",
+    "https://tienda.example.evil.com/x.png",
+    "https://user@evil.com/x.png",
+    "https://user@tienda.example/x.png",
+    "data:image/png;base64,iVBORw0KGgo=",
+    "javascript:alert(1)",
+    "wp-content/uploads/x.png",
+    "/",
+    "ftp://tienda.example/x.png",
+]
+
+
+@pytest.mark.parametrize("src", ADVERSARIAL_SRCS)
+def test_an_image_that_could_load_from_elsewhere_is_never_kept(src):
+    """Checked twice: as the src the renderer sees, and through Markdown (which unescapes
+    backslashes), since browsers read a backslash as a slash where urlparse sees no host."""
+    own = wp._OwnImages(None, wp.site_hosts(SITE))
+    image = wp.etree.Element("img", {"src": src})
+    assert own._foreign(image), src
+    html = wp.render_markdown(f"Antes ![x](<{src}>) después", wp.site_hosts(SITE))
+    assert "<img" not in html, (src, html)
+    assert "Antes" in html and "después" in html
+
+
 def test_the_www_host_and_relative_paths_are_the_sites_own():
-    html = wp.render_markdown("![a](https://www.tienda.example/a.jpg) ![b](/wp-content/uploads/b.jpg)",
-                              wp.site_hosts(SITE))
-    assert html.count("<img") == 2
+    html = wp.render_markdown("![a](https://www.tienda.example/a.jpg) ![b](/wp-content/uploads/b.jpg) "
+                              "![c](HTTPS://TIENDA.example/c.jpg)", wp.site_hosts(SITE))
+    assert html.count("<img") == 3
 
 
 def test_without_image_hosts_the_renderer_is_unchanged():

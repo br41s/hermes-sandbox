@@ -230,12 +230,19 @@ class _OwnImages(Treeprocessor):
         super().__init__(md)
         self.hosts = hosts
 
-    def _foreign(self, element: etree.Element) -> bool:
-        if element.tag != "img":
+    def _own(self, src: str) -> bool:
+        """An allowlist, not a blocklist: browsers read ``\\`` as ``/``, so ``https:\\\\evil``
+        or ``/\\evil`` load from another host while urlparse sees none."""
+        if not src or "\\" in src or any(ord(c) < 0x21 for c in src):
             return False
-        src = (element.get("src") or "").strip()
-        host = (urlparse(src).hostname or "").lower()
-        return not src or bool(host) and host not in self.hosts
+        parsed = urlparse(src)
+        if parsed.scheme:
+            return (parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+                    and "@" not in parsed.netloc and (parsed.hostname or "").lower() in self.hosts)
+        return len(src) > 1 and src[0] == "/" and src[1] not in "/\\"
+
+    def _foreign(self, element: etree.Element) -> bool:
+        return element.tag == "img" and not self._own((element.get("src") or "").strip())
 
     @staticmethod
     def _remove(parent: etree.Element, child: etree.Element) -> None:
