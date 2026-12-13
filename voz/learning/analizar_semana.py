@@ -337,9 +337,14 @@ def nombre_modelo():
 
 
 def _clave_modelo():
+    """BigLobster's chat-and-calls key when set, else Hermes' shared one.
+
+    The shared key's weekly limit belongs to the content agents; the calls
+    being reviewed are paid from the same key as the chat and Ali.
+    """
     from hermes_cli.config import get_env_value
 
-    return get_env_value("OPENROUTER_API_KEY")
+    return get_env_value("VOZ_OPENROUTER_API_KEY") or get_env_value("OPENROUTER_API_KEY")
 
 
 def llamar_modelo(messages, *, client=None):
@@ -348,7 +353,7 @@ def llamar_modelo(messages, *, client=None):
 
     key = _clave_modelo()
     if not key:
-        raise RuntimeError("falta OPENROUTER_API_KEY")
+        raise RuntimeError("falta VOZ_OPENROUTER_API_KEY u OPENROUTER_API_KEY")
     body = {
         "model": nombre_modelo(),
         "messages": messages,

@@ -155,7 +155,7 @@ modelo que lo admita, comprobado antes con `tasks/openrouter_deny_probe.py`) y q
 transcripción llegue al PR público. Los logs solo llevan recuentos y run ids, nunca texto.
 
 **Credenciales.** No hacen falta nuevas: el job no toca GitHub, así que no hay token de
-escritura que proteger. OpenRouter usa la clave de siempre del store `default`.
+escritura que proteger. OpenRouter usa `VOZ_OPENROUTER_API_KEY` (la clave de BigLobster para chat y llamadas, variable de Coolify) y, si falta, la compartida `OPENROUTER_API_KEY` del store `default`.
 
 ## 6. Cómo se construye (tras el OK)
 
