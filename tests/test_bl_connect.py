@@ -282,12 +282,19 @@ def test_live_is_downgraded_to_draft_when_the_user_may_not_publish(client, monke
 
 
 def test_an_agent_wordpress_cannot_run_is_not_provisioned_and_we_hear_of_it(client, monkeypatch, notes):
+    response = client.get("/conectar", params={"o": _token(agents=["gap-hunter", "seo-onsite"])})
+    assert response.status_code == 200 and "seo-onsite" in response.text
+    assert sessions.COOKIE not in response.headers.get("set-cookie", "")
+    assert any("seo-onsite" in n for n in notes)
+
+
+def test_an_agent_dropped_after_the_link_opened_is_still_never_provisioned(client, monkeypatch, notes):
     calls = []
     _stub_provision(monkeypatch, calls)
-    _to_choices(client, {"agents": ["gap-hunter", "seo-onsite"]})
+    _to_choices(client)
+    monkeypatch.setattr(flow, "unsupported_agents", lambda agents: ["gap-hunter"])
     _finish(client)
-    assert calls == [] and any("seo-onsite" in n for n in notes)
-    assert "te escribimos hoy mismo" in client.get("/conectar").text
+    assert calls == [] and "te escribimos hoy mismo" in client.get("/conectar").text
 
 
 def test_a_failed_provision_is_recorded_and_can_be_retried(client, monkeypatch, tmp_path, notes):

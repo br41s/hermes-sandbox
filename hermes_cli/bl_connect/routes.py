@@ -84,6 +84,10 @@ async def connect_page(request: Request, o: Optional[str] = None):
         order = order_link.verify(o)
         if order is None:
             return _expired()
+        unsupported = flow.unsupported_agents(order["agents"])
+        if unsupported:  # say so before the customer does any step, not after the last one
+            _report_unsupported(order, unsupported)
+            return _html(pages.unsupported_agents(unsupported))
         session_id, session = sessions.start(order)
         done = await _finished(order["order_id"])
         if done is not None:  # the link opened again after it did its job
@@ -245,12 +249,16 @@ async def _record_order(order_id: str, entry: dict[str, Any]) -> None:
         rental._save_state(rental.ORDERS_FILENAME, orders)
 
 
+def _report_unsupported(order: dict, unsupported: list[str]) -> None:
+    rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}) ordered agents a "
+                       f"WordPress site cannot run yet: {', '.join(unsupported)}. Write to the customer.")
+
+
 async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]) -> Optional[str]:
     order = session["order"]
     unsupported = flow.unsupported_agents(order["agents"])
-    if unsupported:
-        rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}) ordered agents a "
-                           f"WordPress site cannot run yet: {', '.join(unsupported)}. Write to the customer.")
+    if unsupported:  # only if the offer shrank after the link was opened
+        _report_unsupported(order, unsupported)
         return "failed"
     claimed = await _claim_order(order["order_id"])
     if claimed == "done":

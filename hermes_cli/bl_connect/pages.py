@@ -185,6 +185,14 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
 _STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step, "choices": _choices_step, "done": _done_step}
 
 
+def unsupported_agents(agents: list[str]) -> str:
+    """The order includes an agent we cannot connect to WordPress by ourselves yet."""
+    return error(
+        "Este pedido lo activamos nosotros",
+        "Tu pedido incluye agentes que todavía no se pueden conectar solos a una web WordPress "
+        f"({', '.join(agents)}). Ya nos ha llegado el aviso: te escribimos hoy mismo para ponerlos en marcha contigo.")
+
+
 def render(session: dict, notice: Optional[str] = None) -> str:
     """The page for where ``session`` is in the flow."""
     return _STEP_PAGES.get(session.get("step"), _site_step)(session, notice)
