@@ -1,7 +1,8 @@
 import express from "express";
 import webhookRouter from "./webhook.js";
 import voiceRouter from "./voice.js";
-import { registrySize } from "./registry.js";
+import { registrySize, voiceEntries } from "./registry.js";
+import { sweepExpired } from "./memory.js";
 import { knowledgeCacheState } from "./knowledge.js";
 import { openRouterState } from "./health.js";
 import { followUpState, startFollowUpSweeper } from "./followup.js";
@@ -25,4 +26,8 @@ const port = Number(process.env.PORT || 8090);
 app.listen(port, () => {
   console.log(`whatsapp-lead-bot listening on :${port}`);
   startFollowUpSweeper();
+  // Voice memory: notes past 12 months go once a day (first run 10 min in).
+  const sweep = () => sweepExpired(voiceEntries()).catch((err) => console.error(`voice memory sweep: ${err.message}`));
+  setTimeout(sweep, 10 * 60 * 1000).unref();
+  setInterval(sweep, 24 * 60 * 60 * 1000).unref();
 });

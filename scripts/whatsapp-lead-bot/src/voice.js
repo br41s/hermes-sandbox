@@ -21,6 +21,7 @@ import { Router, json } from "express";
 import { findEntryByVoiceSecret } from "./registry.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { parseCallNote, notifyCallEnded } from "./notify.js";
+import { lookupMemory, rememberCall, forgetCaller } from "./memory.js";
 
 const router = Router();
 
@@ -127,6 +128,8 @@ export async function processCallEnded({ authorization, body } = {}) {
 
   const run = getRun(key);
   const note = parseCallNote(body?.note);
+  // Read before the send: a sent order is cleared from the run below.
+  const order = run?.order?.lineas ?? note.orderFromTranscript;
   const result = await notifyCallEnded(entry, {
     runId,
     callTime: body?.call_time,
@@ -144,6 +147,11 @@ export async function processCallEnded({ authorization, body } = {}) {
   }
   // Sent means the team has the order; a retry is a duplicate anyway.
   if (result === "sent" && run) run.order = null;
+  // Memory after the email, so a Chatwoot failure never holds the note back.
+  const memory = note.forget
+    ? await forgetCaller(entry, body?.caller_number)
+    : await rememberCall(entry, { callerNumber: body?.caller_number, callTime: body?.call_time, note, order });
+  console.log(`voice memory ${note.forget ? "forget" : "save"}: ${memory} for ${entry.companyName} (run ${runId})`);
   return { status: 200, json: { ok: true, emailed: result === "sent" } };
 }
 
@@ -290,6 +298,20 @@ export async function processOrder({ authorization, body } = {}) {
   return { status: 200, json: reply };
 }
 
+// --- pre-call memory --------------------------------------------------------
+
+// Pure, exported for tests. Dograh's pre-call fetch: it POSTs
+// {event, call_inbound: {from_number, ...}} before the greeting and merges
+// `initial_context` into the call. Always 200 once authenticated: no memory
+// is an ordinary call, never an error the caller could hear.
+export async function processPreCall({ authorization, body } = {}) {
+  const entry = findEntryByVoiceSecret(bearerSecret(authorization));
+  if (!entry) return { status: 401, json: { ok: false } };
+  const memory = await lookupMemory(entry, body?.call_inbound?.from_number);
+  console.log(`voice pre-call for ${entry.companyName}: ${memory.memoria ? "memory" : "none"}`);
+  return { status: 200, json: { initial_context: memory } };
+}
+
 // --- routes -----------------------------------------------------------------
 
 router.post("/call-ended", json({ limit: "64kb" }), async (req, res) => {
@@ -310,6 +332,14 @@ router.post("/catalog-search", json({ limit: "16kb" }), async (req, res) => {
 
 router.post("/order", json({ limit: "16kb" }), async (req, res) => {
   const { status, json: reply } = await processOrder({
+    authorization: req.get("authorization"),
+    body: req.body,
+  });
+  res.status(status).json(reply);
+});
+
+router.post("/pre-call", json({ limit: "16kb" }), async (req, res) => {
+  const { status, json: reply } = await processPreCall({
     authorization: req.get("authorization"),
     body: req.body,
   });

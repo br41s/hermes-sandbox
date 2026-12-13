@@ -108,8 +108,12 @@ reales hace falta un número (decisión abajo).
 - Dónde: en Chatwoot, como contacto por teléfono con notas: es el backoffice unificado del plan
   `backoffice-atencion-plan.md`, y deja el estado en un solo sitio.
 - Riesgo: el número de quien llama se puede falsificar. El agente no lee en voz alta datos
-  guardados (pedidos, nombre) antes de que quien llama se identifique; los usa para no volver a
-  preguntar lo que ya dijo.
+  guardados (pedidos, resúmenes) si no los saca quien llama; los usa para no volver a preguntar lo
+  que ya dijo. **Cambio de Brais (13/12/2026): sí saluda por el nombre** («Hola de nuevo, Marta»),
+  aceptando que quien falsifique el número oiga ese nombre.
+- **Construida el 13/12/2026** (prompt v19): una nota privada `[voz]` por llamada en el contacto de
+  Chatwoot (elección de Brais frente a un atributo del contacto), lead bot `src/memory.js`,
+  `POST /voice/pre-call`. Detalle en `voz/README.md`, «Memoria por teléfono».
 - Aviso obligatorio al inicio de la llamada y en la política de privacidad; para clientes,
   contrato de encargo de tratamiento.
 

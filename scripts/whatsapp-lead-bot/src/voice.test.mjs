@@ -113,6 +113,7 @@ test("parseCallNote: fenced JSON is unwrapped and mapped", () => {
     wantsCallback: true,
     recommendation: "Llamarle por la mañana",
     orderFromTranscript: [],
+    forget: false,
   });
 });
 
@@ -139,12 +140,12 @@ test("parseCallNote: only known truthy values mean wantsCallback", () => {
 
 test("parseCallNote: garbage text falls back to the note as summary", () => {
   const note = parseCallNote("  El cliente quiere que le llamen  ");
-  assert.deepEqual(note, { summary: "El cliente quiere que le llamen", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] });
+  assert.deepEqual(note, { summary: "El cliente quiere que le llamen", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [], forget: false });
 });
 
 test("parseCallNote: empty note is all empty", () => {
-  assert.deepEqual(parseCallNote(""), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] });
-  assert.deepEqual(parseCallNote(undefined), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [] });
+  assert.deepEqual(parseCallNote(""), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [], forget: false });
+  assert.deepEqual(parseCallNote(undefined), { summary: "", name: "", phone: "", reason: "", wantsCallback: false, recommendation: "", orderFromTranscript: [], forget: false });
 });
 
 test("parseCallNote: a 5000-char summary is cut to 1000 plus an ellipsis", () => {
