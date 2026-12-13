@@ -533,7 +533,11 @@ register through the bundled `plugins/bl_site/` plugin (each module's `register(
 upstream's `_TOOL_MODULES` list: importing a module registers nothing.
 `bl_site_publish` covers blog and page text; `bl_site_product` covers product
 sheets; `bl_site_health` is the maintenance check (read-only on content; once a day it
-sends authenticated test submissions and the client's TEST e-mails); `bl_site_redirect` covers
+sends authenticated test submissions and the client's TEST e-mails, and on every platform
+it e-mails the customer the daily critical points and, on the 1st, the monthly summary,
+worded in code by `tools/maintenance_report.py`: bl-site through the site's notify,
+WordPress from Hermes's own SMTP, `MAINT_SMTP_*` in the service env only, to the profile's
+`MAINT_REPORT_EMAIL`; `MAINT_SMTP_PASSWORD` is in `_ALWAYS_STRIP_KEYS`); `bl_site_redirect` covers
 same-site 301s — `scan` detects a same-site URL that's gone (its own history file, confirmed
 dead on two separate runs), `find_target` reads a dead product URL's last Wayback Machine
 snapshot and matches it to the current catalogue by barcode/reference, `propose`/`publish`/
