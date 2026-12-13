@@ -393,8 +393,9 @@ async def run_one(
         result["transcript"] = await converse(
             llm, scenario, ali_prompt, greeting, caller_model, rt
         )
-    except Exception as exc:
-        # Gemini raises its own exception types: record the break and go on with the next run.
+    except (httpx.HTTPError, KeyError, IndexError, RuntimeError) as exc:
+        # A broken call (ali_gemini turns Gemini's own errors into RuntimeError): record it and go
+        # on with the next run.
         result["error"] = error_text(exc)
     result["findings"] = checks.run_all(result["transcript"], scenario)
     if result["transcript"] and result["error"] is None:
@@ -540,7 +541,8 @@ def summary_of(results):
     ]
 
 
-async def main():
+def main():
+    """Files are read and written here; the calls run in simulate()."""
     args = parse_args()
     prompt_text, ali_prompt = load_prompt(args.prompt)
     scenarios = json.loads(Path(args.scenarios).read_text(encoding="utf-8"))
@@ -549,11 +551,17 @@ async def main():
         scenarios = [scenario for scenario in scenarios if scenario["id"] in wanted]
         if not scenarios:
             raise SystemExit(f"ningún escenario coincide con --only {' '.join(args.only)}")
-    from api.services.configuration.model_connections import resolve_model_configuration
-
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) / stamp
     out.mkdir(parents=True, exist_ok=True)  # before any paid call, so a bad folder costs nothing
+    results, backend = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt))
+    return write_outputs(out, results, backend, args.runs)
+
+
+async def simulate(args, scenarios, prompt_text, ali_prompt):
+    """Every simulated call, in order: (results, backend line for the report)."""
+    from api.services.configuration.model_connections import resolve_model_configuration
+
     rt = None
     if args.ali == "gemini":
         from ali_gemini import load_realtime
@@ -586,8 +594,12 @@ async def main():
                 )
     finally:
         await llm.close()
+    return results, backend
+
+
+def write_outputs(out, results, backend, runs):
     averages = averages_of(results)
-    per_scenario = averages if args.runs > 1 else None
+    per_scenario = averages if runs > 1 else None
     (out / "summary.json").write_text(
         json.dumps(
             {"results": summary_of(results), "averages": averages},
@@ -605,4 +617,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    sys.exit(main())

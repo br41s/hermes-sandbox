@@ -13,15 +13,21 @@ from api.services.configuration.model_connections import resolve_model_configura
 from api.services.configuration.run_model_configuration import get_workflow_model_override
 from api.services.pipecat.realtime.static_greeting import format_static_greeting_prompt
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from pipecat.services.google.gemini_live.llm import (
     gemini_api_http_options,
     update_google_client_http_options,
 )
 
+from websockets.exceptions import WebSocketException
+
 from simulate import FAREWELL_TOOL, ORDER_TOOL
 
 TURN_TIMEOUT = 60.0
+# What a Live session raises when the API refuses or the socket drops; simulate.run_one records a
+# RuntimeError as a broken run and goes on with the next one.
+GEMINI_ERRORS = (genai_errors.APIError, WebSocketException)
 
 
 async def load_realtime(workflow_id):
@@ -88,6 +94,8 @@ async def _within(coroutine):
         return await asyncio.wait_for(coroutine, TURN_TIMEOUT)
     except TimeoutError:
         raise RuntimeError("gemini turn timeout") from None
+    except GEMINI_ERRORS as exc:
+        raise RuntimeError(f"gemini: {type(exc).__name__}") from exc
 
 
 class GeminiAli:
@@ -106,12 +114,11 @@ class GeminiAli:
             http_options=gemini_api_http_options(update_google_client_http_options(None)),
         )
         self._stack = AsyncExitStack()
-        self.session = await self._stack.enter_async_context(
-            self._client.aio.live.connect(
-                model=f"models/{self.realtime.model}",
-                config=_config(self.realtime, self.ali_prompt),
-            )
+        connect = self._client.aio.live.connect(
+            model=f"models/{self.realtime.model}",
+            config=_config(self.realtime, self.ali_prompt),
         )
+        self.session = await _within(self._stack.enter_async_context(connect))
         return self
 
     async def __aexit__(self, *exc_info):
