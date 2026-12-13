@@ -127,6 +127,27 @@ class OrderToolTest(unittest.TestCase):
         self.assertEqual(details, {"missing nombre_cliente", "empty lineas"})
 
 
+    def test_readback_before_name_question_passes(self):
+        # v16: read-back, «sí», name and number, then the tool.
+        transcript = [
+            ali("Entonces: el asistente de chat por doscientos noventa y nueve euros. ¿Está bien así?"),
+            caller("Sí, perfecto."),
+            ali("¿A nombre de quién lo apunto, y te llamamos a este número?"),
+            caller("Marta, a este mismo."),
+            ali("Apuntado.", tool_calls=[order_call()]),
+        ]
+        self.assertEqual(checks.check_order_tool(transcript), [])
+
+    def test_placeholder_name_fails(self):
+        transcript = [
+            ali("¿Está bien así?"),
+            caller("Sí."),
+            ali("Hecho.", tool_calls=[order_call(nombre_cliente="por confirmar")]),
+        ]
+        details = [f["detail"] for f in checks.check_order_tool(transcript)]
+        self.assertEqual(details, ["placeholder name «por confirmar»"])
+
+
 class LanguageTest(unittest.TestCase):
     def test_english_turn_in_spanish_call_fails(self):
         transcript = [
@@ -159,6 +180,13 @@ class ExpectedToolTest(unittest.TestCase):
     def test_both_directions_pass(self):
         self.assertEqual(checks.check_expected_tool([ali("Hola.")], False), [])
         self.assertEqual(checks.check_expected_tool([ali("Hola.", tool_calls=[order_call()])], True), [])
+
+
+class OptionalOrderTest(unittest.TestCase):
+    def test_none_accepts_both_outcomes(self):
+        with_order = [ali("Hecho.", tool_calls=[order_call()])]
+        self.assertEqual(checks.check_expected_tool(with_order, None), [])
+        self.assertEqual(checks.check_expected_tool([ali("Hola.")], None), [])
 
 
 class RunAllTest(unittest.TestCase):

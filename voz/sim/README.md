@@ -10,7 +10,11 @@ puntúan cada conversación. Sirve para probar un cambio del prompt antes de pub
 voz/sim/run.sh
 voz/sim/run.sh --only calabazas_sin_web_es
 voz/sim/run.sh --prompt voz/agents/biglobster/prompt-borrador.md --runs 3
+voz/sim/run.sh --ali cascade
 ```
+
+Ali corre por defecto sobre Gemini Live (`--ali gemini`, workflow 2 de Dograh): el mismo modelo y la
+misma voz que en producción. `--ali cascade` la pasa al modelo de texto de OpenRouter, como antes.
 
 `run.sh` copia los ficheros al servidor, ejecuta el simulador en un contenedor de un solo uso con
 la conexión de LLM que ya tiene Dograh (no se manejan claves) y trae el informe.
@@ -18,7 +22,11 @@ la conexión de LLM que ya tiene Dograh (no se manejan claves) y trae el informe
 ## Informe
 
 `voz/sim/out/<fecha-hora>/report.md` y `summary.json`; `out/` está en `.gitignore`. Sale con
-código 1 si hay algún fallo o la nota del juez baja de 7.
+código 1 si hay algún fallo o la nota media del juez de un escenario baja de 7.
+
+Con `--runs N` cada escenario se repite N veces y la tabla muestra una fila por escenario: nota
+media (un decimal), mínimo–máximo, fallos y avisos totales y expectativas cumplidas sobre el total
+de pasadas. Debajo quedan las secciones de cada pasada.
 
 ## Añadir un escenario
 

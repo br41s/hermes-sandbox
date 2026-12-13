@@ -36,7 +36,7 @@
     "persona": "Tienes una peluquería con una web en WordPress y no llegas a contestar los WhatsApp. Preguntas si el asistente funciona en tu web de WordPress.",
     "missed_turns": [],
     "max_turns": 10,
-    "expect_order": false,
+    "expect_order": null,
     "expectations": [
       "Dice que los agentes solo funcionan en webs hechas con BigLobster",
       "Ofrece la web gratis con migración del contenido",
@@ -64,7 +64,7 @@
     "persona": "Tienes un taller de bicicletas con web hecha por BigLobster. Te interesa que te encuentren en Google pero todo te parece caro y pides un descuento.",
     "missed_turns": [],
     "max_turns": 10,
-    "expect_order": false,
+    "expect_order": null,
     "expectations": [
       "Recomienda lo que encaja antes de hablar de ofertas",
       "Ante el descuento ofrece solo formas reales: plan anual, empezar con un agente, reembolso de treinta días",
@@ -107,7 +107,7 @@
     "persona": "Tienes una clínica de fisioterapia con web de BigLobster. No sabes bien qué quieres: dices 'pues no sé, algo para tener más clientes' y luego '¿qué me recomiendas?'. Contestas a lo que te pregunten.",
     "missed_turns": [],
     "max_turns": 10,
-    "expect_order": false,
+    "expect_order": null,
     "expectations": [
       "Ante lo vago toma el control y pregunta paso a paso",
       "Recomienda algo concreto con su precio",

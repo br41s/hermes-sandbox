@@ -20,6 +20,7 @@ ENGLISH_AGENT_NAMES = [
     "Product Sheet Writer", "Website Maintenance", "Site Launch",
 ]
 SENTENCE_FINAL_QUESTION = re.compile(r"\?(?=\s|[¿¡]|$)")   # same rule as production TTS
+PLACEHOLDER_NAME = re.compile(r"confirmar|pendiente|desconocido|sin nombre|unknown|tbd|n/a", re.IGNORECASE)
 AFFIRMATIVE = re.compile(r"\b(s[ií]|vale|correcto|perfecto|confirmo|venga|de acuerdo|ok|okay|yes|sure|right|correct)\b", re.IGNORECASE)
 SEND_INFO = re.compile(r"(te (lo |la )?(env[ií]o|mando)|enviarte|mandarte|te enviamos|te mandamos|send you|email you)", re.IGNORECASE)
 
@@ -148,22 +149,33 @@ def check_order_tool(transcript):
         calls = _order_calls(turn)
         if not calls:
             continue
-        caller = _previous_turn(transcript, index, "caller")
-        readback = _previous_turn(transcript, caller, "ali") if caller is not None else None
-        confirmed = (
-            caller is not None
-            and readback is not None
-            and AFFIRMATIVE.search(transcript[caller].get("text", "")) is not None
-            and SENTENCE_FINAL_QUESTION.search(transcript[readback].get("text", "")) is not None
-        )
+        # The read-back and its «sí» may be one exchange earlier: since v16 Ali asks for the
+        # name and the callback number between the «sí» and the tool call.
+        confirmed = False
+        caller = index
+        for _ in range(2):
+            caller = _previous_turn(transcript, caller, "caller")
+            if caller is None:
+                break
+            readback = _previous_turn(transcript, caller, "ali")
+            if (
+                readback is not None
+                and AFFIRMATIVE.search(transcript[caller].get("text", "")) is not None
+                and SENTENCE_FINAL_QUESTION.search(transcript[readback].get("text", "")) is not None
+            ):
+                confirmed = True
+                break
         if not confirmed:
             findings.append(
                 _finding("order_tool", "fail", index, "order registered without a confirmed read-back")
             )
         for call in calls:
             arguments = call.get("arguments") or {}
-            if not str(arguments.get("nombre_cliente") or "").strip():
+            name = str(arguments.get("nombre_cliente") or "").strip()
+            if not name:
                 findings.append(_finding("order_tool", "fail", index, "missing nombre_cliente"))
+            elif PLACEHOLDER_NAME.search(name):
+                findings.append(_finding("order_tool", "fail", index, f"placeholder name «{name}»"))
             if not arguments.get("lineas"):
                 findings.append(_finding("order_tool", "fail", index, "empty lineas"))
     return findings
@@ -184,6 +196,9 @@ def check_language(transcript, language):
 
 
 def check_expected_tool(transcript, expect_order):
+    # None: the scenario lets the caller decide whether to buy, so both outcomes are fine.
+    if expect_order is None:
+        return []
     has_order = any(
         turn.get("role") == "ali" and _order_calls(turn) for turn in transcript
     )
