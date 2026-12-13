@@ -211,9 +211,10 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- Publicado como versión 16 (prompt y saludo de `agents/biglobster/prompt.md`), 13/12/2026, en los
-  dos flujos, que llevan el mismo prompt. Las versiones anteriores quedan en el historial de
-  versiones de Dograh para volver atrás.
+- Publicado el prompt v21 (`build_prompt.py biglobster` sobre main `e16f2f2e3`, sha
+  `e6907f3f65c5…`) el 13/12/2026 en los dos flujos, que llevan el mismo prompt: versión 8 del
+  flujo 2 y versión 21 del flujo 1, ambas con el nombre «prompt v21». Las versiones anteriores
+  (7 y 20) quedan en el historial de versiones de Dograh para volver atrás.
 - **Desde el 13/12/2026 el número enruta al flujo 2, «Ali Gemini Live (prueba)»**: el mismo prompt
   en modo realtime con `gemini-3.8-live` (voz Kore, `es`), conexión «Gemini AI Studio». En la
   primera llamada de prueba (30) contestó con 1,2 s de mediana, frente a 2,6–3,0 s del flujo 1
