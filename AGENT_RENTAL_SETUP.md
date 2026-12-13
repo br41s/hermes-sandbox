@@ -360,11 +360,26 @@ What `bl_site_publish` does there:
   the bl-site API the prompts read over the shell.
 - `update_page_text`, `propose_edit` — refused: pages belong to the theme or page
   builder, and WordPress has no proposal queue. `list_translations` is empty.
+- `list_processed`, `mark_processed` — WordPress only: a ledger of the posts an agent
+  has handled, in `<profile home>/site_ledgers/<author>.json`, for an agent that must
+  remember a post without writing it. `list_processed` returns published posts not in
+  it, oldest first; neither action writes to the site.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
-`--panel-password`). Only `gap-hunter` is offered there, with its own prompt
-(`gap-hunter/wordpress-gap-hunter.prompt`, no terminal); its writing rules are held
-word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
+`--panel-password`). Offered there, each with its own prompt and no terminal
+(`WORDPRESS_AGENT_SOURCES`):
+
+- `gap-hunter` (`gap-hunter/wordpress-gap-hunter.prompt`); its writing rules are held
+  word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
+- `shorts` (`shorts/wordpress-shorts.prompt`), Social Shorts. It only reads the blog:
+  instead of the `<!-- shorts:auto -->` sentinel, which would rewrite the owner's post,
+  it records each post with `mark_processed` (author `shorts`), and it takes only
+  *published* posts (`list_processed`), never the owner's drafts. Toolsets
+  `bl_site_publish`, `shorts`, `video_gen`, `file`, `todo`: `shorts_render` runs ffmpeg
+  in-process, so no terminal is needed. `--pexels-key` is still required, and delivery
+  is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
+  word for word to the bl-site prompt by `tests/tools/test_bl_site_shorts_contract.py`.
+
 The sign-in and the user's capabilities are checked with the keys, before the
 profile exists. The payment webhook does not take WordPress orders yet: that comes
 with the connect page.
