@@ -360,14 +360,29 @@ What `bl_site_publish` does there:
   the bl-site API the prompts read over the shell.
 - `update_page_text`, `propose_edit` — refused: pages belong to the theme or page
   builder, and WordPress has no proposal queue. `list_translations` is empty.
+- `product_facets`, `list_products` (in stock only), `get_product`, `list_guides`
+  (`wordpress_products.py`) — the WooCommerce catalogue from the public Store API,
+  with the permalinks and photo URLs WooCommerce returns, and the agent posts with
+  their CTA product. An agent body keeps only images served by the site itself
+  (`render_markdown(image_hosts=…)`): product photos live in its media library.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
-`--panel-password`). Only `gap-hunter` is offered there, with its own prompt
+`--panel-password`). `gap-hunter` is offered there, with its own prompt
 (`gap-hunter/wordpress-gap-hunter.prompt`, no terminal); its writing rules are held
 word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
 The sign-in and the user's capabilities are checked with the keys, before the
 profile exists. The payment webhook does not take WordPress orders yet: that comes
 with the connect page.
+
+**Product Guide (`product-articles`) on WordPress** — only for a site whose
+WooCommerce Store API (`wc/store/v1`) lists at least one product: provisioning
+refuses it otherwise, in Spanish, before the profile exists (`_check_catalogue`,
+with the keys; the manifest then says `catalogue: false`, `products: none`). Its
+own prompt, `product-articles/wordpress-product-articles.prompt`, no terminal,
+writing rules pinned to the bl-site lane by
+`tests/tools/test_bl_site_product_articles_contract.py`. Each compared product is
+Markdown — its photo linked to its permalink, then a plain «Ver precio y comprar»
+link (`buy_buttons: "link"`); the theme styles both, and no price is ever written.
 
 ## Website Maintenance — the bounded product
 
