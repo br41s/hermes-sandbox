@@ -35,17 +35,18 @@ import socket
 import ssl
 import time
 import urllib.error
+import urllib.request
 from datetime import UTC, datetime
 from typing import Any, Callable, Optional
 from urllib.parse import urljoin, urldefrag, urlparse
 
 from tools.bl_site_client import USER_AGENT
+from utils import url_safety
 from tools.site_adapters.wordpress import (
     AGENT_MARKER,
     Transport,
     WordPressError,
     WordPressSite,
-    urllib_transport,
 )
 
 RECENT_POSTS = 5
@@ -96,29 +97,112 @@ PeerCert = Callable[[str, int], dict]
 
 # ── public HTTP, without credentials ───────────────────────────────────────
 
-def make_fetch(transport: Transport = urllib_transport,
-               clock: Callable[[], float] = time.monotonic) -> Fetch:
+_REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 3
+BLOCKED_PRIVATE = "blocked: private address"
+_MAX_BYTES = 8_000_000
+
+
+def resolve_host(host: str, port: Optional[int]) -> list:
+    """getaddrinfo for ``host``; its own name so a test can swap the resolver."""
+    return url_safety._getaddrinfo(host, port)
+
+
+def block_reason(url: str, site_url: str, resolve: Optional[Callable] = None) -> Optional[str]:
+    """Why the check must not request ``url``, or None when it may.
+
+    The customer controls their DNS and their redirects, so a post link, the sitemap or
+    the home page could point (or later resolve) at 127.0.0.1, 169.254.169.254 or the
+    Hermes host's own network, and the daily check would probe it from inside our
+    container. Every request and every redirect hop therefore needs https (http only for
+    the site's own host when the site itself is http), no userinfo, and every address the
+    host resolves to public. Resolution is checked, not pinned: a rebinding between this
+    lookup and the connect is not closed, but the window is milliseconds.
+    """
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    own_http = scheme == "http" and urlparse(site_url).scheme == "http" and _same_host(url, site_url)
+    if scheme != "https" and not own_http:
+        return f"blocked: scheme {scheme or 'none'}"
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return "blocked: userinfo in URL"
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host:
+        return "blocked: no host"
+    if host in url_safety._BLOCKED_HOSTNAMES:
+        return BLOCKED_PRIVATE
+    literal = url_safety._parse_ip(host.strip("[]"))
+    try:
+        answers = ([(host, host, literal)] if literal is not None else
+                   list(url_safety._iter_resolved_ips((resolve or resolve_host)(host, parsed.port))))
+    except (OSError, UnicodeError) as exc:
+        return f"dns: {exc}"
+    if not answers:
+        return "dns: no address"
+    for _raw, _ip_str, ip in answers:
+        if ip is None or url_safety._resolved_ip_block_reason(ip, allow_private=False):
+            return BLOCKED_PRIVATE
+    return None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Hand every 30x back to the caller, which checks the next hop before following it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def no_redirect_transport(method: str, url: str, headers: dict, body: Optional[bytes]) -> tuple[int, dict, bytes]:
+    """The real transport for public pages: like ``urllib_transport``, but never follows a 30x."""
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(req, timeout=TLS_TIMEOUT) as resp:
+            return resp.status, dict(resp.headers.items()), resp.read(_MAX_BYTES)
+    except urllib.error.HTTPError as error:
+        return error.code, dict(error.headers.items()), error.read(_MAX_BYTES)
+
+
+def _failed(url: str, ms: int, error: str) -> dict:
+    return {"url": url, "status": 0, "ms": ms, "bytes": 0, "headers": {}, "body": "", "error": error}
+
+
+def make_fetch(transport: Transport = no_redirect_transport,
+               clock: Callable[[], float] = time.monotonic, *,
+               site_url: str = "", resolve: Optional[Callable] = None) -> Fetch:
     """A fetcher of public URLs: ``(url, method) -> {status, ms, bytes, headers, body}``.
 
     It never raises. A host that does not answer (DNS, refused, TLS, timeout) is status 0
-    with the reason, because for an availability check both are outages. It sends no
+    with the reason, because for an availability check both are outages; so is a hop
+    :func:`block_reason` refuses (``blocked: private address``). Redirects are followed
+    here, at most ``MAX_REDIRECTS`` hops, each one checked first. It sends no
     Authorization header: these are the pages any visitor sees.
     """
     def fetch(url: str, method: str = "GET") -> dict:
         started = clock()
-        try:
-            status, headers, body = transport(method, url, {"User-Agent": USER_AGENT}, None)
-        except (TimeoutError, urllib.error.URLError, ssl.SSLError, OSError, ValueError) as exc:
-            return {"url": url, "status": 0, "ms": int((clock() - started) * 1000), "bytes": 0,
-                    "headers": {}, "body": "", "error": str(getattr(exc, "reason", exc))}
-        return {
-            "url": url,
-            "status": status,
-            "ms": int((clock() - started) * 1000),
-            "bytes": len(body or b""),
-            "headers": {k.lower(): v for k, v in (headers or {}).items()},
-            "body": (body or b"").decode("utf-8", errors="replace"),
-        }
+        current = url
+        for _hop in range(MAX_REDIRECTS + 1):
+            reason = block_reason(current, site_url or url, resolve)
+            if reason:
+                return _failed(url, int((clock() - started) * 1000), reason)
+            try:
+                status, headers, body = transport(method, current, {"User-Agent": USER_AGENT}, None)
+            except (TimeoutError, urllib.error.URLError, ssl.SSLError, OSError, ValueError) as exc:
+                return _failed(url, int((clock() - started) * 1000), str(getattr(exc, "reason", exc)))
+            lowered = {k.lower(): v for k, v in (headers or {}).items()}
+            if status not in _REDIRECTS or not lowered.get("location"):
+                return {
+                    "url": url,
+                    "status": status,
+                    "ms": int((clock() - started) * 1000),
+                    "bytes": len(body or b""),
+                    "headers": lowered,
+                    "body": (body or b"").decode("utf-8", errors="replace"),
+                }
+            current = urljoin(current, lowered["location"])
+            if status == 303 and method != "HEAD":
+                method = "GET"
+        return _failed(url, int((clock() - started) * 1000), f"more than {MAX_REDIRECTS} redirects")
     return fetch
 
 
@@ -130,12 +214,16 @@ def peer_cert(host: str, port: int) -> dict:
             return tls.getpeercert() or {}
 
 
-def tls_status(site_url: str, now: datetime, get_cert: Optional[PeerCert] = None) -> Optional[dict]:
+def tls_status(site_url: str, now: datetime, get_cert: Optional[PeerCert] = None,
+               resolve: Optional[Callable] = None) -> Optional[dict]:
     """Days left on the certificate, or an ``error`` naming why it could not be read."""
     parsed = urlparse(site_url)
     if parsed.scheme != "https" or not parsed.hostname:
         return None
     host = parsed.hostname
+    blocked = block_reason(site_url, site_url, resolve)
+    if blocked:
+        return {"host": host, "error": blocked}
     try:
         cert = (get_cert or peer_cert)(host, parsed.port or 443)
     except (OSError, ssl.SSLError) as exc:
@@ -456,15 +544,23 @@ def _publish_drift(site: WordPressSite, history: dict, authenticated: bool,
 # ── the run ─────────────────────────────────────────────────────────────────
 
 def run_check(site: WordPressSite, history: dict, *, fetch: Optional[Fetch] = None,
-              get_cert: Optional[PeerCert] = None, now: Optional[datetime] = None) -> dict[str, Any]:
+              get_cert: Optional[PeerCert] = None, now: Optional[datetime] = None,
+              resolve: Optional[Callable] = None) -> dict[str, Any]:
     """One maintenance check of a WordPress site. Appends this run to ``history``.
 
-    Reads only: it creates, edits and deletes nothing on the site.
+    Reads only: it creates, edits and deletes nothing on the site. A site whose own host
+    resolves to a private address gets no REST call at all (the public fetches refuse it
+    hop by hop on their own).
     """
-    fetch = fetch or make_fetch()
-    now = now or datetime.now(UTC)
     site_url = site.site_url
-    rest, caps = _rest_api(site)
+    fetch = fetch or make_fetch(site_url=site_url, resolve=resolve)
+    now = now or datetime.now(UTC)
+    blocked = block_reason(site_url + "/", site_url, resolve)
+    if blocked == BLOCKED_PRIVATE:
+        rest, caps = {"reachable": False, "authenticated": False, "problem": "rest_api_unreachable",
+                      "detail": blocked}, {}
+    else:
+        rest, caps = _rest_api(site)
     authenticated = bool(rest["authenticated"])
     posts, posts_error = _recent_posts(site, authenticated, fetch) if rest["reachable"] else ([], rest.get("detail"))
     pages, responses = _pages(fetch, site_url, posts)
@@ -489,7 +585,7 @@ def run_check(site: WordPressSite, history: dict, *, fetch: Optional[Fetch] = No
         "pages": pages,
         "slow_pages": [p for p in pages if p["status"] == 200 and p["ms"] > SLOW_PAGE_MS],
         "slow_page_ms": SLOW_PAGE_MS,
-        "tls": tls_status(site_url, now, get_cert),
+        "tls": tls_status(site_url, now, get_cert, resolve),
         "tls_warn_days": TLS_WARN_DAYS,
         "sitemap": _sitemap(fetch, site_url),
         "home_noindex": _home_noindex(home),

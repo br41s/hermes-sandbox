@@ -375,7 +375,10 @@ with the connect page.
 form or order tests and no fixes; each notice tells the client what to do and whom to
 ask. `bl_site_health action="check"` branches on `SITE_PLATFORM` before reading any
 bl-site credential and runs `tools/site_adapters/wordpress_health.py`, read-only (GET and
-HEAD, public pages without the password):
+HEAD, public pages without the password). It never requests a private address: redirects
+are followed by hand, at most 3 hops, and each hop (and the TLS probe's host) needs https,
+no userinfo and only public resolved addresses, or it reads as status 0 `blocked: private
+address`. It checks:
 
 - uptime and response time of the home page and the 5 latest posts; TLS days left;
 - a sitemap that answers (`robots.txt` `Sitemap:`, then `/wp-sitemap.xml`,

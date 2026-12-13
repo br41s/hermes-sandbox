@@ -102,6 +102,17 @@ class FakePages:
         return {"url": url, "status": status, "ms": ms, "bytes": len(body), "headers": headers, "body": body}
 
 
+def resolver(table=None):
+    """A getaddrinfo stand-in: every host is public (93.184.216.34) unless ``table`` says otherwise."""
+    def resolve(host, port):
+        ip = (table or {}).get(host, "93.184.216.34")
+        return [(2, 1, 6, "", (ip, port or 443))]
+    return resolve
+
+
+PUBLIC = resolver()
+
+
 def good_cert(_host, _port):
     return {"notAfter": "Feb 11 12:00:00 2027 GMT"}
 
@@ -109,7 +120,7 @@ def good_cert(_host, _port):
 def check(fake, pages=None, history=None, get_cert=good_cert):
     site = wp.WordPressSite(SITE, "agentes", "abcd efgh", fake)
     return wph.run_check(site, {} if history is None else history, fetch=pages or FakePages(),
-                         get_cert=get_cert, now=NOW)
+                         get_cert=get_cert, now=NOW, resolve=PUBLIC)
 
 
 def recent(*extra):
@@ -152,7 +163,7 @@ def test_public_pages_are_fetched_without_credentials():
         seen.append(headers)
         return 200, {"Content-Type": "text/html"}, b"<html></html>"
 
-    res = wph.make_fetch(transport)(SITE + "/", "GET")
+    res = wph.make_fetch(transport, resolve=PUBLIC)(SITE + "/", "GET")
     assert res["status"] == 200 and "Authorization" not in seen[0]
 
 
@@ -162,8 +173,71 @@ def test_a_host_that_does_not_answer_is_down_not_a_crash():
     def transport(method, url, headers, body):
         raise OSError("connection refused")
 
-    res = wph.make_fetch(transport, clock=lambda: next(ticks))(SITE + "/", "GET")
+    res = wph.make_fetch(transport, clock=lambda: next(ticks), resolve=PUBLIC)(SITE + "/", "GET")
     assert res["status"] == 0 and res["ms"] == 250 and "refused" in res["error"]
+
+
+# ── 1b. never a private address (SSRF) ─────────────────────────────────────
+
+def redirecting(to, seen):
+    def transport(method, url, headers, body):
+        seen.append(url)
+        if url == SITE + "/":
+            return 301, {"Location": to}, b""
+        return 200, {}, b"<html>dentro</html>"
+    return transport
+
+
+@pytest.mark.parametrize("target", ["http://127.0.0.1/admin", "https://127.0.0.1/admin", "https://[::1]/",
+                                    "https://169.254.169.254/latest/meta-data/",
+                                    "https://metadata.google.internal/", "https://user:pw@tienda.example/"])
+def test_a_redirect_to_a_private_or_odd_target_is_never_followed(target):
+    seen = []
+    res = wph.make_fetch(redirecting(target, seen), resolve=PUBLIC, site_url=SITE)(SITE + "/", "GET")
+    assert res["status"] == 0 and res["error"].startswith("blocked")
+    assert seen == [SITE + "/"], "the blocked hop is never requested"
+
+
+def test_a_redirect_to_a_public_https_page_is_followed_and_capped():
+    seen = []
+    res = wph.make_fetch(redirecting(SITE + "/inicio/", seen), resolve=PUBLIC, site_url=SITE)(SITE + "/", "GET")
+    assert res["status"] == 200 and seen == [SITE + "/", SITE + "/inicio/"]
+
+    def loop(method, url, headers, body):
+        seen.append(url)
+        return 302, {"Location": url}, b""
+
+    looped = wph.make_fetch(loop, resolve=PUBLIC, site_url=SITE)(SITE + "/", "GET")
+    assert looped["status"] == 0 and "redirects" in looped["error"]
+
+
+@pytest.mark.parametrize("ip", ["10.0.0.7", "127.0.0.1", "169.254.169.254", "::1"])
+def test_a_host_resolving_to_a_private_address_is_never_requested(ip):
+    def transport(*_a):
+        pytest.fail("requested a private address")
+
+    fetch = wph.make_fetch(transport, resolve=resolver({"interna.example": ip}), site_url=SITE)
+    res = fetch("https://interna.example/sitemap.xml", "GET")
+    assert res == {**res, "status": 0, "error": wph.BLOCKED_PRIVATE}
+
+
+def test_a_site_resolving_privately_gets_no_rest_call_and_no_tls_probe():
+    fake = FakeWP()
+    site = wp.WordPressSite(SITE, "agentes", "abcd efgh", fake)
+    report = wph.run_check(site, {}, get_cert=lambda h, p: pytest.fail("TLS probe"), now=NOW,
+                           resolve=resolver({"tienda.example": "10.1.2.3"}),
+                           fetch=wph.make_fetch(lambda *a: pytest.fail("fetched"), site_url=SITE,
+                                                resolve=resolver({"tienda.example": "10.1.2.3"})))
+    assert fake.calls == []
+    assert report["rest_api"]["detail"] == wph.BLOCKED_PRIVATE
+    assert report["tls"]["error"] == wph.BLOCKED_PRIVATE
+    assert report["availability"]["down"][0]["error"] == wph.BLOCKED_PRIVATE
+
+
+def test_plain_http_only_for_an_http_site_own_host():
+    assert wph.block_reason("http://tienda.example/x", SITE, PUBLIC) == "blocked: scheme http"
+    assert wph.block_reason("http://tienda.example/x", "http://tienda.example", PUBLIC) is None
+    assert wph.block_reason("http://otra.example/x", "http://tienda.example", PUBLIC) == "blocked: scheme http"
 
 
 def test_a_down_home_page_is_an_outage():
@@ -388,8 +462,9 @@ def wp_profile(tmp_path, monkeypatch):
     fake, posts = FakeWP(posts=recent()), recent()
     real = wp.site_from_profile
     monkeypatch.setattr(health.wp_adapter, "site_from_profile", lambda: real(transport=fake))
-    monkeypatch.setattr(wph, "make_fetch", lambda: pages_for(posts))
+    monkeypatch.setattr(wph, "make_fetch", lambda **_kw: pages_for(posts))
     monkeypatch.setattr(wph, "peer_cert", good_cert)
+    monkeypatch.setattr(wph, "resolve_host", PUBLIC)
     return values
 
 
