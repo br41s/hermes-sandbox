@@ -318,7 +318,20 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "shorts", "video_gen", "file", "todo"],
     ),
+    # One buying guide per run around real WooCommerce products. Its prompt is a lane of its
+    # own for the same reason as gap-hunter's (tests/tools/test_bl_site_product_articles_contract.py
+    # holds the shared writing rules); the catalogue comes from product_facets / list_products /
+    # get_product / list_guides. Sold only to a site whose shop lists products
+    # (_check_catalogue): without one every run would go [SILENT].
+    "product-articles": (
+        "product-articles/wordpress-product-articles.prompt",
+        "Product Guide Agent",
+        "daily",
+        ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
+    ),
 }
+# WordPress agents that need a WooCommerce catalogue (wc/store/v1 with at least one product).
+WORDPRESS_AGENTS_REQUIRING_CATALOGUE = {"product-articles"}
 PLATFORMS = (DEFAULT_PLATFORM, "wordpress")
 
 
@@ -354,6 +367,24 @@ def _validate_wordpress(site_url: str, wp_user: str, wp_app_password: str) -> No
         raise KeyValidationError(
             f"The WordPress user {wp_user!r} may not {' or '.join(missing)}: give it the Author "
             "role or higher.")
+
+
+def _check_catalogue(platform: str, site_url: str, wp_user: str | None, wp_app_password: str | None,
+                     agents: list[str]) -> None:
+    """Refuse an agent that needs a shop on a WordPress site without WooCommerce products.
+
+    A ValueError, like any other order that cannot work: the connect page shows it as an
+    invalid order, never as a bad key. The text is the customer's, so it is Spanish.
+    """
+    if platform != "wordpress" or not WORDPRESS_AGENTS_REQUIRING_CATALOGUE & set(agents):
+        return
+    site = wp_adapter.WordPressSite(site_url, wp_user, wp_app_password)
+    if not wp_adapter.has_catalogue(site):
+        raise ValueError(
+            "La Guía de producto necesita una tienda WooCommerce con productos "
+            f"publicados, y {site_url} no tiene ninguno a la vista (no responde la API de tienda "
+            "de WooCommerce, wc/store/v1, o su catálogo está vacío). Quita este agente del pedido "
+            "o activa WooCommerce y publica tus productos antes de conectar la web.")
 
 
 def _validate_site_login(platform: str, site_url: str, wp_user: str | None, wp_app_password: str | None) -> None:
@@ -897,6 +928,7 @@ def provision(
         if pexels_key:
             _validate_pexels_key(pexels_key)
         _validate_site_login(platform, site_url, wp_user, wp_app_password)
+        _check_catalogue(platform, site_url, wp_user, wp_app_password, agents)
 
     # Apply the fixed site template from the questionnaire BEFORE creating the
     # profile: it's the step most likely to fail on a fresh instance

@@ -209,17 +209,75 @@ class _SafeLinks(Treeprocessor):
                     del element.attrib[attr]
 
 
-def render_markdown(text: str) -> str:
+class _OwnImages(Treeprocessor):
+    """Removes every image not served by the site itself, and a link left empty by it.
+
+    bl-site shows only images of its own catalogue; this is the WordPress equivalent. A
+    WooCommerce product photo lives in the site's media library (``/wp-content/uploads``),
+    so a guide keeps its photos, while an image from anywhere else (a tracking pixel, another
+    shop's photo) never reaches the customer's page.
+    """
+
+    def __init__(self, md, hosts: frozenset[str]):
+        super().__init__(md)
+        self.hosts = hosts
+
+    def _own(self, src: str) -> bool:
+        """An allowlist, not a blocklist: browsers read ``\\`` as ``/``, so ``https:\\\\evil``
+        or ``/\\evil`` load from another host while urlparse sees none."""
+        if not src or "\\" in src or any(ord(c) < 0x21 for c in src):
+            return False
+        parsed = urlparse(src)
+        if parsed.scheme:
+            return (parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+                    and "@" not in parsed.netloc and (parsed.hostname or "").lower() in self.hosts)
+        return len(src) > 1 and src[0] == "/" and src[1] not in "/\\"
+
+    def _foreign(self, element: etree.Element) -> bool:
+        return element.tag == "img" and not self._own((element.get("src") or "").strip())
+
+    @staticmethod
+    def _remove(parent: etree.Element, child: etree.Element) -> None:
+        """Remove ``child`` but keep the text that followed it."""
+        tail = child.tail or ""
+        index = list(parent).index(child)
+        if index:
+            previous = parent[index - 1]
+            previous.tail = (previous.tail or "") + tail
+        else:
+            parent.text = (parent.text or "") + tail
+        parent.remove(child)
+
+    def run(self, root: etree.Element) -> None:
+        for parent in list(root.iter()):
+            for child in list(parent):
+                if self._foreign(child):
+                    self._remove(parent, child)
+            if parent.tag == "a" and not len(parent) and not (parent.text or "").strip():
+                parent.text = None
+                parent.attrib.clear()
+                parent.tag = "span"
+
+
+def site_hosts(site_url: str) -> frozenset[str]:
+    """The site's host with and without ``www.``: where its own media is served."""
+    host = (urlparse(site_url).hostname or "").lower().removeprefix("www.")
+    return frozenset({host, f"www.{host}"}) if host else frozenset()
+
+
+def render_markdown(text: str, image_hosts: Optional[frozenset[str]] = None) -> str:
     """HTML for a post body written in Markdown, with raw HTML shown as text, never run.
 
     Tables, footnotes and definition lists come from ``extra``. The raw-HTML handlers are
     removed after the extensions load, so a ``<script>`` or an ``onerror=`` in the Markdown
-    reaches the page escaped.
+    reaches the page escaped. With ``image_hosts``, an image on any other host is removed.
     """
     md = markdown_lib.Markdown(extensions=["extra", "sane_lists"], output_format="html")
     md.preprocessors.deregister("html_block")
     md.inlinePatterns.deregister("html")
     md.treeprocessors.register(_SafeLinks(md), "bl_safe_links", 0)
+    if image_hosts is not None:
+        md.treeprocessors.register(_OwnImages(md, image_hosts), "bl_own_images", 1)
     return md.convert(text or "")
 
 
@@ -233,6 +291,25 @@ def _language(site: WordPressSite) -> Optional[str]:
         return None
     code = str(settings.get("language") or "") if isinstance(settings, dict) else ""
     return code.split("_")[0].split("-")[0].lower() or None
+
+
+STORE_API = "wc/store/v1"
+
+
+def has_catalogue(site: WordPressSite) -> bool:
+    """True when the site runs WooCommerce's public Store API and lists at least one product.
+
+    The Product Guide is sold to a WordPress site only when this holds: a shop with no
+    product published has nothing for a guide to be built around. A Store API error reads
+    as no catalogue, never as one.
+    """
+    if STORE_API not in site.namespaces():
+        return False
+    try:
+        found = site.call("GET", "/wc/store/v1/products", params={"per_page": 1})
+    except WordPressError:
+        return False
+    return isinstance(found, list) and bool(found)
 
 
 def _path(url: str) -> str:
@@ -249,7 +326,8 @@ def manifest(site: WordPressSite) -> dict:
     index = site.index()
     namespaces = site.namespaces()
     caps = site.me().get("capabilities") or {}
-    woo = bool({"wc/v3", "wc/store/v1"} & namespaces)
+    woo = bool({"wc/v3", STORE_API} & namespaces)
+    catalogue = has_catalogue(site)
     can_publish = bool(caps.get("publish_posts"))
     language = _language(site)
     pages = site.list_all("/wp/v2/pages", {"status": "publish", "_fields": "id,slug,title,link"}, max_pages=1)
@@ -266,13 +344,14 @@ def manifest(site: WordPressSite) -> dict:
             "pages": "r",
             "media": "w" if caps.get("upload_files") else "none",
             "redirects": "none",
-            "products": "r" if woo else "none",
+            "products": "r" if catalogue else "none",
+            "catalogue": catalogue,
             "revisions": "native",
             "conditional_write": False,
             "propose_edit": False,
             "inline_svg": False,
             "translations": "none",
-            "buy_buttons": "link" if woo else "none",
+            "buy_buttons": "link" if catalogue else "none",
             "test_mode": False,
             "publish_modes": ["live", "draft"] if can_publish else ["draft"],
         },

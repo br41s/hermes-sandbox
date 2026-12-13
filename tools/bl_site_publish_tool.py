@@ -828,7 +828,12 @@ BL_SITE_PUBLISH_SCHEMA = {
         "On a WordPress site (site_manifest 'platform' = 'wordpress') two more read-only actions "
         "replace the site's own API: action='site_context' returns its name, published pages, "
         "post categories and shop categories, each with its real URL; action='search_products' "
-        "with 'value' = search words returns real WooCommerce products. There, update_page_text "
+        "with 'value' = search words returns real WooCommerce products. For the shop's catalogue: "
+        "action='product_facets' lists its categories (slug, count, URL); action='list_products' with "
+        "'value' = a category slug returns its products in stock (id, slug, URL, photo); "
+        "action='get_product' with 'post_id' = a product id or slug returns one product in full "
+        "(description, attributes, photos); action='list_guides' lists the posts an agent wrote, each "
+        "with its CTA product URL. There, update_page_text "
         "and propose_edit are refused, and update_blog_post rewrites only posts an agent wrote. "
         "Also on WordPress only, an agent that must not write a post to remember it keeps a "
         "ledger in its own profile: action='list_processed' with 'author' = your agent name "
@@ -846,6 +851,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                     "update_page_text", "get_post", "list_posts", "list_translations",
                     "upload_image", "site_manifest", "site_context", "search_products",
                     "list_processed", "mark_processed",
+                    "product_facets", "list_products", "get_product", "list_guides",
                 ],
                 "description": "Which operation to perform.",
             },
@@ -853,7 +859,8 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "type": "string",
                 "description": (
                     "Id or slug of an existing post. Required for get_post, update_blog_post "
-                    "and propose_edit. Take it from a prior list_posts call."
+                    "and propose_edit. Take it from a prior list_posts call. For get_product (WordPress "
+                    "shops): the product's id or slug, from list_products."
                 ),
             },
             "title": {"type": "string", "description": "Blog post title. Required for create_blog_post."},
@@ -867,7 +874,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                     "'page_servicios_image_alt'. See the site's GET /api/site/config for current values."
                 ),
             },
-            "value": {"type": "string", "description": "New value for update_page_text; the search words for search_products."},
+            "value": {"type": "string", "description": "New value for update_page_text; the search words for search_products; the category slug for list_products."},
             "image_url": {
                 "type": "string",
                 "description": (

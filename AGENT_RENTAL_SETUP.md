@@ -367,6 +367,11 @@ What `bl_site_publish` does there:
   has handled, in `<profile home>/site_ledgers/<author>.json`, for an agent that must
   remember a post without writing it. `list_processed` returns published posts not in
   it, oldest first; neither action writes to the site.
+- `product_facets`, `list_products` (in stock only), `get_product`, `list_guides`
+  (`wordpress_products.py`) — the WooCommerce catalogue from the public Store API,
+  with the permalinks and photo URLs WooCommerce returns, and the agent posts with
+  their CTA product. An agent body keeps only images served by the site itself
+  (`render_markdown(image_hosts=…)`): product photos live in its media library.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
 `--panel-password`). Offered there, each with its own prompt and no terminal
@@ -382,6 +387,7 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
   in-process, so no terminal is needed. `--pexels-key` is still required, and delivery
   is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
   word for word to the bl-site prompt by `tests/tools/test_bl_site_shorts_contract.py`.
+- `product-articles`, the Product Guide: WooCommerce shops only (see below).
 
 The sign-in and the user's capabilities are checked with the keys, before the
 profile exists. The payment webhook does not take WordPress orders: they go
@@ -414,7 +420,7 @@ A paid order provisions once: the page claims it in the webhook's own
 `bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
 opened twice, in two browsers or after it is done, never makes a second profile.
 Success and every failure reach the CEO channel. An ordered agent that WordPress
-cannot run (anything but `gap-hunter` today) is not provisioned and is reported.
+cannot run (anything not in `WORDPRESS_AGENT_SOURCES`) is not provisioned and is reported.
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 
@@ -437,6 +443,16 @@ back to (default `https://hermes.biglobster.top`; never taken from the request).
 The three paths are public on purpose (`dashboard_auth/public_paths.py`, held by
 `fork_evals/checks/dashboard_gate.py`): the customer has no dashboard login. Without
 the secret every link is refused. Tests: `tests/test_bl_connect.py`.
+
+**Product Guide (`product-articles`) on WordPress** — only for a site whose
+WooCommerce Store API (`wc/store/v1`) lists at least one product: provisioning
+refuses it otherwise, in Spanish, before the profile exists (`_check_catalogue`,
+with the keys; the manifest then says `catalogue: false`, `products: none`). Its
+own prompt, `product-articles/wordpress-product-articles.prompt`, no terminal,
+writing rules pinned to the bl-site lane by
+`tests/tools/test_bl_site_product_articles_contract.py`. Each compared product is
+Markdown — its photo linked to its permalink, then a plain «Ver precio y comprar»
+link (`buy_buttons: "link"`); the theme styles both, and no price is ever written.
 
 ## Website Maintenance — the bounded product
 
