@@ -10,7 +10,7 @@ PROMPT=""
 PASSED=()
 
 usage() {
-  echo "uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N] [--ali gemini|cascade]" >&2
+  echo "uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N] [--ali gemini|cascade] [--caller-model MODELO]" >&2
 }
 
 while [[ $# -gt 0 ]]; do
@@ -19,6 +19,7 @@ while [[ $# -gt 0 ]]; do
     --only) PASSED+=(--only "${2:?falta el id del escenario}"); shift 2 ;;
     --runs) PASSED+=(--runs "${2:?falta el número de pasadas}"); shift 2 ;;
     --ali) PASSED+=(--ali "${2:?falta el backend de Ali}"); shift 2 ;;
+    --caller-model) PASSED+=(--caller-model "${2:?falta el modelo de quien llama}"); shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "argumento desconocido: $1" >&2; usage; exit 2 ;;
   esac
@@ -36,7 +37,7 @@ fi
 
 # Redact secret-shaped values (not keywords) from the output and the downloaded report: the
 # container gets the api's whole env, so a traceback could carry a value.
-REDACT='s/sk-[A-Za-z0-9_-]{10,}/sk-***/g; s/AIza[0-9A-Za-z_-]{20,}/AIza***/g; s/(Bearer\s+)[A-Za-z0-9._~+\/-]{10,}=*/$1***/gi; s/([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|DSN)[A-Za-z0-9_]*\s*[=:]\s*["\x27]?)[^\s,"\x27&]+/$1***/gi'
+REDACT='s#(://[^/\s:@]+:)[^@\s]+@#$1***@#g; s/sk-[A-Za-z0-9_-]{10,}/sk-***/g; s/AIza[0-9A-Za-z_-]{20,}/AIza***/g; s/(Bearer\s+)[A-Za-z0-9._~+\/-]{10,}=*/$1***/gi; s/([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|DSN)[A-Za-z0-9_]*\s*[=:]\s*["\x27]?)[^\s,"\x27&]+/$1***/gi'
 redact() { perl -pe "$REDACT"; }
 
 # A private folder per run (mktemp: 0700, owned by the ssh user). The container runs with the api's

@@ -17,7 +17,16 @@ Ali corre por defecto sobre Gemini Live (`--ali gemini`, workflow 2 de Dograh): 
 misma voz que en producción. `--ali cascade` la pasa al modelo de texto de OpenRouter, como antes.
 
 `run.sh` copia los ficheros al servidor, ejecuta el simulador en un contenedor de un solo uso con
-la conexión de LLM que ya tiene Dograh (no se manejan claves) y trae el informe.
+la conexión de LLM que ya tiene Dograh (no se manejan claves) y trae el informe. La salida y el
+informe pasan por un filtro que tapa valores con forma de clave (`sk-…`, `AIza…`, `Bearer …`,
+`…KEY=`, credenciales en URLs).
+
+**Coste.** Con `--ali gemini`, Ali gasta la clave de Gemini (plan gratuito mientras dure), pero
+quien llama y el juez van por la conexión de OpenRouter de Dograh: la misma que escribe las notas de
+llamada, con un tope de 1 $ a la semana (13/12/2026: quedaban 0,40 $ después de cinco pasadas). Con
+modelos caros OpenRouter contesta 402 antes de empezar, porque reserva el coste máximo de la
+respuesta. Quien llama usa por defecto el modelo de Ali en Dograh (`gpt-oss-120b`);
+`--caller-model` lo cambia. Para pasadas grandes, primero sube el tope o usa otra clave.
 
 ## Informe
 

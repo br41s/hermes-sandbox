@@ -368,6 +368,12 @@ def parse_args():
     return parser.parse_args()
 
 
+def error_text(exc):
+    """Type and first line of an error, short: a client error can echo a request with secrets."""
+    first = str(exc).splitlines()[0] if str(exc) else ""
+    return f"{type(exc).__name__}: {first[:160]}"
+
+
 async def run_one(
     llm, scenario, prompt_text, ali_prompt, caller_model, judge_model, run_number, rt=None
 ):
@@ -389,7 +395,7 @@ async def run_one(
         )
     except Exception as exc:
         # Gemini raises its own exception types: record the break and go on with the next run.
-        result["error"] = f"{type(exc).__name__}: {exc}"
+        result["error"] = error_text(exc)
     result["findings"] = checks.run_all(result["transcript"], scenario)
     if result["transcript"] and result["error"] is None:
         try:
@@ -401,7 +407,7 @@ async def run_one(
             if isinstance(parsed, dict) and isinstance(parsed.get("puntuacion"), (int, float)):
                 result["score"] = parsed["puntuacion"]
         except (httpx.HTTPError, KeyError, IndexError) as exc:
-            result["error"] = f"juez: {type(exc).__name__}: {exc}"
+            result["error"] = f"juez: {error_text(exc)}"
     return result
 
 
