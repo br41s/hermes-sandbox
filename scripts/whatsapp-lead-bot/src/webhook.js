@@ -17,6 +17,7 @@
 import { Router, json } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { getRegistryEntry } from "./registry.js";
+import { businessRulesFor } from "./business.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { getAssistantReply } from "./assistant.js";
 import { decideHandoff, messageRequestsHuman, requestedHumanLanguage, smallTalkLanguage } from "./policy.js";
@@ -382,7 +383,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
         chatwoot.getMessages(accountId, conversationId),
         smallTalkLang ? null : searchCatalogue(entry, knowledge, visitorMessage),
       ]);
-      modelOutput = await getAssistantReply({ apiKey: entry.openrouterApiKey, knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches });
+      modelOutput = await getAssistantReply({ apiKey: entry.openrouterApiKey, knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches, businessRules: businessRulesFor(entry) });
     } catch (err) {
       modelError = err;
       console.error(

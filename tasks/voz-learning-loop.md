@@ -108,17 +108,21 @@ las versiones 5–12 ya arreglaron.
 - métricas de la semana frente a la anterior;
 - los hallazgos principales, cada uno con su run id y como mucho un fragmento enmascarado de
   ≤ 15 palabras;
-- **las lecciones propuestas, numeradas**: la sección de `prompt.md` donde iría, el texto nuevo
-  tal cual (≤ 60 palabras), el porqué y los run ids;
+- **las lecciones propuestas, numeradas**: la sección donde iría y el fichero que la contiene
+  (`voz/agents/biglobster/prompt.md`, la capa de voz, o
+  `scripts/whatsapp-lead-bot/negocio/biglobster.md`, las reglas del negocio que comparte con el
+  chat), el texto nuevo tal cual (≤ 60 palabras), el porqué y los run ids;
 - lo descartado por las guardas, y lo que no es del prompt (diccionario, modelos, hechos que
   faltan);
-- un aviso si el prompt publicado no coincide con `prompt.md`.
+- un aviso si el prompt publicado no coincide con el que construye
+  `voz/agents/build_prompt.py biglobster`.
 
 **Revisión y PR, por personas.** Brais lee el informe y dice qué lecciones se quedan («1 y 3», o
 con cambios). Después, en una sesión de Claude Code:
 1. se leen las lecciones aprobadas del `salida/<semana>.json` del pod;
-2. se vuelve a comprobar cada ancla contra `main` (el `prompt.md` de la imagen puede ir por
-   detrás);
+2. se vuelve a comprobar cada ancla contra `main`, en el fichero que dice el informe (el de la
+   imagen puede ir por detrás); una lección sobre las reglas del negocio cambia también lo que
+   dice el chat;
 3. se aplican y se abre el PR.
 
 **El repo es público**, así que el PR no lleva ni un fragmento de transcripción, ni siquiera
@@ -155,7 +159,7 @@ modelo que lo admita, comprobado antes con `tasks/openrouter_deny_probe.py`) y q
 transcripción llegue al PR público. Los logs solo llevan recuentos y run ids, nunca texto.
 
 **Credenciales.** No hacen falta nuevas: el job no toca GitHub, así que no hay token de
-escritura que proteger. OpenRouter usa la clave de siempre del store `default`.
+escritura que proteger. OpenRouter usa `VOZ_OPENROUTER_API_KEY` (la clave de BigLobster para chat y llamadas) y, si falta, la compartida `OPENROUTER_API_KEY` del store `default`. La clave va en `/opt/data/.env`, no en Coolify: es un secreto de nivel 1 (`_ALWAYS_STRIP_KEYS`), ningún proceso hijo la hereda, y el script, que corre como hijo, la lee del fichero.
 
 ## 6. Cómo se construye (tras el OK)
 
