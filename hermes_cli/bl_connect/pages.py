@@ -131,11 +131,17 @@ def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     return _page("Conecta OpenRouter", body, step=2, notice=notice)
 
 
+# The paces the settings step marks «(recomendado)»: enough to keep a blog alive, few enough
+# that each article gets read and indexed before the next.
+RECOMMENDED_RUNS = (1, 2)
+
+
 def _choices_step(session: dict, notice: Optional[str]) -> str:
     runs = int(session["order"].get("runs_per_week") or 2)
     options = "".join(
         f'<option value="{n}"{" selected" if n == runs else ""}>{n} {"vez" if n == 1 else "veces"} por semana'
-        f'{" (a diario)" if n == 7 else ""}</option>' for n in range(1, 8))
+        f'{" (a diario)" if n == 7 else ""}{" (recomendado)" if n in RECOMMENDED_RUNS else ""}</option>'
+        for n in range(1, 8))
     modes = session.get("publish_modes") or ["live", "draft"]
     live = "live" in modes
     mode_html = (
@@ -151,7 +157,8 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
         f"<fieldset style=\"border:0;padding:0;margin:0\"><legend><strong>¿Cómo se publican los artículos?</strong></legend>{mode_html}</fieldset>"
         f'<label for="runs">¿Cada cuánto escriben?</label><select id="runs" name="runs_per_week">{options}</select>'
-        '<p class="muted">Para la mayoría de negocios funciona mejor 1 o 2 veces por semana que a diario.</p>'
+        '<p class="muted"><strong>Recomendado: 1 o 2 artículos por semana.</strong> Para la mayoría de negocios '
+        'funciona mejor que publicar a diario: da tiempo a que cada artículo se lea y se posicione.</p>'
         '<label for="fal">Clave de FAL para las imágenes de portada <small>(opcional)</small></label>'
         '<input id="fal" name="fal_key" type="text" autocomplete="off" spellcheck="false">'
         '<p class="muted">Sin ella los artículos salen sin imagen de portada. Puedes añadirla más tarde.</p>'

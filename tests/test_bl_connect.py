@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 from fork_evals.checks.dashboard_gate import EXPECTED_PUBLIC
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, order_link, routes, sessions
+from hermes_cli.bl_connect import flow, order_link, pages, routes, sessions
 from hermes_cli.dashboard_auth.public_paths import PUBLIC_API_PATHS
 from tools.site_adapters import wordpress as wp
 
@@ -377,3 +377,12 @@ def test_the_page_sets_up_only_agents_it_can_finish():
     assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance"]) == []
     assert flow.unsupported_agents(["gap-hunter", "shorts"]) == ["shorts"]
     assert flow.unsupported_agents(["product-sheet-writer"]) == ["product-sheet-writer"]
+
+
+def test_the_settings_step_recommends_one_or_two_articles_a_week():
+    session = {"order": {"order_id": "o", "runs_per_week": 2}, "csrf": "x", "publish_modes": ["live", "draft"]}
+    page = pages._choices_step(session, None)
+    assert '<option value="1">1 vez por semana (recomendado)</option>' in page
+    assert '<option value="2" selected>2 veces por semana (recomendado)</option>' in page
+    assert '<option value="3">3 veces por semana</option>' in page
+    assert "Recomendado: 1 o 2 artículos por semana" in page
