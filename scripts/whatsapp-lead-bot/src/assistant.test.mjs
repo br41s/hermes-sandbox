@@ -364,3 +364,40 @@ test("the model only sees what the visitor saw, and the visitor's message is its
   ]);
   assert.match(sent.messages[0].content, /solo saluda, agradece, se despide/, "the small-talk rule must reach the model");
 });
+
+test("the business rules travel before the reference block, outside the data the model must not obey", () => {
+  const block = buildKnowledgeBlock(
+    { business: { name: "BigLobster" }, articles: [] },
+    "hola",
+    "https://biglobster.top",
+    null,
+    "### Reglas del negocio\n\nPrecio: 10 €.",
+  );
+  const inicio = block.indexOf("=== REGLAS DEL NEGOCIO");
+  const fin = block.indexOf("=== FIN DE LAS REGLAS DEL NEGOCIO ===");
+  assert.equal(inicio, 0, block);
+  assert.ok(fin > inicio, block);
+  assert.ok(block.slice(inicio, fin).includes("Precio: 10 €."));
+  assert.ok(fin < block.indexOf("=== INFORMACIÓN DE REFERENCIA"), "the rules must not sit inside the data block");
+});
+
+test("without business rules the block is byte-identical to the old one", () => {
+  const knowledge = {
+    business: { name: "Shop", site_url: "https://shop.example" },
+    products: [{ sku: "A", name: "Pluma", description: "d", price_eur: 2, url: "/productos/pluma" }],
+    categories: [{ name: "Plumas", url: "/productos/categoria/plumas/", products: 3 }],
+    pages: { "/": { text: "home" } },
+    faq: { es: [{ q: "q", a: "a" }] },
+    articles: [],
+  };
+  const base = buildKnowledgeBlock(knowledge, "pluma", "https://shop.example", { products: [], categories: [] });
+  assert.equal(
+    buildKnowledgeBlock(knowledge, "pluma", "https://shop.example", { products: [], categories: [] }, null),
+    base,
+  );
+  assert.equal(
+    buildKnowledgeBlock(knowledge, "pluma", "https://shop.example", { products: [], categories: [] }, ""),
+    base,
+  );
+  assert.ok(!base.includes("REGLAS DEL NEGOCIO"));
+});

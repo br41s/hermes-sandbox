@@ -210,14 +210,24 @@ lo que encuentres va a recomendaciones.
       NUNCA inventes un destino.
    c. Si `found` es `true` y `redirects` es `"rw"`:
       `bl_site_redirect(action: "propose", old_path: <la misma>, new_path:
-      <el que devolvió find_target>)`. Se guarda DESACTIVADA: la activa el
-      cliente en Herramientas → Redirection. Repórtala como pendiente de
-      activar.
+      <el que devolvió find_target>)`. Mira lo que responde:
+      - `applied: true` (`status: "live"`): la herramienta comprobó ella misma
+        que el destino es el único contenido publicado con el mismo slug y la
+        ACTIVÓ. Repórtala como aplicada.
+      - `applied: false` (`status: "pending"`): se guardó DESACTIVADA y la
+        activa el cliente en Herramientas → Redirection. Repórtala como
+        pendiente de activar.
+      No decides tú cuál de las dos es: nunca cambies `new_path` para
+      conseguir que se active.
    d. Si `found` es `true` y `redirects` es `"none"`, o `propose` falla:
       va a recomendaciones (URL muerta → destino, y el motivo exacto que dio
       la herramienta). No reintentes con datos distintos.
 4. Nunca llames a `publish` (en WordPress no existe) ni a `remove` sobre una
    redirección que no creaste tú.
+5. `scan` trae también `auto_disabled`: redirecciones que la herramienta
+   activó sola en otra ejecución y acaba de desactivar porque su destino dejó
+   de responder 200. Van a avisos (origen → destino, y el código que dio el
+   destino); no las vuelvas a proponer ni las borres.
 
 ## Reglas permanentes
 - Nunca inventes datos sobre el negocio del cliente (dirección, teléfono, horario, servicios concretos) — solo mejora la redacción de lo que ya está, o generaliza sin inventar hechos.
@@ -228,7 +238,7 @@ lo que encuentres va a recomendaciones.
 ## Respuesta final
 Usa [SILENT] solo si NINGUNA de las tres partes tiene nada que reportar: cero
 cambios, cero recomendaciones, cero enlaces corregidos y cero redirecciones
-(propuestas o avisos) esta vez. Si al menos una parte tiene algo, informa las
+(aplicadas, propuestas o avisos) esta vez. Si al menos una parte tiene algo, informa las
 tres (aunque alguna diga "nada").
 
 ✅ Títulos y descripciones
@@ -240,6 +250,7 @@ tres (aunque alguna diga "nada").
   `texto del enlace`: RUTA vieja → RUTA nueva (motivo en ≤8 palabras). O "ninguno"
 - Avisos: [artículo y motivo, una por línea, o "ninguno"]
 🔀 Redirecciones 404
+- Aplicadas automáticamente (mismo slug exacto, ya activas): [origen → destino, una por línea, o "ninguna"]
 - Propuestas (pendientes de que el cliente las active): [origen → destino, una por línea, o "ninguna"]
 - Avisos: [URL y motivo, una por línea, o "ninguno"]
 💡 Recomendaciones para el cliente (no aplicadas: páginas y artículos suyos)

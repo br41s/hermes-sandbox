@@ -337,9 +337,14 @@ def nombre_modelo():
 
 
 def _clave_modelo():
+    """BigLobster's chat-and-calls key when set, else Hermes' shared one.
+
+    The shared key's weekly limit belongs to the content agents; the calls
+    being reviewed are paid from the same key as the chat and Ali.
+    """
     from hermes_cli.config import get_env_value
 
-    return get_env_value("OPENROUTER_API_KEY")
+    return get_env_value("VOZ_OPENROUTER_API_KEY") or get_env_value("OPENROUTER_API_KEY")
 
 
 def llamar_modelo(messages, *, client=None):
@@ -348,7 +353,7 @@ def llamar_modelo(messages, *, client=None):
 
     key = _clave_modelo()
     if not key:
-        raise RuntimeError("falta OPENROUTER_API_KEY")
+        raise RuntimeError("falta VOZ_OPENROUTER_API_KEY u OPENROUTER_API_KEY")
     body = {
         "model": nombre_modelo(),
         "messages": messages,
@@ -572,11 +577,20 @@ def _seccion_prompt(texto):
     return None
 
 
-def comprobar_deriva(prompt_repo, sha_publicado):
-    """True when the repo prompt's ## Prompt section differs, None if unreadable."""
-    try:
-        texto = Path(prompt_repo).read_text(encoding="utf-8")
-    except OSError:
+def _build_prompt():
+    """El constructor del prompt, cargado por ruta: ``voz/agents/`` no es un paquete."""
+    import importlib.util
+
+    ruta = Path(__file__).resolve().parents[1] / "agents" / "build_prompt.py"
+    spec = importlib.util.spec_from_file_location("voz_build_prompt", ruta)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def comprobar_deriva(texto, sha_publicado):
+    """True when the prompt text's ## Prompt section differs, None if unreadable."""
+    if texto is None:
         return None
     seccion = _seccion_prompt(texto)
     if seccion is None:
@@ -679,12 +693,12 @@ def informe(resultado, previas, n_runs, n_elegibles):
     if deriva is True:
         cabecera.append(
             f"⚠️ El prompt publicado (v{publicado.get('version_number')}) no coincide con "
-            "voz/agents/biglobster/prompt.md."
+            "el prompt construido (voz/agents/build_prompt.py biglobster)."
         )
     elif deriva is None:
         cabecera.append(
             "Aviso: no se pudo comprobar si el prompt publicado coincide con "
-            "voz/agents/biglobster/prompt.md."
+            "el prompt construido (voz/agents/build_prompt.py biglobster)."
         )
 
     hallazgos_lineas = []
@@ -702,7 +716,11 @@ def informe(resultado, previas, n_runs, n_elegibles):
     if lecciones:
         lecciones_lineas = ["Lecciones propuestas (responde con los números que apruebas):"]
         for i, leccion in enumerate(lecciones, 1):
-            lecciones_lineas.append(f"{i}. {leccion.get('titulo')} — sección «{leccion.get('seccion')}»")
+            origen = _build_prompt().source_of("biglobster", str(leccion.get("texto_viejo") or ""))
+            sufijo = f" (en {origen})" if origen else " (texto no encontrado en el repo)"
+            lecciones_lineas.append(
+                f"{i}. {leccion.get('titulo')} — sección «{leccion.get('seccion')}»{sufijo}"
+            )
             lecciones_lineas.append(f"   Texto nuevo: «{leccion.get('texto_nuevo')}»")
             ids = ", ".join(str(x) for x in leccion.get("run_ids") or [])
             lecciones_lineas.append(f"   Por qué: {leccion.get('porque')} (runs {ids})")
@@ -766,7 +784,11 @@ def _parser():
     parser.add_argument("--fichero", default=None, help="un fichero concreto, en vez de la carpeta")
     parser.add_argument("--salida", default=None, help="carpeta donde se guarda el resultado")
     parser.add_argument("--version-minima", type=int, default=None, help="versión mínima del prompt")
-    parser.add_argument("--prompt-repo", default=None, help="prompt.md del repositorio")
+    parser.add_argument(
+        "--prompt-repo",
+        default=None,
+        help="prompt ya construido con el que comparar (por defecto, se construye)",
+    )
     parser.add_argument("--sin-modelo", action="store_true", help="solo métricas deterministas")
     parser.add_argument("--forzar", action="store_true", help="reprocesa aunque ya estuviera hecho")
     return parser
@@ -819,11 +841,17 @@ def main(argv=None):
     args = _parser().parse_args(argv)
     entrada = _carpeta(args.entrada, "voz-learning/entrada")
     salida = _carpeta(args.salida, "voz-learning/salida")
-    prompt_repo = (
-        Path(args.prompt_repo)
-        if args.prompt_repo
-        else Path(__file__).resolve().parents[2] / "voz/agents/biglobster/prompt.md"
-    )
+    if args.prompt_repo:
+        try:
+            prompt_texto = Path(args.prompt_repo).read_text(encoding="utf-8")
+        except OSError:
+            prompt_texto = None
+    else:
+        try:
+            prompt_texto = _build_prompt().build("biglobster")
+        except (OSError, ValueError) as exc:
+            prompt_texto = None
+            print(f"AVISO: no se pudo construir el prompt: {type(exc).__name__}", file=sys.stderr)
 
     ruta = Path(args.fichero) if args.fichero else elegir_entrada(entrada)
     if ruta is None:
@@ -926,7 +954,7 @@ def main(argv=None):
             "lecciones": lecciones,
             "descartadas": descartadas,
             "fuera_del_prompt": fuera,
-            "deriva": comprobar_deriva(prompt_repo, publicado.get("prompt_sha256")),
+            "deriva": comprobar_deriva(prompt_texto, publicado.get("prompt_sha256")),
             "modelo": nombre_modelo() if usar_modelo else None,
         }
 

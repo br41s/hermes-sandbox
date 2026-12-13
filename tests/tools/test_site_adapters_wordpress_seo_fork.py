@@ -6,7 +6,8 @@ What these pin, in order of blast radius:
    included), only posts carrying the agent marker.
 2. ``fix_link`` changes an href and nothing else, to a target on this site that answers 200.
 3. Redirects go through the Redirection plugin only, when the connected user may manage it;
-   they are saved disabled, ``publish`` is refused, and the owner's are never removed.
+   only the tool's own exact-slug match is enabled, everything else is saved disabled,
+   ``publish`` is refused, and the owner's are never removed or switched off.
 4. Public reads (sitemap, link targets) carry no credentials and stay on the site's host.
 5. The reads give the agent pages and posts with titles, excerpts, links and SEO meta.
 
@@ -34,7 +35,7 @@ AGENT_BODY = (wp.AGENT_MARKER + '\n<p>Mira el <a href="/contacto/">catálogo de 
 
 class FakeSite:
     """A WordPress answering REST ``routes`` {(METHOD, route): answer} and public ``pages``
-    {path: (status, body)}; records every request. An answer may be a callable."""
+    {path: (status, body)}; records every request. An answer or a page may be a callable."""
 
     def __init__(self, routes=None, pages=None, namespaces=None):
         index = {**INDEX, "namespaces": INDEX["namespaces"] + list(namespaces or [])}
@@ -50,7 +51,8 @@ class FakeSite:
         self.calls.append({"method": method, "route": route, "path": parsed.path, "query": query,
                            "headers": headers, "body": body, "host": parsed.hostname})
         if not rest:
-            status, text = self.pages.get(parsed.path, (404, "<html>404</html>"))
+            page = self.pages.get(parsed.path, (404, "<html>404</html>"))
+            status, text = page() if callable(page) else page
             return status, {}, text.encode()
         answer = self.routes.get((method, route), (404, {"code": "rest_no_route", "message": "No route"}))
         if callable(answer):
@@ -298,23 +300,44 @@ GROUPS = {"items": [{"id": 4, "module_id": 2, "enabled": True}, {"id": 1, "modul
 OWNER_REDIRECT = {"id": 10, "url": "/vieja-del-dueno/", "action_data": {"url": "/"}, "enabled": True, "title": ""}
 
 
-def _redirection(rows=None, created_enabled=False, list_status=200):
+def _redirection(rows=None, created_enabled=False, list_status=200, slug_posts=None, enable_works=True):
+    """A Redirection site. ``created_enabled`` None keeps what the agent sent; True/False is a
+    plugin that ignores it. ``slug_posts`` makes /wp/v2/posts answer a slug lookup."""
     rows = list(rows or [])
 
     def create(request):
         body = json.loads(request["body"])
         rows.append({"id": 99, "url": body["url"], "action_data": body["action_data"],
-                     "enabled": created_enabled, "title": body["title"]})
+                     "enabled": body["enabled"] if created_enabled is None else created_enabled,
+                     "title": body["title"]})
         return {"items": rows, "total": len(rows)}
 
-    return FakeSite({
+    def bulk(enabled):
+        def answer(request):
+            ids = json.loads(request["body"])["items"]
+            for row in rows:
+                if str(row["id"]) in ids and (enabled is False or enable_works):
+                    row["enabled"] = enabled
+            return {"items": rows}
+        return answer
+
+    routes = {
         ("GET", "/redirection/v1/redirect"): lambda r: (list_status, {"items": rows} if list_status == 200
                                                         else {"code": "rest_forbidden", "message": "No"}),
         ("GET", "/redirection/v1/group"): GROUPS,
         ("POST", "/redirection/v1/redirect"): create,
-        ("POST", "/redirection/v1/bulk/redirect/disable"): {"items": rows},
+        ("POST", "/redirection/v1/bulk/redirect/disable"): bulk(False),
+        ("POST", "/redirection/v1/bulk/redirect/enable"): bulk(True),
         ("POST", "/redirection/v1/bulk/redirect/delete"): {"items": []},
-    }, pages={"/guia/": (200, "ok"), "/2021/05/guia/": (404, "no")}, namespaces=["redirection/v1"])
+    }
+    if slug_posts is not None:
+        routes[("GET", "/wp/v2/posts")] = lambda r: [p for p in slug_posts if r["query"].get("slug") == "guia"]
+        routes[("GET", "/wp/v2/pages")] = []
+    return FakeSite(routes, pages={"/guia/": (200, "ok"), "/2021/05/guia/": (404, "no"),
+                                   "/otra-guia/": (200, "ok")}, namespaces=["redirection/v1"])
+
+
+GUIA_POST = {"id": 7, "link": f"{SITE}/guia/"}
 
 
 def test_propose_saves_the_redirect_disabled_for_the_owner(env, monkeypatch):
@@ -332,6 +355,77 @@ def test_a_redirect_that_comes_back_enabled_is_switched_off(env, monkeypatch):
     fake = wire(monkeypatch, _redirection(created_enabled=True))
     redirect(action="propose", old_path="/2021/05/guia/", new_path="/guia/")
     assert fake.json_sent("POST", "/redirection/v1/bulk/redirect/disable") == {"items": ["99"]}
+
+
+def test_the_tools_own_exact_slug_match_is_created_enabled(env, monkeypatch):
+    fake = wire(monkeypatch, _redirection([OWNER_REDIRECT], created_enabled=None, slug_posts=[GUIA_POST]))
+    result = redirect(action="propose", old_path="/2021/05/guia/", new_path="/guia/")
+    sent = fake.json_sent("POST", "/redirection/v1/redirect")
+    assert sent["enabled"] is True and sent["title"] == wpr.AUTO_TITLE
+    assert result["status"] == "live" and result["applied"] is True and result["match_tier"] == "slug"
+    # Both URLs were fetched again after the first check, right before the write.
+    create_at = fake.calls.index(fake.sent("POST", "/redirection/v1/redirect")[0])
+    fetched = [c["path"] for c in fake.calls[:create_at] if c["route"] is None]
+    assert fetched.count("/2021/05/guia/") == 2 and fetched.count("/guia/") == 2
+    assert fake.sent("POST", "/redirection/v1/bulk/redirect/disable") == []
+    assert next(r for r in redirect(action="list")["redirects"] if r["id"] == 99)["auto"] is True
+
+
+def test_a_plugin_that_ignores_enabled_on_create_gets_a_bulk_enable(env, monkeypatch):
+    fake = wire(monkeypatch, _redirection(created_enabled=False, slug_posts=[GUIA_POST]))
+    result = redirect(action="propose", old_path="/2021/05/guia/", new_path="/guia/")
+    assert fake.json_sent("POST", "/redirection/v1/bulk/redirect/enable") == {"items": ["99"]}
+    assert result["status"] == "live" and result["applied"] is True
+
+
+def test_an_enable_redirection_does_not_keep_is_reported_pending(env, monkeypatch):
+    wire(monkeypatch, _redirection(created_enabled=False, slug_posts=[GUIA_POST], enable_works=False))
+    result = redirect(action="propose", old_path="/2021/05/guia/", new_path="/guia/")
+    assert result["status"] == "pending" and result["applied"] is False and "DESACTIVADA" in result["note"]
+
+
+@pytest.mark.parametrize("slug_posts, new_path, broken", [
+    ([], "/guia/", None),                                         # no exact-slug match
+    ([GUIA_POST, {"id": 8, "link": f"{SITE}/b/guia/"}], "/guia/", None),  # ambiguous slug
+    ([GUIA_POST], "/otra-guia/", None),                           # a target the agent got elsewhere
+    (None, "/guia/", None),                                       # the slug lookup could not run
+    ([GUIA_POST], "/guia/", "recheck"),                           # the old URL came back on the recheck
+])
+def test_anything_but_the_tools_exact_match_stays_disabled(env, monkeypatch, slug_posts, new_path, broken):
+    fake = _redirection(created_enabled=None, slug_posts=slug_posts)
+    if broken == "recheck":
+        answers = iter([(404, "no")])
+        fake.pages["/2021/05/guia/"] = lambda: next(answers, (200, "vuelve"))
+    wire(monkeypatch, fake)
+    result = redirect(action="propose", old_path="/2021/05/guia/", new_path=new_path)
+    sent = fake.json_sent("POST", "/redirection/v1/redirect")
+    assert sent["enabled"] is False and sent["title"] == wpr.AGENT_TITLE
+    assert result["status"] == "pending" and result["applied"] is False
+    assert fake.sent("POST", "/redirection/v1/bulk/redirect/enable") == []
+
+
+def test_scan_switches_off_an_auto_redirect_whose_target_died_and_nothing_else(env, monkeypatch, tmp_path):
+    monkeypatch.setattr(redirect_tool, "_scan_history_path", lambda: tmp_path / "history.json")
+    dead = {"id": 21, "url": "/a/", "action_data": {"url": "/borrada/"}, "enabled": True, "title": wpr.AUTO_TITLE}
+    fine = {"id": 22, "url": "/b/", "action_data": {"url": "/guia/"}, "enabled": True, "title": wpr.AUTO_TITLE}
+    owner = {**OWNER_REDIRECT, "action_data": {"url": "/borrada/"}}
+    proposal = {"id": 23, "url": "/c/", "action_data": {"url": "/borrada/"}, "enabled": False, "title": wpr.AGENT_TITLE}
+    fake = wire(monkeypatch, _redirection([owner, dead, fine, proposal]))
+    fake.pages["/wp-sitemap.xml"] = (200, f"<urlset><url><loc>{SITE}/guia/</loc></url></urlset>")
+    result = redirect(action="scan")
+    assert result["auto_disabled"] == [{"id": 21, "old_path": "/a/", "new_path": "/borrada/", "target_status": 404}]
+    assert [json.loads(c["body"]) for c in fake.sent("POST", "/redirection/v1/bulk/redirect/disable")] == [{"items": ["21"]}]
+    assert [c for c in fake.writes() if "delete" in (c["route"] or "")] == []
+
+
+def test_scan_switches_nothing_off_when_the_site_does_not_answer(env, monkeypatch, tmp_path):
+    monkeypatch.setattr(redirect_tool, "_scan_history_path", lambda: tmp_path / "history.json")
+    auto = {"id": 21, "url": "/a/", "action_data": {"url": "/borrada/"}, "enabled": True, "title": wpr.AUTO_TITLE}
+    fake = _redirection([auto])
+    fake.pages["/borrada/"] = (0, "")
+    wire(monkeypatch, fake)
+    assert redirect(action="scan")["auto_disabled"] == []
+    assert fake.writes() == []
 
 
 @pytest.mark.parametrize("site_factory", [
@@ -364,8 +458,9 @@ def test_publish_is_refused_without_a_request(env, monkeypatch):
     assert fake.calls == []
 
 
-def test_remove_deletes_only_an_agents_redirect(env, monkeypatch):
-    mine = {"id": 99, "url": "/x/", "action_data": {"url": "/guia/"}, "enabled": False, "title": wpr.AGENT_TITLE}
+@pytest.mark.parametrize("title", [wpr.AGENT_TITLE, wpr.AUTO_TITLE])
+def test_remove_deletes_only_an_agents_redirect(env, monkeypatch, title):
+    mine = {"id": 99, "url": "/x/", "action_data": {"url": "/guia/"}, "enabled": False, "title": title}
     fake = wire(monkeypatch, _redirection([OWNER_REDIRECT, mine]))
     assert "propietario" in redirect(action="remove", redirect_id=10)["error"]
     assert fake.writes() == []

@@ -117,6 +117,17 @@ class TestTier1AppliesToTerminalPath:
         assert "GITHUB_TOKEN" not in result_env
         assert "GH_TOKEN" not in result_env
 
+    def test_build_subprocess_env_strips_voz_openrouter_key(self):
+        """Fork: the voice learning loop reads its key from /opt/data/.env, so no child
+        process (a tenant's terminal included) ever inherits BigLobster's key."""
+        with patch.dict(os.environ, {
+            "PATH": "/usr/bin:/bin",
+            "VOZ_OPENROUTER_API_KEY": "voz-key",
+        }, clear=True):
+            result_env = build_subprocess_env()
+
+        assert "VOZ_OPENROUTER_API_KEY" not in result_env
+
     def test_build_subprocess_env_strips_prospector_gmail_app_password(self):
         """Fork: growth/inbox.py reads the app password from the team .env, never from a
         child process env, so it is stripped like the other Tier-1 secrets."""
