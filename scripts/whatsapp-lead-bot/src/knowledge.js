@@ -3,6 +3,12 @@
  * deployment. Short TTL cache (KNOWLEDGE_CACHE_TTL_MS) because site
  * content changes rarely but a webhook-driven conversation can have
  * several turns in a row -- no reason to re-fetch every turn.
+ *
+ * A customer whose site is not bl-site (WordPress, ...) has `knowledgeUrl`
+ * in its registry entry: the same payload, built by Hermes from the
+ * customer's site (`hermes_cli/bl_knowledge`). Everything after the fetch is
+ * the same code path; `siteUrl` stays the customer's site, the only one a
+ * reply may link to.
  */
 
 const cache = new Map(); // chatwootAccountId -> { data, fetchedAt }
@@ -21,7 +27,7 @@ export async function fetchKnowledge(entry) {
   if (fresh) return cached.data;
 
   try {
-    const res = await fetch(`${entry.siteUrl.replace(/\/+$/, "")}/api/knowledge`, {
+    const res = await fetch(knowledgeEndpoint(entry), {
       headers: { Authorization: `Bearer ${entry.knowledgeToken}` },
     });
     if (!res.ok) throw new Error(`knowledge fetch failed: ${res.status}`);
@@ -38,6 +44,26 @@ export async function fetchKnowledge(entry) {
     );
     return null;
   }
+}
+
+// Where the payload lives: Hermes's URL for this customer when the registry
+// names one, the bl-site site's own /api/knowledge otherwise.
+export function knowledgeEndpoint(entry) {
+  if (entry.knowledgeUrl) return entry.knowledgeUrl;
+  return `${entry.siteUrl.replace(/\/+$/, "")}/api/knowledge`;
+}
+
+// The search URL. On a bl-site site, search_path is a path on the site
+// itself; served by Hermes, it is a path on Hermes and already carries
+// `?client=`, so the query is appended with "&".
+export function searchEndpoint(entry, path, query, limit) {
+  const q = `q=${encodeURIComponent(String(query).slice(0, 300))}&limit=${limit}`;
+  if (!entry.knowledgeUrl) return `${entry.siteUrl.replace(/\/+$/, "")}${path}?${q}`;
+  const url = new URL(path, entry.knowledgeUrl);
+  // The token goes with the request: never to a host other than the one the
+  // registry names, whatever the payload says.
+  if (url.origin !== new URL(entry.knowledgeUrl).origin) return null;
+  return `${url.href}${url.search ? "&" : "?"}${q}`;
 }
 
 export function clearKnowledgeCache() {
@@ -61,7 +87,8 @@ export function knowledgeCacheState() {
 export async function searchCatalogue(entry, knowledge, query, { limit = 8, timeoutMs } = {}) {
   const path = knowledge?.catalogue?.search_path;
   if (!path || !query) return null;
-  const url = `${entry.siteUrl.replace(/\/+$/, "")}${path}?q=${encodeURIComponent(String(query).slice(0, 300))}&limit=${limit}`;
+  const url = searchEndpoint(entry, path, query, limit);
+  if (!url) return null;
   try {
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${entry.knowledgeToken}` },
@@ -69,7 +96,12 @@ export async function searchCatalogue(entry, knowledge, query, { limit = 8, time
     });
     if (!res.ok) throw new Error(`catalogue search failed: ${res.status}`);
     const data = await res.json();
-    return { products: Array.isArray(data.products) ? data.products : [], categories: Array.isArray(data.categories) ? data.categories : [] };
+    const found = { products: Array.isArray(data.products) ? data.products : [], categories: Array.isArray(data.categories) ? data.categories : [] };
+    // Pages and posts that match, from a source that searches them too
+    // (Hermes on WordPress). bl-site's search sends none, so its matches keep
+    // exactly the two keys they always had.
+    if (Array.isArray(data.articles) && data.articles.length) found.articles = data.articles;
+    return found;
   } catch (err) {
     console.error(`catalogue search failed for account ${entry.chatwootAccountId}: ${err.message}`);
     return null;
