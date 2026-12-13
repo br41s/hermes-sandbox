@@ -221,6 +221,7 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   clave con facturación (decisión de Brais: cambiarla al llegar la primera llamada real). Volver
   atrás = poner el número en el flujo 1 (`PUT /api/v1/organizations/telephony-configs/2/phone-numbers/1`
   con `inbound_workflow_id: 1`, o desde la UI).
+- Prompt v18 en los dos flujos (13/12/2026): «olvida mis datos», ver la sección de abajo.
 - Nodo *End Call* (v16, los dos flujos): Ali ya se despide antes de llamar a `despedida`, así que
   el nodo solo dice «¡Hasta pronto!» («Bye!» en inglés). Antes repetía la despedida y de usted
   (llamada 30).
@@ -247,6 +248,38 @@ aquí primero. Resto de la configuración, hecha en la UI el 11/12/2026:
   lo que había dicho. Desde v7 el prompt le dice que ignore el aviso si hay palabras detrás.
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
   altavoz; la prueba de calidad de voz es siempre por teléfono.
+
+## «Olvida mis datos» (`olvido/`, desde el 13/12/2026)
+
+Quien llama puede pedir en cualquier momento que borremos sus datos, y Ali lo ofrece al final de
+las llamadas sin pedido (prompt v18). Con su «sí»:
+
+1. El nodo «Notas de llamada» (#3, los dos flujos) pone `"olvidar_datos": true` en su JSON y empieza
+   `motivo` con «Pide borrar sus datos.», así que el correo de la nota ya lo dice.
+2. Cada 15 minutos, `voz-olvido.timer` ejecuta `olvido/olvidar.sh --aplicar`, que corre
+   `olvidar.py` dentro de la imagen del api (base de datos y MinIO de Dograh). Para cada llamada
+   marcada, con su correo ya enviado, vacía **todas las llamadas de ese número**: borra grabación y
+   transcripción de MinIO; deja `logs`, `annotations`, `gathered_context` y `extra` vacíos; quita el
+   número del contexto y del nombre de la llamada; vacía el cuerpo de sus envíos de webhook. Las
+   filas se vacían, no se borran: siguen contando duración y coste, y no se rompen las claves de
+   Dograh. Una llamada sin número utilizable (prueba desde el navegador, número oculto) solo se
+   vacía a sí misma.
+3. `/var/lib/voz-olvido/olvido.jsonl` apunta fecha, ids de llamada y cuántos ficheros: nunca el
+   número.
+
+**A mano:** borrar del buzón del equipo los correos de esas llamadas (nota y pedido); el registro
+de llamadas de Twilio sigue guardando el número (pendiente). El audio que ya pasó por la clave
+gratuita de Gemini no se puede retirar.
+
+```bash
+/opt/voz/olvido/olvidar.sh            # en el servidor: solo cuenta, no borra
+systemctl list-timers voz-olvido.timer
+journalctl -u voz-olvido.service --since today
+```
+
+Instalación (ya hecha el 13/12/2026): copiar `olvido/` a `/opt/voz/olvido/`, los dos ficheros
+`voz-olvido.*` a `/etc/systemd/system/` y `systemctl enable --now voz-olvido.timer`.
+Tests: `python3 voz/olvido/test_olvidar.py`.
 
 ## Aprendizaje semanal (Ali aprende de sus llamadas)
 
