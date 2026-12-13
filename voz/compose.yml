@@ -80,6 +80,9 @@ services:
     image: voz-dograh-api:1.53.0-lid6
     restart: unless-stopped
     mem_limit: 1536m
+    # Same as mem_limit = no swap. Idle between calls, the server swapped this process out and
+    # the next call paged it back in: 9-17 s of silence before the greeting (13/12/2026).
+    memswap_limit: 1536m
     environment:
       # Core application config
       ENVIRONMENT: "${ENVIRONMENT:-local}"

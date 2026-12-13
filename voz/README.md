@@ -356,6 +356,8 @@ Las pruebas 0.1–0.8 están en `tasks/recepcion-voz-ia-plan-v2.md` §10. No se 
 
 - **RAM**: el servidor tiene ~4 GB libres y ya usa swap. Los `mem_limit` del compose (api 1536m,
   ui 512m, postgres 512m, redis 256m, minio 512m, asterisk 512m) acotan el stack, pero no sobran.
+  La api no puede usar swap (`memswap_limit` = `mem_limit`): tras horas sin llamadas el servidor
+  la sacaba a swap y la primera llamada tardaba 9-17 s en oír el saludo (13/12/2026).
 - **Limpieza de Coolify**: si el contenedor de Asterisk desaparece, el prune de Docker de Coolify
   puede borrar la imagen `voz-asterisk:22.12.0` construida en local; habría que reconstruirla con
   `docker compose build asterisk`.
