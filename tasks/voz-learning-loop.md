@@ -159,7 +159,7 @@ modelo que lo admita, comprobado antes con `tasks/openrouter_deny_probe.py`) y q
 transcripción llegue al PR público. Los logs solo llevan recuentos y run ids, nunca texto.
 
 **Credenciales.** No hacen falta nuevas: el job no toca GitHub, así que no hay token de
-escritura que proteger. OpenRouter usa `VOZ_OPENROUTER_API_KEY` (la clave de BigLobster para chat y llamadas) y, si falta, la compartida `OPENROUTER_API_KEY` del store `default`. La clave va en `/opt/data/.env`, no en Coolify: es un secreto de nivel 1 (`_ALWAYS_STRIP_KEYS`), ningún proceso hijo la hereda, y el script, que corre como hijo, la lee del fichero.
+escritura que proteger. OpenRouter usa `VOZ_OPENROUTER_API_KEY` (la clave de BigLobster para chat y llamadas) y, si falta, la compartida `OPENROUTER_API_KEY` del store `default`. La clave se pone en Coolify y el arranque la copia a `/opt/data/.env` en cada boot (`boot_reconcile.py` §1a), así que un cambio en Coolify llega al fichero con el siguiente reinicio. Es un secreto de nivel 1 (`_ALWAYS_STRIP_KEYS`): ningún proceso hijo la hereda, y el script, que corre como hijo, la lee del fichero.
 
 ## 6. Cómo se construye (tras el OK)
 
