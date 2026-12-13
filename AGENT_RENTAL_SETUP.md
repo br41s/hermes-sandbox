@@ -312,7 +312,7 @@ Phases 0 and 1 of the platform-agnostic agents (bl-site-package
 asks `tools/site_adapters` which platform the profile's site runs on:
 `SITE_PLATFORM` in its `.env`, **unset = `bl-site`**, so no existing profile needed
 a change. Adapters: `bl-site` (every tool) and `wordpress` (`bl_site_publish`
-only). A tool on a platform its adapter does not cover, a platform we recognise
+and `bl_site_redirect`). A tool on a platform its adapter does not cover, a platform we recognise
 but cannot write to yet (`shopify`, `ghost`, `webflow`, `wix`, `squarespace`), or an
 unknown value is refused before any request, so a profile never sends bl-site
 calls to someone else's CMS.
@@ -352,7 +352,7 @@ What `bl_site_publish` does there:
   `SITE_PUBLISH_MODE`, as on bl-site.
 - `update_blog_post` — only on posts an agent wrote (the body starts with
   `<!-- bl-agent -->`); the owner's own posts, often built with blocks or a page
-  builder, are never rewritten. `base_hash` is checked against a fresh read (no
+  builder, are never edited, title and excerpt included. `base_hash` is checked against a fresh read (no
   server-side guard on WordPress, so it narrows the race rather than closing it).
   WordPress keeps revisions itself.
 - `get_post`, `list_posts`, `upload_image` — as on bl-site.
@@ -360,11 +360,39 @@ What `bl_site_publish` does there:
   the bl-site API the prompts read over the shell.
 - `update_page_text`, `propose_edit` — refused: pages belong to the theme or page
   builder, and WordPress has no proposal queue. `list_translations` is empty.
+- SEO (`tools/site_adapters/wordpress_seo.py`): `seo_inventory` (published pages
+  and posts with title, excerpt, URL, the Yoast/Rank Math title and description,
+  `written_by_agent`), `get_page` (headings and links, read-only) and `sitemap`
+  (robots.txt, `wp-sitemap.xml`, Yoast or Rank Math index; public, no
+  credentials). Two writes, agent posts only: `fix_link` repoints one `href` (the
+  anchor text and link count cannot change; the target must be on the site and
+  answer 200) and `set_meta_description` (a meta key the plugin exposes to REST,
+  else Rank Math's `rankmath/v1/updateMeta`; Yoast without an exposed key, or no
+  SEO plugin, is refused for the agent to recommend instead).
+
+`bl_site_redirect` there (`wordpress_redirects.py`) works through the
+**Redirection** plugin only, and only when the connected user may manage it
+(`manage_options` by default: an Administrator). `site_manifest` reports it as
+`capabilities.redirects: "rw"`, else `"none"` and every write is refused with a
+Spanish message for the report. `scan` is bl-site's two-run confirmation over the
+WordPress sitemap; `find_target` matches a live post or page by the dead URL's
+exact slug; `propose` checks the old URL answers 404/410 and the target 200, then
+saves the redirect **disabled** (title `BigLobster: propuesta del agente SEO…`)
+for the owner to enable in Tools → Redirection. `publish` is refused: WordPress
+verifies nothing the way bl-site verifies a barcode. `remove` deletes only an
+agent's own redirect. Yoast Premium (no documented REST API) and Rank Math
+(admin-ajax only) redirects are not built.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
-`--panel-password`). Only `gap-hunter` is offered there, with its own prompt
-(`gap-hunter/wordpress-gap-hunter.prompt`, no terminal); its writing rules are held
-word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
+`--panel-password`). Offered there: `gap-hunter`
+(`gap-hunter/wordpress-gap-hunter.prompt`) and `seo`
+(`onsite-seo/wordpress-seo-agent.prompt`, toolset `bl_site_publish` only), each with
+its own prompt and no terminal. Their shared rules are held word for word to the
+bl-site lanes by `tests/tools/test_bl_site_gap_hunter_contract.py` and
+`tests/tools/test_bl_site_seo_contract.py`. The SEO agent fixes what agents wrote
+(links, title, excerpt, meta description) and lists everything on pages and owner
+posts under *Recomendaciones para el cliente* in its report; 404 fixes need
+Redirection and an Administrator connection.
 The sign-in and the user's capabilities are checked with the keys, before the
 profile exists. The payment webhook does not take WordPress orders yet: that comes
 with the connect page.

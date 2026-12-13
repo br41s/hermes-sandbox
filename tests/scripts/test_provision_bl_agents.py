@@ -703,6 +703,17 @@ def test_a_wordpress_rental_signs_in_with_its_application_password(tmp_path, mon
     assert "WordPress" in (Path(result["profile_dir"]) / "SOUL.md").read_text(encoding="utf-8")
 
 
+def test_a_wordpress_rental_can_rent_the_seo_agent_without_a_shell(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-seo", agents=["gap-hunter", "seo"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        jobs = {job["prompt_source"]: job for job in cron_jobs.load_jobs()}
+    seo = jobs["onsite-seo/wordpress-seo-agent.prompt"]
+    assert seo["enabled_toolsets"] == ["bl_site_publish"], "bl_site_redirect rides in this toolset"
+    assert "onsite-seo/bl-site-package-seo-agent.prompt" not in jobs
+
+
 @pytest.mark.parametrize("extra, message", [
     ({"agents": ["maintenance"]}, "for a wordpress site"),
     ({"wp_app_password": None}, "--wp-app-password"),
