@@ -137,3 +137,47 @@ def test_a_bl_site_customer_gets_the_monthly_summary_through_notify(monkeypatch,
     assert monthly["subject"] == "Resumen mensual del mantenimiento de tu web — Fontanería García — junio de 2026"
     assert monthly["operator_copy"] is True
     assert "- Formulario de contacto (envío de prueba): correcto el único día revisado." in monthly["body_markdown"]
+
+
+def _bl_site(monkeypatch, tmp_path, recipient):
+    api = bl.FakeApi()
+    monkeypatch.setattr(health, "_http_json", api)
+    monkeypatch.setattr(health, "_history_path", lambda: tmp_path / "history.json")
+    monkeypatch.setattr(health, "_tls_days_remaining", lambda url: None)
+    monkeypatch.setattr(health, "_get_old_site_url", lambda: None)
+    monkeypatch.setattr(health, "_daily_test_config", lambda: bl.daily_config())
+    monkeypatch.setattr(health, "_fetch", bl.make_fetcher())
+    monkeypatch.setattr(health, "_local_now", lambda tz: datetime(2026, 6, 30, 5, 40, tzinfo=tz))
+    monkeypatch.setattr("hermes_cli.config.get_env_value",
+                        lambda key: recipient if key == "MAINT_REPORT_EMAIL" else None)
+    return api
+
+
+def test_a_bl_site_report_leaves_from_our_account_when_the_profile_has_an_address(monkeypatch, tmp_path, smtp):
+    api = _bl_site(monkeypatch, tmp_path, "duenyo@garcia.example")
+    daily = health._run_check(bl.SITE, "tok")["customer_emails"]["daily"]
+    assert daily["sent"] is True and daily["channel"] == "smtp"
+    [message] = smtp.messages
+    assert message["to"] == ["duenyo@garcia.example", "ops@biglobster.example"]
+    subject = message_from_string(message["data"], policy=default)["Subject"]
+    assert subject.startswith("Revisión diaria de tu web — Fontanería García")
+    assert not any(n["subject"].startswith("Revisión diaria") for n in api.notifies), "not twice"
+    # The site's own TEST receipts still go through the site: they prove its mail works.
+    assert all(body["test"] is True for _url, body in api.posts)
+
+
+def test_a_bl_site_report_falls_back_to_the_sites_notify_without_our_smtp(monkeypatch, tmp_path):
+    monkeypatch.delenv("MAINT_SMTP_HOST", raising=False)
+    api = _bl_site(monkeypatch, tmp_path, "duenyo@garcia.example")
+    daily = health._run_check(bl.SITE, "tok")["customer_emails"]["daily"]
+    assert daily["sent"] is True and daily["channel"] == "site_notify"
+    assert api.notifies[-1]["subject"].startswith("Revisión diaria de tu web")
+
+
+def test_a_bl_site_report_with_our_smtp_down_is_not_resent_through_notify(monkeypatch, tmp_path, smtp):
+    """An attempted send that failed is reported, not retried by another route: no doubles."""
+    smtp.refuse = "duenyo@garcia.example"
+    api = _bl_site(monkeypatch, tmp_path, "duenyo@garcia.example")
+    daily = health._run_check(bl.SITE, "tok")["customer_emails"]["daily"]
+    assert daily["sent"] is False and daily["error"] == "smtp_error"
+    assert not any(n["subject"].startswith("Revisión diaria") for n in api.notifies)

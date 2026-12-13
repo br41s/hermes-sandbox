@@ -722,37 +722,40 @@ is not stamped, so fixing the setting lets the next run that day send it. The re
 `customer_emails` in the check (`{"daily": …, "monthly": …}`, `null` when not due), and the
 prompt makes `sent: false` the first line of the job's report.
 
-**How they leave, per platform:**
+**How they leave: the same way on every platform.** From BigLobster's own account (Brevo,
+through `tools/maintenance_mail.py`): one plain-text message to the profile's
+`MAINT_REPORT_EMAIL` only, from the BigLobster sender, `OPERATOR_EMAIL` as a blind copy when
+set, `Auto-Submitted: auto-generated`. It never raises; the result says whether it went
+(`error`: `no_recipient`, `invalid_recipient`, `smtp_not_configured`, `smtp_error`), with
+the address masked and never the password. The customer sets nothing up.
 
-- **bl-site-package:** through the site's own `POST /api/site/notify`, to its `notify_email`,
-  like the `TEST FALLIDO` alert. `operator_copy` (BCC `OPERATOR_EMAIL` on the instance) on a
-  day with critical points and on every monthly summary. The daily report replaces the old
-  `TEST: la web y los enlaces de contacto funcionan` notify; the site's own `TEST:` receipts
-  for the form and the order, and the immediate `TEST FALLIDO` alert, are unchanged. A
-  client now gets up to three notifies on a failing day (alert, report, and the monthly on
-  the 1st): check the instance's notify rate limit allows it.
-- **WordPress (and any platform without a notify route):** from Hermes's own SMTP account,
-  `tools/maintenance_mail.py`: one plain-text message to `MAINT_REPORT_EMAIL` only, from the
-  BigLobster sender, `OPERATOR_EMAIL` as a blind copy when set, `Auto-Submitted:
-  auto-generated`. It never raises; the result says whether it went (`error`:
-  `no_recipient`, `invalid_recipient`, `smtp_not_configured`, `smtp_error`), with the
-  address masked and never the password.
+- **bl-site-package:** a client whose site mail breaks still gets the report that says so.
+  A profile without `MAINT_REPORT_EMAIL`, or a Hermes without the SMTP account, falls back
+  to the site's own `POST /api/site/notify` (to its `notify_email`; `operator_copy` on a day
+  with critical points and on every monthly summary). A send that was attempted and failed
+  is reported, never retried through notify, so the customer never gets it twice. The
+  daily report replaces the old `TEST: la web y los enlaces de contacto funcionan` notify;
+  the site's own `TEST:` receipts for the form and the order, and the immediate `TEST
+  FALLIDO` alert, stay on the site's mail server: they exist to prove it works.
+- **WordPress:** no notify route, so without `MAINT_REPORT_EMAIL` or the SMTP account the
+  customer gets nothing (`no_recipient` / `smtp_not_configured` in the job's report).
 
 **Hermes env (Coolify app, service env).** Read from the process environment only, never a
 profile `.env`, so a tenant cannot point our mail elsewhere; not in `INJECT`.
 
 | Env var | Meaning |
 |---|---|
-| `MAINT_SMTP_HOST` | SMTP server. Unset → WordPress customers get no e-mail (`smtp_not_configured`) |
+| `MAINT_SMTP_HOST` | SMTP server: `smtp-relay.brevo.com`. Unset → WordPress customers get no e-mail (`smtp_not_configured`), bl-site falls back to notify |
 | `MAINT_SMTP_PORT` | Default `587` |
 | `MAINT_SMTP_SECURITY` | `starttls` (default) or `ssl` (default when the port is 465). No plain-text option |
-| `MAINT_SMTP_USER` / `MAINT_SMTP_PASSWORD` | Login. The password is in `_ALWAYS_STRIP_KEYS`, so no child process (a tenant's terminal included) inherits it |
-| `MAINT_SMTP_FROM` | The sender, e.g. `BigLobster <mantenimiento@biglobster.top>`. Its domain needs SPF/DKIM for the SMTP server, or the reports land in spam |
+| `MAINT_SMTP_USER` / `MAINT_SMTP_PASSWORD` | Brevo's SMTP login (`…@smtp-brevo.com`) and an SMTP key (not the API key). The password is in `_ALWAYS_STRIP_KEYS`, so no child process (a tenant's terminal included) inherits it |
+| `MAINT_SMTP_FROM` | The sender, e.g. `BigLobster <mantenimiento@biglobster.top>`. `biglobster.top` must be authenticated in Brevo (DKIM/DMARC records), or the reports land in spam |
 | `OPERATOR_EMAIL` | Optional BCC of every WordPress e-mail (same name as on the bl-site instances) |
 
 **The customer's address (`MAINT_REPORT_EMAIL`, per profile).** Written at provisioning from
-the connect link's `email`, or `--report-email` on the CLI; the provision result says
-`maintenance_report_email: NOT SET` when a WordPress maintenance rental has none. On an
+`--report-email`, else the connect link's `email` (WordPress) or the questionnaire's
+`notify_email` (bl-site); the provision result says `maintenance_report_email: NOT SET` when
+a maintenance rental has none. On an
 existing profile, in the container as `hermes`:
 
 ```bash
@@ -760,7 +763,8 @@ W='/usr/bin/env PATH=/command:/usr/local/bin:/usr/bin:/bin /command/with-contenv
 $W hermes -p <slug> config set MAINT_REPORT_EMAIL cliente@dominio.es
 ```
 
-It takes effect on the next run, no restart. A bl-site profile does not use it.
+It takes effect on the next run, no restart. Set it on existing bl-site maintenance profiles
+too (the address the site's `notify_email` uses), or they keep the notify fallback.
 
 **WordPress's daily critical points** (`tools/site_adapters/wordpress_critical.py`, in the
 check as `daily_critical`). Key pages: the home page, the contact page (a home-page link
@@ -1247,8 +1251,9 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
 | `image_model` | no | Pins the FAL image model. |
 
-The body carries no customer e-mail: a bl-site client's maintenance e-mails go to the
-instance's own `notify_email`, so this path writes no `MAINT_REPORT_EMAIL`.
+The body has no e-mail field of its own: a maintenance order's report address
+(`MAINT_REPORT_EMAIL`) comes from `questionnaire.notify_email` when there is one; without it
+the reports fall back to the instance's own notify.
 
 ### Responses
 

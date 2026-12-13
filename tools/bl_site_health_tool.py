@@ -1650,16 +1650,31 @@ def _run_check(site_url: str, token: str) -> dict:
 
 
 def _bl_site_customer_emails(report: dict, history: dict, site_url: str, token: str, config: dict) -> dict:
-    """The daily report and, on the first run of a month, the monthly summary, through the
-    client's own ``/api/site/notify`` (tools/maintenance_report.py writes both)."""
+    """The daily report and, on the first run of a month, the monthly summary
+    (tools/maintenance_report.py writes both).
+
+    They leave from BigLobster's own account (tools/maintenance_mail.py), like every other
+    platform's, to the profile's ``MAINT_REPORT_EMAIL``: a client whose site mail breaks still
+    gets the report that says so. A profile without the address, or a Hermes without the SMTP
+    account, falls back to the client's own ``/api/site/notify`` as before. The site's own
+    ``TEST:`` receipts stay on its mail server: they exist to prove it works.
+    """
+    recipient = hermes_config.get_env_value("MAINT_REPORT_EMAIL")
+
     def notify(subject: str, body: str, operator_copy: bool) -> dict:
         return {**_send_notify(site_url, token, subject, body, operator_copy), "channel": "site_notify"}
+
+    def send(subject: str, body: str, operator_copy: bool) -> dict:
+        result = maintenance_mail.send(recipient, subject, body)
+        if result["error"] in maintenance_report.NOT_ATTEMPTED:
+            return notify(subject, body, operator_copy)
+        return result
 
     return maintenance_report.deliver(
         history, site=report.get("company_name") or urllib.parse.urlparse(site_url).hostname or site_url,
         local_now=config["local_now"], tz=config["tz"], tz_name=config["tz_name"],
         findings=maintenance_report.bl_site_findings(report), labels=maintenance_report.BL_SITE_CHECKS,
-        daily_key="daily_tests", send=notify, save=lambda: _save_history(history),
+        daily_key="daily_tests", send=send, save=lambda: _save_history(history),
         extra=maintenance_report.BL_SITE_EXTRA)
 
 

@@ -976,6 +976,11 @@ def provision(
     report_email = (report_email or "").strip() or None
     if report_email and not valid_address(report_email):
         raise ValueError(f"--report-email {report_email!r} is not one plain e-mail address")
+    # A bl-site order's questionnaire already names where the client wants site mail: the
+    # maintenance reports go there too unless the order says otherwise.
+    notify_email = str((questionnaire or {}).get("notify_email") or "").strip()
+    if not report_email and valid_address(notify_email):
+        report_email = notify_email
     canon = normalize_profile_name(slug)
     validate_profile_name(canon)
     if profile_exists(canon):
@@ -1129,9 +1134,11 @@ def provision(
         "env_path": str(env_path),
         "site_setup": site_setup_report,
         "platform": platform,
-        "maintenance_report_email": ("set" if report_email else "NOT SET: the client gets no maintenance "
-                                     "e-mails until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)")
-        if "maintenance" in agents and platform != DEFAULT_PLATFORM else None,
+        "maintenance_report_email": ("set" if report_email else (
+            "NOT SET: the client gets no maintenance e-mails until MAINT_REPORT_EMAIL is set "
+            "(AGENT_RENTAL_SETUP.md)" if platform != DEFAULT_PLATFORM else
+            "NOT SET: the reports go through the site's own notify until MAINT_REPORT_EMAIL is set"))
+        if "maintenance" in agents else None,
         "jobs": created_jobs,
     }
 
@@ -1227,8 +1234,9 @@ def main() -> int:
                         help="The Application Password the client created for that user")
     parser.add_argument("--report-email", default=None,
                         help="Where Website Maintenance e-mails the daily report and monthly summary "
-                             "(MAINT_REPORT_EMAIL). Needed on WordPress, which has no notify route; "
-                             "a bl-site site mails its own notify_email instead")
+                             "(MAINT_REPORT_EMAIL), sent from BigLobster's account. Defaults to the "
+                             "questionnaire's notify_email; without either, a WordPress client gets no "
+                             "report and a bl-site client gets it through the site's own notify")
     args = parser.parse_args()
     if args.platform != "wordpress" and not args.panel_password:
         parser.error("--panel-password is required for a bl-site site")

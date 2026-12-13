@@ -992,3 +992,24 @@ def test_a_malformed_report_address_is_refused_before_anything_exists(tmp_path, 
     with pytest.raises(ValueError, match="report-email"):
         _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"], report_email=bad)
     assert not (tmp_path / "profiles" / "bl-wp").exists()
+
+
+QUESTIONNAIRE = {"company_name": "Acme", "sector": "Instalaciones", "notify_email": "hola@acme.example"}
+
+
+def test_a_bl_site_maintenance_rental_reports_to_its_notify_email(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch, questionnaire=dict(QUESTIONNAIRE))
+    assert _env(Path(result["env_path"]))["MAINT_REPORT_EMAIL"] == "hola@acme.example"
+    assert result["maintenance_report_email"] == "set"
+
+
+def test_an_explicit_report_address_wins_over_the_notify_email(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch, questionnaire=dict(QUESTIONNAIRE),
+                               report_email="dueno@acme.example")
+    assert _env(Path(result["env_path"]))["MAINT_REPORT_EMAIL"] == "dueno@acme.example"
+
+
+def test_a_bl_site_rental_without_an_address_falls_back_to_notify(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch)
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert "site's own notify" in result["maintenance_report_email"]
