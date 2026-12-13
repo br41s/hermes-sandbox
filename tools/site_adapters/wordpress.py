@@ -18,8 +18,10 @@ What an agent may do on WordPress is narrower than on bl-site, on purpose:
 * media: upload a cover image;
 * pages: read only. A WordPress page is usually built with the theme or a page builder
   (Elementor, Divi, blocks), and a text field written over it would break its layout;
-* no proposal queue, no translations, no redirects yet. The manifest says so, and the
-  publish tool refuses those actions with a message the agent can act on.
+* no proposal queue, no translations. The manifest says so, and the publish tool refuses
+  those actions with a message the agent can act on;
+* redirects only through the Redirection plugin, when the connected user may manage it
+  (``redirection_ready``; ``wordpress_redirects.py``).
 
 Bodies arrive as Markdown, the same as on bl-site, and are rendered here
 (``render_markdown``) with raw HTML escaped and links limited to web schemes: an
@@ -169,6 +171,22 @@ class WordPressSite:
         self.index()
         return self.call("GET", "/wp/v2/users/me", params={"context": "edit"})
 
+    def fetch_public(self, url: str) -> tuple[int, str]:
+        """``(status, body)`` of one public page of this site, as a visitor gets it.
+
+        No credentials are sent, and a URL on any other host is refused: the SEO reads
+        (sitemap, a link target's status) look at the public site, never the API.
+        Status 0 means the site could not be reached.
+        """
+        target = url if url.startswith(("http://", "https://")) else self.site_url + "/" + url.lstrip("/")
+        if urlparse(target).hostname != urlparse(self.site_url).hostname:
+            raise ValueError(f"{url!r} is not on {self.site_url}.")
+        try:
+            status, _headers, data = self._transport("GET", target, {"User-Agent": USER_AGENT}, None)
+        except (OSError, ValueError):
+            return 0, ""
+        return status, data.decode("utf-8", "replace")
+
     def list_all(self, route: str, params: dict, max_pages: int = 5) -> list[dict]:
         """Every row of a paged collection, up to ``max_pages`` of 100."""
         self.index()
@@ -247,6 +265,25 @@ def _path(url: str) -> str:
     return urlparse(url or "").path or "/"
 
 
+REDIRECTION_NAMESPACE = "redirection/v1"
+
+
+def redirection_ready(site: WordPressSite) -> bool:
+    """Whether the Redirection plugin is active AND the connected user may manage it.
+
+    Redirection answers its REST routes to ``manage_options`` by default (its
+    ``redirection_role`` filter), so an Editor connection sees the namespace and is still
+    refused: one cheap read settles both.
+    """
+    if REDIRECTION_NAMESPACE not in site.namespaces():
+        return False
+    try:
+        site.call("GET", "/redirection/v1/redirect", params={"per_page": 1})
+    except WordPressError:
+        return False
+    return True
+
+
 def manifest(site: WordPressSite) -> dict:
     """The site contract's manifest for a WordPress site, the shape bl-site serves.
 
@@ -273,7 +310,7 @@ def manifest(site: WordPressSite) -> dict:
             "posts": "rw" if caps.get("edit_posts") else "r",
             "pages": "r",
             "media": "w" if caps.get("upload_files") else "none",
-            "redirects": "none",
+            "redirects": "rw" if redirection_ready(site) else "none",
             "products": "r" if woo else "none",
             "revisions": "native",
             "conditional_write": False,

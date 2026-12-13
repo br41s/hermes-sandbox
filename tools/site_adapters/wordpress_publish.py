@@ -249,11 +249,6 @@ def _update_payload(site: WordPressSite, args: dict, current: dict, download: Ca
     if args.get("excerpt") is not None:
         payload["excerpt"] = args["excerpt"]
     if args.get("content") is not None:
-        if AGENT_MARKER not in ((current.get("content") or {}).get("raw") or ""):
-            raise Refusal(
-                "This post was written by the site's owner in WordPress, not by an agent, so its "
-                "body is not rewritten (it may be built with blocks or a page builder that a "
-                "Markdown body would flatten). Nothing was changed. Report the change as text.")
         payload["content"] = AGENT_MARKER + "\n" + render_markdown(args["content"])
     if args.get("badges") is not None:
         payload["tags"] = _tag_ids(site, args["badges"])[0]
@@ -270,6 +265,14 @@ def update_blog_post(site: WordPressSite, args: dict, download: Callable[[str], 
     if args.get("cta_url") is not None or args.get("cta_label") is not None:
         raise Refusal("On WordPress the CTA button is part of the post body; it cannot be changed alone.")
     current = _read_post(site, args["post_id"])
+    if AGENT_MARKER not in ((current.get("content") or {}).get("raw") or ""):
+        # The whole post, not only its body: its title, excerpt, tags and cover are the
+        # owner's words too, and a body may be built with blocks or a page builder that a
+        # Markdown body would flatten.
+        raise Refusal(
+            "This post was written by the site's owner in WordPress, not by an agent, so it is "
+            "not edited: not its body, title, excerpt, tags or cover. Nothing was changed. "
+            "Report the change to the client as text.")
     if args.get("base_hash") and args["base_hash"] != content_hash((current.get("content") or {}).get("raw")):
         raise Refusal(
             "This post changed after you read it — another agent or the client edited it. Your "

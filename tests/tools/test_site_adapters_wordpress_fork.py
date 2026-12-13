@@ -357,7 +357,8 @@ def test_list_translations_is_empty_on_wordpress(env, monkeypatch):
 
 # ── Platform gate ───────────────────────────────────────────────────────────
 
-def test_only_bl_site_publish_runs_on_wordpress(env):
+def test_only_the_publish_and_redirect_tools_run_on_wordpress(env):
     assert platform_refusal("bl_site_publish") is None
-    for tool in ("bl_site_redirect", "bl_site_health", "bl_site_product", "product_enrich"):
+    assert platform_refusal("bl_site_redirect") is None
+    for tool in ("bl_site_health", "bl_site_product", "product_enrich"):
         assert "works on bl-site sites only" in platform_refusal(tool)
