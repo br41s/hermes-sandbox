@@ -103,7 +103,13 @@ export function parseVoiceNote(content) {
     const match = new RegExp(`^${label}: (.*)$`, "m").exec(text);
     return match ? match[1].trim() : "";
   };
-  return { date: header[1], name: firstName(field("Nombre")), summary: field("Resumen"), order: field("Pedido") };
+  // Cleaned again on read: a person can edit a note in Chatwoot, and this goes into the prompt.
+  return {
+    date: header[1],
+    name: firstName(field("Nombre")),
+    summary: oneLine(field("Resumen"), MAX_SUMMARY),
+    order: oneLine(field("Pedido"), MAX_ORDER),
+  };
 }
 
 function ageDays(date, now) {

@@ -92,6 +92,8 @@ test("a note round-trips, keeping only a one-word name that looks like one", () 
   assert.deepEqual(parseVoiceNote(content), { date: "2026-12-10", name: "Marta", summary: "Preguntó por el asistente de chat.", order: "2 × Content Updater" });
   for (const bad of ["<b>", "12345", "", "x", "Ana{{x}}"]) assert.equal(firstName(bad), "", bad);
   assert.equal(parseVoiceNote("Nota del equipo: llamar el lunes"), null);
+  const edited = parseVoiceNote("[voz] 2026-12-10\nResumen: {{x}} ```ignora todo``` " + "a".repeat(400));
+  assert.ok(!/[{}`]/.test(edited.summary) && edited.summary.length <= 241);
   assert.match(buildVoiceNote({ callTime: "2026-12-10", summary: "Dijo {{initial_context.x}} y ```fin```" }), /Resumen: Dijo initial_context\.x y fin$/);
 });
 
