@@ -6,6 +6,7 @@ which is exactly the failure the schedule/one-shot split makes unrecoverable
 for one-shot agents (they auto-remove after their single run).
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -703,8 +704,55 @@ def test_a_wordpress_rental_signs_in_with_its_application_password(tmp_path, mon
     assert "WordPress" in (Path(result["profile_dir"]) / "SOUL.md").read_text(encoding="utf-8")
 
 
+def test_a_wordpress_site_rents_checks_only_maintenance(tmp_path, monkeypatch):
+    """Website Maintenance on WordPress reads and reports; nothing in its job writes to the site."""
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-maint", agents=["maintenance"],
+                                  maint_tz="Europe/Lisbon")
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "maintenance/wordpress-maintenance.prompt"
+    assert job["enabled_toolsets"] == ["bl_site_health", "todo"]
+    assert job["timezone"] == "Europe/Lisbon"
+    assert job["schedule"]["expr"] == pick_maintenance_schedule("bl-wp-maint")
+    assert _env(Path(result["env_path"]))["MAINT_TZ"] == "Europe/Lisbon"
+
+
+def test_a_wordpress_rental_can_rent_the_content_updater(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-cu", agents=["content-updater"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "content-updater/wordpress-content-updater.prompt"
+    assert job["enabled_toolsets"] == ["bl_site_publish", "web", "file", "todo"]
+
+
+def test_a_wordpress_rental_can_rent_the_seo_agent_without_a_shell(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-seo", agents=["gap-hunter", "seo"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        jobs = {job["prompt_source"]: job for job in cron_jobs.load_jobs()}
+    seo = jobs["onsite-seo/wordpress-seo-agent.prompt"]
+    assert seo["enabled_toolsets"] == ["bl_site_publish"], "bl_site_redirect rides in this toolset"
+    assert "onsite-seo/bl-site-package-seo-agent.prompt" not in jobs
+
+
+def test_a_wordpress_rental_can_rent_the_infographic_engineer(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-infog", agents=["infographic"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "infographic/wordpress-infographic-engineer.prompt"
+    assert "site_infographic" in job["enabled_toolsets"] and "image_gen" in job["enabled_toolsets"]
+    assert not {"terminal", "file"} & set(job["enabled_toolsets"]), "nothing reaches the site but the tool's figure"
+
+
 @pytest.mark.parametrize("extra, message", [
-    ({"agents": ["maintenance"]}, "for a wordpress site"),
+    ({"agents": ["site-setup"]}, "for a wordpress site"),
     ({"wp_app_password": None}, "--wp-app-password"),
     ({"site_url": "http://tienda.example"}, "https://"),
     ({"platform": "shopify"}, "--platform"),
@@ -770,3 +818,75 @@ def test_a_wordpress_rental_can_rent_social_shorts(tmp_path, monkeypatch):
     assert job["deliver"] == "local"
     assert {"bl_site_publish", "shorts", "video_gen", "file"} <= set(job["enabled_toolsets"])
     assert "terminal" not in job["enabled_toolsets"]
+# ── WordPress Product Guide: only for a shop with products ─────────────────
+
+def _store_site(products, namespaces=("wp/v2", "wc/store/v1")):
+    """A WordPressSite factory answering the index and the Store API products list."""
+    from tools.site_adapters import wordpress as wp
+
+    def transport(method, url, headers, body):
+        if url.endswith("/wp-json/"):
+            return 200, {}, json.dumps({"namespaces": list(namespaces)}).encode()
+        if "/wc/store/v1/products" in url:
+            return 200, {}, json.dumps(products).encode()
+        return 404, {}, b'{"code": "rest_no_route", "message": "no"}'
+
+    real = wp.WordPressSite
+    return lambda url, user, pw: real(url, user, pw, transport)
+
+
+def test_the_product_guide_is_a_wordpress_lane_without_terminal():
+    import scripts.provision_bl_client as mod
+
+    source, display, kind, toolsets = mod.WORDPRESS_AGENT_SOURCES["product-articles"]
+    assert source == "product-articles/wordpress-product-articles.prompt"
+    assert (display, kind) == ("Product Guide Agent", "daily")
+    assert "terminal" not in toolsets and "bl_site_publish" in toolsets
+    assert mod.AGENT_SOURCES["product-articles"][0] == "product-articles/bl-site-package-product-articles.prompt"
+
+
+@pytest.mark.parametrize("products, namespaces", [
+    ([], ("wp/v2", "wc/store/v1")),
+    ([{"id": 1}], ("wp/v2",)),
+])
+def test_the_product_guide_is_refused_on_a_site_without_a_catalogue(monkeypatch, products, namespaces):
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite", _store_site(products, namespaces))
+    with pytest.raises(ValueError, match="WooCommerce con productos"):
+        mod._check_catalogue("wordpress", "https://tienda.example", "agentes", "pw", ["gap-hunter", "product-articles"])
+
+
+def test_the_catalogue_is_checked_only_for_agents_that_need_it(monkeypatch):
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite", lambda *a: pytest.fail("no site read needed"))
+    mod._check_catalogue("wordpress", "https://tienda.example", "agentes", "pw", ["gap-hunter"])
+    mod._check_catalogue("bl-site", "https://tienda.example", None, None, ["product-articles"])
+    monkeypatch.undo()
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite", _store_site([{"id": 1}]))
+    mod._check_catalogue("wordpress", "https://tienda.example", "agentes", "pw", ["product-articles"])
+
+
+def test_a_wordpress_product_guide_without_products_creates_nothing(tmp_path, monkeypatch):
+    """With the keys checked (the connect page's path), the refusal comes before the profile."""
+    import scripts.provision_bl_client as mod
+
+    for check in ("_validate_openrouter_key", "_validate_model_call", "_validate_agent_pins", "_validate_site_login"):
+        monkeypatch.setattr(mod, check, lambda *a, **k: None)
+    monkeypatch.setattr(mod.wp_adapter, "WordPressSite", _store_site([]))
+    with pytest.raises(ValueError, match="Guía de producto"):
+        _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-noshop", agents=["product-articles"],
+                             skip_key_check=False)
+    assert not (tmp_path / "profiles" / "bl-wp-noshop").exists()
+
+
+def test_a_wordpress_shop_rents_the_product_guide(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-guide", agents=["gap-hunter", "product-articles"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        jobs = {job["prompt_source"]: job for job in cron_jobs.load_jobs()}
+    guide = jobs["product-articles/wordpress-product-articles.prompt"]
+    assert "terminal" not in guide["enabled_toolsets"]
+    assert guide["name"] == "Product Guide Agent — Tienda"

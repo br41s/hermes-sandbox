@@ -30,6 +30,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from hermes_cli.bl_connect import router as _bl_connect_router
 from hermes_cli.bl_rental_webhook import router as _bl_rental_router
 
 # Same logger the routes used while they lived in web_server.py, so log
@@ -41,6 +42,10 @@ router = APIRouter()
 # Payment-confirmed rental provisioning (BigLobster Stripe side → Hermes).
 # Carries its own HMAC auth; see hermes_cli/bl_rental_webhook.py.
 router.include_router(_bl_rental_router)
+
+# The self-serve connect page for rentals on the customer's own site (/conectar).
+# Public, behind a signed order link; see hermes_cli/bl_connect/routes.py.
+router.include_router(_bl_connect_router)
 
 
 # ---------------------------------------------------------------------------

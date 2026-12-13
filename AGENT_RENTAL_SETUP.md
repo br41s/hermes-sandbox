@@ -311,8 +311,8 @@ Phases 0 and 1 of the platform-agnostic agents (bl-site-package
 `bl_site_redirect`, `bl_site_health`, `bl_site_product`, `product_enrich`) first
 asks `tools/site_adapters` which platform the profile's site runs on:
 `SITE_PLATFORM` in its `.env`, **unset = `bl-site`**, so no existing profile needed
-a change. Adapters: `bl-site` (every tool) and `wordpress` (`bl_site_publish`
-only). A tool on a platform its adapter does not cover, a platform we recognise
+a change. Adapters: `bl-site` (every tool) and `wordpress` (`bl_site_publish`,
+`bl_site_redirect` and `bl_site_health` as checks only). A tool on a platform its adapter does not cover, a platform we recognise
 but cannot write to yet (`shopify`, `ghost`, `webflow`, `wix`, `squarespace`), or an
 unknown value is refused before any request, so a profile never sends bl-site
 calls to someone else's CMS.
@@ -339,7 +339,10 @@ billing and the sandbox), `WP_USERNAME` and `WP_APP_PASSWORD`: an **Application
 Password** (WordPress >= 5.6, Users → Profile), never the account password. The
 user needs the Author role or higher (`edit_posts`, `upload_files`); one that may
 not publish gets its posts saved *pending review*. The password goes to the site's
-own host only, over HTTPS, and never across a redirect.
+own host only, over HTTPS, and never across a redirect. Every request to the site, and
+every redirect hop (at most three, GET only), must resolve to a public address
+(`tools/site_adapters/public_net.py`): a customer controls their own DNS and redirects,
+and could otherwise point our agents at the container host's private network.
 
 What `bl_site_publish` does there:
 
@@ -352,7 +355,7 @@ What `bl_site_publish` does there:
   `SITE_PUBLISH_MODE`, as on bl-site.
 - `update_blog_post` — only on posts an agent wrote (the body starts with
   `<!-- bl-agent -->`); the owner's own posts, often built with blocks or a page
-  builder, are never rewritten. `base_hash` is checked against a fresh read (no
+  builder, are never edited, title and excerpt included. `base_hash` is checked against a fresh read (no
   server-side guard on WordPress, so it narrows the race rather than closing it).
   WordPress keeps revisions itself.
 - `get_post`, `list_posts`, `upload_image` — as on bl-site.
@@ -364,6 +367,33 @@ What `bl_site_publish` does there:
   has handled, in `<profile home>/site_ledgers/<author>.json`, for an agent that must
   remember a post without writing it. `list_processed` returns published posts not in
   it, oldest first; neither action writes to the site.
+- `product_facets`, `list_products` (in stock only), `get_product`, `list_guides`
+  (`wordpress_products.py`) — the WooCommerce catalogue from the public Store API,
+  with the permalinks and photo URLs WooCommerce returns, and the agent posts with
+  their CTA product. An agent body keeps only images served by the site itself
+  (`render_markdown(image_hosts=…)`): product photos live in its media library.
+- SEO (`tools/site_adapters/wordpress_seo.py`): `seo_inventory` (published pages
+  and posts with title, excerpt, URL, the Yoast/Rank Math title and description,
+  `written_by_agent`), `get_page` (headings and links, read-only) and `sitemap`
+  (robots.txt, `wp-sitemap.xml`, Yoast or Rank Math index; public, no
+  credentials). Two writes, agent posts only: `fix_link` repoints one `href` (the
+  anchor text and link count cannot change; the target must be on the site and
+  answer 200) and `set_meta_description` (a meta key the plugin exposes to REST,
+  else Rank Math's `rankmath/v1/updateMeta`; Yoast without an exposed key, or no
+  SEO plugin, is refused for the agent to recommend instead).
+
+`bl_site_redirect` there (`wordpress_redirects.py`) works through the
+**Redirection** plugin only, and only when the connected user may manage it
+(`manage_options` by default: an Administrator). `site_manifest` reports it as
+`capabilities.redirects: "rw"`, else `"none"` and every write is refused with a
+Spanish message for the report. `scan` is bl-site's two-run confirmation over the
+WordPress sitemap; `find_target` matches a live post or page by the dead URL's
+exact slug; `propose` checks the old URL answers 404/410 and the target 200, then
+saves the redirect **disabled** (title `BigLobster: propuesta del agente SEO…`)
+for the owner to enable in Tools → Redirection. `publish` is refused: WordPress
+verifies nothing the way bl-site verifies a barcode. `remove` deletes only an
+agent's own redirect. Yoast Premium (no documented REST API) and Rank Math
+(admin-ajax only) redirects are not built.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
 `--panel-password`). Offered there, each with its own prompt and no terminal
@@ -379,10 +409,174 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
   in-process, so no terminal is needed. `--pexels-key` is still required, and delivery
   is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
   word for word to the bl-site prompt by `tests/tools/test_bl_site_shorts_contract.py`.
+- `product-articles`, the Product Guide: WooCommerce shops only (see below).
+- `infographic`, the Infographic Engineer: one sanitised SVG or table per run, through `site_infographic` (see below).
+- `seo` (`onsite-seo/wordpress-seo-agent.prompt`, toolset `bl_site_publish` only),
+  SEO/GEO On-Site; shared rules held to the bl-site lane by
+  `tests/tools/test_bl_site_seo_contract.py`. It fixes what agents wrote (links, title,
+  excerpt, meta description) and lists everything on pages and owner posts under
+  *Recomendaciones para el cliente* in its report; 404 fixes need Redirection and an
+  Administrator connection.
+- `content-updater`, the Content Updater: rewrites only agent posts (see below).
+- `maintenance`, Website Maintenance: checks only (see below).
 
 The sign-in and the user's capabilities are checked with the keys, before the
-profile exists. The payment webhook does not take WordPress orders yet: that comes
-with the connect page.
+profile exists. The payment webhook does not take WordPress orders: they go
+through the connect page below.
+
+### The connect page (`/conectar`) — the customer connects their own site
+
+`hermes_cli/bl_connect/`. A paid WordPress order is provisioned by the customer, on
+a page this engine serves, with nothing typed by us:
+
+1. **Their site.** They type its address; detection runs only against public HTTPS
+   hosts (every resolved address checked, at most three redirects, re-checked each
+   hop). A WordPress gets the button «Autorizar en mi WordPress», which opens
+   WordPress's own *authorize application* screen (BigLobster, fixed `app_id`).
+   Other platforms are told we cannot connect them yet.
+2. **WordPress comes back** to `/conectar/wp` with the Application Password as
+   query parameters (that is how WordPress answers; uvicorn logs no request lines
+   here and the handler redirects at once). It is accepted only with this
+   session's one-time state and for the same host the customer typed (`www.`
+   aside), then checked for real: `edit_posts` and `upload_files`, a draft created
+   and deleted, a 1×1 image uploaded and deleted (`verify_write_access`). A user who
+   may not publish is offered drafts only.
+3. **OpenRouter** by its OAuth PKCE sign-in: the key is created in the customer's
+   own account and comes back to `/conectar/openrouter`.
+4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
+   value preselected), an optional FAL key. «Poner en marcha mis agentes» runs the same
+   `provision()` as the CLI, with `--platform wordpress`.
+
+A paid order provisions once: the page claims it in the webhook's own
+`bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
+opened twice, in two browsers or after it is done, never makes a second profile.
+Success and every failure reach the CEO channel. An ordered agent that WordPress
+cannot run (anything not in `WORDPRESS_AGENT_SOURCES`), or that needs a key the page
+does not ask for (Social Shorts' Pexels key), is not provisioned and is reported.
+Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
+0600, 24 hours; the secrets are dropped from it once the profile holds them.
+
+**The link** is `https://hermes.biglobster.top/conectar?o=<token>`, signed with the
+webhook's secret (`BL_RENTAL_WEBHOOK_SECRET`) and a domain prefix so a token and a
+webhook body can never stand in for each other:
+
+    token   = b64url(payload JSON) "." b64url(HMAC-SHA256(secret, "bl-connect.v1." + b64url(payload JSON)))
+    payload = {"order_id", "slug", "client_name", "agents": ["gap-hunter"], "exp": unix seconds,
+               optional "email", "runs_per_week"}
+
+b64url is unpadded. Until BigLobster's checkout mints it (success page and
+confirmation e-mail), mint one by hand in the container:
+
+    scripts/bl_connect_link.py --order-id ord_123 --slug bl-tienda \
+        --client-name "Tienda Ejemplo" --agents gap-hunter --runs-per-week 2 --days 14
+
+`BL_CONNECT_BASE_URL` overrides the origin the page sends WordPress and OpenRouter
+back to (default `https://hermes.biglobster.top`; never taken from the request).
+The three paths are public on purpose (`dashboard_auth/public_paths.py`, held by
+`fork_evals/checks/dashboard_gate.py`): the customer has no dashboard login. Without
+the secret every link is refused. Tests: `tests/test_bl_connect.py`.
+
+**Product Guide (`product-articles`) on WordPress** — only for a site whose
+WooCommerce Store API (`wc/store/v1`) lists at least one product: provisioning
+refuses it otherwise, in Spanish, before the profile exists (`_check_catalogue`,
+with the keys; the manifest then says `catalogue: false`, `products: none`). Its
+own prompt, `product-articles/wordpress-product-articles.prompt`, no terminal,
+writing rules pinned to the bl-site lane by
+`tests/tools/test_bl_site_product_articles_contract.py`. Each compared product is
+Markdown — its photo linked to its permalink, then a plain «Ver precio y comprar»
+link (`buy_buttons: "link"`); the theme styles both, and no price is ever written.
+
+**Website Maintenance on WordPress is checks only** (`maintenance`,
+`maintenance/wordpress-maintenance.prompt`, toolsets `bl_site_health` + `todo`: no
+`bl_site_publish`, no terminal). We do not host the site, so there are no restores, no
+form or order tests and no fixes; each notice tells the client what to do and whom to
+ask. `bl_site_health action="check"` branches on `SITE_PLATFORM` before reading any
+bl-site credential and runs `tools/site_adapters/wordpress_health.py`, read-only (GET and
+HEAD, public pages without the password). It never requests a private address: redirects
+are followed by hand, at most 3 hops, and each hop (and the TLS probe's host) needs https,
+no userinfo and only public resolved addresses, or it reads as status 0 `blocked: private
+address`. It checks:
+
+- uptime and response time of the home page and the 5 latest posts; TLS days left;
+- a sitemap that answers (`robots.txt` `Sitemap:`, then `/wp-sitemap.xml`,
+  `/sitemap_index.xml`, `/sitemap.xml`); `noindex` on the home page (meta or header);
+- broken internal links in those posts' bodies (flagged when the post is an agent's);
+  JSON-LD on them;
+- the REST sign-in, with the cause named: `authorization_header_stripped` (the host drops
+  the header; the common one), `application_password_rejected`,
+  `application_passwords_disabled`, `rest_api_unreachable`. A failed sign-in still reads
+  the public posts, so uptime and links keep working;
+- `software`: core version from the public generator tag, and plugins/themes only when
+  the user's role shows them (`activate_plugins`, `switch_themes`). WordPress's REST API
+  does not expose pending updates, so this is an inventory and the prompt never claims an
+  update is due;
+- `publish_drift`: an agent post (`<!-- bl-agent -->`) seen live on an earlier run that is
+  now unpublished, trashed or deleted is reported once; one still published that stops
+  answering, every run. The ledger is `wordpress_live_agent_posts` in the same history
+  file, which also gives the 30-day uptime and the monthly `report_due`.
+
+`not_checked` in the result lists what bl-site measures and WordPress cannot (form/order
+tests, security headers, release drift, image `alt`); the prompt never reports those as
+checked. Its shared passages are held to the bl-site lane by
+`tests/tools/test_maintenance_wordpress_contract.py`.
+
+**Content Updater on WordPress** (`content-updater/wordpress-content-updater.prompt`,
+`bl_site_publish web file todo`, no terminal; its sourcing bar, edit limits and ledger are
+held word for word to the bl-site lane by `tests/tools/test_content_updater_wordpress_contract.py`).
+The undo is WordPress's own: every update saves a revision, restored from Entradas → the
+post → Revisiones. With `author="content-updater"`, `update_blog_post`
+(`wordpress_publish.py` `check_undoable_edit`) writes only when all hold, and otherwise
+changes nothing and the agent puts the proposed change (current text, new text, why,
+source) in its report:
+
+- the post is an agent's (`<!-- bl-agent -->`) and published. An owner's post is never
+  written, not even its title (title-only edits stay open to other authors);
+- a revision holds the current text. WordPress saves none when a post is created
+  (`wp_save_post_revision_on_insert` skips new posts), so a never-edited agent post has
+  none: the tool first sends an update with no fields, which makes WordPress save one
+  and changes nothing, and refuses if the site has revisions off. bl-site's check is
+  that `content_hash` exists; on WordPress the hash is computed by the adapter, so it is
+  always there and proves nothing. `get_post` → `revisions` is informational;
+- the profile is not in draft mode: a customer who reviews agent writing gets
+  proposals, since WordPress has no queue for a pending edit of a live post;
+- `content` is Markdown, and the edit changes ≤ 30% of the body's words. `get_post`
+  gives it `content_markdown`, the exact Markdown of the stored HTML
+  (`wordpress_markdown.py`, verified by rendering it back), or `null` when the body
+  was touched in the block editor or holds anything the renderer never makes. A `null`
+  body is not rewritten either.
+
+The result carries `revision_url` (`wp-admin/revision.php`, the before/after screen with
+the restore button), which the report links. Revisions are recorded under the WordPress
+user the site connected with, not the agent, so the report is the attribution.
+`base_hash` is checked against a fresh read: it narrows the lost-update race, it does not
+close it. A body rewrite by any agent now keeps the post's closing CTA button.
+
+**Infographic Engineer** (`infographic`): its own prompt
+(`infographic/wordpress-infographic-engineer.prompt`, no terminal, no file tools),
+drawing rules held word for word to the shared prompt by
+`tests/tools/test_wordpress_infographic_contract.py`. Every step is a
+`site_infographic` action (`tools/site_adapters/wordpress_infographic.py`), a tool
+of its own so `bl_site_publish`'s schema is unchanged for bl-site rentals:
+`candidates`, `plate` (palettize + plate check, the committed scripts), `check`,
+`insert`, `skip`.
+
+- The agent's `<svg>` or `<table>` goes through `svg_sanitize.py`: an allowlist
+  **rebuild** (the validator's element set, no `style`, `href`, `on*`, `url()` or
+  `var()`); anything removed refuses the figure. The tool builds the figure around
+  it and splices it before one h2/h3 above the FAQ, refusing any write that changes
+  another character of the body; it re-reads the post first, and if WordPress
+  alters the figure on save it writes the old body back.
+- Delivery by the user's `unfiltered_html`: with it the inline SVG; without it the
+  SVG is rasterised in Hermes (resvg-py, with the Inter font the validator measures
+  — `fonts-inter` in the Dockerfile) over the artwork, uploaded as one WebP with alt
+  text and the data as a list. A table ships to any author.
+- Only agent-written posts (`ALLOW_OWNER_POSTS = False`; the owner's are counted,
+  never touched). Done = the ledger `infographic/wordpress-ledger.json` in the profile
+  home, which also records skipped posts and the last schematic/archetype. No repair
+  of an earlier figure on WordPress.
+- Palette from the theme's own CSS variables on the home page (`--wp--preset--color--accent`,
+  `--primary`, Astra, Kadence, Elementor…); none found means neutral slate, never
+  another site's colour.
 
 ## Website Maintenance — the bounded product
 

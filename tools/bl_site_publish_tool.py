@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
 from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
-from tools.site_adapters import wordpress_publish
+from tools.site_adapters import wordpress_publish, wordpress_seo
 
 # Cap on the image we'll pull from FAL before base64-ing it into the upload
 # body. The bl-site endpoint re-encodes to WebP and enforces its own 10 MB
@@ -524,6 +524,8 @@ def _publish_wordpress(action: str, args: dict, tool_error) -> str:
     and apply on every platform alike.
     """
     try:
+        if action in wordpress_seo.ACTIONS:
+            return wordpress_seo.run(action, args)
         return wordpress_publish.run(action, args, new_post_refusal=_new_post_refusal, download=_download_bytes)
     except RuntimeError as e:
         return tool_error(str(e))
@@ -547,6 +549,8 @@ def bl_site_publish(
     reason: Optional[str] = None,
     evidence: Optional[str] = None,
     author: Optional[str] = None,
+    old_url: Optional[str] = None,
+    new_url: Optional[str] = None,
 ) -> str:
     from tools.registry import tool_error
 
@@ -555,7 +559,7 @@ def bl_site_publish(
             "title": title, "content": content, "excerpt": excerpt, "value": value,
             "cta_url": cta_url, "cta_label": cta_label, "image_url": image_url,
             "image_alt": image_alt, "image_base64": image_base64, "post_id": post_id,
-            "badges": badges, "base_hash": base_hash, "author": author,
+            "badges": badges, "base_hash": base_hash, "author": author, "old_url": old_url, "new_url": new_url,
         }, tool_error)
     site_url, password, refusal = _profile_site()
     if refusal:
@@ -781,7 +785,8 @@ def bl_site_publish(
             f"Unknown action '{action}'. Use 'create_blog_post', 'update_blog_post', "
             "'propose_edit', 'update_page_text', 'get_post', 'list_posts', "
             "'list_translations', 'upload_image' or 'site_manifest'. ('site_context' and "
-            "'search_products' are for WordPress sites; here read /api/site/config and "
+            "'search_products' (and the SEO reads 'seo_inventory', 'get_page', 'sitemap', 'fix_link', "
+            "'set_meta_description') are for WordPress sites; here read /api/site/config and "
             "/api/products instead.)"
         )
     except RuntimeError as e:
@@ -828,12 +833,24 @@ BL_SITE_PUBLISH_SCHEMA = {
         "On a WordPress site (site_manifest 'platform' = 'wordpress') two more read-only actions "
         "replace the site's own API: action='site_context' returns its name, published pages, "
         "post categories and shop categories, each with its real URL; action='search_products' "
-        "with 'value' = search words returns real WooCommerce products. There, update_page_text "
+        "with 'value' = search words returns real WooCommerce products. For the shop's catalogue: "
+        "action='product_facets' lists its categories (slug, count, URL); action='list_products' with "
+        "'value' = a category slug returns its products in stock (id, slug, URL, photo); "
+        "action='get_product' with 'post_id' = a product id or slug returns one product in full "
+        "(description, attributes, photos); action='list_guides' lists the posts an agent wrote, each "
+        "with its CTA product URL. There, update_page_text "
         "and propose_edit are refused, and update_blog_post rewrites only posts an agent wrote. "
         "Also on WordPress only, an agent that must not write a post to remember it keeps a "
         "ledger in its own profile: action='list_processed' with 'author' = your agent name "
         "returns the published posts not yet in it, oldest first; action='mark_processed' with "
         "'post_id' and 'author' records one there. Neither writes anything to the site. "
+        "For SEO there: action='seo_inventory' lists published pages and posts with title, excerpt, "
+        "URL, SEO title/description (Yoast or Rank Math) and written_by_agent ('value' = 'pages' or "
+        "'posts' for one kind); action='get_page' with 'post_id' reads one page's headings and links "
+        "(read-only); action='sitemap' lists the sitemap's URLs; action='fix_link' with 'post_id', "
+        "'old_url', 'new_url' and 'base_hash' repoints one internal link of an agent post (the href "
+        "only); action='set_meta_description' with 'post_id' and 'value' sets an agent post's meta "
+        "description through Yoast or Rank Math. "
         "Only ever touches the one site configured for this profile (BL_SITE_URL) — never another client's."
     ),
     "parameters": {
@@ -846,6 +863,8 @@ BL_SITE_PUBLISH_SCHEMA = {
                     "update_page_text", "get_post", "list_posts", "list_translations",
                     "upload_image", "site_manifest", "site_context", "search_products",
                     "list_processed", "mark_processed",
+                    "product_facets", "list_products", "get_product", "list_guides",
+                    "seo_inventory", "get_page", "sitemap", "fix_link", "set_meta_description",
                 ],
                 "description": "Which operation to perform.",
             },
@@ -853,7 +872,9 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "type": "string",
                 "description": (
                     "Id or slug of an existing post. Required for get_post, update_blog_post "
-                    "and propose_edit. Take it from a prior list_posts call."
+                    "and propose_edit (and, on WordPress, fix_link and set_meta_description; a page's id "
+                    "for get_page). Take it from a prior list_posts call. For get_product (WordPress "
+                    "shops): the product's id or slug, from list_products."
                 ),
             },
             "title": {"type": "string", "description": "Blog post title. Required for create_blog_post."},
@@ -867,7 +888,9 @@ BL_SITE_PUBLISH_SCHEMA = {
                     "'page_servicios_image_alt'. See the site's GET /api/site/config for current values."
                 ),
             },
-            "value": {"type": "string", "description": "New value for update_page_text; the search words for search_products."},
+            "value": {"type": "string", "description": "New value for update_page_text; the search words for search_products; the category slug for list_products; the meta description for set_meta_description; 'pages' or 'posts' for seo_inventory."},
+            "old_url": {"type": "string", "description": "For fix_link (WordPress): the link target to replace, exactly as get_post shows it in the href."},
+            "new_url": {"type": "string", "description": "For fix_link (WordPress): the new target, a page of this same site that you read this run."},
             "image_url": {
                 "type": "string",
                 "description": (
@@ -964,5 +987,7 @@ def register(ctx) -> None:
             reason=args.get("reason"),
             evidence=args.get("evidence"),
             author=args.get("author"),
+            old_url=args.get("old_url"),
+            new_url=args.get("new_url"),
         ),
     )

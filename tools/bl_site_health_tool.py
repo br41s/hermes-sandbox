@@ -51,7 +51,9 @@ from zoneinfo import ZoneInfo
 
 from hermes_cli import config as hermes_config
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
-from tools.site_adapters import platform_refusal
+from tools.site_adapters import configured_platform, platform_refusal
+from tools.site_adapters import wordpress as wp_adapter
+from tools.site_adapters import wordpress_health
 
 # The five-page structure is fixed by the product, plus the catalog, the three
 # legal pages and the two crawler files Eleventy generates. A client cannot add
@@ -1746,6 +1748,8 @@ def bl_site_health(action: str = "check", period: Optional[str] = None, summary:
     unsupported = platform_refusal("bl_site_health")
     if unsupported:
         return tool_error(unsupported)
+    if configured_platform() == "wordpress":
+        return _wordpress_health(action, period, summary, tool_error)
 
     site_url, password = _get_site_credentials()
     if not site_url or not password:
@@ -1760,28 +1764,60 @@ def bl_site_health(action: str = "check", period: Optional[str] = None, summary:
             return json.dumps(_run_check(site_url, token))
 
         if action == "record_report":
-            history = _load_history()
-            stamp = period or datetime.now(UTC).strftime("%Y-%m")
-            if not _report_due(history, stamp):
-                return json.dumps({"success": True, "period": stamp, "already_recorded": True})
-            history["reports"].append({
-                "period": stamp,
-                "at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "summary": (summary or "")[:2000],
-            })
-            _save_history(history)
-            return json.dumps({"success": True, "period": stamp, "already_recorded": False})
+            return _record_report(period, summary)
 
         if action == "history":
-            history = _load_history()
-            return json.dumps({
-                "success": True,
-                "rollup": _rollup(history),
-                "runs": history["runs"][-30:],
-                "reports": [r["period"] for r in history["reports"]],
-                "daily_tests": history.get("daily_tests", [])[-14:],
-            })
+            return _history_view()
 
+        return tool_error(f"Unknown action '{action}'. Use 'check', 'history' or 'record_report'.")
+    except RuntimeError as exc:
+        return tool_error(str(exc))
+
+
+def _record_report(period: Optional[str], summary: Optional[str]) -> str:
+    history = _load_history()
+    stamp = period or datetime.now(UTC).strftime("%Y-%m")
+    if not _report_due(history, stamp):
+        return json.dumps({"success": True, "period": stamp, "already_recorded": True})
+    history["reports"].append({
+        "period": stamp,
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "summary": (summary or "")[:2000],
+    })
+    _save_history(history)
+    return json.dumps({"success": True, "period": stamp, "already_recorded": False})
+
+
+def _history_view() -> str:
+    history = _load_history()
+    return json.dumps({
+        "success": True,
+        "rollup": _rollup(history),
+        "runs": history["runs"][-30:],
+        "reports": [r["period"] for r in history["reports"]],
+        "daily_tests": history.get("daily_tests", [])[-14:],
+    })
+
+
+def _wordpress_check() -> dict:
+    """The checks-only WordPress run (tools/site_adapters/wordpress_health.py), with the
+    same history, uptime rollup and monthly ``report_due`` as a bl-site run."""
+    history = _load_history()
+    report = wordpress_health.run_check(wp_adapter.site_from_profile(), history)
+    _save_history(history)
+    period = report["checked_at"][:7]
+    report.update(history=_rollup(history), report_period=period, report_due=_report_due(history, period))
+    return report
+
+
+def _wordpress_health(action: str, period: Optional[str], summary: Optional[str], tool_error) -> str:
+    try:
+        if action == "check":
+            return json.dumps(_wordpress_check())
+        if action == "record_report":
+            return _record_report(period, summary)
+        if action == "history":
+            return _history_view()
         return tool_error(f"Unknown action '{action}'. Use 'check', 'history' or 'record_report'.")
     except RuntimeError as exc:
         return tool_error(str(exc))

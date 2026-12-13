@@ -33,7 +33,7 @@ _register_shorts(types.SimpleNamespace(register_tool=_registry.register))
 # The fork's own tools. Core tools (web_search, terminal, read_file) are always
 # present and are not what goes missing; these are the ones a prompt can name
 # with nothing behind them.
-FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish", "shorts_render"}
+FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish", "shorts_render", "site_infographic"}
 
 # What is left of the gap: the agents nobody has run yet.
 #

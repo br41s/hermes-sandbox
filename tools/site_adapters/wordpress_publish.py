@@ -16,11 +16,13 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 from html import escape
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 from tools.site_adapters import ledger
+from tools.site_adapters import wordpress_products
 from tools.site_adapters.base import publish_mode
 from tools.site_adapters.wordpress import (
     AGENT_MARKER,
@@ -30,7 +32,9 @@ from tools.site_adapters.wordpress import (
     manifest,
     render_markdown,
     site_from_profile,
+    site_hosts,
 )
+from tools.site_adapters.wordpress_markdown import markdown_source, touched_ratio
 
 # The statuses an agent must see to avoid writing a topic twice: the owner's drafts and
 # scheduled posts included, as list_posts does on bl-site.
@@ -182,7 +186,7 @@ def create_blog_post(site: WordPressSite, args: dict, new_post_refusal: Callable
     tags, skipped = _tag_ids(site, args.get("badges"))
     payload: dict[str, Any] = {
         "title": args["title"],
-        "content": AGENT_MARKER + "\n" + render_markdown(args["content"])
+        "content": AGENT_MARKER + "\n" + render_markdown(args["content"], site_hosts(site.site_url))
                    + _cta_html(args.get("cta_url"), args.get("cta_label")),
         "excerpt": args.get("excerpt") or "",
         "status": "draft" if draft else "publish",
@@ -240,6 +244,8 @@ def get_post(site: WordPressSite, args: dict) -> str:
         "content": raw,
         "content_hash": content_hash(raw),
         "written_by_agent": AGENT_MARKER in (raw or ""),
+        "content_markdown": agent_markdown(raw),
+        "revisions": revision_state(site, post),
     })
 
 
@@ -250,12 +256,8 @@ def _update_payload(site: WordPressSite, args: dict, current: dict, download: Ca
     if args.get("excerpt") is not None:
         payload["excerpt"] = args["excerpt"]
     if args.get("content") is not None:
-        if AGENT_MARKER not in ((current.get("content") or {}).get("raw") or ""):
-            raise Refusal(
-                "This post was written by the site's owner in WordPress, not by an agent, so its "
-                "body is not rewritten (it may be built with blocks or a page builder that a "
-                "Markdown body would flatten). Nothing was changed. Report the change as text.")
-        payload["content"] = AGENT_MARKER + "\n" + render_markdown(args["content"])
+        payload["content"] = (AGENT_MARKER + "\n" + render_markdown(args["content"], site_hosts(site.site_url))
+                              + split_cta((current.get("content") or {}).get("raw") or "")[1])
     if args.get("badges") is not None:
         payload["tags"] = _tag_ids(site, args["badges"])[0]
     media_id = _cover(site, args, download)
@@ -271,16 +273,27 @@ def update_blog_post(site: WordPressSite, args: dict, download: Callable[[str], 
     if args.get("cta_url") is not None or args.get("cta_label") is not None:
         raise Refusal("On WordPress the CTA button is part of the post body; it cannot be changed alone.")
     current = _read_post(site, args["post_id"])
+    if AGENT_MARKER not in ((current.get("content") or {}).get("raw") or ""):
+        # The whole post, not only its body: its title, excerpt, tags and cover are the
+        # owner's words too, and a body may be built with blocks or a page builder that a
+        # Markdown body would flatten.
+        raise Refusal(
+            "This post was written by the site's owner in WordPress, not by an agent, so it is "
+            "not edited: not its body, title, excerpt, tags or cover. Nothing was changed. "
+            "Report the change to the client as text.")
     if args.get("base_hash") and args["base_hash"] != content_hash((current.get("content") or {}).get("raw")):
         raise Refusal(
             "This post changed after you read it — another agent or the client edited it. Your "
             "edit was NOT applied and nothing was lost. Call get_post again and rewrite the change "
             "over that version. Never re-send the same edit with the old base_hash.")
+    before = None
+    if args.get("author") in UNDO_REQUIRED_AUTHORS:
+        before = check_undoable_edit(site, args, current)
     payload = _update_payload(site, args, current, download)
     if not payload:
         raise Refusal("update_blog_post needs at least one field to change.")
     updated = site.call("POST", f"/wp/v2/posts/{current['id']}", payload, params={"context": "edit"})
-    return json.dumps({
+    result = {
         "success": True,
         "id": updated.get("id"),
         "slug": updated.get("slug"),
@@ -288,7 +301,147 @@ def update_blog_post(site: WordPressSite, args: dict, download: Callable[[str], 
         "fields_changed": sorted(payload.keys()),
         "content_hash": content_hash((updated.get("content") or {}).get("raw")),
         "note": "WordPress keeps the previous version: the owner can restore it from the post's Revisions.",
-    })
+    }
+    if before is not None:
+        result.update(_revision_left(site, updated, before))
+    return json.dumps(result)
+
+
+# ── edits that must be undoable (the Content Updater) ───────────────────────
+
+# Authors whose edits of live prose go out only when the owner can restore the version they
+# replace: update_blog_post refuses them otherwise. bl-site's equivalent is the site's own
+# revision history, which the bl-site prompt checks through content_hash; on WordPress
+# content_hash is computed here, so it proves nothing about the site and the tool checks
+# the revisions themselves.
+UNDO_REQUIRED_AUTHORS = ("content-updater",)
+# The tool's own ceiling on how much of a body one update may change. The prompt stops at
+# ~25%; the margin is for the word count being an estimate on both sides.
+MAX_TOUCHED_RATIO = 0.30
+_CTA_TAIL = re.compile(r'\n?<div class="wp-block-buttons">.*</div></div>\n?\s*$', re.DOTALL)
+_HTML_TAG = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>|<!--")
+
+
+def split_cta(raw: str) -> tuple[str, str]:
+    """``(body, cta)``: the closing button create_blog_post appends, apart from the text."""
+    match = _CTA_TAIL.search(raw or "")
+    return ((raw[:match.start()], raw[match.start():]) if match else (raw or "", ""))
+
+
+def agent_markdown(raw: Optional[str]) -> Optional[str]:
+    """The exact Markdown of an agent-written body, or None (the owner's, or not exact)."""
+    if not raw or not raw.startswith(AGENT_MARKER):
+        return None
+    return markdown_source(split_cta(raw[len(AGENT_MARKER):].lstrip("\n"))[0])
+
+
+def _same_text(a: Optional[str], b: Optional[str]) -> bool:
+    return " ".join((a or "").split()) == " ".join((b or "").split())
+
+
+def revision_state(site: WordPressSite, post: dict) -> dict:
+    """Whether the version on the site now is one the owner can restore after an edit.
+
+    ``current_saved`` is the guarantee: a revision holds exactly the body there is now, so a
+    write leaves it in Entradas → Revisiones. WordPress saves one on every update, unless the
+    site turned revisions off (``WP_POST_REVISIONS``), but none when a post is created
+    (``wp_save_post_revision_on_insert`` returns for a new post): every agent post that was
+    never edited has none yet. ``check_undoable_edit`` seeds that first one.
+    """
+    raw = (post.get("content") or {}).get("raw")
+    try:
+        found = site.call("GET", f"/wp/v2/posts/{post['id']}/revisions",
+                          params={"context": "edit", "per_page": 10, "_fields": "id,content"})
+    except WordPressError as error:
+        return {"current_saved": False, "count": 0, "latest_id": None, "error": error.code}
+    found = found if isinstance(found, list) else []
+    history = ((post.get("_links") or {}).get("version-history") or [{}])[0]
+    return {
+        "current_saved": any(_same_text((r.get("content") or {}).get("raw"), raw) for r in found),
+        "count": int(history.get("count") or len(found)),
+        "latest_id": found[0].get("id") if found else None,
+    }
+
+
+def check_undoable_edit(site: WordPressSite, args: dict, current: dict) -> dict:
+    """Refuse an edit the owner could not undo or that is not the agent's to make.
+
+    Returns the revision state before the write, to confirm afterwards that one was saved.
+    """
+    raw = (current.get("content") or {}).get("raw") or ""
+    if AGENT_MARKER not in raw:
+        raise Refusal(
+            "This post was written by the site's owner, not by an agent: on WordPress the Content "
+            "Updater changes nothing in it, not even the title. Nothing was changed. Put the "
+            "proposed change (current text, new text, why, source) in your report for the owner.")
+    if current.get("status") != "publish":
+        raise Refusal("This post is not published (it is a draft or awaits review). Nothing was changed.")
+    if publish_mode() == "draft":
+        raise Refusal(
+            "This site's owner chose to review agent writing before it goes live, and WordPress has "
+            "no queue for a pending edit of a published post. Nothing was changed. Put the proposed "
+            "change in your report for the owner to apply.")
+    if args.get("content") is not None:
+        if _HTML_TAG.search(args["content"]):
+            raise Refusal(
+                "'content' must be Markdown, as get_post gives it in content_markdown: HTML here "
+                "would be published as visible text. Nothing was changed.")
+        if agent_markdown(raw) is None:
+            raise Refusal(
+                "This post's body is not plain agent Markdown any more (someone edited it in the "
+                "block editor, or it holds blocks the agents do not write), so it is not rewritten. "
+                "Nothing was changed. Report the proposed change instead.")
+        ratio = touched_ratio(split_cta(raw)[0], render_markdown(args["content"]))
+        if ratio > MAX_TOUCHED_RATIO:
+            raise Refusal(
+                f"This edit changes {ratio:.0%} of the body's words: that is a rewrite, not an "
+                "update. Nothing was changed. Report that the post needs a rewrite.")
+    return _saved_revision(site, current)
+
+
+def _saved_revision(site: WordPressSite, current: dict) -> dict:
+    """The revision state, once WordPress holds the current text; refuses when it cannot.
+
+    A post never edited since it was created has no revision. An update that sends no field
+    makes WordPress save one of the text as it is (with no earlier revision it saves without
+    comparing), and changes nothing on the page. Revisions turned off save nothing, and the
+    edit is refused.
+    """
+    state = revision_state(site, current)
+    if not state["current_saved"] and "error" not in state:
+        site.call("POST", f"/wp/v2/posts/{current['id']}", {}, params={"context": "edit"})
+        fresh = _read_post(site, str(current["id"]))
+        if (fresh.get("content") or {}).get("raw") != (current.get("content") or {}).get("raw"):
+            raise Refusal(
+                "This post changed while its revision was being saved — the client or another agent "
+                "edited it. Your edit was NOT applied. Call get_post again and rewrite the change "
+                "over that version.")
+        state = revision_state(site, fresh)
+    if not state["current_saved"]:
+        raise Refusal(
+            "WordPress holds no saved revision of this post's current text and did not save one "
+            "(revisions are off on this site), so the owner could not undo the edit. Nothing was "
+            "changed. Report the proposed change instead.")
+    return state
+
+
+def _revision_left(site: WordPressSite, updated: dict, before: dict) -> dict:
+    """The revision this write saved, with the WordPress screen that compares and restores it."""
+    after = revision_state(site, updated)
+    latest = after.get("latest_id")
+    saved = bool(latest) and latest != before.get("latest_id")
+    admin = (site.index().get("url") or site.site_url).rstrip("/")
+    return {
+        "revision_saved": saved,
+        "previous_revision_id": before.get("latest_id"),
+        "revision_url": f"{admin}/wp-admin/revision.php?revision={latest}" if saved else None,
+        "note": (
+            "Published. WordPress saved this change as a revision: the owner sees the before and "
+            "after at revision_url and restores the previous version from Entradas → the post → "
+            "Revisiones." if saved else
+            "Published, but WordPress reported no new revision for this change. The previous "
+            "version is still saved (previous_revision_id): say so in the report."),
+    }
 
 
 # ── what WordPress has instead ──────────────────────────────────────────────
@@ -441,6 +594,7 @@ _READS: dict[str, Callable[[WordPressSite, dict], str]] = {
     "site_manifest": site_manifest,
     "site_context": site_context,
     "search_products": search_products,
+    **wordpress_products.READS,
 }
 
 

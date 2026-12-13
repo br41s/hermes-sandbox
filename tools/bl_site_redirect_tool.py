@@ -76,7 +76,7 @@ from pathlib import Path
 from typing import Optional
 
 from tools.bl_site_client import request_json
-from tools.site_adapters import platform_refusal
+from tools.site_adapters import configured_platform, platform_refusal, wordpress_redirects
 from tools.bl_site_health_tool import _site_access_header, _sweepable
 from tools.bl_site_product_tool import _refuse_if_scripted, _tool_call
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
@@ -221,7 +221,16 @@ def _scan_sitemap(site_url: str) -> dict:
             )
         return {"error": error, "status": sitemap["status"]}
     current_urls = {loc.strip() for loc in _LOC_VALUE_RE.findall(sitemap["body"]) if loc.strip()}
+    return _confirm_missing(current_urls, _scan_fetch)
 
+
+def _confirm_missing(current_urls: set[str], fetch) -> dict:
+    """Diff ``current_urls`` against the last run's sitemap and re-check what is missing.
+
+    Shared by both platforms: ``_scan_sitemap`` reads bl-site's ``/sitemap.xml``, and
+    ``tools/site_adapters/wordpress_redirects.py`` a WordPress sitemap index. ``fetch`` is
+    the GET that answers ``{"status", "body"}`` for one URL.
+    """
     history = _load_scan_history()
     prior_urls = set(history.get("known_sitemap_urls", []))
     watch = history.setdefault("redirect_watch", {})
@@ -241,7 +250,7 @@ def _scan_sitemap(site_url: str) -> dict:
     now_alive: list[dict] = []
 
     for url in disappeared:
-        res = _scan_fetch(url)
+        res = fetch(url)
         status = res["status"]
         prior = watch.get(url)
         if status in SCAN_DEAD_STATUSES:
@@ -517,6 +526,17 @@ def _refuse_unpublishable_tier(base: str, token: str, redirect_id) -> Optional[s
     return None
 
 
+def _redirect_wordpress(action: str, old_path: Optional[str], new_path: Optional[str],
+                        redirect_id: Optional[int], tool_error) -> str:
+    """The same call on a ``SITE_PLATFORM=wordpress`` profile (tools/site_adapters/wordpress_redirects.py)."""
+    try:
+        return wordpress_redirects.run(
+            action, old_path=old_path, new_path=new_path, redirect_id=redirect_id,
+            confirm_missing=_confirm_missing, discover_legacy=_discover_legacy_urls)
+    except RuntimeError as e:
+        return tool_error(str(e))
+
+
 def bl_site_redirect(
     action: str,
     old_path: Optional[str] = None,
@@ -534,6 +554,9 @@ def bl_site_redirect(
     unsupported = platform_refusal("bl_site_redirect")
     if unsupported:
         return tool_error(unsupported)
+
+    if configured_platform() == "wordpress":
+        return _redirect_wordpress(action, old_path, new_path, redirect_id, tool_error)
 
     site_url, password = _get_site_credentials()
     if not site_url or not password:
@@ -632,6 +655,12 @@ BL_SITE_REDIRECT_SCHEMA = {
         "Use action='list' to see existing redirects (optionally add nothing else; the site "
         "returns all of them). "
         "Use action='remove' with 'redirect_id' to delete a wrong redirect. "
+        "On a WordPress site (bl_site_publish site_manifest 'platform' = 'wordpress') redirects "
+        "go through the Redirection plugin only: 'find_target' matches a live post or page by the "
+        "dead URL's exact slug (match_tier 'slug'), 'propose' saves the redirect DISABLED for the "
+        "owner to enable, 'publish' is refused, 'remove' deletes only an agent's own redirect, and "
+        "without the plugin (or an Administrator connection) every write is refused with a message "
+        "to put in the report. "
         "Only ever touches the one site configured for this profile (BL_SITE_URL) — never "
         "another client's."
     ),

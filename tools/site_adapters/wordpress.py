@@ -18,8 +18,10 @@ What an agent may do on WordPress is narrower than on bl-site, on purpose:
 * media: upload a cover image;
 * pages: read only. A WordPress page is usually built with the theme or a page builder
   (Elementor, Divi, blocks), and a text field written over it would break its layout;
-* no proposal queue, no translations, no redirects yet. The manifest says so, and the
-  publish tool refuses those actions with a message the agent can act on.
+* no proposal queue, no translations. The manifest says so, and the publish tool refuses
+  those actions with a message the agent can act on;
+* redirects only through the Redirection plugin, when the connected user may manage it
+  (``redirection_ready``; ``wordpress_redirects.py``).
 
 Bodies arrive as Markdown, the same as on bl-site, and are rendered here
 (``render_markdown``) with raw HTML escaped and links limited to web schemes: an
@@ -32,8 +34,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import urllib.error
-import urllib.request
 import xml.etree.ElementTree as etree
 from typing import Any, Callable, Optional
 from urllib.parse import urlencode, urlparse
@@ -42,6 +42,7 @@ import markdown as markdown_lib
 from markdown.treeprocessors import Treeprocessor
 
 from tools.bl_site_client import USER_AGENT
+from tools.site_adapters import public_net
 from tools.site_adapters.base import CONTRACT_VERSION, env_value
 
 PLATFORM = "wordpress"
@@ -73,18 +74,11 @@ class WordPressError(RuntimeError):
 
 
 def urllib_transport(method: str, url: str, headers: dict, body: Optional[bytes]) -> tuple[int, dict, bytes]:
-    """The real transport. ``Authorization`` is unredirected: it never follows a 30x."""
-    req = urllib.request.Request(url, data=body, method=method)
-    for key, value in headers.items():
-        if key.lower() == "authorization":
-            req.add_unredirected_header(key, value)
-        else:
-            req.add_header(key, value)
-    try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-            return resp.status, dict(resp.headers.items()), resp.read(_MAX_BYTES)
-    except urllib.error.HTTPError as error:
-        return error.code, dict(error.headers.items()), error.read(_MAX_BYTES)
+    """The real transport: public hosts only, every redirect hop checked, and ``Authorization``
+    never sent past the first request (``public_net``). A developer's ``localhost`` site
+    passes; nothing it redirects to elsewhere does."""
+    return public_net.request(method, url, headers, body, timeout=_TIMEOUT, max_bytes=_MAX_BYTES,
+                              allow_local=(urlparse(url).hostname or "") in _LOCAL_HOSTS)
 
 
 class WordPressSite:
@@ -169,6 +163,22 @@ class WordPressSite:
         self.index()
         return self.call("GET", "/wp/v2/users/me", params={"context": "edit"})
 
+    def fetch_public(self, url: str) -> tuple[int, str]:
+        """``(status, body)`` of one public page of this site, as a visitor gets it.
+
+        No credentials are sent, and a URL on any other host is refused: the SEO reads
+        (sitemap, a link target's status) look at the public site, never the API.
+        Status 0 means the site could not be reached.
+        """
+        target = url if url.startswith(("http://", "https://")) else self.site_url + "/" + url.lstrip("/")
+        if urlparse(target).hostname != urlparse(self.site_url).hostname:
+            raise ValueError(f"{url!r} is not on {self.site_url}.")
+        try:
+            status, _headers, data = self._transport("GET", target, {"User-Agent": USER_AGENT}, None)
+        except (OSError, ValueError):
+            return 0, ""
+        return status, data.decode("utf-8", "replace")
+
     def list_all(self, route: str, params: dict, max_pages: int = 5) -> list[dict]:
         """Every row of a paged collection, up to ``max_pages`` of 100."""
         self.index()
@@ -217,17 +227,75 @@ class _SafeLinks(Treeprocessor):
                     del element.attrib[attr]
 
 
-def render_markdown(text: str) -> str:
+class _OwnImages(Treeprocessor):
+    """Removes every image not served by the site itself, and a link left empty by it.
+
+    bl-site shows only images of its own catalogue; this is the WordPress equivalent. A
+    WooCommerce product photo lives in the site's media library (``/wp-content/uploads``),
+    so a guide keeps its photos, while an image from anywhere else (a tracking pixel, another
+    shop's photo) never reaches the customer's page.
+    """
+
+    def __init__(self, md, hosts: frozenset[str]):
+        super().__init__(md)
+        self.hosts = hosts
+
+    def _own(self, src: str) -> bool:
+        """An allowlist, not a blocklist: browsers read ``\\`` as ``/``, so ``https:\\\\evil``
+        or ``/\\evil`` load from another host while urlparse sees none."""
+        if not src or "\\" in src or any(ord(c) < 0x21 for c in src):
+            return False
+        parsed = urlparse(src)
+        if parsed.scheme:
+            return (parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+                    and "@" not in parsed.netloc and (parsed.hostname or "").lower() in self.hosts)
+        return len(src) > 1 and src[0] == "/" and src[1] not in "/\\"
+
+    def _foreign(self, element: etree.Element) -> bool:
+        return element.tag == "img" and not self._own((element.get("src") or "").strip())
+
+    @staticmethod
+    def _remove(parent: etree.Element, child: etree.Element) -> None:
+        """Remove ``child`` but keep the text that followed it."""
+        tail = child.tail or ""
+        index = list(parent).index(child)
+        if index:
+            previous = parent[index - 1]
+            previous.tail = (previous.tail or "") + tail
+        else:
+            parent.text = (parent.text or "") + tail
+        parent.remove(child)
+
+    def run(self, root: etree.Element) -> None:
+        for parent in list(root.iter()):
+            for child in list(parent):
+                if self._foreign(child):
+                    self._remove(parent, child)
+            if parent.tag == "a" and not len(parent) and not (parent.text or "").strip():
+                parent.text = None
+                parent.attrib.clear()
+                parent.tag = "span"
+
+
+def site_hosts(site_url: str) -> frozenset[str]:
+    """The site's host with and without ``www.``: where its own media is served."""
+    host = (urlparse(site_url).hostname or "").lower().removeprefix("www.")
+    return frozenset({host, f"www.{host}"}) if host else frozenset()
+
+
+def render_markdown(text: str, image_hosts: Optional[frozenset[str]] = None) -> str:
     """HTML for a post body written in Markdown, with raw HTML shown as text, never run.
 
     Tables, footnotes and definition lists come from ``extra``. The raw-HTML handlers are
     removed after the extensions load, so a ``<script>`` or an ``onerror=`` in the Markdown
-    reaches the page escaped.
+    reaches the page escaped. With ``image_hosts``, an image on any other host is removed.
     """
     md = markdown_lib.Markdown(extensions=["extra", "sane_lists"], output_format="html")
     md.preprocessors.deregister("html_block")
     md.inlinePatterns.deregister("html")
     md.treeprocessors.register(_SafeLinks(md), "bl_safe_links", 0)
+    if image_hosts is not None:
+        md.treeprocessors.register(_OwnImages(md, image_hosts), "bl_own_images", 1)
     return md.convert(text or "")
 
 
@@ -243,8 +311,46 @@ def _language(site: WordPressSite) -> Optional[str]:
     return code.split("_")[0].split("-")[0].lower() or None
 
 
+STORE_API = "wc/store/v1"
+
+
+def has_catalogue(site: WordPressSite) -> bool:
+    """True when the site runs WooCommerce's public Store API and lists at least one product.
+
+    The Product Guide is sold to a WordPress site only when this holds: a shop with no
+    product published has nothing for a guide to be built around. A Store API error reads
+    as no catalogue, never as one.
+    """
+    if STORE_API not in site.namespaces():
+        return False
+    try:
+        found = site.call("GET", "/wc/store/v1/products", params={"per_page": 1})
+    except WordPressError:
+        return False
+    return isinstance(found, list) and bool(found)
+
+
 def _path(url: str) -> str:
     return urlparse(url or "").path or "/"
+
+
+REDIRECTION_NAMESPACE = "redirection/v1"
+
+
+def redirection_ready(site: WordPressSite) -> bool:
+    """Whether the Redirection plugin is active AND the connected user may manage it.
+
+    Redirection answers its REST routes to ``manage_options`` by default (its
+    ``redirection_role`` filter), so an Editor connection sees the namespace and is still
+    refused: one cheap read settles both.
+    """
+    if REDIRECTION_NAMESPACE not in site.namespaces():
+        return False
+    try:
+        site.call("GET", "/redirection/v1/redirect", params={"per_page": 1})
+    except WordPressError:
+        return False
+    return True
 
 
 def manifest(site: WordPressSite) -> dict:
@@ -257,7 +363,8 @@ def manifest(site: WordPressSite) -> dict:
     index = site.index()
     namespaces = site.namespaces()
     caps = site.me().get("capabilities") or {}
-    woo = bool({"wc/v3", "wc/store/v1"} & namespaces)
+    woo = bool({"wc/v3", STORE_API} & namespaces)
+    catalogue = has_catalogue(site)
     can_publish = bool(caps.get("publish_posts"))
     language = _language(site)
     pages = site.list_all("/wp/v2/pages", {"status": "publish", "_fields": "id,slug,title,link"}, max_pages=1)
@@ -273,14 +380,15 @@ def manifest(site: WordPressSite) -> dict:
             "posts": "rw" if caps.get("edit_posts") else "r",
             "pages": "r",
             "media": "w" if caps.get("upload_files") else "none",
-            "redirects": "none",
-            "products": "r" if woo else "none",
+            "redirects": "rw" if redirection_ready(site) else "none",
+            "products": "r" if catalogue else "none",
+            "catalogue": catalogue,
             "revisions": "native",
             "conditional_write": False,
             "propose_edit": False,
             "inline_svg": False,
             "translations": "none",
-            "buy_buttons": "link" if woo else "none",
+            "buy_buttons": "link" if catalogue else "none",
             "test_mode": False,
             "publish_modes": ["live", "draft"] if can_publish else ["draft"],
         },
@@ -297,3 +405,50 @@ def manifest(site: WordPressSite) -> dict:
             "rank_math": "rankmath/v1" in namespaces,
         },
     }
+
+
+# ── connect flow (hermes_cli/bl_connect) ────────────────────────────────────
+
+# A 1×1 transparent PNG: what verify_write_access uploads and deletes again.
+_PROBE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+
+
+def authorize_url(index: dict) -> Optional[str]:
+    """Where this site asks its owner to approve an Application Password, from its REST index.
+
+    None when Application Passwords are off: WordPress before 5.6, a site without HTTPS, or a
+    security plugin that disables them. The connect page then explains how to turn them on.
+    """
+    auth = index.get("authentication") if isinstance(index, dict) else None
+    endpoints = ((auth or {}).get("application-passwords") or {}).get("endpoints") or {}
+    url = endpoints.get("authorization")
+    return url if isinstance(url, str) and url.startswith("https://") else None
+
+
+def verify_write_access(site: WordPressSite) -> list[str]:
+    """Problems that would stop the agents, each a short code; empty when all is well.
+
+    Does what the agents do, once, and undoes it: creates a draft post and deletes it, uploads
+    a 1×1 image and deletes it. A host that strips the ``Authorization`` header passes the
+    sign-in check on some setups and fails here, which is the point of doing it for real.
+    """
+    problems = []
+    caps = site.me().get("capabilities") or {}
+    for cap, code in (("edit_posts", "cannot_edit_posts"), ("upload_files", "cannot_upload")):
+        if not caps.get(cap):
+            problems.append(code)
+    if problems:
+        return problems
+    try:
+        post = site.call("POST", "/wp/v2/posts", {"title": "BigLobster: prueba de conexión", "status": "draft"})
+        site.call("DELETE", f"/wp/v2/posts/{post['id']}", params={"force": "true"})
+    except WordPressError:
+        problems.append("post_write_failed")
+    try:
+        media, _headers = site.raw("POST", "/wp/v2/media", body=_PROBE_PNG, headers={
+            "Content-Type": "image/png", "Content-Disposition": 'attachment; filename="bl-probe.png"'})
+        site.call("DELETE", f"/wp/v2/media/{media['id']}", params={"force": "true"})
+    except WordPressError:
+        problems.append("media_write_failed")
+    return problems

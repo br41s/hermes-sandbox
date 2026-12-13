@@ -9,3 +9,4 @@ provides_tools:
   - product_enrich
   - bl_site_publish
   - bl_site_redirect
+  - site_infographic

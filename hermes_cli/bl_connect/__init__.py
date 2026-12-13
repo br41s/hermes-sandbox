@@ -1,0 +1,13 @@
+"""The self-serve connect page for BigLobster rentals on the customer's own website (fork-owned).
+
+docs/platform-agnostic-agents.md §4.3 in bl-site-package. A customer who paid opens
+``/conectar?o=<signed order link>``, types their site's address, approves BigLobster on their
+own WordPress (an Application Password, never their password), connects OpenRouter (a key in
+their own account, through OpenRouter's PKCE sign-in), chooses how posts are published, and
+the rental is provisioned with ``scripts/provision_bl_client.provision()`` — no human in the
+loop. ``routes`` says what keeps a public page that ends in a paid provisioning safe.
+"""
+
+from hermes_cli.bl_connect.routes import router
+
+__all__ = ["router"]
