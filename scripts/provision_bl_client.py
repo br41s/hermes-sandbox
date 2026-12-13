@@ -293,7 +293,7 @@ AGENT_SOURCES = {
 }
 
 # The agents a WordPress site can rent today (docs/platform-agnostic-agents.md, phase 1), with
-# their WordPress prompt. Same tuple shape as AGENT_SOURCES. Only the Content Gap Hunter: it
+# their WordPress prompt. Same tuple shape as AGENT_SOURCES. The Content Gap Hunter: it
 # creates posts and reads nothing but the blog, so it needs no page, redirect, translation
 # or catalogue write that WordPress lacks. Its prompt is a lane of its own because the bl-site
 # one reads bl-site-package's public API over the shell; the writing rules the two share are
@@ -305,6 +305,18 @@ WORDPRESS_AGENT_SOURCES = {
         "Content Gap Hunter",
         "daily",
         ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
+    ),
+    # Social Shorts only reads the blog. The bl-site lane marks a post done by appending a
+    # sentinel to its body, which on WordPress would rewrite the owner's post; this lane keeps
+    # a ledger in the profile home instead (bl_site_publish list_processed / mark_processed),
+    # so it never writes the site. No terminal: shorts_render runs ffmpeg in-process, and
+    # video_generate (video_gen, off by default) is the optional FAL hook. Still needs the
+    # client's Pexels key (AGENTS_REQUIRING_PEXELS) and delivers the folder, like bl-site.
+    "shorts": (
+        "shorts/wordpress-shorts.prompt",
+        "Social Shorts",
+        "daily",
+        ["bl_site_publish", "shorts", "video_gen", "file", "todo"],
     ),
 }
 PLATFORMS = (DEFAULT_PLATFORM, "wordpress")
@@ -1071,8 +1083,9 @@ def main() -> int:
         "--platform",
         choices=PLATFORMS,
         default=DEFAULT_PLATFORM,
-        help="bl-site (default) or wordpress. A WordPress site rents gap-hunter only, and "
-             "needs --wp-user and --wp-app-password instead of --panel-password.",
+        help="bl-site (default) or wordpress. A WordPress site rents the agents in "
+             "WORDPRESS_AGENT_SOURCES only, and needs --wp-user and --wp-app-password "
+             "instead of --panel-password.",
     )
     parser.add_argument("--wp-user", default=None, help="WordPress user the agents sign in as")
     parser.add_argument("--wp-app-password", default=None,

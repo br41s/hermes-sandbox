@@ -751,3 +751,22 @@ def test_the_next_boot_keeps_a_wordpress_rentals_keys(tmp_path, monkeypatch):
     before = _env(env_path)
     br.sync_envs(tmp_path, dict(os.environ))
     assert _env(env_path) == before
+
+
+def test_a_wordpress_rental_can_rent_social_shorts(tmp_path, monkeypatch):
+    """Its own prompt (a ledger, not the sentinel), no terminal, and the Pexels key still required."""
+    import cron.jobs as cron_jobs
+
+    with pytest.raises(ValueError, match="--pexels-key"):
+        _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-shorts-nokey", agents=["shorts"])
+    assert not (tmp_path / "profiles" / "bl-wp-shorts-nokey").exists()
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-shorts", agents=["shorts"],
+                                  pexels_key="px-client")
+    assert _env(Path(result["env_path"]))["PEXELS_API_KEY"] == "px-client"
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "shorts/wordpress-shorts.prompt"
+    assert job["deliver"] == "local"
+    assert {"bl_site_publish", "shorts", "video_gen", "file"} <= set(job["enabled_toolsets"])
+    assert "terminal" not in job["enabled_toolsets"]

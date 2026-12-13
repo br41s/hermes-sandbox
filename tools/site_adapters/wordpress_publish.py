@@ -20,6 +20,7 @@ from html import escape
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+from tools.site_adapters import ledger
 from tools.site_adapters.base import publish_mode
 from tools.site_adapters.wordpress import (
     AGENT_MARKER,
@@ -354,6 +355,73 @@ def list_translations(_site: WordPressSite, _args: dict) -> str:
                        "note": "WordPress site: the agents write no translations here."})
 
 
+# ── the agent's own ledger (the site is never written) ──────────────────────
+
+# How many unhandled posts list_processed returns, and how far it pages to find them.
+_LEDGER_BATCH = 10
+_LEDGER_MAX_PAGES = 30
+
+
+def _ledger_agent(args: dict, action: str) -> str:
+    agent = (args.get("author") or "").strip()
+    if not ledger.valid_agent(agent):
+        raise Refusal(f"{action} requires 'author': your agent name, e.g. 'shorts'.")
+    return agent
+
+
+def list_processed(site: WordPressSite, args: dict) -> str:
+    """The published posts not yet in this agent's ledger, oldest first, and how many are.
+
+    Pages through the blog oldest first until it has a batch, so a blog of thousands of
+    posts still finds the next one once the oldest are all handled.
+    """
+    agent = _ledger_agent(args, "list_processed")
+    done = ledger.load(agent)
+    pending: list[dict] = []
+    site.index()
+    for page in range(1, _LEDGER_MAX_PAGES + 1):
+        rows, headers = site.raw("GET", "/wp/v2/posts", params={
+            "status": "publish", "orderby": "date", "order": "asc", "per_page": 100,
+            "page": page, "_fields": "id,slug,title,link"})
+        for post in rows if isinstance(rows, list) else []:
+            if str(post.get("id")) not in done and len(pending) < _LEDGER_BATCH:
+                pending.append({"id": post.get("id"), "title": (post.get("title") or {}).get("rendered"),
+                                "slug": post.get("slug"), "url": post.get("link")})
+        if len(pending) >= _LEDGER_BATCH or page >= int(headers.get("x-wp-totalpages") or 1):
+            break
+    return json.dumps({
+        "success": True,
+        "ledger": agent,
+        "processed_count": len(done),
+        "unprocessed": pending,
+        "note": "Published posts only, oldest first. An empty list means every one is done.",
+    }, ensure_ascii=False)
+
+
+def mark_processed(site: WordPressSite, args: dict) -> str:
+    """Record a post as handled by this agent, in the profile home. Writes nothing to the site."""
+    agent = _ledger_agent(args, "mark_processed")
+    if not args.get("post_id"):
+        raise Refusal("mark_processed requires 'post_id'.")
+    post = _read_post(site, args["post_id"])
+    count = ledger.record(agent, int(post["id"]), post.get("slug"), _title(post))
+    return json.dumps({
+        "success": True,
+        "id": post.get("id"),
+        "slug": post.get("slug"),
+        "ledger": agent,
+        "processed_count": count,
+        "note": "Recorded in this profile's ledger. Nothing was written to the site.",
+    }, ensure_ascii=False)
+
+
+# Actions that read the site and write only to the profile home.
+_LEDGER_ACTIONS: dict[str, Callable[[WordPressSite, dict], str]] = {
+    "list_processed": list_processed,
+    "mark_processed": mark_processed,
+}
+
+
 _REFUSALS = {
     "propose_edit": (
         "This WordPress site has no proposal queue, so a change that needs the client's approval "
@@ -384,6 +452,8 @@ def run(action: str, args: dict, *, new_post_refusal: Callable[[str, str], Optio
     site = site or site_from_profile()
     if action in _READS:
         return _READS[action](site, args)
+    if action in _LEDGER_ACTIONS:
+        return _LEDGER_ACTIONS[action](site, args)
     if action == "create_blog_post":
         return create_blog_post(site, args, new_post_refusal, download)
     if action == "update_blog_post":

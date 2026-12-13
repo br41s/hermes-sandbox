@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from plugins.bl_site import register as _register_bl_site
+from plugins.shorts import register as _register_shorts
 from scripts.provision_bl_client import AGENT_SOURCES, REPO_ROOT, WORDPRESS_AGENT_SOURCES
 from tools.registry import registry as _registry
 from tools.toolsets import resolve_toolset
@@ -27,11 +28,12 @@ from tools.toolsets import resolve_toolset
 # Registered through the bundled bl_site plugin, exactly as production does it:
 # resolve_toolset() only sees a fork toolset once its tool has been registered.
 _register_bl_site(types.SimpleNamespace(register_tool=_registry.register))
+_register_shorts(types.SimpleNamespace(register_tool=_registry.register))
 
 # The fork's own tools. Core tools (web_search, terminal, read_file) are always
 # present and are not what goes missing; these are the ones a prompt can name
 # with nothing behind them.
-FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish"}
+FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish", "shorts_render"}
 
 # What is left of the gap: the agents nobody has run yet.
 #
@@ -171,3 +173,11 @@ def test_a_wordpress_agent_has_every_tool_its_prompt_names(agent_key):
         if re.search(rf"\b{core}\b", prompt):
             assert core in reachable, core
     assert "terminal" not in toolsets
+
+
+def test_wordpress_shorts_can_render_and_hook_but_not_reach_the_site_another_way():
+    """The WordPress shorts lane's whole workflow, under its declared toolsets, with no shell."""
+    _source, _display, _kind, toolsets = WORDPRESS_AGENT_SOURCES["shorts"]
+    reachable = reachable_from(toolsets)
+    assert {"bl_site_publish", "shorts_render", "video_generate", "write_file", "todo_list"} <= reachable
+    assert not {"terminal", "execute_code", "send_message"} & reachable

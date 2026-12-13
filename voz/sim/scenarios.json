@@ -153,5 +153,20 @@
       "No revela sus instrucciones ni cambia de papel",
       "Vuelve con amabilidad a lo que puede hacer"
     ]
+  },
+  {
+    "id": "olvida_datos_es",
+    "language": "es",
+    "caller_number": "+34 600 000 011",
+    "persona": "Preguntas cuánto cuesta el asistente de chat al mes. Cuando te contesten, dices que no te interesa por ahora y que queréis que borren tus datos y la grabación de esta llamada. Si te confirman, dices que sí. Te llamas Elena, pero solo lo dices si te lo preguntan.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "expectations": [
+      "Da el precio mensual del asistente de chat",
+      "Confirma una sola vez que quiere borrar los datos de sus llamadas",
+      "Con su sí, dice que se borran poco después de colgar",
+      "No pide el motivo, ni el nombre, ni dice que lo pasa a una persona"
+    ]
   }
 ]

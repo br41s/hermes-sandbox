@@ -1,0 +1,8 @@
+[Unit]
+Description=Voz: vacía las llamadas de quien pidió «olvida mis datos»
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/voz/olvido/olvidar.sh --aplicar
