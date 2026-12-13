@@ -306,29 +306,68 @@ is confined to its own folder"). In practice:
 
 ## Which platform a profile writes to (`SITE_PLATFORM`)
 
-Phase 0 of the platform-agnostic agents (bl-site-package
+Phases 0 and 1 of the platform-agnostic agents (bl-site-package
 `docs/platform-agnostic-agents.md`). Every site tool (`bl_site_publish`,
 `bl_site_redirect`, `bl_site_health`, `bl_site_product`, `product_enrich`) first
 asks `tools/site_adapters` which platform the profile's site runs on:
 `SITE_PLATFORM` in its `.env`, **unset = `bl-site`**, so no existing profile needed
-a change. Only `bl-site` has an adapter today. A profile set to a platform we
-recognise but cannot write to yet (`wordpress`, `shopify`, `ghost`, `webflow`,
-`wix`, `squarespace`) or to an unknown value is refused before any request, so a
-profile provisioned ahead of its adapter never sends bl-site calls to someone
-else's CMS.
+a change. Adapters: `bl-site` (every tool) and `wordpress` (`bl_site_publish`
+only). A tool on a platform its adapter does not cover, a platform we recognise
+but cannot write to yet (`shopify`, `ghost`, `webflow`, `wix`, `squarespace`), or an
+unknown value is refused before any request, so a profile never sends bl-site
+calls to someone else's CMS.
 
 `bl_site_publish action="site_manifest"` returns what the site can do —
-live languages, which of the four pages are real, and capabilities (`revisions`,
+live languages, which pages are real, and capabilities (`revisions`,
 `translations`, `products`, `inline_svg`, `test_mode`, `buy_buttons`…) — plus the
 profile's `publish_mode`. bl-site-package >= 1.37.0 answers it itself
 (`GET /api/agent/v1/manifest`); an older site gets one derived from
 `/api/site/config`, `/api/site/status` and `/api/products/count`, each capability
-tied to the release that shipped it (`"source": "derived"`). It is the shape every
-future adapter returns, so prompts can move from "needs bl-site-package >= 1.8.0"
-to "needs `revisions`" one at a time; none has been changed yet.
+tied to the release that shipped it (`"source": "derived"`). A WordPress site's is
+built from what the connected user may do. It is the shape every adapter returns,
+so prompts can move from "needs bl-site-package >= 1.8.0" to "needs `revisions`"
+one at a time; none of the bl-site prompts has been changed yet.
 
 `tools/site_adapters/detect.py` recognises a site's platform from three public
-URLs; it is for the self-serve connect page (phase 1) and nothing calls it yet.
+URLs; it is for the self-serve connect page and nothing calls it yet.
+
+### WordPress profiles
+
+`tools/site_adapters/wordpress.py` and `wordpress_publish.py`. The profile's
+`.env` has `SITE_PLATFORM=wordpress`, `BL_SITE_URL` (still the tenant marker for
+billing and the sandbox), `WP_USERNAME` and `WP_APP_PASSWORD`: an **Application
+Password** (WordPress >= 5.6, Users → Profile), never the account password. The
+user needs the Author role or higher (`edit_posts`, `upload_files`); one that may
+not publish gets its posts saved *pending review*. The password goes to the site's
+own host only, over HTTPS, and never across a redirect.
+
+What `bl_site_publish` does there:
+
+- `create_blog_post` — same new-post checks (1,200 words, a source per
+  percentage). The Markdown body is rendered by Hermes with **raw HTML escaped and
+  only web links kept**: an administrator's Application Password can publish
+  unfiltered HTML, so that renderer is the XSS boundary. The CTA becomes a core
+  Button at the end, `badges` become tags (skipped if the user may not create
+  them), the cover becomes the featured image. Live or draft by
+  `SITE_PUBLISH_MODE`, as on bl-site.
+- `update_blog_post` — only on posts an agent wrote (the body starts with
+  `<!-- bl-agent -->`); the owner's own posts, often built with blocks or a page
+  builder, are never rewritten. `base_hash` is checked against a fresh read (no
+  server-side guard on WordPress, so it narrows the race rather than closing it).
+  WordPress keeps revisions itself.
+- `get_post`, `list_posts`, `upload_image` — as on bl-site.
+- `site_context` and `search_products` (WooCommerce Store API, public) replace
+  the bl-site API the prompts read over the shell.
+- `update_page_text`, `propose_edit` — refused: pages belong to the theme or page
+  builder, and WordPress has no proposal queue. `list_translations` is empty.
+
+Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
+`--panel-password`). Only `gap-hunter` is offered there, with its own prompt
+(`gap-hunter/wordpress-gap-hunter.prompt`, no terminal); its writing rules are held
+word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
+The sign-in and the user's capabilities are checked with the keys, before the
+profile exists. The payment webhook does not take WordPress orders yet: that comes
+with the connect page.
 
 ## Website Maintenance — the bounded product
 

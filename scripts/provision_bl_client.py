@@ -109,7 +109,8 @@ from hermes_cli.profiles import (  # profile-create: ok — a rental gets no bun
 )
 from cron.jobs import create_job
 from scripts.bl_site_setup import apply_site_template, validate_answers
-from tools.site_adapters.base import PUBLISH_MODES
+from tools.site_adapters import wordpress as wp_adapter
+from tools.site_adapters.base import DEFAULT_PLATFORM, PUBLISH_MODES
 
 # agent key -> (prompt_source relative to repo root, display name, schedule kind,
 #               enabled toolsets)
@@ -290,6 +291,75 @@ AGENT_SOURCES = {
         None,
     ),
 }
+
+# The agents a WordPress site can rent today (docs/platform-agnostic-agents.md, phase 1), with
+# their WordPress prompt. Same tuple shape as AGENT_SOURCES. Only the Content Gap Hunter: it
+# creates posts and reads nothing but the blog, so it needs no page, redirect, translation
+# or catalogue write that WordPress lacks. Its prompt is a lane of its own because the bl-site
+# one reads bl-site-package's public API over the shell; the writing rules the two share are
+# held identical by tests/tools/test_bl_site_gap_hunter_contract.py. No terminal: there is no
+# site API for it to curl, and site_context / search_products replace those reads.
+WORDPRESS_AGENT_SOURCES = {
+    "gap-hunter": (
+        "gap-hunter/wordpress-gap-hunter.prompt",
+        "Content Gap Hunter",
+        "daily",
+        ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
+    ),
+}
+PLATFORMS = (DEFAULT_PLATFORM, "wordpress")
+
+
+def _agent_sources(platform: str) -> dict:
+    return WORDPRESS_AGENT_SOURCES if platform == "wordpress" else AGENT_SOURCES
+
+
+def _check_platform(platform: str, site_url: str, wp_user: str | None, wp_app_password: str | None) -> None:
+    """Refuse a platform or WordPress credentials that cannot work, before anything exists."""
+    if platform not in PLATFORMS:
+        raise ValueError(f"--platform {platform!r}: use one of {', '.join(PLATFORMS)}.")
+    if platform != "wordpress":
+        return
+    if not wp_user or not wp_app_password:
+        raise ValueError(
+            "--platform wordpress needs --wp-user and --wp-app-password: the WordPress user "
+            "and the Application Password the client created for the agents.")
+    if not site_url.startswith("https://"):
+        raise ValueError("--platform wordpress needs an https:// --site-url: WordPress only "
+                         "accepts Application Passwords over HTTPS.")
+
+
+def _validate_wordpress(site_url: str, wp_user: str, wp_app_password: str) -> None:
+    """Sign in once and check the user may write posts and upload covers."""
+    site = wp_adapter.WordPressSite(site_url, wp_user, wp_app_password)
+    try:
+        caps = site.me().get("capabilities") or {}
+    except wp_adapter.WordPressError as exc:
+        raise KeyValidationError(
+            f"WordPress refused the Application Password for {wp_user!r} at {site_url}: {exc}") from exc
+    missing = [c for c in ("edit_posts", "upload_files") if not caps.get(c)]
+    if missing:
+        raise KeyValidationError(
+            f"The WordPress user {wp_user!r} may not {' or '.join(missing)}: give it the Author "
+            "role or higher.")
+
+
+def _validate_site_login(platform: str, site_url: str, wp_user: str | None, wp_app_password: str | None) -> None:
+    """A WordPress profile's sign-in, checked with the keys. A bl-site one is checked by
+    the site template (site-setup) or on the agents' first run, as before."""
+    if platform == "wordpress":
+        _validate_wordpress(site_url, wp_user, wp_app_password)
+
+
+def _soul(client_name: str, platform: str) -> str:
+    soul = SOUL_TEMPLATE.format(client_name=client_name)
+    return soul.replace("bl-site-package", "WordPress") if platform == "wordpress" else soul
+
+
+def _panel_image_model(platform: str, site_url: str) -> str | None:
+    """The image model the client chose in their bl-site panel; WordPress has no such panel."""
+    return None if platform == "wordpress" else _read_panel_image_model(site_url)
+
 
 # Some agents run on a stronger model than the profile's base model, still on
 # the client's own key. The reviewer exists to improve on the site's own
@@ -564,13 +634,16 @@ def _write_env(
     pexels_key: str | None = None,
     maint_tz: str | None = None,
     publish_mode: str = "live",
+    wordpress: tuple[str, str] | None = None,
 ) -> Path:
     env_path = profile_dir / ".env"
-    contents = (
-        f"BL_SITE_URL={site_url}\n"
-        f"BL_SITE_PANEL_PASSWORD={panel_password}\n"
-        f"OPENROUTER_API_KEY={openrouter_key}\n"
+    # A WordPress profile signs in with the user and Application Password the client
+    # created for the agents (tools/site_adapters/wordpress.py); it has no panel password.
+    credentials = (
+        f"SITE_PLATFORM=wordpress\nWP_USERNAME={wordpress[0]}\nWP_APP_PASSWORD={wordpress[1]}\n"
+        if wordpress else f"BL_SITE_PANEL_PASSWORD={panel_password}\n"
     )
+    contents = f"BL_SITE_URL={site_url}\n{credentials}OPENROUTER_API_KEY={openrouter_key}\n"
     if old_site_url:
         contents += f"OLD_SITE_URL={old_site_url}\n"
     # Client's own FAL key (BYOK) — image generation is billed to it, never
@@ -727,8 +800,12 @@ def provision(
     maint_tz: str = DEFAULT_MAINT_TZ,
     maint_ready_hour: int = DEFAULT_MAINT_READY_HOUR,
     publish_mode: str = "live",
+    platform: str = DEFAULT_PLATFORM,
+    wp_user: str | None = None,
+    wp_app_password: str | None = None,
 ) -> dict:
     _check_publish_mode(publish_mode)
+    _check_platform(platform, site_url, wp_user, wp_app_password)
     if (deliver or "local").strip() != "local":
         # The jobs live in the rental's own store, where delivery goes through a
         # profile route or nowhere: a rental has neither routing.env nor a route,
@@ -757,9 +834,10 @@ def provision(
             f"or pick a different slug."
         )
 
-    unknown = [a for a in agents if a not in AGENT_SOURCES]
+    sources = _agent_sources(platform)
+    unknown = [a for a in agents if a not in sources]
     if unknown:
-        raise ValueError(f"Unknown agent(s) {unknown} — choose from {list(AGENT_SOURCES)}")
+        raise ValueError(f"Unknown agent(s) {unknown} for a {platform} site — choose from {list(sources)}")
     if not agents:
         raise ValueError("At least one agent must be ordered")
     needs_old_site = AGENTS_REQUIRING_OLD_SITE & set(agents)
@@ -806,6 +884,7 @@ def provision(
             _validate_fal_key(fal_key)
         if pexels_key:
             _validate_pexels_key(pexels_key)
+        _validate_site_login(platform, site_url, wp_user, wp_app_password)
 
     # Apply the fixed site template from the questionnaire BEFORE creating the
     # profile: it's the step most likely to fail on a fresh instance
@@ -825,13 +904,11 @@ def provision(
     # Resolve the FAL image model to pin per-profile: explicit flag wins,
     # otherwise snapshot the client's panel choice (image_model in the site
     # config). None → _resolve_fal_model() uses the FAL default.
-    resolved_image_model = image_model or _read_panel_image_model(site_url)
+    resolved_image_model = image_model or _panel_image_model(platform, site_url)
 
     profile_dir = create_profile(  # profile-create: ok — this script writes SOUL, config and .env itself
         canon, no_skills=True, description=f"bl-site-package rental: {client_name}")
-    (profile_dir / "SOUL.md").write_text(
-        SOUL_TEMPLATE.format(client_name=client_name), encoding="utf-8"
-    )
+    (profile_dir / "SOUL.md").write_text(_soul(client_name, platform), encoding="utf-8")
     # Write config.yaml so the profile has a base/orchestrator model. Without
     # it the profile has none → orchestrator 400 "No models provided".
     config_path = _write_config(profile_dir, model, image_model=resolved_image_model)
@@ -845,6 +922,7 @@ def provision(
         pexels_key=pexels_key,
         maint_tz=maint_tz if "maintenance" in agents else None,
         publish_mode=publish_mode,
+        wordpress=(wp_user, wp_app_password) if platform == "wordpress" else None,
     )
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
@@ -858,7 +936,7 @@ def provision(
     created_jobs = []
     with _profile_store(profile_dir):
         for agent_key in agents:
-            source, display_name, schedule_kind, toolsets = AGENT_SOURCES[agent_key]
+            source, display_name, schedule_kind, toolsets = sources[agent_key]
             job_timezone = None
             if agent_key == "maintenance":
                 # The daily live tests must land in the client's inbox before
@@ -906,6 +984,7 @@ def provision(
         "pexels_key": "set" if pexels_key else "not set (not needed without the shorts agent)",
         "env_path": str(env_path),
         "site_setup": site_setup_report,
+        "platform": platform,
         "jobs": created_jobs,
     }
 
@@ -915,7 +994,8 @@ def main() -> int:
     parser.add_argument("--slug", required=True)
     parser.add_argument("--client-name", required=True)
     parser.add_argument("--site-url", required=True)
-    parser.add_argument("--panel-password", required=True)
+    parser.add_argument("--panel-password", default="",
+                        help="The bl-site panel password. Required unless --platform wordpress")
     parser.add_argument("--openrouter-key", required=True)
     parser.add_argument("--agents", required=True, help="Comma-separated: gap-hunter,seo,onboarding-content,product-articles,infographic,maintenance,site-setup,shorts")
     parser.add_argument("--deliver", default="local",
@@ -987,7 +1067,19 @@ def main() -> int:
         help="live (default): new posts go live at once. draft: they wait for the client "
              "to publish them from their panel.",
     )
+    parser.add_argument(
+        "--platform",
+        choices=PLATFORMS,
+        default=DEFAULT_PLATFORM,
+        help="bl-site (default) or wordpress. A WordPress site rents gap-hunter only, and "
+             "needs --wp-user and --wp-app-password instead of --panel-password.",
+    )
+    parser.add_argument("--wp-user", default=None, help="WordPress user the agents sign in as")
+    parser.add_argument("--wp-app-password", default=None,
+                        help="The Application Password the client created for that user")
     args = parser.parse_args()
+    if args.platform != "wordpress" and not args.panel_password:
+        parser.error("--panel-password is required for a bl-site site")
 
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
 
@@ -1020,6 +1112,9 @@ def main() -> int:
             maint_tz=args.maint_tz,
             maint_ready_hour=args.maint_ready_hour,
             publish_mode=args.publish_mode,
+            platform=args.platform,
+            wp_user=args.wp_user,
+            wp_app_password=args.wp_app_password,
         )
     except (ValueError, FileExistsError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)

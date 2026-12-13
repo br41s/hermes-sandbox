@@ -1,0 +1,299 @@
+"""WordPress adapter: the REST client and the site contract's manifest (fork-owned).
+
+Phase 1 of docs/platform-agnostic-agents.md in bl-site-package. A profile with
+``SITE_PLATFORM=wordpress`` publishes to the customer's own WordPress through its REST API
+(``/wp-json/wp/v2``), signed in with an Application Password the customer created for us
+(WordPress core since 5.6; the connect page asks for it through WordPress's own
+"authorize application" screen, so we never see the account's real password).
+
+The profile's ``.env`` holds ``BL_SITE_URL`` (the site, as for bl-site), ``WP_USERNAME`` and
+``WP_APP_PASSWORD``. The password is sent to that host only, over HTTPS, and never across a
+redirect (``add_unredirected_header``): a site that redirects to another host gets no
+credentials there.
+
+What an agent may do on WordPress is narrower than on bl-site, on purpose:
+
+* posts: create, read, and edit the ones our agents wrote (marked with ``AGENT_MARKER``);
+  a post the owner wrote in WordPress is never rewritten;
+* media: upload a cover image;
+* pages: read only. A WordPress page is usually built with the theme or a page builder
+  (Elementor, Divi, blocks), and a text field written over it would break its layout;
+* no proposal queue, no translations, no redirects yet. The manifest says so, and the
+  publish tool refuses those actions with a message the agent can act on.
+
+Bodies arrive as Markdown, the same as on bl-site, and are rendered here
+(``render_markdown``) with raw HTML escaped and links limited to web schemes: an
+administrator's Application Password can publish unfiltered HTML, so this is the only point
+that stands between a prompt-injected agent and a script on the customer's site.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as etree
+from typing import Any, Callable, Optional
+from urllib.parse import urlencode, urlparse
+
+import markdown as markdown_lib
+from markdown.treeprocessors import Treeprocessor
+
+from tools.bl_site_client import USER_AGENT
+from tools.site_adapters.base import CONTRACT_VERSION, env_value
+
+PLATFORM = "wordpress"
+URL_ENV = "BL_SITE_URL"
+USER_ENV = "WP_USERNAME"
+PASSWORD_ENV = "WP_APP_PASSWORD"
+
+# Written at the top of every post an agent creates. It is how update_blog_post tells our
+# posts from the owner's: an HTML comment survives WordPress's sanitizer (block markup is
+# made of them) and shows nowhere on the page.
+AGENT_MARKER = "<!-- bl-agent -->"
+
+# (method, url, headers, body) -> (status, response headers, body). Swapped in tests.
+Transport = Callable[[str, str, dict, Optional[bytes]], tuple[int, dict, bytes]]
+
+_TIMEOUT = 30
+_MAX_BYTES = 8_000_000
+_LOCAL_HOSTS = ("localhost", "127.0.0.1")
+_SAFE_SCHEMES = ("http", "https", "mailto", "tel")
+
+
+class WordPressError(RuntimeError):
+    """A REST call WordPress refused, with its own error code (``rest_cannot_publish``…)."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(f"WordPress answered HTTP {status} ({code}): {message}")
+        self.status = status
+        self.code = code
+
+
+def urllib_transport(method: str, url: str, headers: dict, body: Optional[bytes]) -> tuple[int, dict, bytes]:
+    """The real transport. ``Authorization`` is unredirected: it never follows a 30x."""
+    req = urllib.request.Request(url, data=body, method=method)
+    for key, value in headers.items():
+        if key.lower() == "authorization":
+            req.add_unredirected_header(key, value)
+        else:
+            req.add_header(key, value)
+    try:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
+            return resp.status, dict(resp.headers.items()), resp.read(_MAX_BYTES)
+    except urllib.error.HTTPError as error:
+        return error.code, dict(error.headers.items()), error.read(_MAX_BYTES)
+
+
+class WordPressSite:
+    """One customer's WordPress, signed in with an Application Password."""
+
+    def __init__(self, site_url: str, username: str, app_password: str,
+                 transport: Transport = urllib_transport):
+        parsed = urlparse(site_url or "")
+        if parsed.scheme != "https" and parsed.hostname not in _LOCAL_HOSTS:
+            # WordPress itself only offers Application Passwords over HTTPS; refusing here
+            # keeps the password off a plain-text connection even if a site allowed it.
+            raise ValueError(f"{URL_ENV} must be an https:// URL for a WordPress site, not {site_url!r}.")
+        self.site_url = site_url.rstrip("/")
+        self._auth = "Basic " + base64.b64encode(
+            f"{username}:{app_password.replace(' ', '')}".encode()).decode("ascii")
+        self._transport = transport
+        self._pretty: Optional[bool] = None
+        self._index: Optional[dict] = None
+
+    # ── transport ──────────────────────────────────────────────────────────
+
+    def endpoint(self, route: str, params: Optional[dict] = None) -> str:
+        """The URL of a REST route, with pretty permalinks (``/wp-json``) or without."""
+        query = {k: v for k, v in (params or {}).items() if v is not None}
+        if self._pretty is False:
+            return f"{self.site_url}/?{urlencode({'rest_route': route, **query})}"
+        suffix = f"?{urlencode(query)}" if query else ""
+        return f"{self.site_url}/wp-json{route}{suffix}"
+
+    def raw(self, method: str, route: str, *, params: Optional[dict] = None,
+            body: Optional[bytes] = None, headers: Optional[dict] = None) -> tuple[Any, dict]:
+        """``(decoded JSON, response headers)``; raises WordPressError on an HTTP error."""
+        sent = {"User-Agent": USER_AGENT, "Accept": "application/json", "Authorization": self._auth}
+        sent.update(headers or {})
+        status, resp_headers, data = self._transport(method, self.endpoint(route, params), sent, body)
+        try:
+            decoded = json.loads(data.decode("utf-8")) if data else None
+        except ValueError:
+            decoded = None
+        if status >= 400:
+            error = decoded if isinstance(decoded, dict) else {}
+            raise WordPressError(status, str(error.get("code") or "http_error"),
+                                 str(error.get("message") or data[:200].decode("utf-8", "replace")))
+        if decoded is None:
+            raise WordPressError(status, "not_json", "the answer was not JSON — is this the WordPress REST API?")
+        return decoded, {k.lower(): v for k, v in resp_headers.items()}
+
+    def call(self, method: str, route: str, payload: Optional[dict] = None,
+             params: Optional[dict] = None) -> Any:
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Content-Type": "application/json"} if payload is not None else None
+        return self.raw(method, route, params=params, body=body, headers=headers)[0]
+
+    # ── discovery ──────────────────────────────────────────────────────────
+
+    def index(self) -> dict:
+        """The REST index (site name, home URL, namespaces). Also settles the URL style.
+
+        A site with "plain" permalinks has no ``/wp-json/``: its API answers at
+        ``/?rest_route=/`` instead, and every later call must use that form.
+        """
+        if self._index is not None:
+            return self._index
+        try:
+            self._pretty = True
+            found = self.call("GET", "/")
+        except WordPressError as error:
+            if error.status != 404 and error.code != "not_json":
+                raise
+            self._pretty = False
+            found = self.call("GET", "/")
+        if not isinstance(found, dict) or "wp/v2" not in (found.get("namespaces") or []):
+            raise WordPressError(200, "not_wordpress", f"{self.site_url} has no WordPress REST API (wp/v2).")
+        self._index = found
+        return found
+
+    def namespaces(self) -> set[str]:
+        return set(self.index().get("namespaces") or [])
+
+    def me(self) -> dict:
+        """The signed-in user with its capabilities. 401 here means a bad Application Password."""
+        self.index()
+        return self.call("GET", "/wp/v2/users/me", params={"context": "edit"})
+
+    def list_all(self, route: str, params: dict, max_pages: int = 5) -> list[dict]:
+        """Every row of a paged collection, up to ``max_pages`` of 100."""
+        self.index()
+        rows: list[dict] = []
+        for page in range(1, max_pages + 1):
+            found, headers = self.raw("GET", route, params={**params, "per_page": 100, "page": page})
+            rows.extend(found if isinstance(found, list) else [])
+            if page >= int(headers.get("x-wp-totalpages") or 1):
+                break
+        return rows
+
+
+def site_from_profile(transport: Transport = urllib_transport) -> WordPressSite:
+    """The profile's WordPress, from its ``.env``; a clear error when a key is missing."""
+    site_url, user, password = env_value(URL_ENV), env_value(USER_ENV), env_value(PASSWORD_ENV)
+    missing = [key for key, value in ((URL_ENV, site_url), (USER_ENV, user), (PASSWORD_ENV, password)) if not value]
+    if missing:
+        raise RuntimeError(
+            f"This WordPress profile is missing {', '.join(missing)} in its .env. This tool only "
+            "works under a client's dedicated profile, connected from the connect page."
+        )
+    try:
+        return WordPressSite(site_url, user, password, transport)
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+
+
+def content_hash(raw_content: Optional[str]) -> str:
+    """The fingerprint of a post body, as ``get_post`` reports it and ``base_hash`` checks it."""
+    return hashlib.sha256((raw_content or "").encode("utf-8")).hexdigest()
+
+
+# ── Markdown ────────────────────────────────────────────────────────────────
+
+class _SafeLinks(Treeprocessor):
+    """Drops an ``href``/``src`` whose scheme is not a web one (``javascript:``, ``data:``…)."""
+
+    def run(self, root: etree.Element) -> None:
+        for element in root.iter():
+            for attr in ("href", "src"):
+                value = element.get(attr)
+                if value is None:
+                    continue
+                scheme = urlparse(value.strip()).scheme.lower()
+                if scheme and scheme not in _SAFE_SCHEMES:
+                    del element.attrib[attr]
+
+
+def render_markdown(text: str) -> str:
+    """HTML for a post body written in Markdown, with raw HTML shown as text, never run.
+
+    Tables, footnotes and definition lists come from ``extra``. The raw-HTML handlers are
+    removed after the extensions load, so a ``<script>`` or an ``onerror=`` in the Markdown
+    reaches the page escaped.
+    """
+    md = markdown_lib.Markdown(extensions=["extra", "sane_lists"], output_format="html")
+    md.preprocessors.deregister("html_block")
+    md.inlinePatterns.deregister("html")
+    md.treeprocessors.register(_SafeLinks(md), "bl_safe_links", 0)
+    return md.convert(text or "")
+
+
+# ── manifest ────────────────────────────────────────────────────────────────
+
+def _language(site: WordPressSite) -> Optional[str]:
+    """The site language (``es``), when the user may read the settings; None otherwise."""
+    try:
+        settings = site.call("GET", "/wp/v2/settings")
+    except WordPressError:
+        return None
+    code = str(settings.get("language") or "") if isinstance(settings, dict) else ""
+    return code.split("_")[0].split("-")[0].lower() or None
+
+
+def _path(url: str) -> str:
+    return urlparse(url or "").path or "/"
+
+
+def manifest(site: WordPressSite) -> dict:
+    """The site contract's manifest for a WordPress site, the shape bl-site serves.
+
+    Capabilities come from what the signed-in user may do, not from the WordPress version:
+    an Application Password inherits its user's role, and an Author cannot publish pages or
+    upload where an Administrator can.
+    """
+    index = site.index()
+    namespaces = site.namespaces()
+    caps = site.me().get("capabilities") or {}
+    woo = bool({"wc/v3", "wc/store/v1"} & namespaces)
+    can_publish = bool(caps.get("publish_posts"))
+    language = _language(site)
+    pages = site.list_all("/wp/v2/pages", {"status": "publish", "_fields": "id,slug,title,link"}, max_pages=1)
+    return {
+        "contract": CONTRACT_VERSION,
+        "platform": PLATFORM,
+        "source": "wordpress",
+        "version": None,
+        "site_url": (index.get("home") or site.site_url).rstrip("/"),
+        "name": index.get("name"),
+        "languages": {"default": language, "live": [language] if language else []},
+        "capabilities": {
+            "posts": "rw" if caps.get("edit_posts") else "r",
+            "pages": "r",
+            "media": "w" if caps.get("upload_files") else "none",
+            "redirects": "none",
+            "products": "r" if woo else "none",
+            "revisions": "native",
+            "conditional_write": False,
+            "propose_edit": False,
+            "inline_svg": False,
+            "translations": "none",
+            "buy_buttons": "link" if woo else "none",
+            "test_mode": False,
+            "publish_modes": ["live", "draft"] if can_publish else ["draft"],
+        },
+        "pages": [
+            {"key": page.get("slug"), "route": _path(page.get("link")), "configured": True,
+             "title": (page.get("title") or {}).get("rendered")}
+            for page in pages
+        ],
+        "routes": {"blog": None, "products": None},
+        "plugins": {
+            "woocommerce": woo,
+            "redirection": "redirection/v1" in namespaces,
+            "yoast": "yoast/v1" in namespaces,
+            "rank_math": "rankmath/v1" in namespaces,
+        },
+    }

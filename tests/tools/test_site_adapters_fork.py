@@ -5,7 +5,7 @@ What these pin, in order of blast radius:
 1. A profile with no ``SITE_PLATFORM`` and no ``SITE_PUBLISH_MODE`` — every rental that
    exists today — behaves exactly as before: bl-site, posts go live.
 2. A profile naming a platform with no adapter is refused before any request, so a typo or
-   a WordPress profile provisioned too early never sends bl-site calls to the wrong site.
+   a Shopify profile provisioned too early never sends bl-site calls to the wrong site.
 3. ``SITE_PUBLISH_MODE=draft`` saves new posts as drafts and tells the agent so.
 4. ``site_manifest`` returns the site's own manifest, or one derived from older APIs.
 5. Platform detection for the connect page.
@@ -97,10 +97,10 @@ def _refused_without_a_request(monkeypatch, call):
 
 
 def test_a_known_platform_without_an_adapter_is_refused(env, site, monkeypatch):
-    env["SITE_PLATFORM"] = "wordpress"
+    env["SITE_PLATFORM"] = "shopify"
     error = _refused_without_a_request(
         monkeypatch, lambda: publish.bl_site_publish(action="list_posts"))
-    assert "wordpress" in error and "no wordpress adapter" in error
+    assert "shopify" in error and "no shopify adapter" in error
 
 
 def test_an_unknown_platform_names_the_value(env, site, monkeypatch):
@@ -279,7 +279,7 @@ def test_wordpress_is_found_through_its_rest_index_and_reports_woocommerce():
     }))
     assert result["platform"] == "wordpress"
     assert result["woocommerce"] is True
-    assert result["supported"] is False, "no WordPress adapter yet"
+    assert result["supported"] is True
 
 
 def test_a_json_answer_without_bl_site_keys_is_not_bl_site():

@@ -25,8 +25,9 @@ import urllib.request
 from urllib.parse import urlparse
 
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
-from tools.site_adapters import platform_refusal, publish_mode
+from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
+from tools.site_adapters import wordpress_publish
 
 # Cap on the image we'll pull from FAL before base64-ing it into the upload
 # body. The bl-site endpoint re-encodes to WebP and enforces its own 10 MB
@@ -443,12 +444,40 @@ def _site_manifest(site_url: str, token: str) -> str:
     return json.dumps({**manifest, "publish_mode": publish_mode()})
 
 
-# Read-only actions: (site_url, token) -> JSON. Looked up by name at call time, so a
-# test that patches _list_posts or _http_json still reaches the patched function.
+def _get_post(site_url: str, token: str, post_id: Optional[str]) -> str:
+    """Full row for ONE post, including ``content`` — which list_posts deliberately omits
+    to keep its listing small. The infographic agent needs the real body to find its
+    insertion anchor and to check whether it already carries the sentinel."""
+    if not post_id:
+        raise RuntimeError("get_post requires 'post_id' (the id or slug of the post).")
+    result = _http_json("GET", f"{site_url}/api/blog/posts/{post_id}", token=token)
+    return json.dumps({
+        "success": True,
+        "id": result.get("id"),
+        "title": result.get("title"),
+        "slug": result.get("slug"),
+        "status": result.get("status"),
+        # A translation row names the original it came from and the
+        # language it is in; the reviewer needs both to compare it
+        # against the original and to rewrite it in place.
+        "lang": result.get("lang"),
+        "translation_of": result.get("translation_of"),
+        "content": result.get("content"),
+        # The fingerprint of the body you are about to read. Pass it
+        # back as `base_hash` on update_blog_post or propose_edit and
+        # the site refuses the write if someone else changed the post
+        # in between, instead of silently discarding their work.
+        "content_hash": result.get("content_hash"),
+    })
+
+
+# Read-only actions: (site_url, token, post_id) -> JSON. Looked up by name at call time, so
+# a test that patches _list_posts or _http_json still reaches the patched function.
 _READ_ACTIONS = {
-    "list_posts": lambda site_url, token: _list_posts(site_url, token, translations=False),
-    "list_translations": lambda site_url, token: _list_posts(site_url, token, translations=True),
-    "site_manifest": lambda site_url, token: _site_manifest(site_url, token),
+    "list_posts": lambda site_url, token, _post_id: _list_posts(site_url, token, translations=False),
+    "list_translations": lambda site_url, token, _post_id: _list_posts(site_url, token, translations=True),
+    "site_manifest": lambda site_url, token, _post_id: _site_manifest(site_url, token),
+    "get_post": lambda site_url, token, post_id: _get_post(site_url, token, post_id),
 }
 
 
@@ -488,6 +517,18 @@ def _profile_site() -> tuple[Optional[str], Optional[str], Optional[str]]:
     return site_url, password, None
 
 
+def _publish_wordpress(action: str, args: dict, tool_error) -> str:
+    """The same call on a ``SITE_PLATFORM=wordpress`` profile (tools/site_adapters/wordpress_publish.py).
+
+    The new-post checks (minimum length, a source for every percentage) are this module's
+    and apply on every platform alike.
+    """
+    try:
+        return wordpress_publish.run(action, args, new_post_refusal=_new_post_refusal, download=_download_bytes)
+    except RuntimeError as e:
+        return tool_error(str(e))
+
+
 def bl_site_publish(
     action: str,
     title: Optional[str] = None,
@@ -509,6 +550,13 @@ def bl_site_publish(
 ) -> str:
     from tools.registry import tool_error
 
+    if configured_platform() == "wordpress":
+        return _publish_wordpress(action, {
+            "title": title, "content": content, "excerpt": excerpt, "value": value,
+            "cta_url": cta_url, "cta_label": cta_label, "image_url": image_url,
+            "image_alt": image_alt, "image_base64": image_base64, "post_id": post_id,
+            "badges": badges, "base_hash": base_hash,
+        }, tool_error)
     site_url, password, refusal = _profile_site()
     if refusal:
         return tool_error(refusal)
@@ -593,39 +641,12 @@ def bl_site_publish(
 
         read = _READ_ACTIONS.get(action)
         if read:
-            return read(site_url, token)
+            return read(site_url, token, post_id)
 
         if action == "update_page_text":
             if not field or value is None:
                 return tool_error("update_page_text requires 'field' and 'value'.")
             return _update_page_text(site_url, token, field, value)
-
-        if action == "get_post":
-            # Full row for ONE post, including `content` — which list_posts
-            # deliberately omits to keep its listing small. The infographic
-            # agent needs the real body to find its insertion anchor and to
-            # check whether it already carries the sentinel.
-            if not post_id:
-                return tool_error("get_post requires 'post_id' (the id or slug of the post).")
-            result = _http_json("GET", f"{site_url}/api/blog/posts/{post_id}", token=token)
-            return json.dumps({
-                "success": True,
-                "id": result.get("id"),
-                "title": result.get("title"),
-                "slug": result.get("slug"),
-                "status": result.get("status"),
-                # A translation row names the original it came from and the
-                # language it is in; the reviewer needs both to compare it
-                # against the original and to rewrite it in place.
-                "lang": result.get("lang"),
-                "translation_of": result.get("translation_of"),
-                "content": result.get("content"),
-                # The fingerprint of the body you are about to read. Pass it
-                # back as `base_hash` on update_blog_post or propose_edit and
-                # the site refuses the write if someone else changed the post
-                # in between, instead of silently discarding their work.
-                "content_hash": result.get("content_hash"),
-            })
 
         if action == "update_blog_post":
             # Edits an EXISTING post in place. `status` is never sent: the API
@@ -759,7 +780,9 @@ def bl_site_publish(
         return tool_error(
             f"Unknown action '{action}'. Use 'create_blog_post', 'update_blog_post', "
             "'propose_edit', 'update_page_text', 'get_post', 'list_posts', "
-            "'list_translations', or 'upload_image'."
+            "'list_translations', 'upload_image' or 'site_manifest'. ('site_context' and "
+            "'search_products' are for WordPress sites; here read /api/site/config and "
+            "/api/products instead.)"
         )
     except RuntimeError as e:
         return tool_error(str(e))
@@ -802,6 +825,11 @@ BL_SITE_PUBLISH_SCHEMA = {
         "Use action='site_manifest' to read what this site can do: its live languages, which "
         "pages are real, and capabilities such as 'revisions', 'translations', 'products', "
         "'inline_svg' and 'test_mode', plus 'publish_mode' ('live' or 'draft'). Read-only. "
+        "On a WordPress site (site_manifest 'platform' = 'wordpress') two more read-only actions "
+        "replace the site's own API: action='site_context' returns its name, published pages, "
+        "post categories and shop categories, each with its real URL; action='search_products' "
+        "with 'value' = search words returns real WooCommerce products. There, update_page_text "
+        "and propose_edit are refused, and update_blog_post rewrites only posts an agent wrote. "
         "Only ever touches the one site configured for this profile (BL_SITE_URL) — never another client's."
     ),
     "parameters": {
@@ -812,7 +840,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "enum": [
                     "create_blog_post", "update_blog_post", "propose_edit",
                     "update_page_text", "get_post", "list_posts", "list_translations",
-                    "upload_image", "site_manifest",
+                    "upload_image", "site_manifest", "site_context", "search_products",
                 ],
                 "description": "Which operation to perform.",
             },
@@ -834,7 +862,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                     "'page_servicios_image_alt'. See the site's GET /api/site/config for current values."
                 ),
             },
-            "value": {"type": "string", "description": "New value for update_page_text."},
+            "value": {"type": "string", "description": "New value for update_page_text; the search words for search_products."},
             "image_url": {
                 "type": "string",
                 "description": (

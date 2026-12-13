@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from plugins.bl_site import register as _register_bl_site
-from scripts.provision_bl_client import AGENT_SOURCES, REPO_ROOT
+from scripts.provision_bl_client import AGENT_SOURCES, REPO_ROOT, WORDPRESS_AGENT_SOURCES
 from tools.registry import registry as _registry
 from tools.toolsets import resolve_toolset
 
@@ -158,3 +158,16 @@ def test_todo_survives_narrowing():
     for agent_key in ("gap-hunter", "infographic", "maintenance"):
         _source, _display, _kind, toolsets = AGENT_SOURCES[agent_key]
         assert "todo_list" in reachable_from(toolsets), agent_key
+
+
+@pytest.mark.parametrize("agent_key", sorted(WORDPRESS_AGENT_SOURCES))
+def test_a_wordpress_agent_has_every_tool_its_prompt_names(agent_key):
+    """The WordPress lane declares its list from the start: no cron default, no shell."""
+    source, _display, _kind, toolsets = WORDPRESS_AGENT_SOURCES[agent_key]
+    prompt = Path(REPO_ROOT, source).read_text(encoding="utf-8")
+    reachable = reachable_from(toolsets)
+    assert not tools_named_in(prompt) - reachable
+    for core in ("image_generate", "web_search"):
+        if re.search(rf"\b{core}\b", prompt):
+            assert core in reachable, core
+    assert "terminal" not in toolsets
