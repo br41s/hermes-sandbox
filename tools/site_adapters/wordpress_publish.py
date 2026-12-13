@@ -20,6 +20,7 @@ from html import escape
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+from tools.site_adapters import wordpress_products
 from tools.site_adapters.base import publish_mode
 from tools.site_adapters.wordpress import (
     AGENT_MARKER,
@@ -29,6 +30,7 @@ from tools.site_adapters.wordpress import (
     manifest,
     render_markdown,
     site_from_profile,
+    site_hosts,
 )
 
 # The statuses an agent must see to avoid writing a topic twice: the owner's drafts and
@@ -181,7 +183,7 @@ def create_blog_post(site: WordPressSite, args: dict, new_post_refusal: Callable
     tags, skipped = _tag_ids(site, args.get("badges"))
     payload: dict[str, Any] = {
         "title": args["title"],
-        "content": AGENT_MARKER + "\n" + render_markdown(args["content"])
+        "content": AGENT_MARKER + "\n" + render_markdown(args["content"], site_hosts(site.site_url))
                    + _cta_html(args.get("cta_url"), args.get("cta_label")),
         "excerpt": args.get("excerpt") or "",
         "status": "draft" if draft else "publish",
@@ -254,7 +256,7 @@ def _update_payload(site: WordPressSite, args: dict, current: dict, download: Ca
                 "This post was written by the site's owner in WordPress, not by an agent, so its "
                 "body is not rewritten (it may be built with blocks or a page builder that a "
                 "Markdown body would flatten). Nothing was changed. Report the change as text.")
-        payload["content"] = AGENT_MARKER + "\n" + render_markdown(args["content"])
+        payload["content"] = AGENT_MARKER + "\n" + render_markdown(args["content"], site_hosts(site.site_url))
     if args.get("badges") is not None:
         payload["tags"] = _tag_ids(site, args["badges"])[0]
     media_id = _cover(site, args, download)
@@ -373,6 +375,7 @@ _READS: dict[str, Callable[[WordPressSite, dict], str]] = {
     "site_manifest": site_manifest,
     "site_context": site_context,
     "search_products": search_products,
+    **wordpress_products.READS,
 }
 
 

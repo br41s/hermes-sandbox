@@ -310,6 +310,7 @@ def test_the_manifest_follows_the_users_capabilities(env, monkeypatch):
         ("GET", "/wp/v2/users/me"): author,
         ("GET", "/wp/v2/settings"): (403, {"code": "rest_forbidden", "message": "no"}),
         ("GET", "/wp/v2/pages"): [{"slug": "contacto", "link": f"{SITE}/contacto/", "title": {"rendered": "Contacto"}}],
+        ("GET", "/wc/store/v1/products"): [{"id": 1}],
     }))
     result = call(action="site_manifest")
     assert result["platform"] == "wordpress" and result["publish_mode"] == "live"
