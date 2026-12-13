@@ -343,6 +343,20 @@ class TestModelo(unittest.TestCase):
             analizar_semana.llamar_modelo([{"role": "user", "content": "hola"}], client=cliente)
         self.assertEqual(cliente.bodies[0]["model"], "otro/modelo")
 
+    def test_clave_de_voz_antes_que_la_compartida(self):
+        cliente = _FakeClient([_respuesta_ok({"hallazgos": []})])
+        cabeceras = []
+        original = cliente.post
+
+        def post(url, headers=None, json=None):
+            cabeceras.append(headers)
+            return original(url, headers=headers, json=json)
+
+        cliente.post = post
+        with self._env({"OPENROUTER_API_KEY": "compartida", "VOZ_OPENROUTER_API_KEY": "de-voz"}):
+            analizar_semana.llamar_modelo([{"role": "user", "content": "hola"}], client=cliente)
+        self.assertIn("de-voz", cabeceras[0]["Authorization"])
+
     def test_500_dos_veces_raises(self):
         cliente = _FakeClient([_FakeResp(500, {}), _FakeResp(500, {})])
         with self._env({"OPENROUTER_API_KEY": "clave-falsa"}):
