@@ -311,9 +311,13 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
 
     # 1d. Dedicated OpenRouter key override. The loop above wrote the SHARED
     #     OPENROUTER_API_KEY into the auditor .env; a dedicated key replaces it here,
-    #     after the loop, so this override always wins.
+    #     after the loop, so this override always wins. It is also pinned under its own
+    #     name: child processes never inherit HERMES_AUDITOR_OPENROUTER_API_KEY (Tier-1
+    #     strip, terminal_backends/local_env_policy.py), so auditor/llm.py finds it in this
+    #     file, by the name that says spend is isolated.
     if auditor_openrouter_key:
-        _pin_vars(auditor_env, {"OPENROUTER_API_KEY": auditor_openrouter_key})
+        _pin_vars(auditor_env, {"OPENROUTER_API_KEY": auditor_openrouter_key,
+                                "HERMES_AUDITOR_OPENROUTER_API_KEY": auditor_openrouter_key})
         print("[03-biglobster] Auditor profile pinned to dedicated OpenRouter key")
 
 

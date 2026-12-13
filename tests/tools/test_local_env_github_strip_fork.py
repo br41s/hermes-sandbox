@@ -154,3 +154,11 @@ class TestTier1AppliesToTerminalPath:
         assert "MAINT_SMTP_PASSWORD" not in result_env
         result_env = _run_with_env(extra_os_env={"MAINT_SMTP_PASSWORD": "smtp-password"})
         assert "MAINT_SMTP_PASSWORD" not in result_env
+
+
+def test_build_subprocess_env_strips_auditor_openrouter_key(monkeypatch):
+    """The auditor's dedicated OpenRouter key never reaches a child, tenant terminals included."""
+    from terminal_backends.local import _make_run_env
+
+    monkeypatch.setenv("HERMES_AUDITOR_OPENROUTER_API_KEY", "sk-auditor-test")
+    assert "HERMES_AUDITOR_OPENROUTER_API_KEY" not in _make_run_env({})

@@ -298,8 +298,9 @@ def _env_value(name: str) -> str:
 
 
 # Credential names tried in order. The dedicated auditor key comes FIRST and by
-# its own name: it is not on the provider blocklist, so it survives into the
-# subprocess env even when the generic OPENROUTER_API_KEY does not, and it keeps
+# its own name. Neither name reaches a subprocess env (the dedicated one is a
+# Tier-1 strip since 2026-12-13): both resolve from profiles/auditor/.env, where
+# boot pins the dedicated key under both names. It keeps
 # the auditor's spend isolated from the content fleet's shared weekly cap (the
 # whole reason HERMES_AUDITOR_OPENROUTER_API_KEY exists — see the 2026-09-01
 # HTTP 402 outage). OPENROUTER_API_KEY is the documented fallback for a

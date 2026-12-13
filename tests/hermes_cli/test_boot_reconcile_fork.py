@@ -79,8 +79,11 @@ def test_auditor_dedicated_openrouter_key_wins_over_the_shared_one(home):
     other = _profile(home, "biglobster")
     br.sync_envs(home, {"OPENROUTER_API_KEY": "shared",
                         "HERMES_AUDITOR_OPENROUTER_API_KEY": "auditor-only"})
-    assert "OPENROUTER_API_KEY=auditor-only\n" in _env(auditor / ".env")
+    assert "\nOPENROUTER_API_KEY=auditor-only\n" in "\n" + _env(auditor / ".env")
+    # Pinned by its own name too: children never inherit it (Tier-1 strip).
+    assert "HERMES_AUDITOR_OPENROUTER_API_KEY=auditor-only\n" in _env(auditor / ".env")
     assert "shared" not in _env(auditor / ".env")
+    assert "HERMES_AUDITOR_OPENROUTER_API_KEY" not in _env(other / ".env")
     assert "OPENROUTER_API_KEY=shared\n" in _env(other / ".env")
 
 

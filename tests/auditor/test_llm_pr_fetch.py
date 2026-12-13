@@ -133,11 +133,27 @@ def test_openrouter_key_is_stripped_from_agent_subprocesses():
     below stops being load-bearing — but it must still not regress to a bare
     os.environ read, so the other tests here stay valid either way.
     """
-    from terminal_backends.local import _HERMES_PROVIDER_ENV_BLOCKLIST
+    from terminal_backends.local import _ALWAYS_STRIP_KEYS, _HERMES_PROVIDER_ENV_BLOCKLIST
     assert "OPENROUTER_API_KEY" in _HERMES_PROVIDER_ENV_BLOCKLIST
-    # The dedicated auditor key is NOT blocklisted — that is why it is tried
-    # first: it survives into the subprocess env on its own name.
-    assert "HERMES_AUDITOR_OPENROUTER_API_KEY" not in _HERMES_PROVIDER_ENV_BLOCKLIST
+    # The dedicated auditor key is stripped too (Tier 1, 2026-12-13): it reaches
+    # the judge only through profiles/auditor/.env, where boot pins it by name.
+    assert "HERMES_AUDITOR_OPENROUTER_API_KEY" in _ALWAYS_STRIP_KEYS
+
+
+def test_dedicated_key_resolves_by_name_from_the_profile_dotenv(monkeypatch, tmp_path):
+    """The env is stripped; the boot-pinned .env still yields the dedicated name."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("HERMES_AUDITOR_OPENROUTER_API_KEY", raising=False)
+    (tmp_path / ".env").write_text(
+        "OPENROUTER_API_KEY=sk-dedicated\nHERMES_AUDITOR_OPENROUTER_API_KEY=sk-dedicated\n",
+        encoding="utf-8")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    from hermes_cli import config as hermes_config
+    hermes_config.invalidate_env_cache()
+    try:
+        assert llm.resolve_api_key_source() == ("sk-dedicated", "HERMES_AUDITOR_OPENROUTER_API_KEY")
+    finally:
+        hermes_config.invalidate_env_cache()
 
 
 def test_key_resolves_from_profile_dotenv_when_env_is_stripped(monkeypatch, tmp_path):

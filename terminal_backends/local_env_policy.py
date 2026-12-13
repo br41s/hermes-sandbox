@@ -681,6 +681,9 @@ _ALWAYS_STRIP_KEYS: frozenset[str] = frozenset({
     "EMAIL_PASSWORD", "HERMES_DASHBOARD_SESSION_TOKEN", "HERMES_TUI_SIDECAR_URL", "HERMES_TUI_GATEWAY_URL",
     # fork: Prospector's Gmail app password; growth/inbox.py reads it from the team .env file, never from env
     "PROSPECTOR_GMAIL_APP_PASSWORD",
+    # fork: the auditor's dedicated OpenRouter key; boot pins it into profiles/auditor/.env under its
+    # own name and auditor/llm.py reads it from there (get_env_value), never from an inherited env
+    "HERMES_AUDITOR_OPENROUTER_API_KEY",
     # fork: Website Maintenance's SMTP password (tools/maintenance_mail.py reads it in-process); service env only
     "MAINT_SMTP_PASSWORD",
     # fork: BigLobster's chat-and-calls OpenRouter key; voz/learning/analizar_semana.py reads it from /opt/data/.env
