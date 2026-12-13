@@ -898,6 +898,19 @@ def _start_first_article(job: dict, runs_per_week: int, job_kwargs: dict) -> dic
     return first
 
 
+def _job_schedule(slug: str, agent_key: str, schedule_kind: str, runs_per_week: int,
+                  maint_ready_hour: int, maint_tz: str, first_now: bool) -> tuple[str, str | None]:
+    """``(schedule, job timezone)`` for one agent's job."""
+    if agent_key == "maintenance":
+        # The daily live tests must land in the client's inbox before 06:00 local, so the
+        # job's own zone pins its schedule to their wall clock instead of the server's.
+        return pick_maintenance_schedule(slug, maint_ready_hour), maint_tz
+    if schedule_kind == "once":
+        return ONBOARDING_CONTENT_DELAY, None
+    runs = 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week
+    return pick_stagger_schedule(slug, agent_key, runs, first_day=_setup_weekday() if first_now else None), None
+
+
 def _check_publish_mode(publish_mode: str) -> None:
     """Refuse an unknown ``--publish-mode`` before the profile or any job exists."""
     if publish_mode not in PUBLISH_MODES:
@@ -1066,21 +1079,9 @@ def provision(
     with _profile_store(profile_dir):
         for agent_key in agents:
             source, display_name, schedule_kind, toolsets = sources[agent_key]
-            job_timezone = None
-            if agent_key == "maintenance":
-                # The daily live tests must land in the client's inbox before
-                # 06:00 local, so the job's own zone pins its schedule to their
-                # wall clock instead of the server's.
-                schedule = pick_maintenance_schedule(canon, maint_ready_hour)
-                job_timezone = maint_tz
-            elif schedule_kind == "once":
-                schedule = ONBOARDING_CONTENT_DELAY
-            else:
-                first_now = first_article_now and agent_key in ARTICLE_AGENTS
-                schedule = pick_stagger_schedule(
-                    canon, agent_key, 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week,
-                    first_day=_setup_weekday() if first_now else None,
-                )
+            first_now = first_article_now and schedule_kind != "once" and agent_key in ARTICLE_AGENTS
+            schedule, job_timezone = _job_schedule(
+                canon, agent_key, schedule_kind, runs_per_week, maint_ready_hour, maint_tz, first_now)
             job_model = _job_model(agent_key)
             job_kwargs = dict(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
@@ -1097,7 +1098,7 @@ def provision(
                 "schedule": schedule,
                 "source": source,
             }
-            if schedule_kind != "once" and first_article_now and agent_key in ARTICLE_AGENTS:
+            if first_now:
                 created["first_run_job_id"] = _start_first_article(job, runs_per_week, job_kwargs)["id"]
             if job_timezone:
                 created["timezone"] = job_timezone
