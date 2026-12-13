@@ -111,6 +111,7 @@ from hermes_cli.profiles import (  # profile-create: ok — a rental gets no bun
 from cron.jobs import compute_next_run, create_job, update_job
 from hermes_time import now as hermes_now
 from scripts.bl_site_setup import apply_site_template, validate_answers
+from tools.maintenance_mail import valid_address
 from tools.site_adapters import wordpress as wp_adapter
 from tools.site_adapters.base import DEFAULT_PLATFORM, PUBLISH_MODES
 
@@ -728,6 +729,7 @@ def _write_env(
     maint_tz: str | None = None,
     publish_mode: str = "live",
     wordpress: tuple[str, str] | None = None,
+    report_email: str | None = None,
 ) -> Path:
     env_path = profile_dir / ".env"
     # A WordPress profile signs in with the user and Application Password the client
@@ -755,6 +757,10 @@ def _write_env(
     # report on their local day and not the server's.
     if maint_tz:
         contents += f"MAINT_TZ={maint_tz}\n"
+    # Where Website Maintenance e-mails the daily report and the monthly summary on a site
+    # with no notify route of its own (WordPress): tools/maintenance_mail.py sends from Hermes.
+    if report_email:
+        contents += f"MAINT_REPORT_EMAIL={report_email}\n"
     # The customer chose to review new posts before they go live
     # (tools/site_adapters/base.py). Written only for drafts: a profile without the
     # key publishes live, as every rental always has, so "live" adds no line.
@@ -942,6 +948,7 @@ def provision(
     wp_user: str | None = None,
     wp_app_password: str | None = None,
     first_article_now: bool = False,
+    report_email: str | None = None,
 ) -> dict:
     """Create the rental. ``first_article_now`` (the connect page) writes the first article of each
     ``ARTICLE_AGENTS`` job right away and anchors its cadence on today; the webhook leaves it off."""
@@ -966,6 +973,9 @@ def provision(
     if "maintenance" in agents:
         # Same reason: a bad hour must fail here, not inside the job loop.
         pick_maintenance_schedule(slug, maint_ready_hour)
+    report_email = (report_email or "").strip() or None
+    if report_email and not valid_address(report_email):
+        raise ValueError(f"--report-email {report_email!r} is not one plain e-mail address")
     canon = normalize_profile_name(slug)
     validate_profile_name(canon)
     if profile_exists(canon):
@@ -1065,6 +1075,7 @@ def provision(
         maint_tz=maint_tz if "maintenance" in agents else None,
         publish_mode=publish_mode,
         wordpress=(wp_user, wp_app_password) if platform == "wordpress" else None,
+        report_email=report_email if "maintenance" in agents else None,
     )
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
@@ -1118,6 +1129,9 @@ def provision(
         "env_path": str(env_path),
         "site_setup": site_setup_report,
         "platform": platform,
+        "maintenance_report_email": ("set" if report_email else "NOT SET: the client gets no maintenance "
+                                     "e-mails until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)")
+        if "maintenance" in agents and platform != DEFAULT_PLATFORM else None,
         "jobs": created_jobs,
     }
 
@@ -1211,6 +1225,10 @@ def main() -> int:
     parser.add_argument("--wp-user", default=None, help="WordPress user the agents sign in as")
     parser.add_argument("--wp-app-password", default=None,
                         help="The Application Password the client created for that user")
+    parser.add_argument("--report-email", default=None,
+                        help="Where Website Maintenance e-mails the daily report and monthly summary "
+                             "(MAINT_REPORT_EMAIL). Needed on WordPress, which has no notify route; "
+                             "a bl-site site mails its own notify_email instead")
     args = parser.parse_args()
     if args.platform != "wordpress" and not args.panel_password:
         parser.error("--panel-password is required for a bl-site site")
@@ -1249,6 +1267,7 @@ def main() -> int:
             platform=args.platform,
             wp_user=args.wp_user,
             wp_app_password=args.wp_app_password,
+            report_email=args.report_email,
         )
     except (ValueError, FileExistsError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)

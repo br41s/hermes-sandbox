@@ -963,3 +963,32 @@ def test_a_one_shot_agent_runs_once_not_every_five_minutes():
 
     for delay in (ONBOARDING_CONTENT_DELAY, FIRST_ARTICLE_DELAY):
         assert parse_schedule(delay)["kind"] == "once"
+
+
+# ── Website Maintenance's report address (tools/maintenance_mail.py) ───────────
+
+def test_a_wordpress_maintenance_rental_gets_its_report_address(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"],
+                                  report_email="cliente@tienda.example")
+    env = _env(Path(result["env_path"]))
+    assert env["MAINT_REPORT_EMAIL"] == "cliente@tienda.example"
+    assert result["maintenance_report_email"] == "set"
+
+
+def test_a_wordpress_maintenance_rental_without_an_address_says_so(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"])
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert result["maintenance_report_email"].startswith("NOT SET")
+
+
+def test_the_report_address_is_written_only_for_maintenance(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, report_email="cliente@tienda.example")
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert result["maintenance_report_email"] is None
+
+
+@pytest.mark.parametrize("bad", ["no es un correo", "a@b.example, c@d.example", "x@y\nBL_SITE_URL=https://evil"])
+def test_a_malformed_report_address_is_refused_before_anything_exists(tmp_path, monkeypatch, bad):
+    with pytest.raises(ValueError, match="report-email"):
+        _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"], report_email=bad)
+    assert not (tmp_path / "profiles" / "bl-wp").exists()
