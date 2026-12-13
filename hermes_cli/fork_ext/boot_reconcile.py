@@ -164,6 +164,9 @@ def has_own_fal_key(env_path: Path) -> bool:
 # reads them from that file. Unset in the service env means the lines are stripped.
 TEAM_GMAIL_KEYS = ("PROSPECTOR_GMAIL_USER", "PROSPECTOR_GMAIL_APP_PASSWORD")
 
+# The voice learning loop's OpenRouter key, pinned into the main .env only (§1a).
+VOZ_KEY = "VOZ_OPENROUTER_API_KEY"
+
 
 def pin_team_gmail(env_path: Path, home: Path, environ: Mapping[str, str]) -> None:
     """Write ``TEAM_GMAIL_KEYS``' set keys into the team .env; strip the unset ones."""
@@ -188,6 +191,16 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
     # Main profile .env
     sync_env_file(home / ".env", environ)
     print(f"[03-biglobster] Synced env vars into {home / '.env'}")
+
+    # 1a. The voice learning loop's OpenRouter key (BigLobster's chat-and-calls key), main
+    #     .env only: the job runs in the default store, as a child that never inherits the
+    #     key (Tier-1 strip), so voz/learning/analizar_semana.py reads it from this file.
+    #     Re-pinned every boot so a rotation in Coolify reaches the file; unset leaves any
+    #     existing line alone (the loop then falls back to the shared key).
+    voz_key = environ.get(VOZ_KEY, "").strip()
+    if voz_key:
+        _pin_vars(home / ".env", {VOZ_KEY: voz_key})
+        print(f"[03-biglobster] Pinned {VOZ_KEY} in {home / '.env'}")
 
     # 1b. Auditor profile uses its OWN GitHub identity (hermes-auditor), never the
     #     shared agent token — a reviewer must be a distinct identity from the
