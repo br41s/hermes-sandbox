@@ -703,6 +703,17 @@ def test_a_wordpress_rental_signs_in_with_its_application_password(tmp_path, mon
     assert "WordPress" in (Path(result["profile_dir"]) / "SOUL.md").read_text(encoding="utf-8")
 
 
+def test_a_wordpress_rental_can_rent_the_infographic_engineer(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-infog", agents=["infographic"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "infographic/wordpress-infographic-engineer.prompt"
+    assert "site_infographic" in job["enabled_toolsets"] and "image_gen" in job["enabled_toolsets"]
+    assert not {"terminal", "file"} & set(job["enabled_toolsets"]), "nothing reaches the site but the tool's figure"
+
+
 @pytest.mark.parametrize("extra, message", [
     ({"agents": ["maintenance"]}, "for a wordpress site"),
     ({"wp_app_password": None}, "--wp-app-password"),

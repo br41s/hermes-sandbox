@@ -293,7 +293,7 @@ AGENT_SOURCES = {
 }
 
 # The agents a WordPress site can rent today (docs/platform-agnostic-agents.md, phase 1), with
-# their WordPress prompt. Same tuple shape as AGENT_SOURCES. Only the Content Gap Hunter: it
+# their WordPress prompt. Same tuple shape as AGENT_SOURCES. The Content Gap Hunter: it
 # creates posts and reads nothing but the blog, so it needs no page, redirect, translation
 # or catalogue write that WordPress lacks. Its prompt is a lane of its own because the bl-site
 # one reads bl-site-package's public API over the shell; the writing rules the two share are
@@ -305,6 +305,18 @@ WORDPRESS_AGENT_SOURCES = {
         "Content Gap Hunter",
         "daily",
         ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
+    ),
+    # The Infographic Engineer: one SVG (or table) per run into an agent-written post. Its own
+    # prompt because the bl-site lane runs its pipeline as scripts over the shell; here every
+    # step is a site_infographic action (sanitiser, validator, palette, plates, splice), and
+    # tests/tools/test_wordpress_infographic_contract.py holds the drawing rules word for word
+    # to the shared prompt. No terminal and no file tools: nothing reaches the site but the
+    # figure that tool built.
+    "infographic": (
+        "infographic/wordpress-infographic-engineer.prompt",
+        "Infographic Engineer",
+        "daily",
+        ["bl_site_publish", "site_infographic", "image_gen", "skills", "todo"],
     ),
 }
 PLATFORMS = (DEFAULT_PLATFORM, "wordpress")
