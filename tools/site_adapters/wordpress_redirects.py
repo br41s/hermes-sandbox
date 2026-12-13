@@ -25,10 +25,24 @@ The rules carry over from bl-site, made stricter where WordPress verifies nothin
   usually a case for a person; ``found: false`` is the normal answer.
 * ``propose`` checks that the old URL really answers 404/410 (a redirect over a live URL
   would hide a real page), that the target answers 200 on this site, and that no redirect for
-  it exists yet, then saves it **disabled**, titled ``AGENT_TITLE``. bl-site lets an agent
-  publish only a redirect the site verified by barcode; WordPress verifies nothing, so
-  ``publish`` is refused and the owner enables it in Tools → Redirection.
-* ``remove`` deletes only a redirect an agent created, never one the owner made.
+  it exists yet. Then one of two things (owner's decision, 2026-12-13):
+
+  - **Applied automatically** when the tool itself, not the agent, finds the target: it runs
+    ``find_target`` again and the one exact-slug match is the ``new_path`` asked for. Both
+    URLs are fetched again right before the redirect is created enabled, titled
+    ``AUTO_TITLE``. A plugin version that saves it disabled anyway gets a bulk enable, after
+    one more check; if Redirection still reports it off, it is reported as pending.
+    The agent cannot claim this tier: it passes no ``match_tier`` here, as on bl-site
+    ``_refuse_unpublishable_tier`` reads the tier back instead of accepting it.
+  - **Saved disabled**, titled ``AGENT_TITLE``, in every other case: no exact match, a target
+    the agent got by other means, or a check that could not run (an API error in the slug
+    lookup, a page that did not answer). The owner enables it in Tools → Redirection.
+
+  ``publish`` stays refused: there is nothing for an agent to publish by hand.
+* ``scan`` also rechecks the redirects it applied automatically: one whose target now
+  answers something other than 200 is switched off (never deleted, so the owner sees it), and
+  listed as ``auto_disabled``. A site that does not answer at all switches nothing off.
+* ``remove`` deletes only a redirect an agent created (either title), never one the owner made.
 """
 
 from __future__ import annotations
@@ -47,6 +61,9 @@ from tools.site_adapters.wordpress_seo import _same_site_path, sitemap_urls
 
 # How an agent's redirects are told from the owner's in Redirection's list.
 AGENT_TITLE = "BigLobster: propuesta del agente SEO (pendiente de revisión)"
+AUTO_TITLE = "BigLobster: aplicada automáticamente por el agente SEO (mismo slug exacto)"
+AGENT_TITLES = (AGENT_TITLE, AUTO_TITLE)
+_RECHECK_CAP = 20
 _DEAD = (404, 410)
 _LIST_PAGE = 200
 
@@ -60,7 +77,8 @@ NOT_AVAILABLE = (
 PUBLISH_REFUSED = (
     "En WordPress las redirecciones que propone un agente se quedan DESACTIVADAS: las activa el "
     "propietario en Herramientas → Redirection, porque aquí el sitio no verifica nada por su "
-    "cuenta. No es un fallo: repórtala como pendiente de que el cliente la active."
+    "cuenta. Las de slug exacto ya las activa 'propose' solo. No es un fallo: repórtala como "
+    "pendiente de que el cliente la active."
 )
 
 
@@ -84,7 +102,8 @@ def _row(row: dict) -> dict:
         "enabled": bool(row.get("enabled")),
         "status": "live" if row.get("enabled") else "pending",
         "title": row.get("title"),
-        "by_agent": row.get("title") == AGENT_TITLE,
+        "by_agent": row.get("title") in AGENT_TITLES,
+        "auto": row.get("title") == AUTO_TITLE,
     }
 
 
@@ -97,13 +116,39 @@ def _path(site: WordPressSite, url: Optional[str], name: str) -> str:
 
 # ── detection ───────────────────────────────────────────────────────────────
 
+def recheck_auto(site: WordPressSite) -> list[dict]:
+    """Switch off each auto-applied redirect whose target stopped answering 200.
+
+    Only rows titled ``AUTO_TITLE`` and enabled; never the owner's, never a pending proposal.
+    Status 0 (the site did not answer) is a check that could not run, not a dead target.
+    """
+    if not redirection_ready(site):
+        return []
+    live = [r for r in _rows(site) if r.get("title") == AUTO_TITLE and r.get("enabled")]
+    switched = []
+    for row in live[:_RECHECK_CAP]:
+        target = _row(row)["new_path"]
+        try:
+            status, _ = site.fetch_public(target or "")
+        except ValueError:
+            continue
+        if status in (0, 200):
+            continue
+        site.call("POST", "/redirection/v1/bulk/redirect/disable", {"items": [str(row["id"])]})
+        switched.append({"id": row.get("id"), "old_path": row.get("url"), "new_path": target,
+                         "target_status": status})
+    return switched
+
+
 def scan(site: WordPressSite, confirm_missing: Callable[[set, Callable], dict]) -> dict:
-    """bl-site's two-run sitemap diff, over this site's own sitemap."""
+    """bl-site's two-run sitemap diff, over this site's own sitemap, plus ``recheck_auto``."""
+    auto_disabled = recheck_auto(site)
     root, urls, error = sitemap_urls(site)
     if error:
         # As on bl-site: a sitemap that did not load is not a sitemap that lost every URL,
         # and diffing it would wipe the only evidence the next run compares against.
-        return {"error": f"{error}; no se toca el historial del escaneo", "status": 0}
+        return {"error": f"{error}; no se toca el historial del escaneo", "status": 0,
+                "auto_disabled": auto_disabled}
 
     def fetch(url: str) -> dict:
         try:
@@ -112,7 +157,7 @@ def scan(site: WordPressSite, confirm_missing: Callable[[set, Callable], dict]) 
             return {"status": 0, "body": ""}
         return {"status": status, "body": body}
 
-    return {"sitemap": root, **confirm_missing(set(urls), fetch)}
+    return {"sitemap": root, **confirm_missing(set(urls), fetch), "auto_disabled": auto_disabled}
 
 
 def _slug(old_path: str) -> str:
@@ -172,11 +217,42 @@ def _created(site: WordPressSite, answer: Any, old: str) -> dict:
     if isinstance(answer, dict) and answer.get("id") and answer.get("url") == old:
         return answer
     rows = answer.get("items") if isinstance(answer, dict) and "items" in answer else _rows(site)
-    mine = [r for r in rows or [] if r.get("url") == old and r.get("title") == AGENT_TITLE]
+    mine = [r for r in rows or [] if r.get("url") == old and r.get("title") in AGENT_TITLES]
     if not mine:
         raise Refusal("Redirection no devolvió la redirección creada; revísalo en Herramientas → "
                       "Redirection antes de proponer otra.")
     return max(mine, key=lambda r: int(r.get("id") or 0))
+
+
+def _exact_slug_match(site: WordPressSite, old: str, new: str) -> bool:
+    """Whether this tool's own ``find_target`` picks exactly ``new`` for ``old``.
+
+    A lookup that fails is a check that could not run: the redirect stays a proposal.
+    """
+    try:
+        match = find_target(site, old)
+    except (RuntimeError, ValueError):
+        return False
+    return bool(match.get("found")) and match.get("match_tier") == "slug" and match.get("new_path") == new
+
+
+def _still_holds(site: WordPressSite, old: str, new: str) -> bool:
+    """The old URL still answers 404/410 and the target 200, fetched now."""
+    try:
+        return site.fetch_public(old)[0] in _DEAD and site.fetch_public(new)[0] == 200
+    except ValueError:
+        return False
+
+
+def _enable(site: WordPressSite, row: dict, old: str, new: str) -> bool:
+    """Make sure an auto redirect is on: a plugin that ignored ``enabled`` gets a bulk enable."""
+    if row.get("enabled"):
+        return True
+    if not _still_holds(site, old, new):
+        return False
+    site.call("POST", "/redirection/v1/bulk/redirect/enable", {"items": [str(row["id"])]})
+    fresh = next((r for r in _rows(site) if str(r.get("id")) == str(row["id"])), {})
+    return bool(fresh.get("enabled"))
 
 
 def propose(site: WordPressSite, old_path: Optional[str], new_path: Optional[str]) -> dict:
@@ -187,16 +263,28 @@ def propose(site: WordPressSite, old_path: Optional[str], new_path: Optional[str
     if existing:
         raise Refusal(f"Ya hay una redirección para {old} en Redirection (id {existing.get('id')}). "
                       "No se ha creado otra.")
+    auto = _exact_slug_match(site, old, new) and _still_holds(site, old, new)
     answer = site.call("POST", "/redirection/v1/redirect", {
         "url": old, "match_type": "url", "action_type": "url", "action_code": 301,
-        "action_data": {"url": new}, "group_id": _group_id(site), "title": AGENT_TITLE,
-        "regex": False, "enabled": False, "status": "disabled",
+        "action_data": {"url": new}, "group_id": _group_id(site),
+        "title": AUTO_TITLE if auto else AGENT_TITLE, "regex": False,
+        "enabled": auto, "status": "enabled" if auto else "disabled",
     })
     row = _created(site, answer, old)
+    result = {"success": True, "id": row.get("id"), "old_path": old, "new_path": new}
+    if auto and _enable(site, row, old, new):
+        return {**result, "status": "live", "applied": True, "match_tier": "slug",
+                "note": ("ACTIVADA automáticamente en Redirection: el destino es la única entrada o "
+                         "página publicada con el mismo slug exacto. Repórtala como aplicada.")}
+    if auto:
+        return {**result, "status": "pending", "applied": False,
+                "note": ("Era de slug exacto, pero Redirection no la dejó activa: queda DESACTIVADA "
+                         "(con el título de aplicada automáticamente) hasta que el propietario la "
+                         "active en Herramientas → Redirection. Repórtala como pendiente.")}
     if row.get("enabled"):
         # A plugin version that ignored "disabled" on create: switch it off at once.
         site.call("POST", "/redirection/v1/bulk/redirect/disable", {"items": [str(row["id"])]})
-    return {"success": True, "id": row.get("id"), "old_path": old, "new_path": new, "status": "pending",
+    return {**result, "status": "pending", "applied": False,
             "note": ("Guardada DESACTIVADA en Redirection: no funciona hasta que el propietario la "
                      "active en Herramientas → Redirection. No intentes publicarla.")}
 
@@ -208,7 +296,7 @@ def remove(site: WordPressSite, redirect_id: Optional[int]) -> dict:
     row = next((r for r in _rows(site) if str(r.get("id")) == str(redirect_id)), None)
     if row is None:
         raise Refusal(f"No hay ninguna redirección con id {redirect_id} en Redirection.")
-    if row.get("title") != AGENT_TITLE:
+    if row.get("title") not in AGENT_TITLES:
         raise Refusal(f"La redirección {redirect_id} la creó el propietario, no un agente: no se borra. "
                       "Si crees que está mal, repórtalo.")
     site.call("POST", "/redirection/v1/bulk/redirect/delete", {"items": [str(redirect_id)]})

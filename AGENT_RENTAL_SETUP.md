@@ -388,11 +388,18 @@ What `bl_site_publish` does there:
 `capabilities.redirects: "rw"`, else `"none"` and every write is refused with a
 Spanish message for the report. `scan` is bl-site's two-run confirmation over the
 WordPress sitemap; `find_target` matches a live post or page by the dead URL's
-exact slug; `propose` checks the old URL answers 404/410 and the target 200, then
-saves the redirect **disabled** (title `BigLobster: propuesta del agente SEO…`)
-for the owner to enable in Tools → Redirection. `publish` is refused: WordPress
-verifies nothing the way bl-site verifies a barcode. `remove` deletes only an
-agent's own redirect. Yoast Premium (no documented REST API) and Rank Math
+exact slug; `propose` checks the old URL answers 404/410 and the target 200 and
+that no redirect exists for it. Since 2026-12-13 (owner's decision) it then
+**enables** the redirect itself when the tool's own `find_target` re-run gives
+exactly that target (one published post or page with the same slug) and both URLs
+still check out when fetched again right before the write (title `BigLobster:
+aplicada automáticamente…`; a plugin that saves it disabled anyway gets a bulk
+enable). Every other case is saved **disabled** (title `BigLobster: propuesta del
+agente SEO…`) for the owner to enable in Tools → Redirection: no exact match, a
+target the agent found another way, or a check that could not run. The agent
+reports the two lists separately. `scan` switches off (never deletes) an
+auto-applied redirect whose target stopped answering 200. `publish` stays refused.
+`remove` deletes only an agent's own redirect (either title), never the owner's. Yoast Premium (no documented REST API) and Rank Math
 (admin-ajax only) redirects are not built.
 
 Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
