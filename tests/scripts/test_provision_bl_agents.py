@@ -704,8 +704,23 @@ def test_a_wordpress_rental_signs_in_with_its_application_password(tmp_path, mon
     assert "WordPress" in (Path(result["profile_dir"]) / "SOUL.md").read_text(encoding="utf-8")
 
 
+def test_a_wordpress_site_rents_checks_only_maintenance(tmp_path, monkeypatch):
+    """Website Maintenance on WordPress reads and reports; nothing in its job writes to the site."""
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-maint", agents=["maintenance"],
+                                  maint_tz="Europe/Lisbon")
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "maintenance/wordpress-maintenance.prompt"
+    assert job["enabled_toolsets"] == ["bl_site_health", "todo"]
+    assert job["timezone"] == "Europe/Lisbon"
+    assert job["schedule"]["expr"] == pick_maintenance_schedule("bl-wp-maint")
+    assert _env(Path(result["env_path"]))["MAINT_TZ"] == "Europe/Lisbon"
+
+
 @pytest.mark.parametrize("extra, message", [
-    ({"agents": ["maintenance"]}, "for a wordpress site"),
+    ({"agents": ["site-setup"]}, "for a wordpress site"),
     ({"wp_app_password": None}, "--wp-app-password"),
     ({"site_url": "http://tienda.example"}, "https://"),
     ({"platform": "shopify"}, "--platform"),

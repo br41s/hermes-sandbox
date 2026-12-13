@@ -329,6 +329,16 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
     ),
+    # Website Maintenance, checks only (docs §5/§6): we do not host the site, so no
+    # restores, no form/order tests and no fixes. bl_site_health runs the WordPress check
+    # set (tools/site_adapters/wordpress_health.py); the agent has nothing that writes to
+    # the site, not even bl_site_publish, and no terminal. Daily, with the monthly report.
+    "maintenance": (
+        "maintenance/wordpress-maintenance.prompt",
+        "Website Maintenance",
+        "daily",
+        ["bl_site_health", "todo"],
+    ),
 }
 # WordPress agents that need a WooCommerce catalogue (wc/store/v1 with at least one product).
 WORDPRESS_AGENTS_REQUIRING_CATALOGUE = {"product-articles"}
