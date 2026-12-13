@@ -29,8 +29,8 @@ function resetStore() {
   store = { contacts: [], nextId: 100 };
   calls = [];
 }
-function addContact({ phone, inboxes = [], notes = [] }) {
-  const contact = { id: store.nextId++, phone_number: phone, contact_inboxes: inboxes, notes: [] };
+function addContact({ phone, inboxes = [], notes = [], attrs = {} }) {
+  const contact = { id: store.nextId++, phone_number: phone, contact_inboxes: inboxes, custom_attributes: attrs, notes: [] };
   for (const content of notes) contact.notes.push({ id: store.nextId++, content });
   store.contacts.push(contact);
   return contact;
@@ -53,7 +53,8 @@ beforeEach(() => {
       return reply(200, { payload: m[1] === "1" ? store.contacts : [] });
     }
     if (path === "/api/v1/accounts/2/contacts" && method === "POST") {
-      const contact = addContact({ phone: JSON.parse(opts.body).phone_number });
+      const sent = JSON.parse(opts.body);
+      const contact = addContact({ phone: sent.phone_number, attrs: sent.custom_attributes });
       return reply(200, { payload: { contact } });
     }
     if ((m = /^\/api\/v1\/accounts\/2\/contacts\/(\d+)(\/notes(?:\/(\d+))?)?$/.exec(path))) {
@@ -91,6 +92,7 @@ test("a note round-trips, keeping only a one-word name that looks like one", () 
   assert.deepEqual(parseVoiceNote(content), { date: "2026-12-10", name: "Marta", summary: "Preguntó por el asistente de chat.", order: "2 × Content Updater" });
   for (const bad of ["<b>", "12345", "", "x", "Ana{{x}}"]) assert.equal(firstName(bad), "", bad);
   assert.equal(parseVoiceNote("Nota del equipo: llamar el lunes"), null);
+  assert.match(buildVoiceNote({ callTime: "2026-12-10", summary: "Dijo {{initial_context.x}} y ```fin```" }), /Resumen: Dijo initial_context\.x y fin$/);
 });
 
 test("keeps the 3 newest voice notes plus the newest order, drops the rest and anything past 12 months", () => {
@@ -151,6 +153,7 @@ test("remembering creates the contact once, adds a note and trims old ones", asy
   assert.equal(await rememberCall(entry, call), "saved");
   assert.equal(store.contacts.length, 1);
   assert.equal(store.contacts[0].phone_number, "+34600000999");
+  assert.equal(store.contacts[0].custom_attributes.origen, "voz");
   for (let i = 0; i < 4; i++) await rememberCall(entry, call);
   assert.equal(store.contacts.length, 1);
   assert.equal(store.contacts[0].notes.length, 3);
@@ -164,7 +167,13 @@ test("forgetting deletes voice notes, keeps the team's, and removes a voice-only
   assert.deepEqual(shared.notes.map((n) => n.content), ["Nota del equipo"]);
 
   resetStore();
-  addContact({ phone: "+34600000999", notes: ["[voz] 2026-12-01\nResumen: x"] });
+  const byHand = addContact({ phone: "+34600000999", notes: ["[voz] 2026-12-01\nResumen: x"] });
+  assert.equal(await forgetCaller(entry, NUMBER), "forgotten", "a contact a person made is never deleted");
+  assert.equal(store.contacts.length, 1);
+  assert.equal(byHand.notes.length, 0);
+
+  resetStore();
+  addContact({ phone: "+34600000999", attrs: { origen: "voz" }, notes: ["[voz] 2026-12-01\nResumen: x"] });
   assert.equal(await forgetCaller({ ...entry, voiceMemory: false }, NUMBER), "deleted");
   assert.equal(store.contacts.length, 0);
   assert.equal(await forgetCaller(entry, NUMBER), "nothing");

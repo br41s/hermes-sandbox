@@ -194,7 +194,8 @@ export async function listContacts(accountId, { page = 1, signal } = {}) {
 export async function createContact(accountId, { phoneNumber }, { signal } = {}) {
   const data = await chatwootRequest(contactsPath(accountId), {
     method: "POST",
-    body: { phone_number: phoneNumber },
+    // Marks the contact as ours: «olvida mis datos» only ever deletes contacts with this mark.
+    body: { phone_number: phoneNumber, custom_attributes: { origen: "voz" } },
     auth: "user",
     signal,
   });

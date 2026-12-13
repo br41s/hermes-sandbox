@@ -10,8 +10,8 @@
  * What a note holds, and nothing else: the date, the first name the caller
  * gave, a short summary and the order. Kept: the 3 newest voice notes plus the
  * newest one with an order; anything older than 12 months is deleted.
- * «Olvida mis datos» deletes every voice note, and the contact too when it
- * exists only because of the voice line (no inbox ever used).
+ * «Olvida mis datos» deletes every voice note, and the contact too when this
+ * module created it (custom attribute origen: voz) and no inbox or person used it.
  *
  * Opt-in per customer (`voiceMemory: true` in the registry): the customer is
  * the data controller. Forgetting runs whatever the flag says.
@@ -53,8 +53,9 @@ export function usableNumber(number) {
   return digits(number).length >= MIN_DIGITS;
 }
 
+// One line, no template or code-fence characters: this text goes back into the agent's prompt.
 function oneLine(text, max) {
-  const value = String(text ?? "").replace(/\s+/g, " ").trim();
+  const value = String(text ?? "").replace(/[{}`]/g, "").replace(/\s+/g, " ").trim();
   return value.length > max ? value.slice(0, max) + "…" : value;
 }
 
@@ -210,7 +211,12 @@ export async function forgetCaller(entry, callerNumber) {
     const notes = await listContactNotes(accountId, contact.id);
     const ours = notes.filter((note) => parseVoiceNote(note?.content));
     await deleteNotes(accountId, contact.id, ours);
-    const voiceOnly = !(contact.contact_inboxes?.length > 0) && notes.length === ours.length;
+    // Only a contact this module created (origen: voz), never used in an inbox and with no
+    // notes of the team's: a spoofed request must not delete a contact a person made.
+    const voiceOnly =
+      contact.custom_attributes?.origen === "voz" &&
+      !(contact.contact_inboxes?.length > 0) &&
+      notes.length === ours.length;
     if (voiceOnly) await deleteContact(accountId, contact.id);
     return voiceOnly ? "deleted" : "forgotten";
   } catch (err) {

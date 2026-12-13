@@ -263,7 +263,7 @@ que dio, un resumen corto y el pedido.
   Si Chatwoot tarda más de 2,5 s o falla, la llamada sigue sin memoria.
 - **Al colgar:** `/voice/call-ended` añade la nota y deja solo las 3 últimas más la última con pedido.
   Si la nota trae `olvidar_datos`, borra en su lugar todas las notas `[voz]` de ese número, y el
-  contacto si solo existía por la línea de voz.
+  contacto si lo creó la memoria (atributo `origen: voz`) y nadie lo ha usado en otra bandeja.
 - **12 meses:** las notas más viejas se borran al leerlas y en una pasada diaria del lead bot.
 - **Se activa por cliente** con `"voiceMemory": true` en su entrada del registro del lead bot
   (`REGISTRY_JSON_BASE64` en Coolify): el cliente es el responsable de esos datos.
