@@ -963,3 +963,53 @@ def test_a_one_shot_agent_runs_once_not_every_five_minutes():
 
     for delay in (ONBOARDING_CONTENT_DELAY, FIRST_ARTICLE_DELAY):
         assert parse_schedule(delay)["kind"] == "once"
+
+
+# ── Website Maintenance's report address (tools/maintenance_mail.py) ───────────
+
+def test_a_wordpress_maintenance_rental_gets_its_report_address(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"],
+                                  report_email="cliente@tienda.example")
+    env = _env(Path(result["env_path"]))
+    assert env["MAINT_REPORT_EMAIL"] == "cliente@tienda.example"
+    assert result["maintenance_report_email"] == "set"
+
+
+def test_a_wordpress_maintenance_rental_without_an_address_says_so(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"])
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert result["maintenance_report_email"].startswith("NOT SET")
+
+
+def test_the_report_address_is_written_only_for_maintenance(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, report_email="cliente@tienda.example")
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert result["maintenance_report_email"] is None
+
+
+@pytest.mark.parametrize("bad", ["no es un correo", "a@b.example, c@d.example", "x@y\nBL_SITE_URL=https://evil"])
+def test_a_malformed_report_address_is_refused_before_anything_exists(tmp_path, monkeypatch, bad):
+    with pytest.raises(ValueError, match="report-email"):
+        _provision_wordpress(tmp_path, monkeypatch, agents=["maintenance"], report_email=bad)
+    assert not (tmp_path / "profiles" / "bl-wp").exists()
+
+
+QUESTIONNAIRE = {"company_name": "Acme", "sector": "Instalaciones", "notify_email": "hola@acme.example"}
+
+
+def test_a_bl_site_maintenance_rental_reports_to_its_notify_email(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch, questionnaire=dict(QUESTIONNAIRE))
+    assert _env(Path(result["env_path"]))["MAINT_REPORT_EMAIL"] == "hola@acme.example"
+    assert result["maintenance_report_email"] == "set"
+
+
+def test_an_explicit_report_address_wins_over_the_notify_email(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch, questionnaire=dict(QUESTIONNAIRE),
+                               report_email="dueno@acme.example")
+    assert _env(Path(result["env_path"]))["MAINT_REPORT_EMAIL"] == "dueno@acme.example"
+
+
+def test_a_bl_site_rental_without_an_address_falls_back_to_notify(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch)
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert "site's own notify" in result["maintenance_report_email"]

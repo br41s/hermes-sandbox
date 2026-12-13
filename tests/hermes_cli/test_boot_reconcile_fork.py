@@ -87,6 +87,22 @@ def test_auditor_dedicated_openrouter_key_wins_over_the_shared_one(home):
     assert "OPENROUTER_API_KEY=shared\n" in _env(other / ".env")
 
 
+def test_voz_key_is_pinned_into_the_main_env_only(home):
+    other = _profile(home, "biglobster")
+    (home / ".env").write_text("VOZ_OPENROUTER_API_KEY=old\nA=1\n", encoding="utf-8")
+    br.sync_envs(home, {"VOZ_OPENROUTER_API_KEY": "rotated"})
+    main = _env(home / ".env")
+    assert main.count("VOZ_OPENROUTER_API_KEY=") == 1 and "VOZ_OPENROUTER_API_KEY=rotated\n" in main
+    assert "A=1\n" in main
+    assert "VOZ_OPENROUTER_API_KEY" not in _env(other / ".env")
+
+
+def test_unset_voz_key_leaves_the_main_env_line_alone(home):
+    (home / ".env").write_text("VOZ_OPENROUTER_API_KEY=by-hand\n", encoding="utf-8")
+    br.sync_envs(home, {"VOZ_OPENROUTER_API_KEY": "  "})
+    assert "VOZ_OPENROUTER_API_KEY=by-hand\n" in _env(home / ".env")
+
+
 def test_auditor_review_model_knobs_are_stamped_only_when_set(home):
     auditor = _profile(home, "auditor", "HERMES_AUDITOR_SYSTEM_MODEL=old\n")
     br.sync_envs(home, {"HERMES_AUDITOR_SYSTEM_MODEL": "new", "HERMES_AUDITOR_CONTENT_MODEL": "  "})

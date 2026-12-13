@@ -1,0 +1,117 @@
+"""Website Maintenance's own SMTP sender (tools/maintenance_mail.py), against a fake SMTP server.
+
+What these pin: one plain-text Spanish message to the customer only, the operator in the
+envelope and never in a header, a BigLobster sender, settings from the service env only, and
+a send that never raises and never echoes the password.
+"""
+
+from email import message_from_string
+from email.policy import default
+
+import pytest
+
+from tests.tools.fake_smtp import NoTlsSMTP, running
+from tools import maintenance_mail as mail
+
+SENDER = "BigLobster <mantenimiento@biglobster.example>"
+
+
+def conf(port, **extra):
+    return {"host": "127.0.0.1", "port": port, "security": "starttls", "user": "", "password": "",
+            "sender": SENDER, "operator": "", **extra}
+
+
+@pytest.fixture
+def smtp():
+    with running() as server:
+        yield server
+
+
+def parsed(message):
+    return message_from_string(message["data"], policy=default)
+
+
+def test_a_plain_text_spanish_message_reaches_the_customer_only(smtp):
+    result = mail.send("cliente@tienda.example", "Revisión diaria de tu web — tienda.example",
+                       "Hola,\n\nTodo lo crítico funciona: formulario, carrito y botones.\n",
+                       conf=conf(smtp.port), smtp_factory=NoTlsSMTP)
+    assert result == {"sent": True, "channel": "smtp", "to": "c***@tienda.example", "operator_copied": False,
+                      "error": None, "detail": None}
+    [message] = smtp.messages
+    assert message["from"] == "mantenimiento@biglobster.example"
+    assert message["to"] == ["cliente@tienda.example"]
+    msg = parsed(message)
+    assert msg["From"] == SENDER and msg["To"] == "cliente@tienda.example"
+    assert msg["Subject"] == "Revisión diaria de tu web — tienda.example"
+    assert msg["Auto-Submitted"] == "auto-generated"
+    assert msg.get_content_type() == "text/plain" and msg.get_content_charset() == "utf-8"
+    assert "formulario, carrito y botones" in msg.get_content()
+
+
+def test_the_operator_copy_is_blind(smtp):
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo",
+                       conf=conf(smtp.port, operator="ops@biglobster.example"), smtp_factory=NoTlsSMTP)
+    assert result["sent"] and result["operator_copied"]
+    [message] = smtp.messages
+    assert message["to"] == ["cliente@tienda.example", "ops@biglobster.example"]
+    msg = parsed(message)
+    assert "ops@biglobster.example" not in str(msg["To"]) and msg["Bcc"] is None and msg["Cc"] is None
+
+
+def test_it_signs_in_and_never_returns_the_password(smtp):
+    smtp.refuse = "cliente@tienda.example"
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo",
+                       conf=conf(smtp.port, user="mailer", password="s3cret-pw"), smtp_factory=NoTlsSMTP)
+    assert smtp.logins == [("mailer", "s3cret-pw")]
+    assert result["sent"] is False and result["error"] == "smtp_error"
+    assert "s3cret-pw" not in str(result) and "mailer" not in str(result)
+
+
+def test_a_subject_cannot_add_headers(smtp):
+    mail.send("cliente@tienda.example", "Hola\r\nBcc: victima@otro.example", "Cuerpo",
+              conf=conf(smtp.port), smtp_factory=NoTlsSMTP)
+    msg = parsed(smtp.messages[0])
+    assert msg["Bcc"] is None and msg["Subject"] == "Hola Bcc: victima@otro.example"
+
+
+@pytest.mark.parametrize(("to", "error"), [(None, "no_recipient"), ("", "no_recipient"),
+                                           ("a@b.example, c@d.example", "invalid_recipient"),
+                                           ("no es un correo", "invalid_recipient")])
+def test_no_usable_recipient_sends_nothing(smtp, to, error):
+    result = mail.send(to, "Asunto", "Cuerpo", conf=conf(smtp.port), smtp_factory=NoTlsSMTP)
+    assert result["sent"] is False and result["error"] == error
+    assert smtp.messages == []
+
+
+@pytest.mark.parametrize("missing", [{"host": ""}, {"sender": ""}, {"sender": "sin arroba"}])
+def test_an_unconfigured_account_sends_nothing(smtp, missing):
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo", conf=conf(smtp.port, **missing),
+                       smtp_factory=NoTlsSMTP)
+    assert result["error"] == "smtp_not_configured" and smtp.messages == []
+
+
+def test_a_server_that_does_not_answer_is_reported_not_raised():
+    with running() as server:
+        port = server.port
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo", conf=conf(port, password="pw-123"),
+                       smtp_factory=NoTlsSMTP)
+    assert result["sent"] is False and result["error"] == "smtp_error"
+    assert result["detail"] and "pw-123" not in result["detail"]
+
+
+def test_settings_come_from_the_service_env_only():
+    env = {"MAINT_SMTP_HOST": "smtp.example", "MAINT_SMTP_PORT": "465", "MAINT_SMTP_USER": "u",
+           "MAINT_SMTP_PASSWORD": "p", "MAINT_SMTP_FROM": SENDER, "OPERATOR_EMAIL": "ops@biglobster.example"}
+    found = mail.settings(env)
+    assert found == {"host": "smtp.example", "port": 465, "security": "ssl", "user": "u", "password": "p",
+                     "sender": SENDER, "operator": "ops@biglobster.example"}
+    assert mail.settings({"MAINT_SMTP_HOST": "h"})["port"] == 587
+    assert mail.settings({"MAINT_SMTP_HOST": "h"})["security"] == "starttls"
+    assert mail.settings({"OPERATOR_EMAIL": "no-valida"})["operator"] == ""
+
+
+def test_the_sender_reads_os_environ_not_the_profile_scope(monkeypatch):
+    """A tenant may edit its own .env; the SMTP account must not follow it."""
+    monkeypatch.setattr("hermes_cli.config.get_env_value", lambda key: pytest.fail(f"scope read {key}"))
+    monkeypatch.setenv("MAINT_SMTP_HOST", "smtp.service.example")
+    assert mail.settings()["host"] == "smtp.service.example"

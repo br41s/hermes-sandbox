@@ -31,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from hermes_cli.bl_connect import router as _bl_connect_router
+from hermes_cli.bl_knowledge import router as _bl_knowledge_router
 from hermes_cli.bl_rental_webhook import router as _bl_rental_router
 
 # Same logger the routes used while they lived in web_server.py, so log
@@ -46,6 +47,10 @@ router.include_router(_bl_rental_router)
 # The self-serve connect page for rentals on the customer's own site (/conectar).
 # Public, behind a signed order link; see hermes_cli/bl_connect/routes.py.
 router.include_router(_bl_connect_router)
+
+# The Chat Assistant's knowledge for customers on WordPress (and later platforms), built from
+# their own site. Public, behind a per-client Bearer token; see hermes_cli/bl_knowledge/routes.py.
+router.include_router(_bl_knowledge_router)
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,73 @@
+{
+  "business": {
+    "name": "Tienda & Papelería",
+    "description": "Papelería en Lugo",
+    "site_url": "https://tienda.example"
+  },
+  "pages": {
+    "https://tienda.example/servicios/": {
+      "title": "Servicios",
+      "text": "Implantes y ortodoncia.\nPreguntas\n¿Abrís los sábados?\nSí, de 10:00 a 14:00."
+    }
+  },
+  "faq": {
+    "es": [
+      {
+        "q": "¿Abrís los sábados?",
+        "a": "Sí, de 10:00 a 14:00.",
+        "url": "https://tienda.example/servicios/"
+      },
+      {
+        "q": "¿Hacéis envíos?",
+        "a": "A toda España en 48 h.",
+        "url": "https://tienda.example/blog/envios/"
+      },
+      {
+        "q": "¿Aceptáis Bizum?",
+        "a": "Sí, en tienda.",
+        "url": "https://tienda.example/blog/envios/"
+      }
+    ]
+  },
+  "articles": [],
+  "operational_facts": [
+    "Teléfono: +34 986 000 000",
+    "Email: hola@tienda.example",
+    "Dirección: Rúa do Sol 1, 36201 Vigo",
+    "Horario (según la web): Monday, Friday 09:00-18:00"
+  ],
+  "products": [
+    {
+      "name": "Pluma & tinta",
+      "sku": "P-1",
+      "description": "Plumín acero.",
+      "price_eur": 24.95,
+      "url": "https://tienda.example/producto/pluma/",
+      "in_stock": true
+    },
+    {
+      "name": "Cuaderno",
+      "sku": null,
+      "description": "Plumín acero.",
+      "url": "https://tienda.example/producto/cuaderno/",
+      "in_stock": false
+    }
+  ],
+  "categories": [
+    {
+      "name": "Plumas estilográficas",
+      "url": "https://tienda.example/categoria/plumas/",
+      "products": 12
+    },
+    {
+      "name": "Cuadernos",
+      "url": "https://tienda.example/categoria/cuadernos/",
+      "products": 4
+    }
+  ],
+  "catalogue": {
+    "product_count": 1234,
+    "search_path": "/api/bl/knowledge/search?client=bl-tienda"
+  },
+  "etag": "\"8a5eeecd751397ee35068bbf5755973f\""
+}

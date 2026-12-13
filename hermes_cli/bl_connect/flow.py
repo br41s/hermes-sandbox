@@ -24,6 +24,7 @@ from typing import Any, Optional
 from urllib.parse import urlencode, urlparse
 
 from tools.bl_site_client import USER_AGENT
+from tools.maintenance_mail import valid_address
 from tools.site_adapters import detect, public_net, wordpress
 
 _log = logging.getLogger(__name__)
@@ -200,6 +201,13 @@ def unsupported_agents(agents: list[str]) -> list[str]:
     return [a for a in agents if a not in WORDPRESS_AGENT_SOURCES or a in AGENTS_REQUIRING_PEXELS]
 
 
+def _report_email(order: dict) -> Optional[str]:
+    """The order's ``email`` when it is one plain address; a malformed one is left out rather than
+    failing a paid order (the operator sets it later, AGENT_RENTAL_SETUP.md)."""
+    email = order.get("email")
+    return email.strip() if isinstance(email, str) and valid_address(email) else None
+
+
 def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_week: int,
                         fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
     """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``."""
@@ -213,6 +221,9 @@ def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_
             publish_mode=publish_mode, platform="wordpress",
             wp_user=session["wp"]["user"], wp_app_password=session["wp"]["password"],
             first_article_now=True,
+            # The buyer's e-mail from the signed link: Website Maintenance's daily and monthly
+            # reports go there (MAINT_REPORT_EMAIL). Not an address the site or the page typed.
+            report_email=_report_email(order),
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

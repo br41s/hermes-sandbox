@@ -684,6 +684,8 @@ _ALWAYS_STRIP_KEYS: frozenset[str] = frozenset({
     # fork: the auditor's dedicated OpenRouter key; boot pins it into profiles/auditor/.env under its
     # own name and auditor/llm.py reads it from there (get_env_value), never from an inherited env
     "HERMES_AUDITOR_OPENROUTER_API_KEY",
+    # fork: Website Maintenance's SMTP password (tools/maintenance_mail.py reads it in-process); service env only
+    "MAINT_SMTP_PASSWORD",
     # fork: BigLobster's chat-and-calls OpenRouter key; voz/learning/analizar_semana.py reads it from /opt/data/.env
     "VOZ_OPENROUTER_API_KEY",
     # OSC 7577 Program Resume token authenticates pane resume records; children must not inherit it.

@@ -32,6 +32,7 @@ Lo que devuelve, y qué significa cada cosa:
 | `old_site_redirects` | Rutas de la web antigua que hoy no llevan a ninguna parte (`null` si no hay web antigua) | Avisar — un redirect es config de servidor |
 | `daily_tests` | Pruebas diarias en vivo: web, enlaces de WhatsApp/teléfono, formulario y pedido de prueba, y los correos TEST al cliente | INCIDENCIA si `failed` no está vacío o `notify_failed` es `true` (ver abajo) |
 | `daily_tests_30d` | Resumen de las pruebas diarias del último mes | Material del informe mensual |
+| `customer_emails` | Los correos que la herramienta ya le envió hoy al cliente: la revisión diaria y, a primeros de mes, el resumen mensual | INCIDENCIA si alguno tiene `sent` a `false` (ver LOS CORREOS AL CLIENTE) |
 | `release` | Versión desplegada de bl-site-package frente a la última publicada en `main` | Avisar a BigLobster si `outdated` — al cliente NUNCA (ver abajo) |
 | `tls` | Días que le quedan al certificado | Avisar si `days_remaining` < `tls_warn_days` |
 | `missing_security_headers` | Cabeceras de seguridad ausentes | Avisar — NO es arreglable desde aquí |
@@ -158,10 +159,12 @@ los 5 más graves y di en el informe cuántos quedan; el resto caen mañana.
   el panel: es tarea de BigLobster. Da la lista con la URL antigua y la nueva.
 - `daily_tests` → **las pruebas ya se han hecho solas; solo se informa si algo
   falló**. La herramienta las ejecuta una vez al día por su cuenta, y al cliente
-  **ya se le han enviado** los correos TEST (el resumen "TEST: la web y los enlaces de
-  contacto funcionan — <empresa>", y los del formulario y del pedido si venden)
+  **ya se le han enviado** los correos TEST del formulario y del pedido (los
+  envía su propia web, con el asunto «TEST:», el del pedido solo si vende)
   y, si algo falló, un "TEST FALLIDO: …" con copia a BigLobster. Tú no envías
-  nada, no disparas ninguna prueba a mano y no las repites.
+  nada, no disparas ninguna prueba a mano y no las repites. El resumen del día
+  (lo que funciona y lo que falla) le llega en la revisión diaria por correo
+  (ver LOS CORREOS AL CLIENTE).
   Si `daily_tests.failed` no está vacío, es la primera línea del informe diario:
   nombra cada prueba que falló con su `detail`. Si `daily_tests.notify_failed`
   es `true`, también va en primera línea: "el cliente NO ha recibido el correo
@@ -175,6 +178,27 @@ los 5 más graves y di en el informe cuántos quedan; el resto caen mañana.
   contesten de verdad, es una comprobación al día (no una monitorización
   continua) y no prueba pagos con tarjeta.
 
+## LOS CORREOS AL CLIENTE LOS ENVÍA LA HERRAMIENTA
+
+`bl_site_health` con `action: "check"` ya le ha enviado al cliente, por correo,
+la revisión diaria (primero los puntos críticos, después los avisos y lo que
+funciona) y, en la primera revisión de cada mes, el resumen del mes anterior.
+Los escribe la herramienta, no tú: no envías ni repites ningún correo, y cada
+uno sale una sola vez por día o por mes aunque vuelvas a llamarla. Lo que pasó
+está en `customer_emails`:
+
+- `customer_emails.daily` o `customer_emails.monthly` con `sent` a `false` →
+  INCIDENCIA para BigLobster, en la primera línea del informe: "el cliente NO
+  ha recibido el correo de hoy" (o "el resumen del mes"), con su `error`:
+  `no_recipient` (el perfil no tiene `MAINT_REPORT_EMAIL`), `invalid_recipient`
+  (esa dirección no es válida), `smtp_not_configured` (falta la cuenta de
+  correo de Hermes) o cualquier otro (el servidor de correo no lo aceptó).
+- `null` → ese correo no tocaba (ya salió antes, o el mes pasado no tuvo
+  revisiones): no digas nada de él.
+
+Tu respuesta final es para BigLobster y el panel, no para el cliente: no
+copies en ella el correo que ya recibió.
+
 ## CUÁNDO CALLAR
 
 Responde exactamente `[SILENT]` si y solo si se cumple TODO esto:
@@ -185,7 +209,8 @@ está vacío, `structured_data.pages_without_jsonld` está vacío,
 `old_site_redirects` es `null` o no tiene `dead_ends`,
 `daily_tests.failed` está vacío, `daily_tests.notify_failed` no es `true` y
 `daily_tests.operator_notices` está vacío, `release.outdated` no es `true` y
-`release.deployed` no es `null`, el TLS está por encima del umbral, no faltan
+`release.deployed` no es `null`, ningún correo de `customer_emails` tiene `sent`
+a `false`, el TLS está por encima del umbral, no faltan
 cabeceras, no hay páginas lentas ni pesadas, no has hecho ningún arreglo, y
 `report_due` es `false`.
 Un día tranquilo no merece un mensaje.
@@ -269,6 +294,7 @@ prometas una monitorización minuto a minuto que no existe.
 ✅ Revisión de mantenimiento — [fecha]
 - Estado: [todo operativo / INCIDENCIA: rutas caídas]
 - Pruebas diarias: [todo OK / FALLO: … / ya hechas hoy]
+- Correos al cliente: [revisión diaria enviada / resumen mensual enviado / NO enviado: error / ninguno tocaba]
 - Arreglado: [lista de arreglos → ≤15 palabras cada uno, o "nada que arreglar"]
 - Avisos: [TLS / cabeceras / rebuild / versión desactualizada / lentitud / campos vacíos, o "ninguno"]
 - Pendiente para el cliente: [datos que faltan, o "nada"]

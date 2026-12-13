@@ -47,4 +47,10 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     "/conectar",
     "/conectar/wp",
     "/conectar/openrouter",
+    # fork: the Chat Assistant's knowledge for non-bl-site customers (hermes_cli/bl_knowledge), read by
+    # the lead bot, which has no dashboard login. NOT cookie-gated: each request carries the client's
+    # own Bearer token (CHAT_KNOWLEDGE_TOKEN in that profile's .env, compared in constant time, refused
+    # when unset or short). That, not this allowlist, is the boundary.
+    "/api/bl/knowledge",
+    "/api/bl/knowledge/search",
 })

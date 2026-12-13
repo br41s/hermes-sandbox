@@ -533,7 +533,11 @@ register through the bundled `plugins/bl_site/` plugin (each module's `register(
 upstream's `_TOOL_MODULES` list: importing a module registers nothing.
 `bl_site_publish` covers blog and page text; `bl_site_product` covers product
 sheets; `bl_site_health` is the maintenance check (read-only on content; once a day it
-sends authenticated test submissions and the client's TEST e-mails); `bl_site_redirect` covers
+sends authenticated test submissions and the client's TEST e-mails, and on every platform
+it e-mails the customer the daily critical points and, on the 1st, the monthly summary,
+worded in code by `tools/maintenance_report.py`, sent on every platform from our Brevo
+account (`MAINT_SMTP_*`, service env only) to the profile's `MAINT_REPORT_EMAIL`; bl-site
+falls back to the site's notify without one; `MAINT_SMTP_PASSWORD` is in `_ALWAYS_STRIP_KEYS`); `bl_site_redirect` covers
 same-site 301s — `scan` detects a same-site URL that's gone (its own history file, confirmed
 dead on two separate runs), `find_target` reads a dead product URL's last Wayback Machine
 snapshot and matches it to the current catalogue by barcode/reference, `propose`/`publish`/
@@ -766,6 +770,7 @@ it writes from. Sold to a client without one it goes quiet on every run.
 - `shorts/STUDIO.md` — BigLobster shorts pipeline; `shorts/CHECKLIST.md` — the manual checklist, revised
 - `ops/upstream-decoupling.md` — the plan for removing our patches in upstream files (plugins, upstream PRs, hooks to request); update its rows as items land
 - `ops/model-watch.md` — weekly model check (OpenRouter + OpenCode chains); upgrades queue until the next deploy
+- `ops/chat-assistant-wordpress.md` — the Chat Assistant on WordPress: Hermes serves the bot's knowledge from the customer's site (`/api/bl/knowledge`), per-customer setup, the widget snippet
 - `ops/phone.md` — the BigLobster Android phone: Tailscale + adb path, approvals policy, reconnect runbook
 - `ops/local-tests.md` — the local test command, why not `.venv` or one process, the one known failure left on this Mac (the Linux-assuming tests are fixed)
 

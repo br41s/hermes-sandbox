@@ -1,0 +1,98 @@
+# Chat Assistant on WordPress (and any non-bl-site site)
+
+Owner's decision, 2026-12-13: the Chat Assistant (WhatsApp / web-chat lead bot,
+`scripts/whatsapp-lead-bot`) gets its knowledge **from the customer's own site**, whatever the
+platform, with our rules unchanged. bl-site-package customers keep the bl-site-package
+onboarding (`ONBOARDING-WHATSAPP.md` in that repo). This page is the equivalent for a WordPress
+customer.
+
+## How it works
+
+```
+visitor ─► Chatwoot ─► lead bot ──GET knowledgeUrl (Bearer)──► Hermes /api/bl/knowledge?client=<profile>
+                                                                  │  built from the site, read-only:
+                                                                  ▼  REST pages/posts, WooCommerce Store API
+                                                               customer's WordPress
+```
+
+- **One contract.** Hermes builds the exact payload a bl-site site serves at `/api/knowledge`
+  (`tools/site_adapters/knowledge/`): `business` (site title, tagline, home URL), `pages`
+  (published pages as plain text), `articles` (newest posts), `faq` (Details, Yoast and Rank Math
+  FAQ blocks), `products` / `categories` / `catalogue` (WooCommerce, when the shop lists a
+  product), `operational_facts` (only what the home page's JSON-LD states: phone, email, address,
+  hours, payment), `etag`.
+- **Search.** `/api/bl/knowledge/search?client=<profile>&q=` answers products (Store API),
+  matching categories, and matching pages and posts. It is advertised in the payload only when
+  the site has a shop; the bot runs no search otherwise.
+- **The bot's rules do not change**: never answer ungrounded, escalate with no knowledge, strip
+  any link that is not the site's own (`siteUrl`). A site that is down is served from the last
+  good payload (5 min cache); with none, the bot escalates.
+- **Read-only.** Every request to the site is a GET. Drafts and password-protected pages are
+  never read. Logs name the profile and the error class, never site content.
+- A new platform (Shopify, …) is one module in `tools/site_adapters/knowledge/` and one row in
+  its `sources.py`. bl-site needs no row: its site serves the payload itself.
+
+## Per customer: what to configure
+
+The customer is already a WordPress rental profile (`SITE_PLATFORM=wordpress`, `BL_SITE_URL`,
+`WP_USERNAME`, `WP_APP_PASSWORD`, from the connect page). Then:
+
+1. **Profile `.env`** (`/opt/data/profiles/<profile>/.env`): add
+   `CHAT_KNOWLEDGE_TOKEN=<64 random hex>` (`openssl rand -hex 32`; at least 32 characters, or
+   the route refuses every request). No restart: the route reads the file per request.
+2. **Bot registry entry** (`REGISTRY_JSON_BASE64` on the bot's service), for the customer's
+   Chatwoot account:
+   - `siteUrl`: the site's home exactly as WordPress reports it (Settings → General → Site
+     Address, `www.` included or not). Replies may only link under it.
+   - `knowledgeUrl`: `https://hermes.biglobster.top/api/bl/knowledge?client=<profile>`
+   - `knowledgeToken`: the same value as `CHAT_KNOWLEDGE_TOKEN`.
+   - `answersPricing: true` only if the shop publishes prices and the customer wants them quoted.
+   - The rest as for any customer (`openrouterApiKey`, `alertEmail`, `companyName`…).
+3. **Check it** before turning the bot on:
+   `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" 'https://hermes.biglobster.top/api/bl/knowledge?client=<profile>'`
+   must print `200`. `401` = token or profile name wrong; `409` = the profile is not WordPress
+   or lacks its WordPress credentials; `502` = the site could not be read.
+4. Restart the bot so it loads the new registry (it reads the registry once at start).
+
+The customer sees nothing new on WordPress: Hermes reads with the Application Password they
+already approved.
+
+## The web-chat widget on WordPress
+
+Chatwoot gives the snippet under *Settings → Inboxes → <the customer's website inbox> →
+Configuration*. It looks like this (the customer pastes theirs, not this one):
+
+```html
+<script>
+  (function(d,t) {
+    var BASE_URL="https://<our Chatwoot host>";
+    var g=d.createElement(t),s=d.getElementsByTagName(t)[0];
+    g.src=BASE_URL+"/packs/js/sdk.js"; g.defer=true; g.async=true;
+    s.parentNode.insertBefore(g,s);
+    g.onload=function(){ window.chatwootSDK.run({ websiteToken: '<inbox token>', baseUrl: BASE_URL }) }
+  })(document,"script");
+</script>
+```
+
+Two ways for the customer to add it, either is fine:
+
+- **A code-snippet plugin (recommended: survives theme updates).** Install *WPCode* (or
+  *Insert Headers and Footers*), *Code Snippets → Header & Footer → Footer*, paste the snippet,
+  save. With *Code Snippets*: new snippet, type *HTML*, location *Site wide footer*, activate.
+- **The theme footer.** *Appearance → Theme File Editor → footer.php* (a child theme, or it is
+  lost on the next theme update), paste the snippet just before `</body>`. On a block theme:
+  *Appearance → Editor → Patterns → Footer*, add a *Custom HTML* block with the snippet.
+
+Then open the site in a private window: the bubble appears bottom right, and a test message
+reaches the Chatwoot inbox and gets a bot answer.
+
+A cache plugin (WP Rocket, LiteSpeed) that combines or delays JavaScript can hold the widget
+back: exclude `sdk.js` from its JS optimisation.
+
+## Follow-ups (out of scope here)
+
+- Offer Chat Assistant on the WordPress connect page (`hermes_cli/bl_connect`), so the token and
+  the registry entry are created at provisioning instead of by hand.
+- The registry is a JSON blob loaded at start (`src/registry.js`): a new customer still needs a
+  bot restart.
+- Other platforms: one module per platform under `tools/site_adapters/knowledge/`.
