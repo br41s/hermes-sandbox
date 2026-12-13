@@ -94,7 +94,7 @@ def test_an_owner_post_is_not_written_even_its_title(env, monkeypatch):
     blog = Blog("<!-- wp:paragraph --><p>Texto del dueño</p><!-- /wp:paragraph -->")
     fake = wire(monkeypatch, FakeWP(blog.routes()))
     result = call(action="update_blog_post", post_id="7", title="Guía 2027", author="content-updater")
-    assert "written by the site's owner" in result["error"] and "report" in result["error"]
+    assert "written by the site's owner" in result["error"] and "report" in result["error"].lower()
     assert fake.sent("POST", "/wp/v2/posts/7") == []
 
 
@@ -271,12 +271,21 @@ def test_a_write_wordpress_kept_no_revision_of_says_so(env, monkeypatch):
 # ── 5. Other authors ────────────────────────────────────────────────────────
 
 def test_other_authors_skip_the_content_updater_checks(env, monkeypatch):
-    """Unchanged for them: a title on an owner's post, and no revision lookup."""
-    blog = Blog("<p>Del dueño</p>", saved=False)
+    """Unchanged for them: an agent post with no saved revision is edited, with no revision lookup.
+
+    An owner's post is refused to every author, title included (update_blog_post's own check).
+    """
+    blog = Blog(_agent_raw(), saved=False)
     fake = wire(monkeypatch, FakeWP(blog.routes()))
     result = call(action="update_blog_post", post_id="7", title="Nuevo título")
     assert result["fields_changed"] == ["title"] and "revision_url" not in result
     assert fake.sent("GET", "/wp/v2/posts/7/revisions") == []
+
+    owner = Blog("<p>Del dueño</p>", saved=False)
+    fake = wire(monkeypatch, FakeWP(owner.routes()))
+    refused = call(action="update_blog_post", post_id="7", title="Nuevo título")
+    assert "written by the site's owner" in refused["error"]
+    assert fake.sent("POST", "/wp/v2/posts/7") == []
 
 
 def test_the_closing_button_survives_any_agent_body_rewrite(env, monkeypatch):

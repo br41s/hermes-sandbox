@@ -190,10 +190,14 @@ def redeem_openrouter_code(code: str, verifier: str) -> Optional[str]:
 # ── step 3: provisioning ────────────────────────────────────────────────────
 
 def unsupported_agents(agents: list[str]) -> list[str]:
-    """The ordered agents a WordPress site cannot run (yet)."""
-    from scripts.provision_bl_client import WORDPRESS_AGENT_SOURCES  # health: allow PLC0415 -- the provisioner loads cron and profile code; only when a link is used, as in the rental webhook
+    """The ordered agents this page cannot set up on a WordPress site (yet).
 
-    return [a for a in agents if a not in WORDPRESS_AGENT_SOURCES]
+    Those WordPress cannot run, and those that need a key the page does not ask for (Social
+    Shorts' Pexels key): either would only fail after the customer had approved everything.
+    """
+    from scripts.provision_bl_client import AGENTS_REQUIRING_PEXELS, WORDPRESS_AGENT_SOURCES  # health: allow PLC0415 -- the provisioner loads cron and profile code; only when a link is used, as in the rental webhook
+
+    return [a for a in agents if a not in WORDPRESS_AGENT_SOURCES or a in AGENTS_REQUIRING_PEXELS]
 
 
 def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_week: int,

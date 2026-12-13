@@ -451,7 +451,8 @@ A paid order provisions once: the page claims it in the webhook's own
 `bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
 opened twice, in two browsers or after it is done, never makes a second profile.
 Success and every failure reach the CEO channel. An ordered agent that WordPress
-cannot run (anything not in `WORDPRESS_AGENT_SOURCES`) is not provisioned and is reported.
+cannot run (anything not in `WORDPRESS_AGENT_SOURCES`), or that needs a key the page
+does not ask for (Social Shorts' Pexels key), is not provisioned and is reported.
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 

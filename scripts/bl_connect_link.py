@@ -29,9 +29,10 @@ from scripts.provision_bl_client import WORDPRESS_AGENT_SOURCES
 
 def build_link(order_id: str, slug: str, client_name: str, agents: list[str], runs_per_week: int,
                days: int, email: str | None = None) -> str:
-    unknown = [a for a in agents if a not in WORDPRESS_AGENT_SOURCES]
+    unknown = flow.unsupported_agents(agents)
     if unknown:
-        raise ValueError(f"{unknown} cannot run on a WordPress site yet (offered: {sorted(WORDPRESS_AGENT_SOURCES)})")
+        raise ValueError(f"{unknown} cannot be set up on the connect page (offered: "
+                         f"{sorted(set(WORDPRESS_AGENT_SOURCES) - set(flow.unsupported_agents(list(WORDPRESS_AGENT_SOURCES))))})")
     payload = {"order_id": order_id, "slug": slug, "client_name": client_name, "agents": agents,
                "runs_per_week": runs_per_week, "exp": int(time.time()) + days * 86400}
     if email:

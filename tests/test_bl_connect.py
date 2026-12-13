@@ -370,3 +370,10 @@ def test_same_site_ignores_www_only():
     assert flow.same_site("https://www.tienda.example/", "https://tienda.example")
     assert not flow.same_site("https://tienda.example.evil.com", "https://tienda.example")
     assert not flow.same_site("", "")
+
+
+def test_the_page_sets_up_only_agents_it_can_finish():
+    """WordPress agents are offered; one needing a key the page never asks for is handed to us."""
+    assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance"]) == []
+    assert flow.unsupported_agents(["gap-hunter", "shorts"]) == ["shorts"]
+    assert flow.unsupported_agents(["product-sheet-writer"]) == ["product-sheet-writer"]
