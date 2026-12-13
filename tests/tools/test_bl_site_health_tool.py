@@ -767,7 +767,7 @@ def _posts_to(fake_api, path):
     return [body for url, body in fake_api.posts if url == path]
 
 
-def test_daily_healthy_site_passes_all_four_and_sends_one_receipt(monkeypatch, fake_api):
+def test_daily_healthy_site_passes_all_four_and_sends_one_report(monkeypatch, fake_api):
     dt = run(monkeypatch)["daily_tests"]
     assert dt["ran"] is True
     assert dt["checks"] == {
@@ -776,8 +776,9 @@ def test_daily_healthy_site_passes_all_four_and_sends_one_receipt(monkeypatch, f
     assert dt["failed"] == []
     assert dt["emails"]["failure_alert"] is None
     subjects = [n["subject"] for n in fake_api.notifies]
-    assert len(subjects) == 1
-    assert subjects[0].startswith("TEST: la web y los enlaces")
+    # The all-clear is the daily report now (tools/maintenance_report.py); the form and order
+    # "TEST:" receipts are the site's own e-mails, not notifies.
+    assert subjects == ["Revisión diaria de tu web — Fontanería García — 01/06/2026: todo lo crítico funciona"]
     # The POSTs are the same visitor calls the contract defines.
     assert _posts_to(fake_api, "/api/contact")[0]["test"] is True
     assert _posts_to(fake_api, "/api/reservations")[0]["test"] is True
@@ -853,11 +854,15 @@ def test_daily_order_carries_the_first_shipping_zone(monkeypatch, fake_api):
     assert body["shipping_zone"] == "peninsula"
 
 
-def test_daily_uptime_failure_skips_the_web_ok_email(monkeypatch, fake_api):
-    dt = run(monkeypatch, overrides={SITE + "/contacto": {"status": 502}})["daily_tests"]
+def test_daily_uptime_failure_alerts_and_leads_the_report(monkeypatch, fake_api):
+    result = run(monkeypatch, overrides={SITE + "/contacto": {"status": 502}})
+    dt = result["daily_tests"]
     assert dt["checks"]["uptime"] == "fail"
-    assert dt["emails"]["web_ok"] is None
     assert dt["emails"]["failure_alert"]["sent"] is True
+    report = next(n for n in fake_api.notifies if n["subject"].startswith("Revisión diaria"))
+    assert "1 punto crítico" in report["subject"] and report["operator_copy"] is True
+    critical = report["body_markdown"].split("PUNTOS CRÍTICOS")[1].split("AVISOS")[0]
+    assert "La página /contacto no respondió (código 502)." in critical
     subject = next(
         n["subject"] for n in fake_api.notifies if n["subject"].startswith("TEST FALLIDO")
     )
@@ -871,11 +876,15 @@ def test_daily_links_fail_when_the_number_is_not_linked(monkeypatch):
 
 def test_daily_notify_failure_is_recorded_not_raised(monkeypatch, fake_api):
     fake_api.fail_notify = True
-    dt = run(monkeypatch)["daily_tests"]
+    fake_api.owner_error = "smtp_not_configured"
+    result = run(monkeypatch)
+    dt = result["daily_tests"]
     assert dt["ran"] is True
     assert dt["notify_failed"] is True
-    assert dt["emails"]["web_ok"]["sent"] is False
-    assert "503" in dt["emails"]["web_ok"]["error"]
+    assert dt["emails"]["failure_alert"]["sent"] is False
+    assert "503" in dt["emails"]["failure_alert"]["error"]
+    daily = result["customer_emails"]["daily"]
+    assert daily["sent"] is False and "503" in daily["error"] and daily["channel"] == "site_notify"
 
 
 def test_daily_checks_can_be_limited(monkeypatch, fake_api):
@@ -904,7 +913,7 @@ def test_daily_extra_urls_fail_and_feed_the_link_search(monkeypatch, fake_api):
 
 
 def test_daily_tests_rollup_counts_days(monkeypatch):
-    days = iter([datetime(2026, 6, 1, 9, 5), datetime(2026, 6, 2, 9, 5)])
+    days = iter([datetime(2026, 6, 1, 9, 5), datetime(2026, 6, 2, 9, 5)])  # one reading per run
     monkeypatch.setattr(health, "_local_now", lambda tz: next(days).replace(tzinfo=tz))
     run(monkeypatch)
     rollup = run(monkeypatch)["daily_tests_30d"]
