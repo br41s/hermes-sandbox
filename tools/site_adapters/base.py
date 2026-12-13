@@ -18,7 +18,11 @@ SUPPORTED_PLATFORMS = ("bl-site", "wordpress")
 # Which site tools each platform's adapter covers. A tool missing here runs on bl-site only:
 # bl_site_redirect, bl_site_health, bl_site_product and product_enrich speak bl-site-package's
 # own API and are refused on any other platform before they send a request.
-TOOL_PLATFORMS = {"bl_site_publish": ("bl-site", "wordpress")}
+TOOL_PLATFORMS = {
+    "bl_site_publish": ("bl-site", "wordpress"),
+    # The Infographic Engineer's WordPress lane; on bl-site it writes through bl_site_publish.
+    "site_infographic": ("wordpress",),
+}
 # Platforms the connect flow can recognise (tools/site_adapters/detect.py). Knowing one is
 # not supporting it: a profile set to an unsupported platform is refused, never guessed at.
 KNOWN_PLATFORMS = ("bl-site", "wordpress", "shopify", "ghost", "webflow", "wix", "squarespace")
