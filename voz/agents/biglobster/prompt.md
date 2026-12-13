@@ -18,9 +18,10 @@ el enlace de pago). Varía las frases para no sonar a guion.
 
 Versión 21 (13/12/2026): las reglas del negocio salen de este fichero a
 `scripts/whatsapp-lead-bot/negocio/biglobster.md`, compartido con el asistente de chat, y aquí
-quedan solo las de voz. Mismo contenido que la v20 con lo de WordPress de #635 (asistente de chat y avisos del
-mantenimiento «en camino», redirecciones solo exactas); los totales de la oferta dichos en palabras se
-quedan aquí, y el negocio los da en cifras.
+quedan solo las de voz. Mismo contenido que la v20 más los agentes en WordPress (#631, #641): el
+asistente de chat aprende de su web y lo activamos nosotros, el mantenimiento manda el informe
+diario y el resumen mensual, y las redirecciones solo son exactas. Los totales de la oferta dichos
+en palabras se quedan aquí, y el negocio los da en cifras. Publicada el 13/12/2026 en los dos flujos.
 
 Versión 20 (13/12/2026): la oferta de borrar del final dice que Ali recordará la llamada y que
 puede olvidar sus datos. Antes decía «los datos de esta llamada», pero olvidar borra todas las
