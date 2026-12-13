@@ -555,7 +555,7 @@ def bl_site_publish(
             "title": title, "content": content, "excerpt": excerpt, "value": value,
             "cta_url": cta_url, "cta_label": cta_label, "image_url": image_url,
             "image_alt": image_alt, "image_base64": image_base64, "post_id": post_id,
-            "badges": badges, "base_hash": base_hash,
+            "badges": badges, "base_hash": base_hash, "author": author,
         }, tool_error)
     site_url, password, refusal = _profile_site()
     if refusal:

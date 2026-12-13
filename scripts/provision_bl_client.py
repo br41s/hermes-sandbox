@@ -293,7 +293,7 @@ AGENT_SOURCES = {
 }
 
 # The agents a WordPress site can rent today (docs/platform-agnostic-agents.md, phase 1), with
-# their WordPress prompt. Same tuple shape as AGENT_SOURCES. Only the Content Gap Hunter: it
+# their WordPress prompt. Same tuple shape as AGENT_SOURCES. The Content Gap Hunter: it
 # creates posts and reads nothing but the blog, so it needs no page, redirect, translation
 # or catalogue write that WordPress lacks. Its prompt is a lane of its own because the bl-site
 # one reads bl-site-package's public API over the shell; the writing rules the two share are
@@ -305,6 +305,18 @@ WORDPRESS_AGENT_SOURCES = {
         "Content Gap Hunter",
         "daily",
         ["bl_site_publish", "image_gen", "web", "file", "skills", "todo"],
+    ),
+    # Rewrites only posts an agent wrote, and only when WordPress already holds the current
+    # text as a revision (the owner's undo, Entradas -> Revisiones); for the owner's own
+    # posts, or when it may not write, its report carries the proposed change instead.
+    # update_blog_post enforces both for author "content-updater" (wordpress_publish.py
+    # check_undoable_edit). Same toolset as the bl-site lane, which already had no terminal;
+    # the shared rules are held by tests/tools/test_content_updater_wordpress_contract.py.
+    "content-updater": (
+        "content-updater/wordpress-content-updater.prompt",
+        "Content Updater",
+        "daily",
+        ["bl_site_publish", "web", "file", "todo"],
     ),
 }
 PLATFORMS = (DEFAULT_PLATFORM, "wordpress")
@@ -1071,7 +1083,8 @@ def main() -> int:
         "--platform",
         choices=PLATFORMS,
         default=DEFAULT_PLATFORM,
-        help="bl-site (default) or wordpress. A WordPress site rents gap-hunter only, and "
+        help="bl-site (default) or wordpress. A WordPress site rents the agents in "
+             "WORDPRESS_AGENT_SOURCES, and "
              "needs --wp-user and --wp-app-password instead of --panel-password.",
     )
     parser.add_argument("--wp-user", default=None, help="WordPress user the agents sign in as")
