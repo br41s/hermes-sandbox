@@ -95,6 +95,7 @@ import sys
 import urllib.error
 import urllib.request
 import zoneinfo
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -107,7 +108,8 @@ from hermes_cli.profiles import (  # profile-create: ok — a rental gets no bun
     profile_exists,
     validate_profile_name,
 )
-from cron.jobs import create_job
+from cron.jobs import compute_next_run, create_job, update_job
+from hermes_time import now as hermes_now
 from scripts.bl_site_setup import apply_site_template, validate_answers
 from tools.site_adapters import wordpress as wp_adapter
 from tools.site_adapters.base import DEFAULT_PLATFORM, PUBLISH_MODES
@@ -284,11 +286,14 @@ AGENT_SOURCES = {
     # is safe to leave scheduled daily. Requires the client's own PEXELS_API_KEY
     # for stock B-roll (BYOK, see AGENTS_REQUIRING_PEXELS); FAL_KEY, when the
     # client has one, additionally buys an AI-generated opening hook.
+    # The WordPress lane's list: the two prompts call the same tools (list_posts, get_post,
+    # update_blog_post, shorts_render, video_generate, write_file). It ran with None, the cron
+    # default, which carries none of the fork tools, so it could never render (2026-12-13).
     "shorts": (
         "shorts/bl-site-package-shorts.prompt",
         "Social Shorts",
         "daily",
-        None,
+        ["bl_site_publish", "shorts", "video_gen", "file", "todo"],
     ),
 }
 
@@ -491,7 +496,7 @@ MUTUALLY_EXCLUSIVE_AGENTS = ("site-setup", "onboarding-content")
 
 # Delay before the one-shot onboarding-content job fires — long enough that
 # the profile/.env writes below are certainly flushed to disk first.
-ONBOARDING_CONTENT_DELAY = "5m"
+ONBOARDING_CONTENT_DELAY = "in 5m"  # a bare "5m" is a RECURRING interval in cron/jobs.py
 
 # Base/orchestrator model for the rented profile. Billed to the CLIENT's own
 # BYOK OpenRouter key (profile .env OPENROUTER_API_KEY), so the default is the
@@ -830,12 +835,14 @@ def pick_maintenance_schedule(slug: str, ready_hour: int = DEFAULT_MAINT_READY_H
     return f"{minute} {ready_hour - 1} * * *"
 
 
-def pick_stagger_schedule(slug: str, agent_key: str, runs_per_week: int = 7) -> str:
+def pick_stagger_schedule(slug: str, agent_key: str, runs_per_week: int = 7,
+                          first_day: int | None = None) -> str:
     """Pick an off-peak cron expression for this client+agent's job.
 
     ``runs_per_week`` 7 is every day; 1-6 spreads that many days evenly across
     the week, starting on a day hashed from (slug, agent_key) so clients on the
-    same cadence don't all run on Monday.
+    same cadence don't all run on Monday, or on ``first_day`` (cron's weekday,
+    0 = Sunday) when the caller anchors the cadence on the day it set it up.
 
     TODO(product decision): this just hashes (slug, agent_key) into a minute
     inside a 02:00-06:00 window so customers don't all fire at once — it's
@@ -856,9 +863,39 @@ def pick_stagger_schedule(slug: str, agent_key: str, runs_per_week: int = 7) -> 
         raise ValueError(f"runs_per_week must be 1-7, got {runs_per_week}")
     if runs_per_week == 7:
         return f"{minute} {hour} * * *"
-    first_day = int(digest[8:16], 16) % 7
+    if first_day is None:
+        first_day = int(digest[8:16], 16) % 7
+    elif not 0 <= first_day <= 6:
+        raise ValueError(f"first_day must be 0-6 (0 = Sunday), got {first_day}")
     days = sorted({(first_day + i * 7 // runs_per_week) % 7 for i in range(runs_per_week)})
     return f"{minute} {hour} * * {','.join(map(str, days))}"
+
+
+# Agents whose run is an article. A buyer who sets them up on the connect page gets the first
+# one right away (a one-shot job FIRST_ARTICLE_DELAY after setup, the onboarding job's delay),
+# and the recurring cadence counts from that day instead of a hashed one (CEO, 2026-12-13).
+ARTICLE_AGENTS = {"gap-hunter", "product-articles"}
+FIRST_ARTICLE_DELAY = ONBOARDING_CONTENT_DELAY
+
+
+def _setup_weekday() -> int:
+    """Today's weekday in the store's zone, as cron counts it (0 = Sunday)."""
+    return (hermes_now().weekday() + 1) % 7
+
+
+def _start_first_article(job: dict, runs_per_week: int, job_kwargs: dict) -> dict:
+    """Write the first article now: a one-shot twin of ``job``, then move ``job``'s first slot
+    at least a third of its interval past it, so a setup at 01:00 does not get a second article
+    from the 03:00 slot. The slot it moves to is one of the cron's own, never off the lattice.
+    """
+    first = create_job(schedule=FIRST_ARTICLE_DELAY, name=f"{job['name']} (primer artículo)", **job_kwargs)
+    first_at = datetime.fromisoformat(first["next_run_at"])
+    gap = timedelta(days=7 / runs_per_week / 3)
+    later = compute_next_run(job["schedule"], last_run_at=(first_at + gap).isoformat(),
+                             timezone=job.get("timezone"))
+    if later and later != job["next_run_at"]:
+        update_job(job["id"], {"next_run_at": later})
+    return first
 
 
 def _check_publish_mode(publish_mode: str) -> None:
@@ -891,7 +928,10 @@ def provision(
     platform: str = DEFAULT_PLATFORM,
     wp_user: str | None = None,
     wp_app_password: str | None = None,
+    first_article_now: bool = False,
 ) -> dict:
+    """Create the rental. ``first_article_now`` (the connect page) writes the first article of each
+    ``ARTICLE_AGENTS`` job right away and anchors its cadence on today; the webhook leaves it off."""
     _check_publish_mode(publish_mode)
     _check_platform(platform, site_url, wp_user, wp_app_password)
     if (deliver or "local").strip() != "local":
@@ -1036,26 +1076,29 @@ def provision(
             elif schedule_kind == "once":
                 schedule = ONBOARDING_CONTENT_DELAY
             else:
+                first_now = first_article_now and agent_key in ARTICLE_AGENTS
                 schedule = pick_stagger_schedule(
-                    canon, agent_key, 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week
+                    canon, agent_key, 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week,
+                    first_day=_setup_weekday() if first_now else None,
                 )
             job_model = _job_model(agent_key)
-            job = create_job(
+            job_kwargs = dict(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
-                schedule=schedule,
-                name=f"{display_name} — {client_name}",
                 deliver=deliver,
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,
                 **({"timezone": job_timezone} if job_timezone else {}),
                 **job_model,
             )
+            job = create_job(schedule=schedule, name=f"{display_name} — {client_name}", **job_kwargs)
             created = {
                 "job_id": job["id"],
                 "name": job["name"],
                 "schedule": schedule,
                 "source": source,
             }
+            if schedule_kind != "once" and first_article_now and agent_key in ARTICLE_AGENTS:
+                created["first_run_job_id"] = _start_first_article(job, runs_per_week, job_kwargs)["id"]
             if job_timezone:
                 created["timezone"] = job_timezone
             # Only the pin itself is reported; the provider is create_job's.

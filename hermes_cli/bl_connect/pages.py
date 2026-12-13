@@ -167,17 +167,29 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
     return _page("Último paso", body, step=3, notice=notice)
 
 
-def _pace(runs: int) -> str:
-    """«Escribirán un artículo 2 veces por semana.», or nothing for an order from before."""
+def _pace(runs: int, first_article: bool = False) -> str:
+    """«Escribirán un artículo 2 veces por semana.», or nothing for an order from before.
+
+    With ``first_article`` the first one is already queued (``provision(first_article_now=True)``):
+    it starts five minutes after setup, and the cadence counts from today.
+    """
     if not 1 <= runs <= 7:
         return ""
     often = "cada día" if runs == 7 else ("una vez por semana" if runs == 1 else f"{runs} veces por semana")
-    return f"<p>Escribirán un artículo {often}.</p>"
+    if not first_article:
+        return f"<p>Escribirán un artículo {often}.</p>"
+    then = "uno cada día" if runs == 7 else ("uno por semana" if runs == 1 else f"{runs} por semana")
+    return (
+        "<p><strong>Tu primer artículo empieza a escribirse en 5 minutos</strong> y suele estar listo en "
+        f"un cuarto de hora. A partir de ahí, escribirán {then}.</p>"
+        '<p class="muted">Los agentes solo escriben sobre lo que tu web cuenta de tu negocio: sus páginas, '
+        "productos y artículos. Si tu web todavía no tiene contenido propio, esperarán a que lo tenga.</p>"
+    )
 
 
 def _done_step(session: dict, notice: Optional[str]) -> str:
     done = session.get("done") or {}
-    pace = _pace(int(done.get("runs_per_week") or 0))
+    pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")))
     mode = ("Los artículos quedarán como borrador en WordPress para que los revises."
             if done.get("publish_mode") == "draft" else "Los artículos se publicarán directamente en tu blog.")
     body = (

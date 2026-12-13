@@ -212,6 +212,7 @@ def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_
             deliver="local", fal_key=fal_key or None, runs_per_week=runs_per_week,
             publish_mode=publish_mode, platform="wordpress",
             wp_user=session["wp"]["user"], wp_app_password=session["wp"]["password"],
+            first_article_now=True,
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

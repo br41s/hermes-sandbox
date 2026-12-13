@@ -239,7 +239,12 @@ async def _finished(order_id: str) -> Optional[dict]:
         return None
     result = prior.get("result") or {}
     return {"site_url": result.get("site_url", ""), "publish_mode": result.get("publish_mode", ""),
-            "runs_per_week": result.get("runs_per_week")}
+            "runs_per_week": result.get("runs_per_week"), "first_article": _first_article(result.get("jobs"))}
+
+
+def _first_article(jobs: Optional[list]) -> bool:
+    """Whether provisioning queued an article to be written right away."""
+    return any(job.get("first_run_job_id") for job in jobs or [])
 
 
 async def _record_order(order_id: str, entry: dict[str, Any]) -> None:
@@ -278,6 +283,7 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
         "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
         "result": {"order_id": order["order_id"], "profile": result["profile"], "platform": "wordpress",
                    **done, "jobs": result["jobs"]}})
+    done["first_article"] = _first_article(result["jobs"])
     rental._notify_ceo(f"✅ Connect: order {order['order_id']} provisioned for {order['client_name']} on WordPress "
                        f"{done['site_url']} ({mode}, {runs}/week). Profile: {result['profile']}")
     # The secrets now live in the profile's .env only.
