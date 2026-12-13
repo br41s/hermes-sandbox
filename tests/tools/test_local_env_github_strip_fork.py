@@ -129,3 +129,11 @@ class TestTier1AppliesToTerminalPath:
         assert "PROSPECTOR_GMAIL_APP_PASSWORD" not in result_env
         # upstream v0.23.x puts the running interpreter's bin dir first; the caller's PATH survives.
         assert result_env.get("PATH", "").endswith("/usr/bin:/bin")
+
+
+def test_build_subprocess_env_strips_auditor_openrouter_key(monkeypatch):
+    """The auditor's dedicated OpenRouter key never reaches a child, tenant terminals included."""
+    from terminal_backends.local import _make_run_env
+
+    monkeypatch.setenv("HERMES_AUDITOR_OPENROUTER_API_KEY", "sk-auditor-test")
+    assert "HERMES_AUDITOR_OPENROUTER_API_KEY" not in _make_run_env({})

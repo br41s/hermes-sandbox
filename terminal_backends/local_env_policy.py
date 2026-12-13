@@ -681,6 +681,9 @@ _ALWAYS_STRIP_KEYS: frozenset[str] = frozenset({
     "EMAIL_PASSWORD", "HERMES_DASHBOARD_SESSION_TOKEN", "HERMES_TUI_SIDECAR_URL", "HERMES_TUI_GATEWAY_URL",
     # fork: Prospector's Gmail app password; growth/inbox.py reads it from the team .env file, never from env
     "PROSPECTOR_GMAIL_APP_PASSWORD",
+    # fork: the auditor's dedicated OpenRouter key; boot pins it into profiles/auditor/.env under its
+    # own name and auditor/llm.py reads it from there (get_env_value), never from an inherited env
+    "HERMES_AUDITOR_OPENROUTER_API_KEY",
     # OSC 7577 Program Resume token authenticates pane resume records; children must not inherit it.
     "OSC7577_TOKEN",
     # Dashboard auth: the basic-auth password and session-signing secret, the OIDC client
