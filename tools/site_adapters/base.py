@@ -24,6 +24,8 @@ TOOL_PLATFORMS = {
     "bl_site_health": ("bl-site", "wordpress"),
     # On WordPress through the Redirection plugin only (tools/site_adapters/wordpress_redirects.py).
     "bl_site_redirect": ("bl-site", "wordpress"),
+    # The Infographic Engineer's WordPress lane; on bl-site it writes through bl_site_publish.
+    "site_infographic": ("wordpress",),
 }
 # Platforms the connect flow can recognise (tools/site_adapters/detect.py). Knowing one is
 # not supporting it: a profile set to an unsupported platform is refused, never guessed at.

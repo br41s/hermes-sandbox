@@ -20,6 +20,8 @@ EXPECTED_TOOLSETS = {
     "product_enrich": "bl_site_product",
     "bl_site_publish": "bl_site_publish",
     "bl_site_redirect": "bl_site_publish",
+    # The Infographic Engineer's WordPress lane (tools/site_infographic_tool.py).
+    "site_infographic": "site_infographic",
 }
 
 

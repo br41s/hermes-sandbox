@@ -410,6 +410,7 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
   is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
   word for word to the bl-site prompt by `tests/tools/test_bl_site_shorts_contract.py`.
 - `product-articles`, the Product Guide: WooCommerce shops only (see below).
+- `infographic`, the Infographic Engineer: one sanitised SVG or table per run, through `site_infographic` (see below).
 - `seo` (`onsite-seo/wordpress-seo-agent.prompt`, toolset `bl_site_publish` only),
   SEO/GEO On-Site; shared rules held to the bl-site lane by
   `tests/tools/test_bl_site_seo_contract.py`. It fixes what agents wrote (links, title,
@@ -548,6 +549,33 @@ the restore button), which the report links. Revisions are recorded under the Wo
 user the site connected with, not the agent, so the report is the attribution.
 `base_hash` is checked against a fresh read: it narrows the lost-update race, it does not
 close it. A body rewrite by any agent now keeps the post's closing CTA button.
+
+**Infographic Engineer** (`infographic`): its own prompt
+(`infographic/wordpress-infographic-engineer.prompt`, no terminal, no file tools),
+drawing rules held word for word to the shared prompt by
+`tests/tools/test_wordpress_infographic_contract.py`. Every step is a
+`site_infographic` action (`tools/site_adapters/wordpress_infographic.py`), a tool
+of its own so `bl_site_publish`'s schema is unchanged for bl-site rentals:
+`candidates`, `plate` (palettize + plate check, the committed scripts), `check`,
+`insert`, `skip`.
+
+- The agent's `<svg>` or `<table>` goes through `svg_sanitize.py`: an allowlist
+  **rebuild** (the validator's element set, no `style`, `href`, `on*`, `url()` or
+  `var()`); anything removed refuses the figure. The tool builds the figure around
+  it and splices it before one h2/h3 above the FAQ, refusing any write that changes
+  another character of the body; it re-reads the post first, and if WordPress
+  alters the figure on save it writes the old body back.
+- Delivery by the user's `unfiltered_html`: with it the inline SVG; without it the
+  SVG is rasterised in Hermes (resvg-py, with the Inter font the validator measures
+  — `fonts-inter` in the Dockerfile) over the artwork, uploaded as one WebP with alt
+  text and the data as a list. A table ships to any author.
+- Only agent-written posts (`ALLOW_OWNER_POSTS = False`; the owner's are counted,
+  never touched). Done = the ledger `infographic/wordpress-ledger.json` in the profile
+  home, which also records skipped posts and the last schematic/archetype. No repair
+  of an earlier figure on WordPress.
+- Palette from the theme's own CSS variables on the home page (`--wp--preset--color--accent`,
+  `--primary`, Astra, Kadence, Elementor…); none found means neutral slate, never
+  another site's colour.
 
 ## Website Maintenance — the bounded product
 

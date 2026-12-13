@@ -740,6 +740,17 @@ def test_a_wordpress_rental_can_rent_the_seo_agent_without_a_shell(tmp_path, mon
     assert "onsite-seo/bl-site-package-seo-agent.prompt" not in jobs
 
 
+def test_a_wordpress_rental_can_rent_the_infographic_engineer(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-infog", agents=["infographic"])
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["prompt_source"] == "infographic/wordpress-infographic-engineer.prompt"
+    assert "site_infographic" in job["enabled_toolsets"] and "image_gen" in job["enabled_toolsets"]
+    assert not {"terminal", "file"} & set(job["enabled_toolsets"]), "nothing reaches the site but the tool's figure"
+
+
 @pytest.mark.parametrize("extra, message", [
     ({"agents": ["site-setup"]}, "for a wordpress site"),
     ({"wp_app_password": None}, "--wp-app-password"),

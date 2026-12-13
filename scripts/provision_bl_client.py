@@ -362,6 +362,18 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_publish"],
     ),
+    # The Infographic Engineer: one SVG (or table) per run into an agent-written post. Its own
+    # prompt because the bl-site lane runs its pipeline as scripts over the shell; here every
+    # step is a site_infographic action (sanitiser, validator, palette, plates, splice), and
+    # tests/tools/test_wordpress_infographic_contract.py holds the drawing rules word for word
+    # to the shared prompt. No terminal and no file tools: nothing reaches the site but the
+    # figure that tool built.
+    "infographic": (
+        "infographic/wordpress-infographic-engineer.prompt",
+        "Infographic Engineer",
+        "daily",
+        ["bl_site_publish", "site_infographic", "image_gen", "skills", "todo"],
+    ),
 }
 # WordPress agents that need a WooCommerce catalogue (wc/store/v1 with at least one product).
 WORDPRESS_AGENTS_REQUIRING_CATALOGUE = {"product-articles"}
