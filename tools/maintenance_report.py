@@ -139,6 +139,11 @@ def capped(items: list[str], limit: int = MAX_ITEMS) -> list[str]:
     return items[:limit] + [f"Y {len(items) - limit} más del mismo tipo."]
 
 
+def count(n: int, one: str, many: str) -> str:
+    """``1 enlace roto`` / ``3 enlaces rotos``: Spanish agreement for a number and its noun."""
+    return f"{n} {one if n == 1 else many}"
+
+
 def _status_text(status: int) -> str:
     return "el servidor no contestó" if not status else f"código {status}"
 
@@ -219,12 +224,12 @@ def _bl_warnings(report: dict) -> list[str]:
     warnings = []
     broken = report.get("broken_links") or []
     if broken:
-        warnings.append(f"Hay {len(broken)} enlaces rotos en la web. El mantenimiento corrige cada día "
-                        "los que puede y te avisa de los que no.")
+        warnings.append(f"Hay {count(len(broken), 'enlace roto', 'enlaces rotos')} en la web. El "
+                        "mantenimiento corrige cada día los que puede y te avisa de los que no.")
     drift = report.get("publish_drift") or []
     if drift:
-        warnings.append(f"{len(drift)} artículos publicados no se ven todavía en la web. BigLobster "
-                        "ya está avisado.")
+        warnings.append(f"{count(len(drift), 'artículo publicado no se ve', 'artículos publicados no se ven')} "
+                        "todavía en la web. BigLobster ya está avisado.")
     warnings += _slow_findings(report.get("slow_pages") or [], "path")
     if (report.get("sitemap") or {}).get("urls") == 0:
         warnings.append("El mapa del sitio (sitemap) está vacío, así que Google encuentra peor tus "
@@ -238,8 +243,8 @@ def _bl_warnings(report: dict) -> list[str]:
             warnings.append(f"El perfil social {issue.get('value')} ya no existe.")
     dead_ends = (report.get("old_site_redirects") or {}).get("dead_ends") or []
     if dead_ends:
-        warnings.append(f"{len(dead_ends)} direcciones de tu web anterior no llevan a ninguna parte. "
-                        "BigLobster lo revisa.")
+        warnings.append(f"{count(len(dead_ends), 'dirección', 'direcciones')} de tu web anterior "
+                        f"{'no lleva' if len(dead_ends) == 1 else 'no llevan'} a ninguna parte. BigLobster lo revisa.")
     missing = [_LEGAL_FIELDS[f] for f in (report.get("empty_legal_fields") or []) +
                (report.get("empty_business_fields") or []) if f in _LEGAL_FIELDS]
     if missing:

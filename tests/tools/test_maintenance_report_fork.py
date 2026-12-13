@@ -224,3 +224,16 @@ def test_bl_site_findings_come_from_the_daily_tests():
     assert any("NIF/CIF" in w for w in found["warnings"])
     assert found["ok"][0] == "La web respondió en las 12 páginas revisadas."
     assert any(line.startswith("Pedidos: la web registró un pedido de prueba") for line in found["ok"])
+
+
+@pytest.mark.parametrize(("n", "broken", "drift", "old"), [
+    (1, "Hay 1 enlace roto en la web.", "1 artículo publicado no se ve todavía",
+     "1 dirección de tu web anterior no lleva a ninguna parte."),
+    (3, "Hay 3 enlaces rotos en la web.", "3 artículos publicados no se ven todavía",
+     "3 direcciones de tu web anterior no llevan a ninguna parte.")])
+def test_bl_site_warnings_agree_in_number(n, broken, drift, old):
+    report = {"availability": {"checked": 1, "down": []}, "broken_links": [{}] * n, "publish_drift": [{}] * n,
+              "old_site_redirects": {"dead_ends": [{}] * n}}
+    text = "\n".join(mr.bl_site_findings(report)["warnings"])
+    for phrase in (broken, drift, old):
+        assert phrase in text
