@@ -54,6 +54,14 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # The signature, not this allowlist, is the boundary. If that handler ever
     # grows an unauthenticated path, remove this entry with it.
     "/api/bl/rental/provision",
+    # BigLobster's self-serve connect page (fork-specific; hermes_cli/bl_connect). Mutates in the
+    # end (it provisions a paid order) and is public because the customer has no dashboard login.
+    # It fails closed: without a valid order link signed with BL_RENTAL_WEBHOOK_SECRET every
+    # request gets the "link no longer valid" page, and then every form needs the session's CSRF
+    # token. If those routes ever grow an unauthenticated write, remove these entries with it.
+    "/conectar",
+    "/conectar/wp",
+    "/conectar/openrouter",
 })
 
 # Substrings that must NEVER appear in any public path. These mark write /

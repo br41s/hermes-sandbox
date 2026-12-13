@@ -39,4 +39,12 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # BL_RENTAL_WEBHOOK_SECRET, verified by the handler — that, not this allowlist,
     # is the boundary. No secret configured → the route refuses every request.
     "/api/bl/rental/provision",
+    # fork: the self-serve connect page for BigLobster rentals (hermes_cli/bl_connect). Customers
+    # have no dashboard login. Nothing happens without a signed order link (HMAC keyed on
+    # BL_RENTAL_WEBHOOK_SECRET, refused while it is unset), swapped for an HttpOnly session
+    # cookie; forms carry a CSRF token, the WordPress return a per-session state, the OpenRouter
+    # return PKCE. Those, not this allowlist, are the boundary.
+    "/conectar",
+    "/conectar/wp",
+    "/conectar/openrouter",
 })

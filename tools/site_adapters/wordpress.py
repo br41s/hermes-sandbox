@@ -297,3 +297,50 @@ def manifest(site: WordPressSite) -> dict:
             "rank_math": "rankmath/v1" in namespaces,
         },
     }
+
+
+# ── connect flow (hermes_cli/bl_connect) ────────────────────────────────────
+
+# A 1×1 transparent PNG: what verify_write_access uploads and deletes again.
+_PROBE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+
+
+def authorize_url(index: dict) -> Optional[str]:
+    """Where this site asks its owner to approve an Application Password, from its REST index.
+
+    None when Application Passwords are off: WordPress before 5.6, a site without HTTPS, or a
+    security plugin that disables them. The connect page then explains how to turn them on.
+    """
+    auth = index.get("authentication") if isinstance(index, dict) else None
+    endpoints = ((auth or {}).get("application-passwords") or {}).get("endpoints") or {}
+    url = endpoints.get("authorization")
+    return url if isinstance(url, str) and url.startswith("https://") else None
+
+
+def verify_write_access(site: WordPressSite) -> list[str]:
+    """Problems that would stop the agents, each a short code; empty when all is well.
+
+    Does what the agents do, once, and undoes it: creates a draft post and deletes it, uploads
+    a 1×1 image and deletes it. A host that strips the ``Authorization`` header passes the
+    sign-in check on some setups and fails here, which is the point of doing it for real.
+    """
+    problems = []
+    caps = site.me().get("capabilities") or {}
+    for cap, code in (("edit_posts", "cannot_edit_posts"), ("upload_files", "cannot_upload")):
+        if not caps.get(cap):
+            problems.append(code)
+    if problems:
+        return problems
+    try:
+        post = site.call("POST", "/wp/v2/posts", {"title": "BigLobster: prueba de conexión", "status": "draft"})
+        site.call("DELETE", f"/wp/v2/posts/{post['id']}", params={"force": "true"})
+    except WordPressError:
+        problems.append("post_write_failed")
+    try:
+        media, _headers = site.raw("POST", "/wp/v2/media", body=_PROBE_PNG, headers={
+            "Content-Type": "image/png", "Content-Disposition": 'attachment; filename="bl-probe.png"'})
+        site.call("DELETE", f"/wp/v2/media/{media['id']}", params={"force": "true"})
+    except WordPressError:
+        problems.append("media_write_failed")
+    return problems

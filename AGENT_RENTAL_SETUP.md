@@ -366,8 +366,59 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
 (`gap-hunter/wordpress-gap-hunter.prompt`, no terminal); its writing rules are held
 word for word to the bl-site lane by `tests/tools/test_bl_site_gap_hunter_contract.py`.
 The sign-in and the user's capabilities are checked with the keys, before the
-profile exists. The payment webhook does not take WordPress orders yet: that comes
-with the connect page.
+profile exists. The payment webhook does not take WordPress orders: they go
+through the connect page below.
+
+### The connect page (`/conectar`) — the customer connects their own site
+
+`hermes_cli/bl_connect/`. A paid WordPress order is provisioned by the customer, on
+a page this engine serves, with nothing typed by us:
+
+1. **Their site.** They type its address; detection runs only against public HTTPS
+   hosts (every resolved address checked, at most three redirects, re-checked each
+   hop). A WordPress gets the button «Autorizar en mi WordPress», which opens
+   WordPress's own *authorize application* screen (BigLobster, fixed `app_id`).
+   Other platforms are told we cannot connect them yet.
+2. **WordPress comes back** to `/conectar/wp` with the Application Password as
+   query parameters (that is how WordPress answers; uvicorn logs no request lines
+   here and the handler redirects at once). It is accepted only with this
+   session's one-time state and for the same host the customer typed (`www.`
+   aside), then checked for real: `edit_posts` and `upload_files`, a draft created
+   and deleted, a 1×1 image uploaded and deleted (`verify_write_access`). A user who
+   may not publish is offered drafts only.
+3. **OpenRouter** by its OAuth PKCE sign-in: the key is created in the customer's
+   own account and comes back to `/conectar/openrouter`.
+4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
+   value preselected), an optional FAL key. «Poner en marcha mis agentes» runs the same
+   `provision()` as the CLI, with `--platform wordpress`.
+
+A paid order provisions once: the page claims it in the webhook's own
+`bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
+opened twice, in two browsers or after it is done, never makes a second profile.
+Success and every failure reach the CEO channel. An ordered agent that WordPress
+cannot run (anything but `gap-hunter` today) is not provisioned and is reported.
+Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
+0600, 24 hours; the secrets are dropped from it once the profile holds them.
+
+**The link** is `https://hermes.biglobster.top/conectar?o=<token>`, signed with the
+webhook's secret (`BL_RENTAL_WEBHOOK_SECRET`) and a domain prefix so a token and a
+webhook body can never stand in for each other:
+
+    token   = b64url(payload JSON) "." b64url(HMAC-SHA256(secret, "bl-connect.v1." + b64url(payload JSON)))
+    payload = {"order_id", "slug", "client_name", "agents": ["gap-hunter"], "exp": unix seconds,
+               optional "email", "runs_per_week"}
+
+b64url is unpadded. Until BigLobster's checkout mints it (success page and
+confirmation e-mail), mint one by hand in the container:
+
+    scripts/bl_connect_link.py --order-id ord_123 --slug bl-tienda \
+        --client-name "Tienda Ejemplo" --agents gap-hunter --runs-per-week 2 --days 14
+
+`BL_CONNECT_BASE_URL` overrides the origin the page sends WordPress and OpenRouter
+back to (default `https://hermes.biglobster.top`; never taken from the request).
+The three paths are public on purpose (`dashboard_auth/public_paths.py`, held by
+`fork_evals/checks/dashboard_gate.py`): the customer has no dashboard login. Without
+the secret every link is refused. Tests: `tests/test_bl_connect.py`.
 
 ## Website Maintenance — the bounded product
 
