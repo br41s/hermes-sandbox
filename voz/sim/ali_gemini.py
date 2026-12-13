@@ -118,10 +118,17 @@ class GeminiAli:
             model=f"models/{self.realtime.model}",
             config=_config(self.realtime, self.ali_prompt),
         )
-        self.session = await _within(self._stack.enter_async_context(connect))
+        try:
+            self.session = await _within(self._stack.enter_async_context(connect))
+        except BaseException:
+            # __aexit__ never runs when __aenter__ fails: close a half-open session here.
+            await self._stack.aclose()
+            raise
         return self
 
     async def __aexit__(self, *exc_info):
+        if self._stack is None:
+            return False
         return await self._stack.__aexit__(*exc_info)
 
     async def greet(self, greeting):
