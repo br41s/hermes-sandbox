@@ -118,16 +118,17 @@ ORDER BY r.id
 """
 
 SQL_DEL_NUMERO = """
-SELECT id, name, initial_context, recording_url, transcript_url
+SELECT id, name, initial_context, recording_url, transcript_url,
+       (NOT is_completed AND created_at > now() - interval '2 hours') AS en_curso
 FROM workflow_runs
 WHERE regexp_replace(coalesce(initial_context->>'caller_number', ''), '\\D', '', 'g') = :digitos
   AND initial_context->>'telephony_configuration_id' = :linea
-  AND is_completed
 ORDER BY id
 """
 
 SQL_UNA = """
-SELECT id, name, initial_context, recording_url, transcript_url FROM workflow_runs WHERE id = :id
+SELECT id, name, initial_context, recording_url, transcript_url, false AS en_curso
+FROM workflow_runs WHERE id = :id
 """
 
 SQL_VACIAR = """
@@ -181,15 +182,23 @@ async def pasada(aplicar: bool, dias: int) -> list[dict]:
     from api.db import db_client
 
     hechas = []
+    marcadas = []
     async with db_client.engine.connect() as conexion:
-        marcadas = [
-            fila
-            for fila in await _filas(conexion, SQL_MARCADAS, dias=dias)
-            if pide_olvido(leer_nota(fila["annotations"]))
-        ]
+        for fila in await _filas(conexion, SQL_MARCADAS, dias=dias):
+            nota = leer_nota(fila["annotations"])
+            if pide_olvido(nota):
+                marcadas.append(fila)
+            elif (nota or {}).get("olvidar_datos") not in (None, False):
+                # Present but not a JSON true: never acted on, but visible in the journal.
+                print(f"aviso: la llamada {fila['id']} trae olvidar_datos no booleano; no se vacía")
     for marcada in marcadas:
         async with db_client.engine.begin() as conexion:  # una transacción por petición
             filas = await llamadas_a_vaciar(conexion, marcada)
+            if any(fila["en_curso"] for fila in filas):
+                # Another call from that number is still open: Dograh would write its data after
+                # us. Keep the marker and finish the whole request on a later pass.
+                print(f"petición en la llamada {marcada['id']}: espera, hay otra llamada en curso")
+                continue
             claves = [clave for fila in filas for clave in objetos_de(fila)]
             if aplicar:
                 # MinIO antes que la base de datos: si falla, la transacción no se confirma y la
