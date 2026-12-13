@@ -555,7 +555,7 @@ def bl_site_publish(
             "title": title, "content": content, "excerpt": excerpt, "value": value,
             "cta_url": cta_url, "cta_label": cta_label, "image_url": image_url,
             "image_alt": image_alt, "image_base64": image_base64, "post_id": post_id,
-            "badges": badges, "base_hash": base_hash,
+            "badges": badges, "base_hash": base_hash, "author": author,
         }, tool_error)
     site_url, password, refusal = _profile_site()
     if refusal:
@@ -830,6 +830,10 @@ BL_SITE_PUBLISH_SCHEMA = {
         "post categories and shop categories, each with its real URL; action='search_products' "
         "with 'value' = search words returns real WooCommerce products. There, update_page_text "
         "and propose_edit are refused, and update_blog_post rewrites only posts an agent wrote. "
+        "Also on WordPress only, an agent that must not write a post to remember it keeps a "
+        "ledger in its own profile: action='list_processed' with 'author' = your agent name "
+        "returns the published posts not yet in it, oldest first; action='mark_processed' with "
+        "'post_id' and 'author' records one there. Neither writes anything to the site. "
         "Only ever touches the one site configured for this profile (BL_SITE_URL) — never another client's."
     ),
     "parameters": {
@@ -841,6 +845,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                     "create_blog_post", "update_blog_post", "propose_edit",
                     "update_page_text", "get_post", "list_posts", "list_translations",
                     "upload_image", "site_manifest", "site_context", "search_products",
+                    "list_processed", "mark_processed",
                 ],
                 "description": "Which operation to perform.",
             },
