@@ -50,10 +50,11 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from hermes_cli import config as hermes_config
+from tools import maintenance_mail, maintenance_report
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
 from tools.site_adapters import configured_platform, platform_refusal
 from tools.site_adapters import wordpress as wp_adapter
-from tools.site_adapters import wordpress_health
+from tools.site_adapters import wordpress_critical, wordpress_health
 
 # The five-page structure is fixed by the product, plus the catalog, the three
 # legal pages and the two crawler files Eleventy generates. A client cannot add
@@ -955,6 +956,8 @@ def _save_history(history: dict) -> None:
     history["runs"] = history["runs"][-HISTORY_KEEP:]
     history["reports"] = history["reports"][-24:]
     history["daily_tests"] = history.setdefault("daily_tests", [])[-60:]
+    if "daily_critical" in history:
+        history["daily_critical"] = history["daily_critical"][-60:]
     path = _history_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2), encoding="utf-8")
@@ -1056,27 +1059,12 @@ def _daily_test_config() -> dict:
     }
 
 
-# Spanish names and advice the client reads in a "TEST FALLIDO" alert.
-_FAILURE_NAMES = {
-    "uptime": "la web",
-    "extra_urls": "páginas adicionales",
-    "links": "enlaces de WhatsApp/teléfono",
-    "form": "formulario",
-    "order": "pedidos",
-}
-_FAILURE_ADVICE = {
-    "uptime": "BigLobster ya está avisado y lo está revisando.",
-    "extra_urls": "BigLobster ya está avisado y lo está revisando.",
-    "links": "Revisa el número en el panel (Datos del negocio) o avísanos.",
-    "form": (
-        "Hasta que se arregle, puede que no te lleguen mensajes de la web: atiende "
-        "el WhatsApp y el teléfono. BigLobster ya está avisado."
-    ),
-    "order": (
-        "Hasta que se arregle, puede que no te lleguen pedidos de la web. "
-        "BigLobster ya está avisado."
-    ),
-}
+# Spanish names and advice the client reads in a "TEST FALLIDO" alert; they live with the
+# other customer e-mail texts in tools/maintenance_report.py.
+_FAILURE_NAMES = maintenance_report.FAILURE_NAMES
+_FAILURE_ADVICE = maintenance_report.FAILURE_ADVICE
+_failure_detail_es = maintenance_report.failure_detail_es
+_failure_body = maintenance_report.failure_body
 
 
 def _same_number(configured: str, found: str) -> bool:
@@ -1292,89 +1280,6 @@ def _send_notify(site_url: str, token: str, subject: str,
     }
 
 
-def _web_ok_due(checks: dict[str, dict]) -> bool:
-    relevant = [name for name in ("uptime", "links", "extra_urls") if name in checks]
-    if not relevant:
-        return False
-    if "uptime" in checks and checks["uptime"]["status"] != "pass":
-        return False
-    if checks.get("links", {}).get("status") == "fail":
-        return False
-    if "extra_urls" in checks and checks["extra_urls"]["status"] != "pass":
-        return False
-    return True
-
-
-def _web_ok_body(checks: dict[str, dict], local_now: datetime, tz_name: str) -> str:
-    bullets: list[str] = []
-    if checks.get("uptime", {}).get("status") == "pass":
-        fixed = len(CORE_ROUTES + CATALOG_ROUTES + LEGAL_ROUTES + CRAWLER_ROUTES)
-        bullets.append(
-            f"- La web respondió en las {fixed} páginas revisadas a las "
-            f"{local_now.strftime('%H:%M')} (hora de {tz_name})."
-        )
-    extra = checks.get("extra_urls")
-    if extra and extra.get("status") == "pass":
-        bullets.append(
-            f"- Las páginas adicionales respondieron: {', '.join(extra.get('urls') or [])}."
-        )
-    links = checks.get("links")
-    if links and links.get("status") == "pass":
-        for number in links.get("numbers") or []:
-            if number["kind"] == "whatsapp":
-                bullets.append(
-                    "- El enlace de WhatsApp lleva al número configurado "
-                    f"({number['value']})."
-                )
-            else:
-                bullets.append(
-                    f"- El teléfono {number['value']} aparece como enlace en la web."
-                )
-    footer = (
-        "Prueba automática diaria del mantenimiento web de BigLobster. Es una comprobación "
-        "a esta hora, no una vigilancia continua. Los avisos del formulario y de los pedidos "
-        "llegan en correos aparte. Puedes filtrar estos correos por el asunto «TEST:»."
-    )
-    return "\n".join(bullets) + "\n\n" + footer
-
-
-def _failure_detail_es(name: str, check: dict) -> str:
-    detail = check.get("detail") or ""
-    if name == "uptime":
-        return f"Estas páginas no respondieron: {detail}."
-    if name == "extra_urls":
-        return f"Estas páginas adicionales no respondieron: {detail}."
-    if name == "links":
-        missing = [n["value"] for n in check.get("numbers") or [] if not n.get("found_on")]
-        return (
-            f"Estos números no aparecen como enlace en la web o no se pueden marcar: "
-            f"{', '.join(missing)}."
-        )
-    if name in ("form", "order"):
-        what = "del formulario de contacto" if name == "form" else "del sistema de pedidos"
-        # The English detail stays in the report for BigLobster; the client gets
-        # the cause in plain Spanish when it is one we can name.
-        if "not configured" in detail:
-            cause = " El envío de correo de tu web no está configurado, así que sus avisos no pueden salir."
-        elif "refused" in detail:
-            cause = " El servidor de correo de tu web rechazó el aviso."
-        else:
-            cause = ""
-        return f"La prueba {what} no ha funcionado.{cause}"
-    return detail
-
-
-def _failure_body(failed: list[str], checks: dict[str, dict]) -> str:
-    sections = []
-    for name in failed:
-        sections.append(
-            f"## {_FAILURE_NAMES[name]}\n\n"
-            f"{_failure_detail_es(name, checks[name])}\n\n"
-            f"{_FAILURE_ADVICE[name]}"
-        )
-    return "\n\n".join(sections)
-
-
 def _daily_tests_rollup(history: dict) -> dict:
     entries = [
         entry for entry in history.get("daily_tests", [])
@@ -1412,7 +1317,8 @@ def _run_daily_tests(
     """
     tz = config["tz"]
     tz_name = config["tz_name"]
-    local_now = _local_now(tz)
+    # One reading of the clock per run, shared with the daily report sent at its end.
+    local_now = config.get("local_now") or _local_now(tz)
     date = local_now.date().isoformat()
 
     already = next(
@@ -1457,13 +1363,9 @@ def _run_daily_tests(
     failed = [name for name, check in checks.items() if check["status"] == "fail"]
 
     company = config.get("company_name") or "tu web"
-    emails: dict[str, Optional[dict]] = {"web_ok": None, "failure_alert": None}
-    if _web_ok_due(checks):
-        emails["web_ok"] = _send_notify(
-            site_url, token,
-            f"TEST: la web y los enlaces de contacto funcionan — {company}",
-            _web_ok_body(checks, local_now, tz_name),
-        )
+    # The all-clear now travels in the daily report (maintenance_report), sent at the end of
+    # the run with the warnings; the failure alert stays here, right after the tests.
+    emails: dict[str, Optional[dict]] = {"failure_alert": None}
     if failed:
         emails["failure_alert"] = _send_notify(
             site_url, token,
@@ -1482,6 +1384,7 @@ def _run_daily_tests(
         "local_time": local_now.strftime("%H:%M"),
         "checks": statuses,
         "failed": failed,
+        "failed_details": {name: checks[name] for name in failed},
         "emails": emails,
         "notify_failed": any(
             email is not None and email["sent"] is False for email in emails.values()
@@ -1609,6 +1512,7 @@ def _run_check(site_url: str, token: str) -> dict:
     # routes, which is exactly the question this e-mail answers.
     history = _load_history()
     daily_config = {**config, **_daily_test_config()}
+    daily_config["local_now"] = _local_now(daily_config["tz"])
     daily_tests = _run_daily_tests(
         site_url, token, daily_config, site_status, page_html, down, history,
     )
@@ -1689,7 +1593,7 @@ def _run_check(site_url: str, token: str) -> dict:
     })
     _save_history(history)
 
-    return {
+    report = {
         "checked_at": now.isoformat(timespec="seconds"),
         "site_url": site_url,
         "company_name": config.get("company_name"),
@@ -1740,6 +1644,38 @@ def _run_check(site_url: str, token: str) -> dict:
         "report_period": period,
         "report_due": _report_due(history, period),
     }
+
+    report["customer_emails"] = _bl_site_customer_emails(report, history, site_url, token, daily_config)
+    return report
+
+
+def _bl_site_customer_emails(report: dict, history: dict, site_url: str, token: str, config: dict) -> dict:
+    """The daily report and, on the first run of a month, the monthly summary
+    (tools/maintenance_report.py writes both).
+
+    They leave from BigLobster's own account (tools/maintenance_mail.py), like every other
+    platform's, to the profile's ``MAINT_REPORT_EMAIL``: a client whose site mail breaks still
+    gets the report that says so. A profile without the address, or a Hermes without the SMTP
+    account, falls back to the client's own ``/api/site/notify`` as before. The site's own
+    ``TEST:`` receipts stay on its mail server: they exist to prove it works.
+    """
+    recipient = hermes_config.get_env_value("MAINT_REPORT_EMAIL")
+
+    def notify(subject: str, body: str, operator_copy: bool) -> dict:
+        return {**_send_notify(site_url, token, subject, body, operator_copy), "channel": "site_notify"}
+
+    def send(subject: str, body: str, operator_copy: bool) -> dict:
+        result = maintenance_mail.send(recipient, subject, body)
+        if result["error"] in maintenance_report.NOT_ATTEMPTED:
+            return notify(subject, body, operator_copy)
+        return result
+
+    return maintenance_report.deliver(
+        history, site=report.get("company_name") or urllib.parse.urlparse(site_url).hostname or site_url,
+        local_now=config["local_now"], tz=config["tz"], tz_name=config["tz_name"],
+        findings=maintenance_report.bl_site_findings(report), labels=maintenance_report.BL_SITE_CHECKS,
+        daily_key="daily_tests", send=send, save=lambda: _save_history(history),
+        extra=maintenance_report.BL_SITE_EXTRA)
 
 
 def bl_site_health(action: str = "check", period: Optional[str] = None, summary: Optional[str] = None) -> str:
@@ -1801,12 +1737,32 @@ def _history_view() -> str:
 
 def _wordpress_check() -> dict:
     """The checks-only WordPress run (tools/site_adapters/wordpress_health.py), with the
-    same history, uptime rollup and monthly ``report_due`` as a bl-site run."""
+    same history, uptime rollup and monthly ``report_due`` as a bl-site run, the day's
+    critical points (wordpress_critical.py) and the customer's e-mails, sent from Hermes."""
     history = _load_history()
-    report = wordpress_health.run_check(wp_adapter.site_from_profile(), history)
+    site = wp_adapter.site_from_profile()
+    report = wordpress_health.run_check(site, history)
+    report["daily_critical"] = wordpress_critical.run_daily(
+        site, history, answered={p["url"]: p["status"] for p in report["pages"]},
+        authenticated=bool(report["rest_api"]["authenticated"]))
+    config = _daily_test_config()
+    local_now = _local_now(config["tz"])
+    findings = maintenance_report.wordpress_findings(report)
+    maintenance_report.record_daily(history, "daily_critical", local_now.date().isoformat(), findings["checks"])
     _save_history(history)
     period = report["checked_at"][:7]
     report.update(history=_rollup(history), report_period=period, report_due=_report_due(history, period))
+    recipient = hermes_config.get_env_value("MAINT_REPORT_EMAIL")
+
+    def smtp(subject: str, body: str, _operator_copy: bool) -> dict:
+        # OPERATOR_EMAIL gets a blind copy of every message (maintenance_mail.send).
+        return maintenance_mail.send(recipient, subject, body)
+
+    report["customer_emails"] = maintenance_report.deliver(
+        history, site=urllib.parse.urlparse(site.site_url).hostname or site.site_url, local_now=local_now,
+        tz=config["tz"], tz_name=config["tz_name"], findings=findings,
+        labels=maintenance_report.WORDPRESS_CHECKS, daily_key="daily_critical", send=smtp,
+        save=lambda: _save_history(history))
     return report
 
 
@@ -1857,6 +1813,13 @@ BL_SITE_HEALTH_SCHEMA = {
         "the same day answers 'already_ran_today' without sending anything. "
         "'daily_tests_30d' summarises the last 30 days it ran (how many passed and how many "
         "times each check failed). "
+        "'customer_emails' says which e-mails the check itself sent the client: the daily "
+        "report (critical points first, then warnings) once per local day, and the previous "
+        "month's summary on the first run of a month; null means it was not due. Never send or "
+        "re-send them yourself. "
+        "On a WordPress profile the check also returns 'daily_critical': its contact forms (found "
+        "on the key pages, endpoints checked, nothing submitted), the WooCommerce order path (a "
+        "throwaway cart, never an order) and the key pages' buttons and contact links. "
         "action='history' returns the stored run history without checking anything. "
         "action='record_report' stamps the monthly report as delivered for 'period' (YYYY-MM, "
         "defaults to the current month) so it is never produced twice. "

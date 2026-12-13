@@ -417,3 +417,17 @@ def test_the_connect_page_asks_for_the_first_article_now(monkeypatch):
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
     assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
     assert seen["first_article_now"] is True and seen["runs_per_week"] == 1
+
+
+@pytest.mark.parametrize(("email", "expected"), [
+    ("cliente@tienda.example", "cliente@tienda.example"), (" cliente@tienda.example ", "cliente@tienda.example"),
+    (None, None), ("no es un correo", None), ("a@b.example, c@d.example", None)])
+def test_the_buyers_email_becomes_the_maintenance_report_address(monkeypatch, email, expected):
+    import scripts.provision_bl_client as mod
+
+    seen = {}
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
+    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["maintenance"], "email": email}
+    session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
+    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert seen["report_email"] == expected

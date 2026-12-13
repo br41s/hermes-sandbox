@@ -598,6 +598,8 @@ def run_check(site: WordPressSite, history: dict, *, fetch: Optional[Fetch] = No
         "publish_drift": drift,
         "software": _software(site, caps, home),
         # What bl-site's check has and a WordPress one cannot: the prompt reads this list
-        # so it never reports a test that was not run.
-        "not_checked": ["daily_form_and_order_tests", "security_headers", "release_drift", "image_alt"],
+        # so it never reports a test that was not run. Forms and the order path are checked
+        # daily by wordpress_critical.py, but without a test submission or a placed order.
+        "not_checked": ["form_test_submissions", "placed_orders_and_payments", "security_headers",
+                        "release_drift", "image_alt"],
     }

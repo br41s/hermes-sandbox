@@ -471,6 +471,10 @@ webhook body can never stand in for each other:
     payload = {"order_id", "slug", "client_name", "agents": ["gap-hunter"], "exp": unix seconds,
                optional "email", "runs_per_week"}
 
+`email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
+Website Maintenance sends the daily report and the monthly summary. A malformed one is left
+out rather than failing a paid order; set it by hand then (below).
+
 b64url is unpadded. Until BigLobster's checkout mints it (success page and
 confirmation e-mail), mint one by hand in the container:
 
@@ -496,8 +500,9 @@ link (`buy_buttons: "link"`); the theme styles both, and no price is ever writte
 **Website Maintenance on WordPress is checks only** (`maintenance`,
 `maintenance/wordpress-maintenance.prompt`, toolsets `bl_site_health` + `todo`: no
 `bl_site_publish`, no terminal). We do not host the site, so there are no restores, no
-form or order tests and no fixes; each notice tells the client what to do and whom to
-ask. `bl_site_health action="check"` branches on `SITE_PLATFORM` before reading any
+test submissions or orders and no fixes; each notice tells the client what to do and
+whom to ask. Its daily critical points (forms, orders, buttons) are checked from outside
+and both customer e-mails leave from Hermes: see "The customer's e-mails" below. `bl_site_health action="check"` branches on `SITE_PLATFORM` before reading any
 bl-site credential and runs `tools/site_adapters/wordpress_health.py`, read-only (GET and
 HEAD, public pages without the password). It never requests a private address: redirects
 are followed by hand, at most 3 hops, and each hop (and the TLS probe's host) needs https,
@@ -522,9 +527,9 @@ address`. It checks:
   answering, every run. The ledger is `wordpress_live_agent_posts` in the same history
   file, which also gives the 30-day uptime and the monthly `report_due`.
 
-`not_checked` in the result lists what bl-site measures and WordPress cannot (form/order
-tests, security headers, release drift, image `alt`); the prompt never reports those as
-checked. Its shared passages are held to the bl-site lane by
+`not_checked` in the result lists what bl-site measures and WordPress cannot (test
+submissions, placed orders and payments, security headers, release drift, image `alt`);
+the prompt never reports those as checked. Its shared passages are held to the bl-site lane by
 `tests/tools/test_maintenance_wordpress_contract.py`.
 
 **Content Updater on WordPress** (`content-updater/wordpress-content-updater.prompt`,
@@ -663,11 +668,12 @@ never accepted it. The replacement is a **test mode on the client's own
 endpoints**, called authenticated (panel JWT + `test: true`). The site does the
 real work — validates, stores and e-mails the owner its normal notification
 with a `TEST:` subject — so **the site's own e-mails are the proof**: nothing
-goes to the customer and no row is kept. The tool then e-mails the owner
-`TEST: la web y los enlaces de contacto funcionan — <empresa>` through the
-instance's `/api/site/notify`, and on any failure
-`TEST FALLIDO: <checks> — <empresa>` with `operator_copy` → BCC
-`OPERATOR_EMAIL`.
+goes to the customer and no row is kept. On any failure the tool e-mails the
+owner `TEST FALLIDO: <checks> — <empresa>` through the instance's
+`/api/site/notify`, with `operator_copy` → BCC `OPERATOR_EMAIL`, right after the
+tests. The all-clear that used to go out here (`TEST: la web y los enlaces de
+contacto funcionan`) is now the daily report, sent at the end of the run with
+the warnings (see "The customer's e-mails" below).
 
 The tests run **once per local day**, stamped before the e-mails are sent, so a
 crash can cost one day's result but never send the client a second e-mail. The
@@ -703,6 +709,80 @@ free through `MAINT_EXTRA_URLS`; a form test on such a site needs a test mode
 in its own form handler (for an Astro/Netlify site, a Netlify function that
 accepts an HMAC-signed test header and forwards the lead with a `TEST` mark),
 billed as hourly work.
+
+### The customer's e-mails — every platform, every day
+
+Owner's decision, 2026-12-13: Website Maintenance reports the **critical points daily and a
+monthly summary, all by e-mail**, on every platform. `bl_site_health action="check"` sends
+both itself (`tools/maintenance_report.py`); the agent never writes or sends them, and the
+wording is fixed in code, so what the owner approved is what goes out.
+
+| E-mail | When | What the customer reads |
+|---|---|---|
+| Daily report, `Revisión diaria de tu web — <sitio> — <dd/mm/aaaa>: <estado>` | Every local day (`MAINT_TZ`), once, at the maintenance run | **Puntos críticos** first (the site answering; forms; the order path; buttons and contact links; a certificate under 7 days), then **Avisos** (broken links, slow pages, sitemap, certificate under 21 days, withdrawn agent posts…), then **Lo que hemos comprobado y funciona** |
+| Monthly summary, `Resumen mensual del mantenimiento de tu web — <sitio> — <mes año>` | The first run of a local month, about the month before (none for a month with no runs) | Checks made and availability over them, incidents, each critical point day by day (how many days it failed and the last one), and what is pending today |
+
+Each is stamped in the profile's `bl_site_health_history.json` (`customer_emails`) before it
+is sent, so a retried run never mails twice; a run that dies mid-send loses that e-mail. A
+send that could not even start (`no_recipient`, `invalid_recipient`, `smtp_not_configured`)
+is not stamped, so fixing the setting lets the next run that day send it. The result is
+`customer_emails` in the check (`{"daily": …, "monthly": …}`, `null` when not due), and the
+prompt makes `sent: false` the first line of the job's report.
+
+**How they leave: the same way on every platform.** From BigLobster's own account (Brevo,
+through `tools/maintenance_mail.py`): one plain-text message to the profile's
+`MAINT_REPORT_EMAIL` only, from the BigLobster sender, `OPERATOR_EMAIL` as a blind copy when
+set, `Auto-Submitted: auto-generated`. It never raises; the result says whether it went
+(`error`: `no_recipient`, `invalid_recipient`, `smtp_not_configured`, `smtp_error`), with
+the address masked and never the password. The customer sets nothing up.
+
+- **bl-site-package:** a client whose site mail breaks still gets the report that says so.
+  A profile without `MAINT_REPORT_EMAIL`, or a Hermes without the SMTP account, falls back
+  to the site's own `POST /api/site/notify` (to its `notify_email`; `operator_copy` on a day
+  with critical points and on every monthly summary). A send that was attempted and failed
+  is reported, never retried through notify, so the customer never gets it twice. The
+  daily report replaces the old `TEST: la web y los enlaces de contacto funcionan` notify;
+  the site's own `TEST:` receipts for the form and the order, and the immediate `TEST
+  FALLIDO` alert, stay on the site's mail server: they exist to prove it works.
+- **WordPress:** no notify route, so without `MAINT_REPORT_EMAIL` or the SMTP account the
+  customer gets nothing (`no_recipient` / `smtp_not_configured` in the job's report).
+
+**Hermes env (Coolify app, service env).** Read from the process environment only, never a
+profile `.env`, so a tenant cannot point our mail elsewhere; not in `INJECT`.
+
+| Env var | Meaning |
+|---|---|
+| `MAINT_SMTP_HOST` | SMTP server: `smtp-relay.brevo.com`. Unset → WordPress customers get no e-mail (`smtp_not_configured`), bl-site falls back to notify |
+| `MAINT_SMTP_PORT` | Default `587` |
+| `MAINT_SMTP_SECURITY` | `starttls` (default) or `ssl` (default when the port is 465). No plain-text option |
+| `MAINT_SMTP_USER` / `MAINT_SMTP_PASSWORD` | Brevo's SMTP login (`…@smtp-brevo.com`) and an SMTP key (not the API key). The password is in `_ALWAYS_STRIP_KEYS`, so no child process (a tenant's terminal included) inherits it |
+| `MAINT_SMTP_FROM` | The sender, e.g. `BigLobster <mantenimiento@biglobster.top>`. `biglobster.top` must be authenticated in Brevo (DKIM/DMARC records), or the reports land in spam |
+| `OPERATOR_EMAIL` | Optional BCC of every WordPress e-mail (same name as on the bl-site instances) |
+
+**The customer's address (`MAINT_REPORT_EMAIL`, per profile).** Written at provisioning from
+`--report-email`, else the connect link's `email` (WordPress) or the questionnaire's
+`notify_email` (bl-site); the provision result says `maintenance_report_email: NOT SET` when
+a maintenance rental has none. On an
+existing profile, in the container as `hermes`:
+
+```bash
+W='/usr/bin/env PATH=/command:/usr/local/bin:/usr/bin:/bin /command/with-contenv s6-setuidgid hermes env HOME=/opt/data'
+$W hermes -p <slug> config set MAINT_REPORT_EMAIL cliente@dominio.es
+```
+
+It takes effect on the next run, no restart. Set it on existing bl-site maintenance profiles
+too (the address the site's `notify_email` uses), or they keep the notify fallback.
+
+**WordPress's daily critical points** (`tools/site_adapters/wordpress_critical.py`, in the
+check as `daily_critical`). Key pages: the home page, the contact page (a home-page link
+whose last path segment is `contacto`, `contact`, …) and the shop (WooCommerce's shop page
+when the connected user may read its settings, else a `tienda`/`shop` link).
+
+| Point | How | Writes to the site |
+|---|---|---|
+| Forms | Contact forms found on the home and contact pages (Contact Form 7, WPForms, Gravity Forms, Elementor, Fluent Forms, Ninja Forms, Jetpack, plain post forms with an e-mail field and a textarea). Each one's endpoint must answer: CF7's REST route listed in the index, and its form id (`feedback/schema`); `admin-ajax.php` (400 `0` = alive) for the AJAX builders; the page itself otherwise. A form seen before and now gone is reported once | Nothing: **no test submission**. On WordPress it would mail every recipient, autoresponder and CRM hook the owner set up, plugins store it as an entry, and nothing marks it as a test that reaches the owner only (bl-site's `test: true` has no equivalent) |
+| Orders (WooCommerce only) | Store API: one purchasable product into a throwaway cart session of our own (`Cart-Token`), at least one payment method offered, the cart and checkout pages answering, the item removed again | That cart session only, expired by WooCommerce itself. **Never an order**: the checkout route is never called, and no name, e-mail or address is sent |
+| Buttons and links | On the key pages: internal links and buttons must not answer 404/410/5xx/no answer (another site's 403/429 is a bot wall, not a dead button); `tel:`, `mailto:` and WhatsApp links must be well formed. At most 60 probes | Nothing |
 
 ### Moving a live client
 
@@ -1177,6 +1257,10 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `pexels_key` | with `shorts` | The buyer's own Pexels key (BYOK, free at pexels.com/api). Stock B-roll bills to their 200/hour + 20k/month, never BigLobster's. A `shorts` order without one is rejected as `invalid_order`. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
 | `image_model` | no | Pins the FAL image model. |
+
+The body has no e-mail field of its own: a maintenance order's report address
+(`MAINT_REPORT_EMAIL`) comes from `questionnaire.notify_email` when there is one; without it
+the reports fall back to the instance's own notify.
 
 ### Responses
 
