@@ -343,6 +343,20 @@ class TestModelo(unittest.TestCase):
             analizar_semana.llamar_modelo([{"role": "user", "content": "hola"}], client=cliente)
         self.assertEqual(cliente.bodies[0]["model"], "otro/modelo")
 
+    def test_clave_de_voz_antes_que_la_compartida(self):
+        cliente = _FakeClient([_respuesta_ok({"hallazgos": []})])
+        cabeceras = []
+        original = cliente.post
+
+        def post(url, headers=None, json=None):
+            cabeceras.append(headers)
+            return original(url, headers=headers, json=json)
+
+        cliente.post = post
+        with self._env({"OPENROUTER_API_KEY": "compartida", "VOZ_OPENROUTER_API_KEY": "de-voz"}):
+            analizar_semana.llamar_modelo([{"role": "user", "content": "hola"}], client=cliente)
+        self.assertIn("de-voz", cabeceras[0]["Authorization"])
+
     def test_500_dos_veces_raises(self):
         cliente = _FakeClient([_FakeResp(500, {}), _FakeResp(500, {})])
         with self._env({"OPENROUTER_API_KEY": "clave-falsa"}):
@@ -451,6 +465,56 @@ class TestMain(unittest.TestCase):
         repo.write_text("## Prompt\n" + prompt + " Algo distinto.\n", encoding="utf-8")
         _, out, _ = self._main("--sin-modelo", "--prompt-repo", str(repo), "--forzar")
         self.assertIn("no coincide con", out)
+
+    def test_deriva_desde_texto(self):
+        prompt = self._prompt()
+        sha = hashlib.sha256(prompt.strip().encode("utf-8")).hexdigest()
+        self.assertFalse(analizar_semana.comprobar_deriva("## Prompt\n" + prompt + "\n", sha))
+        self.assertTrue(
+            analizar_semana.comprobar_deriva("## Prompt\n" + prompt + " Algo distinto.\n", sha)
+        )
+        self.assertIsNone(analizar_semana.comprobar_deriva(None, sha))
+
+    def test_leccion_aceptada_dice_de_que_fichero_sale(self):
+        resultado = {
+            "semana": "2026-W50",
+            "version_publicada": {"version_number": 21},
+            "version_minima": 21,
+            "metricas": analizar_semana.metricas_semana([_run(1)]),
+            "hallazgos": {},
+            "sin_juicio": [],
+            "lecciones": [
+                {
+                    "titulo": "Aclara el tono",
+                    "seccion": "Cómo hablas",
+                    "texto_viejo": "### Cómo hablas",
+                    "texto_nuevo": "### Cómo hablas (tono)",
+                    "porque": "x",
+                    "run_ids": [1],
+                },
+                {
+                    "titulo": "Regla inventada",
+                    "seccion": "Otra",
+                    "texto_viejo": "No existe esta frase.",
+                    "texto_nuevo": "Otra.",
+                    "porque": "x",
+                    "run_ids": [1],
+                },
+            ],
+            "descartadas": [],
+            "fuera_del_prompt": [],
+            "deriva": False,
+            "_detalle": "/tmp/salida/2026-W50.json",
+            "_sintesis_ok": True,
+        }
+        texto = analizar_semana.informe(resultado, None, 1, 1)
+        self.assertIn(
+            "1. Aclara el tono — sección «Cómo hablas» (en voz/agents/biglobster/prompt.md)",
+            texto,
+        )
+        self.assertIn(
+            "2. Regla inventada — sección «Otra» (texto no encontrado en el repo)", texto
+        )
 
     def test_informe_sin_juicio_lo_dice(self):
         self._escribir()
