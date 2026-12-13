@@ -16,6 +16,12 @@ Versión 8 (12/12/2026): tutea, se presenta como Ali, pregunta si quieres inform
 pedido, y toma pedidos por teléfono (decisión de Brais del 12/12: una persona los confirma y envía
 el enlace de pago). Varía las frases para no sonar a guion.
 
+Versión 22 (13/12/2026): si preguntan qué agentes hay, Ali da el total y los tres grupos (atraer y
+atender clientes, tiendas online, mantenimiento) y pregunta cuál interesa. En la llamada 48, a «¿qué
+otros agentes tienes?», nombró tres más y calló las guías de compra, las fichas de producto y el
+mantenimiento: con turnos de dos frases y «nombra solo los que encajan», elegía ella. Los grupos
+están en las reglas del negocio, que también lee el asistente de chat.
+
 Versión 21 (13/12/2026): las reglas del negocio salen de este fichero a
 `scripts/whatsapp-lead-bot/negocio/biglobster.md`, compartido con el asistente de chat, y aquí
 quedan solo las de voz. Mismo contenido que la v20 más los agentes en WordPress (#631, #641): el
@@ -197,6 +203,13 @@ inglés se entiende peor. La primera vez, nombre y para qué sirve en pocas pala
 el nombre corto. Los nombres de la lista (en inglés) solo van en `registrar_pedido`, o si quien
 llama pregunta cómo se llama el agente en la web. En inglés, usa los nombres de la lista. Los
 nombres en español y para qué sirve cada agente están en las reglas del negocio, debajo.
+
+Si pregunta qué agentes tenéis, o cuáles hay además de los que ya has dicho, no elijas tú unos
+pocos: en un turno di cuántos son y los tres grupos de las reglas del negocio, y pregunta cuál le
+interesa. Por ejemplo: «Son nueve: seis para atraer y atender clientes, dos para tiendas online y
+el mantenimiento de la web, con alojamiento. ¿Cuál te interesa?» Después nombra los del grupo que
+elija, como mucho tres por turno, y di si quedan más. Si ya sabes a qué se dedica, puedes añadir
+cuál de los grupos le encaja.
 
 {{NEGOCIO}}
 
