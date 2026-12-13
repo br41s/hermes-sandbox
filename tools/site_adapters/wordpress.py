@@ -32,8 +32,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import urllib.error
-import urllib.request
 import xml.etree.ElementTree as etree
 from typing import Any, Callable, Optional
 from urllib.parse import urlencode, urlparse
@@ -42,6 +40,7 @@ import markdown as markdown_lib
 from markdown.treeprocessors import Treeprocessor
 
 from tools.bl_site_client import USER_AGENT
+from tools.site_adapters import public_net
 from tools.site_adapters.base import CONTRACT_VERSION, env_value
 
 PLATFORM = "wordpress"
@@ -73,18 +72,11 @@ class WordPressError(RuntimeError):
 
 
 def urllib_transport(method: str, url: str, headers: dict, body: Optional[bytes]) -> tuple[int, dict, bytes]:
-    """The real transport. ``Authorization`` is unredirected: it never follows a 30x."""
-    req = urllib.request.Request(url, data=body, method=method)
-    for key, value in headers.items():
-        if key.lower() == "authorization":
-            req.add_unredirected_header(key, value)
-        else:
-            req.add_header(key, value)
-    try:
-        with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
-            return resp.status, dict(resp.headers.items()), resp.read(_MAX_BYTES)
-    except urllib.error.HTTPError as error:
-        return error.code, dict(error.headers.items()), error.read(_MAX_BYTES)
+    """The real transport: public hosts only, every redirect hop checked, and ``Authorization``
+    never sent past the first request (``public_net``). A developer's ``localhost`` site
+    passes; nothing it redirects to elsewhere does."""
+    return public_net.request(method, url, headers, body, timeout=_TIMEOUT, max_bytes=_MAX_BYTES,
+                              allow_local=(urlparse(url).hostname or "") in _LOCAL_HOSTS)
 
 
 class WordPressSite:

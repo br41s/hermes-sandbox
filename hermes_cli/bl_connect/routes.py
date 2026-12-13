@@ -27,7 +27,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli.bl_connect import flow, order_link, pages, sessions

@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from tools import bl_site_publish_tool as publish
-from tools.site_adapters import platform_refusal
+from tools.site_adapters import platform_refusal, public_net
 from tools.site_adapters import wordpress as wp
 from tools.site_adapters import wordpress_publish as wpp
 
@@ -112,30 +112,21 @@ def test_missing_wordpress_keys_are_named(env, monkeypatch):
 
 
 def test_the_authorization_header_never_follows_a_redirect(monkeypatch):
-    captured = {}
+    """The transport follows a GET redirect itself, and the password stays on the first hop."""
+    sent = []
 
-    class Resp:
-        status = 200
-        headers = {}
+    def hop(method, url, headers, body, timeout, max_bytes):
+        sent.append((url, dict(headers)))
+        if len(sent) == 1:
+            return 301, {"Location": SITE + "/wp-json/moved"}, b"", SITE + "/wp-json/moved"
+        return 200, {}, b"{}", None
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def read(self, _n):
-            return b"{}"
-
-    def urlopen(req, timeout):
-        captured["unredirected"] = dict(req.unredirected_hdrs)
-        captured["redirected"] = dict(req.headers)
-        return Resp()
-
-    monkeypatch.setattr(wp.urllib.request, "urlopen", urlopen)
-    wp.urllib_transport("GET", SITE + "/wp-json/", {"Authorization": "Basic x", "Accept": "a"}, None)
-    assert captured["unredirected"] == {"Authorization": "Basic x"}
-    assert "Authorization" not in captured["redirected"]
+    monkeypatch.setattr(public_net, "_hop", hop)
+    monkeypatch.setattr(public_net, "block_reason", lambda url, allow_local=False: None)
+    status, _headers, _body = wp.urllib_transport(
+        "GET", SITE + "/wp-json/", {"Authorization": "Basic x", "Accept": "a"}, None)
+    assert status == 200 and [u for u, _h in sent] == [SITE + "/wp-json/", SITE + "/wp-json/moved"]
+    assert sent[0][1]["Authorization"] == "Basic x" and "Authorization" not in sent[1][1]
 
 
 def test_plain_permalinks_use_rest_route(env, monkeypatch):

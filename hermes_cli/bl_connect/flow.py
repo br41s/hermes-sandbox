@@ -18,15 +18,13 @@ import json
 import logging
 import os
 import secrets
-import socket
 import urllib.error
 import urllib.request
 from typing import Any, Optional
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import urlencode, urlparse
 
 from tools.bl_site_client import USER_AGENT
-from tools.site_adapters import detect, wordpress
-from utils import url_safety
+from tools.site_adapters import detect, public_net, wordpress
 
 _log = logging.getLogger(__name__)
 
@@ -43,9 +41,6 @@ OPENROUTER_KEYS_URL = "https://openrouter.ai/api/v1/auth/keys"
 
 _TIMEOUT = 15
 _MAX_BYTES = 1_500_000
-_MAX_REDIRECTS = 3
-_BLOCKED_SUFFIXES = (".internal", ".local", ".localhost", ".nip.io", ".sslip.io", ".xip.io",
-                     ".localtest.me", ".lvh.me")
 
 
 def base_url() -> str:
@@ -53,51 +48,20 @@ def base_url() -> str:
     return (os.environ.get(BASE_URL_ENV, "").strip() or DEFAULT_BASE_URL).rstrip("/")
 
 
-# ── public hosts only ───────────────────────────────────────────────────────
+# ── public hosts only (tools/site_adapters/public_net.py) ───────────────────
 
 def host_is_public(url: str) -> bool:
-    """True when ``url`` is https and every address its host resolves to is public."""
-    parsed = urlparse(url or "")
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
-        return False
-    if host == "localhost" or host in url_safety._BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_SUFFIXES):
-        return False
-    try:
-        answers = list(url_safety._iter_resolved_ips(url_safety._getaddrinfo(host)))
-    except (OSError, UnicodeError, socket.gaierror):
-        return False
-    return bool(answers) and not any(
-        ip is None or url_safety._resolved_ip_block_reason(ip, allow_private=False) for _r, _s, ip in answers)
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None  # every 3xx surfaces as an HTTPError, and is followed by hand below
-
-
-_opener = urllib.request.build_opener(_NoRedirect)
+    """True when ``url`` is https, resolves, and every address it resolves to is public."""
+    return urlparse(url or "").scheme == "https" and public_net.block_reason(url, must_resolve=True) is None
 
 
 def _open(method: str, url: str, headers: dict, body: Optional[bytes]) -> tuple[int, dict, bytes]:
-    """One request to a public host, following up to three redirects to public hosts."""
-    for _hop in range(_MAX_REDIRECTS + 1):
-        if not host_is_public(url):
-            return 0, {}, b""
-        req = urllib.request.Request(url, data=body, method=method)
-        for key, value in headers.items():
-            req.add_unredirected_header(key, value) if key.lower() == "authorization" else req.add_header(key, value)
-        try:
-            with _opener.open(req, timeout=_TIMEOUT) as resp:
-                return resp.status, dict(resp.headers.items()), resp.read(_MAX_BYTES)
-        except urllib.error.HTTPError as error:
-            location = error.headers.get("Location") if 300 <= error.code < 400 else None
-            if not location or method != "GET":
-                return error.code, dict(error.headers.items()), error.read(_MAX_BYTES)
-            url = urljoin(url, location)
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-            return 0, {}, b""
-    return 0, {}, b""
+    """One request to a public host, following up to three checked redirects; status 0 when
+    it could not be made (unreachable, or an address that is not public)."""
+    try:
+        return public_net.request(method, url, headers, body, timeout=_TIMEOUT, max_bytes=_MAX_BYTES)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return 0, {}, b""
 
 
 def public_fetch(url: str) -> Optional[tuple[int, str]]:

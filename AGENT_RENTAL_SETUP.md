@@ -339,7 +339,10 @@ billing and the sandbox), `WP_USERNAME` and `WP_APP_PASSWORD`: an **Application
 Password** (WordPress >= 5.6, Users → Profile), never the account password. The
 user needs the Author role or higher (`edit_posts`, `upload_files`); one that may
 not publish gets its posts saved *pending review*. The password goes to the site's
-own host only, over HTTPS, and never across a redirect.
+own host only, over HTTPS, and never across a redirect. Every request to the site, and
+every redirect hop (at most three, GET only), must resolve to a public address
+(`tools/site_adapters/public_net.py`): a customer controls their own DNS and redirects,
+and could otherwise point our agents at the container host's private network.
 
 What `bl_site_publish` does there:
 
