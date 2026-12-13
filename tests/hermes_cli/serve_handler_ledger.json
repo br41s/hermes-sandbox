@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 358
+   "undecided": 362
   },
   "rpc": {
    "authority": 115,
@@ -196,6 +196,9 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_callback", "decision": "undecided", "handler": "GET /auth/callback", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_login", "decision": "undecided", "handler": "GET /auth/login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_authorize", "decision": "undecided", "handler": "GET /auth/native/authorize", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.routes:connect_page", "decision": "undecided", "handler": "GET /conectar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.routes:openrouter_return", "decision": "undecided", "handler": "GET /conectar/openrouter", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.routes:wordpress_return", "decision": "undecided", "handler": "GET /conectar/wp", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_profile_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/@{profile}/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.fork_ext.web:health_check", "decision": "undecided", "handler": "GET /health", "kind": "http", "ref": ""},
@@ -348,6 +351,7 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_refresh", "decision": "undecided", "handler": "POST /auth/native/refresh", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_token", "decision": "undecided", "handler": "POST /auth/native/token", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_password_login", "decision": "undecided", "handler": "POST /auth/password-login", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.routes:connect_submit", "decision": "undecided", "handler": "POST /conectar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:redeem_window_ticket", "decision": "undecided", "handler": "POST /webapp/window-session", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.config_env:update_config", "decision": "undecided", "handler": "PUT /api/config", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.analytics:update_config_raw", "decision": "undecided", "handler": "PUT /api/config/raw", "kind": "http", "ref": ""},
