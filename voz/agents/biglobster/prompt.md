@@ -16,6 +16,10 @@ Versión 8 (12/12/2026): tutea, se presenta como Ali, pregunta si quieres inform
 pedido, y toma pedidos por teléfono (decisión de Brais del 12/12: una persona los confirma y envía
 el enlace de pago). Varía las frases para no sonar a guion.
 
+Versión 23 (14/12/2026): en la oferta de web gratis cuentan los nueve agentes de suscripción, no
+seis (decisión de Brais, biglobster#951). Site Launch no cuenta: es la web que se regala. Solo cambian
+las reglas del negocio; los totales de las combinaciones siguen valiendo.
+
 Versión 22 (13/12/2026): si preguntan qué agentes hay, Ali da el total y los tres grupos (atraer y
 atender clientes, tiendas online, mantenimiento) y pregunta cuál interesa. En la llamada 48, a «¿qué
 otros agentes tienes?», nombró tres más y calló las guías de compra, las fichas de producto y el

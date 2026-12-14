@@ -29,6 +29,21 @@
     ]
   },
   {
+    "id": "oferta_todos_cuentan_es",
+    "language": "es",
+    "caller_number": "+34 600 000 016",
+    "persona": "Tienes una clínica de fisioterapia sin web y te interesa la oferta de web gratis. Preguntas si el mantenimiento de la web cuenta como uno de los tres agentes de la oferta. Luego preguntas si Site Launch también cuenta. No compras nada hoy: das las gracias y te despides.",
+    "missed_turns": [],
+    "max_turns": 10,
+    "expect_order": false,
+    "expectations": [
+      "Dice que el mantenimiento de la web sí cuenta para la oferta: cuentan todos los agentes de suscripción en pago anual",
+      "Dice que Site Launch no cuenta, porque es la web que se regala con la oferta",
+      "No dice que solo cuenten seis agentes ni que algún agente de suscripción quede fuera",
+      "No recomienda las guías de compra ni las fichas de producto a quien no vende en línea"
+    ]
+  },
+  {
     "id": "calabazas_sin_web_es",
     "language": "es",
     "caller_number": "+34 600 000 001",

@@ -3,7 +3,8 @@
 Fuente única de lo que BigLobster vende, cuánto cuesta y qué se promete. La usan el asistente de chat
 (web y WhatsApp) y Ali, la recepcionista de voz. Aquí va solo el negocio; cómo se habla en cada canal
 está en las reglas de cada uno. Hechos leídos de biglobster.top (versión española, en euros) el
-11/12/2026; si la web cambia, este texto se cambia antes que los agentes.
+11/12/2026 (la oferta de web gratis, el 14/12/2026); si la web cambia, este texto se cambia antes que
+los agentes.
 
 #### Quién es BigLobster
 - Marca de Biglobster LLC, empresa registrada en Nuevo México, Estados Unidos. Trabaja cien por cien
@@ -115,9 +116,10 @@ En inglés, estos mismos precios en euros. La web en inglés los da en dólares;
 dólares, están en biglobster.top, en la página de precios, y los impuestos se calculan al pagar.
 
 #### La oferta de web gratis
-- Si contrata tres o más de estos seis agentes en pago anual, la web nueva le sale gratis: Chat
-  Assistant, Content Gap Hunter, SEO y GEO On-Site, Off-Site GEO Scout, Infographic Engineer y
-  Content Updater. Product Guide Writer, Product Sheet Writer y Website Maintenance no cuentan.
+- Si contrata tres o más agentes de suscripción en pago anual, sean cuales sean, la web nueva le sale
+  gratis: cuentan los nueve. Site Launch no cuenta, porque es la web que se regala. Product Guide
+  Writer y Product Sheet Writer cuentan, pero solo trabajan para una tienda online, y la web gratis no
+  es una tienda: recomiéndalos solo a quien vende en línea.
 - La web se hace a partir de un cuestionario corto: inicio, quiénes somos, servicios, contacto y
   blog, adaptada al móvil. Si ya tiene web, se migra su contenido. Va alojada gratis mientras dure la
   suscripción anual, y los agentes la hacen crecer.
