@@ -156,15 +156,6 @@ jobs:
               echo "::warning::Could not fetch push base commit ${BASE_SHA}; falling back to HEAD^1"
               echo "base=" >> "$GITHUB_OUTPUT"
             fi
-          elif ! git diff --quiet HEAD^1 HEAD -- UPSTREAM_VERSION 2>/dev/null \
-              && tag="$(tr -d '[:space:]' < UPSTREAM_VERSION)" && [[ "$tag" =~ ^v[0-9][0-9.]*$ ]] \
-              && git fetch --no-tags --depth=1 https://github.com/NousResearch/hermes-agent.git "refs/tags/${tag}"; then
-            # fork: an upstream-merge PR (it moves UPSTREAM_VERSION). Against HEAD^1 every upstream
-            # file the merge touches reads as this PR's own warnings (217 on the v1.0.3 merge, PR 645,
-            # where main had no oxlint baseline yet). Measure against the merged upstream tag
-            # instead: upstream's own warnings stay upstream's, anything the fork adds still counts.
-            echo "::notice::upstream merge: oxlint diff base is upstream ${tag}"
-            echo "base=$(git rev-parse 'FETCH_HEAD^{commit}')" >> "$GITHUB_OUTPUT"
           else
             echo "base=" >> "$GITHUB_OUTPUT"
           fi

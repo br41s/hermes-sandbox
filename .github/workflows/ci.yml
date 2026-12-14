@@ -50,8 +50,13 @@ jobs:
       e2e: ${{ steps.classify.outputs.e2e }}
       changed_files: ${{ steps.classify.outputs.changed_files }}
       event_name: ${{ github.event_name }}
+      # Fork: the merged upstream tag's commit on an upstream-merge PR (it moves UPSTREAM_VERSION),
+      # else empty. Upstream's diff-scoped checks measure against it instead of main.
+      upstream_base: ${{ steps.upstream.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2  # fork: HEAD^1, for the upstream-merge check below
       - name: Detect affected areas
         id: classify
         uses: ./.github/actions/detect-changes
@@ -59,6 +64,10 @@ jobs:
           # Forks get no repo secrets (AUTOFIX_BOT_PAT is empty); fall back to
           # the built-in read-only token so classification still works there.
           github-token: ${{ secrets.AUTOFIX_BOT_PAT || github.token }}
+      - name: Upstream-merge base (fork)
+        id: upstream
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/ci/upstream_merge_base.py | tee -a "$GITHUB_OUTPUT"
 
   # ─────────────────────────────────────────────────────────────────────
   # Lane-gated sub-workflows. Each runs in parallel after detect finishes.
@@ -97,6 +106,9 @@ jobs:
       # Fork: the apps/desktop leg (~20 min) only on a PR that touches it. Push runs
       # fail open to every lane, so without the event check it would run on every merge.
       desktop: ${{ needs.detect.outputs.event_name == 'pull_request' && needs.detect.outputs.desktop == 'true' }}
+      # Fork: an upstream-merge PR's oxlint warnings count against the merged tag, not main (an
+      # upstream input; empty keeps HEAD^1). 217 upstream warnings read as new on the v1.0.3 merge.
+      base_sha: ${{ needs.detect.outputs.upstream_base }}
     secrets: inherit
 
   docs-site:

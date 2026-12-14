@@ -7,21 +7,23 @@ two parents, and neither is a fair base on its own:
 * against ``main`` every upstream file the merge touches reads as this PR's own errors
   (118 on the v1.0.3 merge, PR 645, every one of them upstream's code);
 * against the merged upstream tag every fork patch reads as new, along with its old type
-  debt (34 on the same merge, every line already on ``main``).
+  debt (208 on the same merge, every line already on ``main``).
 
 An error belongs to the merge only if it is new against BOTH. This runs the unchanged gate
 twice and fails on that intersection, matched by path, rule and message (line numbers move
 between bases). Either run failing closed (no base report) fails closed here too.
 
-Usage (lint.yml calls it when a PR moves ``UPSTREAM_VERSION``)::
+Usage: a drop-in for ``lint_baseline.py diff`` (``lint.yml`` calls it in that command's place,
+the fork's only line in that step)::
 
-    python scripts/ci/upstream_merge_ty_gate.py --main-sha SHA --upstream-sha SHA \
-        --upstream-tag v1.0.3 --baseline-dir DIR --out-dir DIR --head-ref REF
+    python scripts/ci/upstream_merge_ty_gate.py diff --base-sha SHA --base-ref HEAD^1 \
+        --head-ref REF --baseline-dir DIR --out-dir DIR --ty-gate
+
+On any other PR it hands the exact arguments to ``lint_baseline.py`` and changes nothing.
 """
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import subprocess
@@ -56,12 +58,8 @@ def intersect(
     return kept
 
 
-def _run_gate(base_sha: str, base_ref: str, head_ref: str, out_dir: Path, baseline_dir: Path | None):
-    cmd = [sys.executable, str(_REPO / "scripts/ci/lint_baseline.py"), "diff",
-           "--base-sha", base_sha, "--base-ref", base_ref, "--head-ref", head_ref,
-           "--out-dir", str(out_dir), "--ty-gate"]
-    if baseline_dir is not None:
-        cmd += ["--baseline-dir", str(baseline_dir)]
+def _run_gate(args: list[str]) -> tuple[int, str]:
+    cmd = [sys.executable, str(_REPO / "scripts/ci/lint_baseline.py"), *args]
     env = {k: v for k, v in os.environ.items() if k != "GITHUB_ACTIONS"}  # no per-run annotations
     # One full ty scan per base takes ~3 min on CI; 30 min means it hung.
     res = subprocess.run(cmd, cwd=_REPO, capture_output=True, text=True, encoding="utf-8",
@@ -70,20 +68,49 @@ def _run_gate(base_sha: str, base_ref: str, head_ref: str, out_dir: Path, baseli
     return res.returncode, res.stderr
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--main-sha", required=True)
-    ap.add_argument("--upstream-sha", required=True)
-    ap.add_argument("--upstream-tag", required=True)
-    ap.add_argument("--baseline-dir", type=Path, default=None)
-    ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--head-ref", default="HEAD")
-    args = ap.parse_args(argv)
+def _with(args: list[str], flag: str, value: str | None) -> list[str]:
+    """*args* with ``flag``'s value replaced (dropped when *value* is None)."""
+    out, skip = [], False
+    for i, a in enumerate(args):
+        if skip:
+            skip = False
+            continue
+        if a == flag:
+            skip = True
+            continue
+        if a.startswith(flag + "="):
+            continue
+        out.append(a)
+    return out if value is None else [*out, flag, value]
 
-    rc_main, err_main = _run_gate(args.main_sha, "HEAD^1", args.head_ref, args.out_dir / "vs-main", args.baseline_dir)
-    rc_up, err_up = _run_gate(args.upstream_sha, f"upstream {args.upstream_tag}", args.head_ref,
-                              args.out_dir / "vs-upstream", None)
-    for rc, label, err in ((rc_main, "main", err_main), (rc_up, args.upstream_tag, err_up)):
+
+def _value(args: list[str], flag: str) -> str | None:
+    for i, a in enumerate(args):
+        if a == flag and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(flag + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from upstream_merge_base import merge_base_for
+
+    found = merge_base_for() if args[:1] == ["diff"] else None
+    if found is None:  # not an upstream merge: exactly upstream's gate
+        os.execv(sys.executable, [sys.executable, str(_REPO / "scripts/ci/lint_baseline.py"), *args])
+    tag, upstream_sha = found
+    out_dir = Path(_value(args, "--out-dir") or "lint-reports")
+    head_ref = _value(args, "--head-ref") or "HEAD"
+    print(f"upstream merge: counting only ty errors new against main AND upstream {tag}")
+
+    rc_main, err_main = _run_gate(_with(args, "--out-dir", str(out_dir / "vs-main")))
+    up_args = _with(_with(_with(args, "--out-dir", str(out_dir / "vs-upstream")),
+                          "--base-sha", upstream_sha), "--baseline-dir", None)
+    rc_up, err_up = _run_gate(_with(up_args, "--base-ref", f"upstream {tag}"))
+    for rc, label, err in ((rc_main, "main", err_main), (rc_up, tag, err_up)):
         if rc not in (0, 1):
             sys.stderr.write(err)
             print(f"ty gate failed closed: the run against {label} exited {rc}", file=sys.stderr)
@@ -92,13 +119,13 @@ def main(argv: list[str] | None = None) -> int:
     vs_main, vs_up = parse_blocking(err_main), parse_blocking(err_up)
     new = intersect(vs_main, vs_up)
     summary = [
-        f"# 🔎 ty gate for an upstream merge: `{args.head_ref}`\n",
-        f"New against main: {len(vs_main)}. New against upstream {args.upstream_tag}: {len(vs_up)}. "
+        f"# 🔎 ty gate for an upstream merge: `{head_ref}`\n",
+        f"New against main: {len(vs_main)}. New against upstream {tag}: {len(vs_up)}. "
         f"New against both (this merge's own): **{len(new)}**.\n",
     ]
     summary += [f"- `{p}:{n}` [{r}] {m}" for p, n, r, m in new[:50]]
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    (args.out_dir / "summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
     for p, n, r, m in new:
@@ -107,9 +134,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error file={p},line={n},title=ty ({r})::{m}")
     if new:
         print(f"ty gate failed: {len(new)} new blocking type error(s) against both main and upstream "
-              f"{args.upstream_tag}.", file=sys.stderr)
+              f"{tag}.", file=sys.stderr)
         return 1
-    print(f"ty gate passed: 0 errors new against both main and upstream {args.upstream_tag} "
+    print(f"ty gate passed: 0 errors new against both main and upstream {tag} "
           f"({len(vs_main)} are upstream's, {len(vs_up)} were already on main).")
     return 0
 
