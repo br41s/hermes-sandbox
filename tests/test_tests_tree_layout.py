@@ -38,7 +38,7 @@ _NON_MIRROR_DIRS = {
     "ci", "conformance", "dashboard", "desktop", "docker", "e2e", "evals",
     "fakes", "fixtures", "install", "integration", "manual",
     "monitoring", "perf_guards", "scripts", "secret_sources",
-    "security", "skills", "verify", "website", "computer_use",
+    "security", "skills", "verify", "docs_site", "computer_use",
     # fork: script families invoked by path (cron denies execute_code), so their source
     # dirs carry no __init__.py; the tests still mirror them by name. optional-mcps
     # holds stdio servers launched by path from config.yaml, same shape.

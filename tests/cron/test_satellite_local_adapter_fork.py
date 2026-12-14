@@ -91,7 +91,8 @@ def test_webhook_path_satellite_with_only_a_local_adapter_rides_the_primary(tmp_
     try:
         adapters = live_adapters_for(_runner(primary, {Platform.LOCAL: local}), "biglobster")
         assert isinstance(adapters, SharedRouteAdapters)
-        assert adapters.get(Platform.LOCAL) is local      # its own local sessions stay its own
+        # Upstream v1.0.0: cron's routed map never serves LOCAL (no cron delivery goes through it).
+        assert adapters.get(Platform.LOCAL) is None
         assert _deliver(adapters) is None
         assert primary.sent == [(CHAT, THREAD)]
     finally:
@@ -122,12 +123,15 @@ def test_ticker_hands_a_local_only_satellite_the_route_grant(tmp_path, monkeypat
         reset_hermes_home_override(token)
 
 
-def test_a_satellite_with_its_own_messaging_adapter_keeps_its_own_map(tmp_path, monkeypatch):
+def test_a_satellite_with_its_own_messaging_adapter_keeps_its_own_bot(tmp_path, monkeypatch):
+    # Upstream v1.0.0 made the rule per platform: a platform the satellite has a bot on is
+    # served by that bot alone, never the primary's, even for a routed target.
     _, home = _homes(tmp_path, monkeypatch)
     own = {Platform.TELEGRAM: object(), Platform.LOCAL: object()}
     token = set_hermes_home_override(str(home))
     try:
-        assert live_adapters_for(_runner(_primary_adapter(), own), "biglobster") is own
+        adapters = live_adapters_for(_runner(_primary_adapter(), own), "biglobster")
+        assert adapters.get(Platform.TELEGRAM, {"chat_id": CHAT, "thread_id": THREAD}) is own[Platform.TELEGRAM]
     finally:
         reset_hermes_home_override(token)
 
