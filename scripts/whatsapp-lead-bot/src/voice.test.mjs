@@ -1,12 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadRegistry, findEntryByVoiceSecret } from "./registry.js";
 import { clearKnowledgeCache } from "./knowledge.js";
 import { parseCallNote, callNoteEmail, orderCsv, formatEur, setMailTransportForTests } from "./notify.js";
+import { acceptFeed, resetSnapshotsForTests } from "./snapshot.js";
 import {
   processCallEnded,
   processCatalogSearch,
   processOrder,
+  processPreCall,
+  processSiteLookup,
   resetVoiceStateForTests,
   voiceOrderForTests,
 } from "./voice.js";
@@ -66,6 +72,7 @@ function restoreFetch() {
 function resetVoice() {
   resetVoiceStateForTests();
   clearKnowledgeCache();
+  resetSnapshotsForTests();
 }
 
 function orderBody(overrides = {}) {
@@ -669,4 +676,164 @@ test("orderCsv: BOM, header, quotes, decimal comma and formula guard", () => {
   assert.ok(!withoutPrices.includes("12,50"), withoutPrices);
   assert.equal(formatEur(12.5), "12,50");
   assert.equal(formatEur(0), "0,00");
+});
+
+// --- /voice/pre-call facts ---------------------------------------------------
+
+function factsDir() {
+  process.env.FACTS_DIR = mkdtempSync(join(tmpdir(), "facts-"));
+}
+
+test("pre-call: hechos come from the snapshot and no fetch happens", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  factsDir();
+  const entry = findEntryByVoiceSecret(SECRET);
+  acceptFeed(entry, {
+    business: { name: "Panadería", description: "Horno de barrio" },
+    operational_facts: ["Abrimos a las 7"],
+  });
+
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("pre-call must not fetch");
+  };
+  try {
+    const result = await processPreCall({
+      authorization: `Bearer ${SECRET}`,
+      body: { event: "call_inbound", call_inbound: { from_number: "+34600000000" } },
+    });
+    assert.equal(result.status, 200);
+    // Memory keys stay as they were, next to the facts block.
+    assert.equal(result.json.initial_context.memoria, "");
+    assert.equal(result.json.initial_context.saludo, "");
+    assert.ok(result.json.initial_context.hechos.includes("Empresa: Panadería. Horno de barrio"), result.json.initial_context.hechos);
+    assert.ok(result.json.initial_context.hechos.includes("- Abrimos a las 7"), result.json.initial_context.hechos);
+    assert.equal(calls, 0);
+  } finally {
+    restoreFetch();
+    delete process.env.FACTS_DIR;
+    resetSnapshotsForTests();
+  }
+});
+
+test("pre-call: without a snapshot hechos is empty, not an error", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("pre-call must not fetch");
+  };
+  try {
+    const result = await processPreCall({ authorization: `Bearer ${SECRET}`, body: { call_inbound: { from_number: "+34600000000" } } });
+    assert.equal(result.status, 200);
+    assert.equal(result.json.initial_context.hechos, "");
+    assert.equal(result.json.initial_context.memoria, "");
+    assert.equal(calls, 0);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("pre-call: a wrong secret is 401", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  assert.deepEqual(await processPreCall({ authorization: `Bearer ${OTHER_SECRET}`, body: {} }), { status: 401, json: { ok: false } });
+});
+
+// --- /voice/site-lookup ------------------------------------------------------
+
+function lookupFeed() {
+  return {
+    business: { name: "Panadería" },
+    faq: {
+      es: [
+        { q: "¿Hacéis encargos?", a: "Sí, para bodas y cumpleaños." },
+        { q: "¿Repartís a domicilio?", a: "Solo en el barrio." },
+      ],
+    },
+  };
+}
+
+test("site lookup: a wrong secret is 401", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const result = await processSiteLookup({ authorization: `Bearer ${OTHER_SECRET}`, body: { run_id: "11", q: "encargos" } });
+  assert.deepEqual(result, { status: 401, json: { ok: false } });
+});
+
+test("site lookup: a bad run_id or an empty/too-long q is 400", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  assert.equal((await processSiteLookup({ authorization: `Bearer ${SECRET}`, body: { run_id: " ", q: "encargos" } })).status, 400);
+  assert.equal((await processSiteLookup({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "   " } })).status, 400);
+  assert.equal((await processSiteLookup({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "x".repeat(201) } })).status, 400);
+});
+
+test("site lookup: no saved feed says sin_datos and never fetches", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("site lookup must not fetch");
+  };
+  try {
+    const result = await processSiteLookup({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "encargos" } });
+    assert.deepEqual(result, { status: 200, json: { ok: true, sin_datos: true, resultados: [] } });
+    assert.equal(calls, 0);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("site lookup: no match says sin_resultado", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  factsDir();
+  acceptFeed(findEntryByVoiceSecret(SECRET), lookupFeed());
+  try {
+    const result = await processSiteLookup({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "astronauta" } });
+    assert.deepEqual(result, { status: 200, json: { ok: true, sin_resultado: true, resultados: [] } });
+  } finally {
+    delete process.env.FACTS_DIR;
+    resetSnapshotsForTests();
+  }
+});
+
+test("site lookup: finds a saved FAQ answer, at most three, without fetching", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  factsDir();
+  const feed = lookupFeed();
+  feed.faq.es.push(
+    { q: "¿Encargos grandes?", a: "Sí, con 48 h." },
+    { q: "¿Encargos urgentes?", a: "Llámanos." },
+  );
+  acceptFeed(findEntryByVoiceSecret(SECRET), feed);
+
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("site lookup must not fetch");
+  };
+  try {
+    const result = await processSiteLookup({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "encargos" } });
+    assert.equal(result.status, 200);
+    assert.equal(result.json.ok, true);
+    assert.equal(result.json.resultados.length, 3);
+    assert.deepEqual(result.json.resultados[0], {
+      fuente: "faq",
+      titulo: "¿Hacéis encargos?",
+      texto: "P: ¿Hacéis encargos? R: Sí, para bodas y cumpleaños.",
+      url: null,
+    });
+    assert.equal(calls, 0);
+  } finally {
+    restoreFetch();
+    delete process.env.FACTS_DIR;
+    resetSnapshotsForTests();
+  }
 });
