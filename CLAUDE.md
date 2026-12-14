@@ -729,9 +729,12 @@ it writes from. Sold to a client without one it goes quiet on every run.
   metrics table arrives in the Community report by Telegram. Since 2026-12-02 a keyword comment
   (WEB, INFO…) also gets Meta's one private reply (`dm`, shadow until `SOCIAL_DM_MODE=live`); it
   needs `META_DM_PAGE_TOKEN` from the BigLobster Chat app, because `hermes-connect` is unpublished.
-- **The GEO Scout delivers to Telegram only.** Its exclusion list is the hand-kept
+- **BigLobster's GEO Scout delivers to Telegram only.** Its exclusion list is the hand-kept
   `exclusiones.md` in its workdir (since 2026-11-17, Buzz fleet retired).
-  `offsite-geo/geo-scout.prompt` is shared with rented tenants.
+  `offsite-geo/geo-scout.prompt` is BigLobster's alone. Rented customers get their own lane
+  since 2026-12-14 (`geo-scout`, `offsite-geo/customer-geo-scout.prompt`): a weekly e-mail
+  through `tools/geo_scout_tool.py`, Website Maintenance's SMTP path, to `MAINT_REPORT_EMAIL`
+  (`AGENT_RENTAL_SETUP.md`). A contract test holds the shared method to the original.
   - The general rule still holds: a satellite profile's cron can deliver only to
     platforms that its own `.env` connects, or that a primary route covers;
     otherwise the preflight blocks the whole job.

@@ -278,14 +278,10 @@ measurably suffers (issue #174; found the same day `PEXELS_API_KEY` for the
 `shorts` agent was correctly made BYOK, which is the case that clarified
 the distinction).
 
-Off-Site GEO Scout is **not yet adapted** — it's monitoring-only and may not
-need the publish tool at all. Adapt it the same way, once a client orders it.
-The client's job uses `--deliver local` like every other rental. It never
-copies BigLobster's `deliver`, which goes to our Telegram (`BIGLOBSTER_SETUP.md`,
-"The Off-Site GEO Scout delivers to Telegram only"). The prompt's CONFIG block is
-still BigLobster's. That covers `BRAND`, `CHANNELS_OWNED` (our X and Reddit), and
-`EXCLUDED`/`PAUSED` (our `exclusiones.md` list). Adapting the Scout for a client means moving those values
-out of the prompt and into the client's profile, like the other agents.
+The Off-Site GEO Scout is rented as its own customer lane (`geo-scout`, below,
+"Off-Site GEO Scout — the customer's weekly e-mail"). BigLobster's own scout
+(`offsite-geo/geo-scout.prompt`, in the `biglobster` store, delivering to our Telegram) is a
+separate job: never point a client's job at that prompt or copy its `deliver`.
 
 Every bl-site-package customer's job for a given agent points at the *same*
 prompt file above — there is no per-client copy, ever. Customer-specific
@@ -303,6 +299,69 @@ is confined to its own folder"). In practice:
 - Scripts under `/opt/hermes` (the validator, palette tools) can be read and run; nothing under
   `/opt/data` outside the profile can be read, listed or written.
 - When writing or changing a rental prompt, never point it at another directory.
+
+## Off-Site GEO Scout — the customer's weekly e-mail
+
+Owner's decision, 2026-12-14: "Off-Site GEO Scout needs to deliver to the customer's email."
+Agent key `geo-scout` (BigLobster SKUs `agent-offsite-geo-scout` / `-anual`), on bl-site and
+WordPress alike: one prompt, `offsite-geo/customer-geo-scout.prompt`, toolsets `geo_scout` +
+`web`. No terminal, no file tools, nothing that writes to the customer's site, and no site
+credential beyond what the profile already has.
+
+**What the customer receives.** Once a week (`WEEKLY_ONLY_AGENTS`, whatever `--runs-per-week`
+says; the slot is hashed like every other agent's, 02:00–06:00 UTC on one weekday), one
+plain-text e-mail from BigLobster's sender, in `CUSTOMER_LANG` (`es` or `en`):
+
+- the question their buyers ask and why answering it gets them cited;
+- where to answer: the platform and the exact thread or page, which the agent opened and
+  confirmed open for replies, with its last-activity date, and which account they need;
+- 3–6 plain steps to post it, the text to paste (in that site's language, saying they run
+  the business, one link to their own page), and that site's self-promotion rule;
+- once every four weeks, a community worth joining, with its rules and how to join;
+- a week with nothing worth it says so honestly instead ("esta semana no hay una oportunidad
+  que merezca la pena"), because a forced answer would read as an ad.
+
+The headings, greeting and closing are fixed in `tools/geo_scout_tool.py`; the agent fills
+the sections. Nothing is ever posted for the customer.
+
+**The tool decides, not the prompt.** `geo_scout send_brief` refuses the customer's own site,
+Reddit and login-walled networks (`BUILT_IN_EXCLUSIONS`), anything on the operator's list, a
+page already sent, and a platform pitched in the last 21 days. It sends to the profile's report
+address only: the agent never chooses or sees one.
+
+**Delivery and the history stamp.** Exactly Website Maintenance's path: `tools/maintenance_mail.py`
+(the `MAINT_SMTP_*` service env, `OPERATOR_EMAIL` blind-copied, masked address in the result,
+`Auto-Submitted: auto-generated`), to `MAINT_REPORT_EMAIL`. That key is now the customer's
+report address for every agent that mails them; the name predates the second agent and is
+kept so no existing profile needs a change. Each send is stamped in
+`<profile home>/geo_scout/history.json` (`customer_emails`, kind `geo_brief`, the local date in
+`MAINT_TZ`) **before** it goes out, so a retried run never mails twice. A send that was never
+attempted (no address, no SMTP account) does not count as sent and does not use up the pitch.
+
+**Profile files** (`<profile home>/geo_scout/`): `ledger.json` (every pitch and community, so
+runs never repeat), `history.json`, and `exclusiones.md`, which the operator keeps by hand
+when the customer asks never to be sent somewhere, in BigLobster's line format:
+
+```
+- quora.com | excluido | - | el cliente no quiere Quora
+- forodelsector.example | pausa | 2027-03-01 | hasta que acabe su campaña
+```
+
+`excluido` and `restringido` block outright; `pausa` blocks until its date has passed (or
+forever without a date). The tenant sandbox already confines the folder to the profile home.
+
+**The env** (written by `provision()` when `geo-scout` is ordered):
+
+| Key | From | Used for |
+|---|---|---|
+| `MAINT_REPORT_EMAIL` | `--report-email`, the connect link's `email`, or the questionnaire's `notify_email` | The only recipient. Without it the result says `NOT SET: the GEO Scout e-mails nobody` and no e-mail leaves |
+| `CUSTOMER_NAME` | The order's client name, on one line | The e-mail's subject and wording |
+| `CUSTOMER_LANG` | `--customer-lang`, or the connect link's `lang` (`en` → English, else Spanish) | The e-mail's language |
+| `MAINT_TZ` | `--maint-tz` (default `Europe/Madrid`) | The local day of the stamp |
+
+On an existing profile that buys it later, set the address and name (as `hermes`, see
+"The customer's address" under Website Maintenance), then add the job by hand in the
+profile's store with the prompt, `--deliver local` and toolsets `geo_scout,web`.
 
 ## Which platform a profile writes to (`SITE_PLATFORM`)
 
@@ -426,6 +485,9 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
   Administrator connection.
 - `content-updater`, the Content Updater: rewrites only agent posts (see below).
 - `maintenance`, Website Maintenance: checks only (see below).
+- `geo-scout`, the Off-Site GEO Scout: the same prompt as bl-site; it never reads or writes
+  the site through WordPress, only its public pages ("Off-Site GEO Scout — the customer's
+  weekly e-mail").
 
 The sign-in and the user's capabilities are checked with the keys, before the
 profile exists. The payment webhook does not take WordPress orders: they go
@@ -472,7 +534,8 @@ webhook body can never stand in for each other:
                optional "email", "runs_per_week"}
 
 `email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
-Website Maintenance sends the daily report and the monthly summary. A malformed one is left
+Website Maintenance sends the daily report and the monthly summary, and the Off-Site GEO
+Scout its weekly brief. A malformed one is left
 out rather than failing a paid order; set it by hand then (below).
 
 b64url is unpadded. Until BigLobster's checkout mints it (success page and
@@ -759,7 +822,8 @@ profile `.env`, so a tenant cannot point our mail elsewhere; not in `INJECT`.
 | `MAINT_SMTP_FROM` | The sender, e.g. `BigLobster <mantenimiento@biglobster.top>`. `biglobster.top` must be authenticated in Brevo (DKIM/DMARC records), or the reports land in spam |
 | `OPERATOR_EMAIL` | Optional BCC of every WordPress e-mail (same name as on the bl-site instances) |
 
-**The customer's address (`MAINT_REPORT_EMAIL`, per profile).** Written at provisioning from
+**The customer's address (`MAINT_REPORT_EMAIL`, per profile).** Also the Off-Site GEO Scout's
+recipient (one report address per customer). Written at provisioning from
 `--report-email`, else the connect link's `email` (WordPress) or the questionnaire's
 `notify_email` (bl-site); the provision result says `maintenance_report_email: NOT SET` when
 a maintenance rental has none. On an
