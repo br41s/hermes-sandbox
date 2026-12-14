@@ -48,8 +48,12 @@ def excuse_upstream_findings(repo: Path, measurer, base: str, head: str | None,
     changes = [c for c in gitio.changed_files(repo, base, sha) if c.new in paths]
     if not changes:
         return
-    base_m = measurer.measure_base(base, sorted({c.old for c in changes if c.old and in_scope(c.old)}))
-    upstream_m = measurer.measure(sha, sorted({c.new for c in changes}))
+    olds: set[str] = set()
+    for c in changes:
+        if c.old and in_scope(c.old):
+            olds.add(c.old)
+    base_m = measurer.measure_base(base, sorted(olds))
+    upstream_m = measurer.measure(sha, sorted({c.new for c in changes if c.new is not None}))
     upstream = Counter((f.path, f.rule, f.scope, f.detail)
                        for f in compare(base_m, upstream_m, changes, gitio.module_moves(repo, sha, changes)))
     for finding in pending:

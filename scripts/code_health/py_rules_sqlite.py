@@ -118,11 +118,12 @@ def _targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
 def _kept_beyond(node: ast.AST, returned: set[str]) -> bool:
     """Whether the connection ``node`` evaluates is stored on an object or handed back to the caller."""
     if isinstance(node, ast.Return):
-        return _is_connect(node.value) and not _has_factory(node.value)
+        value = node.value
+        return isinstance(value, ast.Call) and _is_connect(value) and not _has_factory(value)
     if not isinstance(node, (ast.Assign, ast.AnnAssign)):
         return False
     value = node.value
-    if not _is_connect(value) or _has_factory(value):
+    if not isinstance(value, ast.Call) or not _is_connect(value) or _has_factory(value):
         return False
     targets = _targets(node)
     if any(isinstance(t, (ast.Attribute, ast.Subscript)) for t in targets):
@@ -135,7 +136,9 @@ def _visit_exit_unsafe(scope: ast.AST) -> Iterator[int]:
     returned = _returned_names(own)
     for node in own:
         if _kept_beyond(node, returned):
-            yield node.value.lineno  # type: ignore[union-attr]
+            value = getattr(node, "value", None)  # a Return/Assign whose value is the connect call
+            if value is not None:
+                yield value.lineno
         if isinstance(node, _SCOPES):
             yield from _visit_exit_unsafe(node)
 
