@@ -20,7 +20,8 @@ Versión 22 (13/12/2026): si preguntan qué agentes hay, Ali da el total y los t
 atender clientes, tiendas online, mantenimiento) y pregunta cuál interesa. En la llamada 48, a «¿qué
 otros agentes tienes?», nombró tres más y calló las guías de compra, las fichas de producto y el
 mantenimiento: con turnos de dos frases y «nombra solo los que encajan», elegía ella. Los grupos
-están en las reglas del negocio, que también lee el asistente de chat.
+están en las reglas del negocio, que también lee el asistente de chat. Publicada el 14/12/2026 en
+los dos flujos.
 
 Versión 21 (13/12/2026): las reglas del negocio salen de este fichero a
 `scripts/whatsapp-lead-bot/negocio/biglobster.md`, compartido con el asistente de chat, y aquí
