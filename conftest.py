@@ -367,6 +367,17 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "tests/ci/test_update_ci_routing.py::test_update_path_change_selects_every_suite_that_exercises_it",
     "tests/ci/test_update_transitive_routing.py"
     "::test_second_hop_update_change_dispatches_real_update_consumers",
+    # upstream v1.0.x: read upstream's ci.yaml (the Windows ARM64 leg, the release sequencer's and
+    # release resume's view of its jobs); the fork runs ci.yml.
+    "tests/ci/test_update_ci_routing.py"
+    "::test_windows_arm64_is_path_gated_on_prs_and_fails_open_on_push_and_release",
+    "tests/scripts/test_release_resume.py"
+    "::test_a_retry_run_alone_decides_the_claims_state_and_its_auto_waivers",
+    "tests/scripts/test_release_resume.py::test_a_branch_dispatched_lookalike_run_never_decides_the_claim",
+    "tests/scripts/test_release_resume.py"
+    "::test_a_retry_gate_reads_reused_jobs_as_passed_and_auto_waives_a_red_leg",
+    "tests/scripts/test_release_sequencer.py::test_the_pass_that_observes_a_failure_reruns_it_once_only_for_infra",
+    "tests/scripts/test_release_sequencer.py::test_a_publish_that_died_before_the_retarget_is_repaired",
 })
 
 
