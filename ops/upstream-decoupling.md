@@ -64,6 +64,24 @@ porting it, and reproduce it there first.
     (`pre_gateway_dispatch` runs before auth, `post_gateway_admission` binds no session, `pre_llm_call`
     comes after the agent build).
 
+11. `tests-js/windows-bundled-helpers.test.mjs`: the wrapper gives its `node --test` child a 30 s
+    `execFileSync` budget but keeps vitest's 5 s test timeout, so the vitest timeout fires first on a slower
+    runner (red on two of three runs of our PR 645, 4 vCPU). Fork patch since the v1.0.3 merge: the test
+    passes `30_000` as its timeout. Draft PR text: *"test(js): let the Windows helper wrapper wait as long as
+    its child. The wrapper runs `node --test` with a 30 s `execFileSync` timeout, but vitest's default 5 s
+    test timeout fires first on runners smaller than Blacksmith's 16 vCPU. Pass the same 30 s to the test."*
+12. `tests/e2e/core/dashboard/test_dashboard_auth.py` `test_public_exemptions_hold_their_own_contract`:
+    its docstring allows a public route that refuses an uncredentialed call itself (401/403), but the
+    code allows that only for non-GET methods and demands 200 from every public GET. Our five public
+    GETs carry their own credential (`/conectar*`: signed order link or session cookie, 403 without;
+    `/api/bl/knowledge*`: per-client bearer token, 401 without), so e2e was red on `main`.
+    Answering 200 anonymously would expose client data, so the fix is the test.
+    Fork patch since 2026-12-14 (PR 645): a public GET may answer 200, 401 or 403; the leak check still
+    reads every body. Draft PR text: *"test(e2e): let a public GET refuse a caller without its own
+    credential. The contract's docstring allows a public route that returns 401/403 itself, but the
+    GET branch demanded 200, so a public GET that carries its own token (a signed link, a bearer
+    header) fails it. Accept 200/401/403 for GETs; the secret-leak check is unchanged."*
+
 **Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
 #124241 may still be open: support it, do not duplicate).
@@ -104,6 +122,20 @@ per-job `profile` field is gone, then drop it).
 
 - Own Dockerfile `FROM` upstream's image (or a pinned build of it) with our layer: apt extras, cont-init `03-biglobster-config`, s6 grace, build-sha stamp, baked catalog plugins, `pyproject` constraint floors.
 - Our plugins and modules leave the repo as a pip package on the `hermes_agent.plugins` entry point; Hermes pinned by tag and bumped by a bot PR that waits for the next batched deploy (like `ops/model-watch.md`).
+
+## Upstream merges — what each one freed or added
+
+Every upstream merge (the weekly sync, `ops/upstream-merge/weekly-sync-routine.md`) records its line
+here. Counted with `scripts/ci/count_upstream_patches.sh <tag>` (upstream files the fork patches; runtime
+leaves out tests, CI and docs, CI is `.github/`).
+
+| Merge | Runtime files | `.github/` | Freed | Added (why unavoidable) |
+|---|---|---|---|---|
+| v1.0.3 (PR 645) | 99 → 98 | 48 → 47 | `cron/scheduler_preflight.py`: the fork's `satellite_delivery_adapters` wrapper, now upstream's per-platform `cron_delivery_adapters`. Also a stale `_check_disk_usage_warning` call an older merge had kept in `tools/terminal_tool.py`, and our `azure/login` pins in two upstream-only workflows | `lint.yml`: a 2-line seam (the ty gate step calls the fork drop-in `scripts/ci/upstream_merge_ty_gate.py`; the step takes no base input). `tests-js/windows-bundled-helpers.test.mjs`: a timeout, until wave 2 item 11 lands. `tools/file_operations.py` moved upstream to `tools/builtin/files/operations.py` with our tenant-sandbox hunk; same patch, new path |
+
+Noted on v1.0.3: the frozen-launch-env seam in `agent/secret_scope.py` broke without a conflict (upstream
+renamed `_is_process_home`; a `NameError` that would have silenced Telegram under multiplex). That is the
+cost of the wave 3 "secret source" row, so it moves up.
 
 ## CI side effect to remember
 

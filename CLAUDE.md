@@ -235,10 +235,11 @@ configured/enabled`: the auditor's scope holds no Telegram token. Only tick runs
 topic 1904. Upstream's `cron_job` route (`run_event_job`) still runs without adapters, and
 no live route uses it.
 
-**A satellite borrows the primary's bot only while it holds no messaging adapter of its own,
-and `local` does not count** (upstream's `cron/scheduler_preflight.py` `has_credential_platform`, one
-definition for both sides: cron's `satellite_delivery_adapters` for the ticker,
-`live_adapters_for` and the restart-safe drain; the gateway's `_adapters_for_profile` for
+**A satellite borrows the primary's bot on every platform it holds no bot of its own on,
+and `local` does not count** (upstream's `cron/scheduler_preflight.py`, per platform since v1.0.0:
+cron's `cron_delivery_adapters` for the ticker, `live_adapters_for` and the restart-safe drain,
+where `SharedRouteAdapters.owns` ignores `local`; `has_credential_platform` for the gateway's
+`_adapters_for_profile` for
 restored sources, restart notices, goal wakeups and completion notices, which merges the
 primary's bots with the satellite's own `local`). Since upstream v0.22.5 a served
 secondary keeps a credential-free `LocalSessionAdapter` for its local sessions in
@@ -250,7 +251,9 @@ part tested alone still worked. The tell was the satellite's shutdown line
 and only ever failed closed: live messages resolve through the receiving bot, and Telegram's
 inbound verdict comes from the env allowlists. The kanban notifier never had the bug (its rule
 is per platform, upstream #115460). Upstream v0.23.0 fixed the emptiness test in
-`has_credential_platform`; the fork's own wrapper is gone.
+`has_credential_platform`, and v1.0.0 made cron's rule per platform; the fork's own wrapper
+(`satellite_delivery_adapters`) went in the v1.0.3 merge. Cron's routed map no longer hands
+back the satellite's `local` adapter: no cron delivery goes through it.
 
 ## Deployment — Coolify on Netcup, Nuremberg
 

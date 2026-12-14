@@ -63,10 +63,17 @@ def live_adapters_for(runner, profile=None):
     adapters = getattr(runner, "adapters", None)
     if not profile or profile == getattr(runner, "_primary_profile_name", None):
         return adapters
-    from cron.scheduler_preflight import satellite_delivery_adapters
+    from cron.scheduler_preflight import cron_delivery_adapters
 
-    return satellite_delivery_adapters(
-        (getattr(runner, "_profile_adapters", None) or {}).get(profile), adapters)
+    # Upstream's one rule for the ticker and the restart-safe drain (v1.0.0): a satellite
+    # rides the routed primary on every platform it has no bot of its own on.
+    def _own():
+        return (getattr(runner, "_profile_adapters", None) or {}).get(profile)
+
+    def _owned():
+        return (getattr(runner, "_profile_bot_platforms", None) or {}).get(profile)
+
+    return cron_delivery_adapters(_own, _owned, adapters)
 
 
 def dispatch_job_async(job: dict, *, adapters=None, loop=None) -> dict:

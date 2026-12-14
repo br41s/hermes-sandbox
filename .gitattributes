@@ -29,6 +29,7 @@ uv.lock text eol=lf
 #   git config merge.ours.driver true
 # ---------------------------------------------------------------------------
 uv.lock                               merge=ours linguist-generated=true
+apps/docs/public/api/model-catalog.json merge=ours linguist-generated=true
 website/static/api/model-catalog.json merge=ours linguist-generated=true
 
 # Enforce LF for scripts that run inside Linux containers.

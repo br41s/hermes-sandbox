@@ -17,7 +17,7 @@ import sys
 import threading
 from collections import deque
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from sqlite_support import ExitSafeMixin
 
@@ -134,8 +134,9 @@ def has_live_connection(path: Path | str) -> bool:
 
     Point-in-time answer: a raw open/close right after it returns ``False`` can still race a
     new connection. Hold :func:`offline_file_access` across the I/O whenever possible."""
+    key = _key(path)
     with _live_lock:
-        return _live_main_key(_key(path)) is not None
+        return _live_main_key(key) is not None
 
 
 class _TrackingMixin(ExitSafeMixin):
@@ -213,7 +214,8 @@ def connect_tracked(
                 _track_key(resolved, -1)  # the release object can never fire: take the count back
                 raise
             release.armed = True
-            conn._hermes_tracked_path = resolved
+            tracked: Any = conn
+            tracked._hermes_tracked_path = resolved
             return conn
         except Exception:
             try:

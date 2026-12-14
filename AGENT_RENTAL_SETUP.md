@@ -512,6 +512,12 @@ a page this engine serves, with nothing typed by us:
    may not publish is offered drafts only.
 3. **OpenRouter** by its OAuth PKCE sign-in: the key is created in the customer's
    own account and comes back to `/conectar/openrouter`.
+   **Pexels**, only when the order includes Social Shorts (`shorts`,
+   `AGENTS_REQUIRING_PEXELS`): the customer pastes their own free Pexels API key, which
+   is checked against Pexels at once (`flow.check_pexels_key`, the provisioner's own
+   query: 401/403 refused, 429 refused as rate-limited, unreachable accepted) and handed
+   to `provision(pexels_key=…)`, which writes `PEXELS_API_KEY` to the profile's `.env`.
+   The bar then shows five steps, and «Poner en marcha» never provisions Shorts without it.
 4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
    value preselected), an optional FAL key. «Poner en marcha mis agentes» runs the same
    `provision()` as the CLI, with `--platform wordpress`.
@@ -520,8 +526,7 @@ A paid order provisions once: the page claims it in the webhook's own
 `bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
 opened twice, in two browsers or after it is done, never makes a second profile.
 Success and every failure reach the CEO channel. An ordered agent that WordPress
-cannot run (anything not in `WORDPRESS_AGENT_SOURCES`), or that needs a key the page
-does not ask for (Social Shorts' Pexels key), is not provisioned and is reported.
+cannot run (anything not in `WORDPRESS_AGENT_SOURCES`) is not provisioned and is reported.
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 
@@ -531,7 +536,18 @@ webhook body can never stand in for each other:
 
     token   = b64url(payload JSON) "." b64url(HMAC-SHA256(secret, "bl-connect.v1." + b64url(payload JSON)))
     payload = {"order_id", "slug", "client_name", "agents": ["gap-hunter"], "exp": unix seconds,
-               optional "email", "runs_per_week"}
+               optional "email", "runs_per_week", "lang", "manual"}
+
+`lang` ("es" default, "en") is the language of every page, step, notice and error of the
+flow, `<html lang>` included; BigLobster sets it from the checkout's language. `manual`
+lists the order's agents the page does not set up, as BigLobster's SKU without `agent-`
+and `-anual` (`chat-assistant`, `offsite-geo-scout`, `product-sheet-writer`): the last
+page tells the customer we activate those ourselves within 24 business hours. Chat
+Assistant stays manual on purpose: it needs a Chatwoot inbox and a bot registry entry we
+create (`ops/chat-assistant-wordpress.md`). So does the Off-Site GEO Scout: its prompt is
+BigLobster's own (brand, owned channels and the operator's `exclusiones.md` hard-coded),
+and its whole output is a brief for a human to post, which a rental's `local` delivery
+never puts in front of the customer. A link without either field works as before.
 
 `email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
 Website Maintenance sends the daily report and the monthly summary, and the Off-Site GEO
@@ -542,7 +558,8 @@ b64url is unpadded. Until BigLobster's checkout mints it (success page and
 confirmation e-mail), mint one by hand in the container:
 
     scripts/bl_connect_link.py --order-id ord_123 --slug bl-tienda \
-        --client-name "Tienda Ejemplo" --agents gap-hunter --runs-per-week 2 --days 14
+        --client-name "Tienda Ejemplo" --agents gap-hunter --runs-per-week 2 --days 14 \
+        [--lang en] [--manual chat-assistant]
 
 `BL_CONNECT_BASE_URL` overrides the origin the page sends WordPress and OpenRouter
 back to (default `https://hermes.biglobster.top`; never taken from the request).
