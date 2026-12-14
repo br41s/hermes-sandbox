@@ -30,7 +30,7 @@ _REPO = Path(__file__).resolve().parents[2]
 
 def recorded_tag(repo: Path = _REPO) -> str | None:
     try:
-        tag = (repo / "UPSTREAM_VERSION").read_text(encoding="utf-8").strip()
+        tag = (repo / "UPSTREAM_VERSION").read_text(encoding="utf-8-sig").strip()
     except OSError:
         return None
     return tag if _TAG.match(tag) else None
