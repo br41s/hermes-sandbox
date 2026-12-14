@@ -473,6 +473,11 @@ export function callNoteEmail({ companyName, runId, callTime, callerNumber, dura
   };
 }
 
+// Never throws; same email delivery and logging as the handoff alert.
+export async function notifyFactsFailure(entry, { subject, text }) {
+  return deliverByEmail(entry, { subject, text }, "facts");
+}
+
 // Never throws. No Telegram here: a caller's number and note never leave the
 // email path (same sub-processor rule as the handoff alert).
 export async function notifyCallEnded(entry, details) {

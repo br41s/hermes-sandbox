@@ -245,6 +245,18 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   Si quien llama quiere que le llamen al mismo número, `telefono` va vacío (v9): el correo ya
   muestra el número de origen («Llamó desde»). Con número oculto el correo dice «número oculto»
   y el equipo solo tiene el número que se haya dictado: el agente no sabe si el número está oculto.
+- Datos de la web (lead bot, fase 1 de `tasks/voz-web-fuente-de-verdad-spec.md`, 14/12/2026): el
+  lead bot guarda la última copia buena del `/api/knowledge` de cada cliente con voz, en memoria y
+  en `FACTS_DIR` (por defecto `/data/facts`, un volumen; sin él solo en memoria), y la refresca cada
+  6 h (`FACTS_REFRESH_MS`) y 5 s tras arrancar. Una copia nueva sin nombre del negocio, o con menos
+  de la mitad de productos o páginas, no sustituye a la anterior; dos refrescos fallidos seguidos
+  mandan un correo al `alertEmail`. La llamada a la web tiene 5 s de límite
+  (`KNOWLEDGE_FETCH_TIMEOUT_MS`) y el chat usa la copia si la web falla. El pre-call devuelve además
+  `initial_context.hechos` (bloque de ≤6,5 KB, sin LLM; precios solo con `answersPricing`), y
+  `POST /voice/site-lookup` `{q, run_id}` busca en la copia (FAQ, páginas, artículos; 3 resultados
+  de ≤500 caracteres, o `sin_resultado` / `sin_datos`). Ali aún no usa ninguno de los dos: eso es
+  la fase 3. `node scripts/whatsapp-lead-bot/src/facts-cli.js <feed.json> [--pricing]` imprime el
+  bloque. Estado en `/health` → `facts`.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).

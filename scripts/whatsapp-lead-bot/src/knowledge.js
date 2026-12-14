@@ -11,10 +11,23 @@
  * reply may link to.
  */
 
+import { acceptFeed, getSnapshot } from "./snapshot.js";
+
 const cache = new Map(); // chatwootAccountId -> { data, fetchedAt }
 
 function ttlMs() {
   return Number(process.env.KNOWLEDGE_CACHE_TTL_MS || 300000);
+}
+
+// One fetch with a timeout, shared with the snapshot refresher. Throws on any
+// failure; callers decide what a failure means.
+export async function fetchFeed(entry) {
+  const res = await fetch(knowledgeEndpoint(entry), {
+    headers: { Authorization: `Bearer ${entry.knowledgeToken}` },
+    signal: AbortSignal.timeout(Number(process.env.KNOWLEDGE_FETCH_TIMEOUT_MS || 5000)),
+  });
+  if (!res.ok) throw new Error(`knowledge fetch failed: ${res.status}`);
+  return res.json();
 }
 
 // Returns the knowledge payload, or null if the fetch failed and no
@@ -27,18 +40,23 @@ export async function fetchKnowledge(entry) {
   if (fresh) return cached.data;
 
   try {
-    const res = await fetch(knowledgeEndpoint(entry), {
-      headers: { Authorization: `Bearer ${entry.knowledgeToken}` },
-    });
-    if (!res.ok) throw new Error(`knowledge fetch failed: ${res.status}`);
-    const data = await res.json();
-    cache.set(entry.chatwootAccountId, { data, fetchedAt: Date.now() });
-    return data;
+    const data = await fetchFeed(entry);
+    const { accepted } = acceptFeed(entry, data);
+    if (accepted) {
+      cache.set(entry.chatwootAccountId, { data, fetchedAt: Date.now() });
+      return data;
+    }
+    // A rejected feed never replaces the last good copy; a first-ever feed
+    // that fails validation is still better than nothing for a chat reply.
+    return getSnapshot(entry)?.feed ?? data;
   } catch (err) {
     // Stale-but-present cache beats no knowledge at all -- a site that's
     // briefly unreachable shouldn't force every in-flight conversation to
-    // escalate if we fetched successfully a few minutes ago.
+    // escalate if we fetched successfully a few minutes ago. After a restart
+    // the memory cache is empty, so the disk-backed snapshot takes its place.
     if (cached) return cached.data;
+    const snapshot = getSnapshot(entry)?.feed;
+    if (snapshot) return snapshot;
     console.error(
       `knowledge fetch failed for account ${entry.chatwootAccountId}: ${err.message}`,
     );
