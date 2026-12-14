@@ -70,6 +70,17 @@ porting it, and reproduce it there first.
     passes `30_000` as its timeout. Draft PR text: *"test(js): let the Windows helper wrapper wait as long as
     its child. The wrapper runs `node --test` with a 30 s `execFileSync` timeout, but vitest's default 5 s
     test timeout fires first on runners smaller than Blacksmith's 16 vCPU. Pass the same 30 s to the test."*
+12. `tests/e2e/core/dashboard/test_dashboard_auth.py` `test_public_exemptions_hold_their_own_contract`:
+    its docstring allows a public route that refuses an uncredentialed call itself (401/403), but the
+    code allows that only for non-GET methods and demands 200 from every public GET. Our five public
+    GETs carry their own credential (`/conectar*`: signed order link or session cookie, 403 without;
+    `/api/bl/knowledge*`: per-client bearer token, 401 without), so e2e was red on `main`.
+    Answering 200 anonymously would expose client data, so the fix is the test.
+    Fork patch since 2026-12-14 (PR 645): a public GET may answer 200, 401 or 403; the leak check still
+    reads every body. Draft PR text: *"test(e2e): let a public GET refuse a caller without its own
+    credential. The contract's docstring allows a public route that returns 401/403 itself, but the
+    GET branch demanded 200, so a public GET that carries its own token (a signed link, a bearer
+    header) fails it. Accept 200/401/403 for GETs; the secret-leak check is unchanged."*
 
 **Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR

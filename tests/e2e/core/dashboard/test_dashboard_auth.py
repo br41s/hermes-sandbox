@@ -184,7 +184,9 @@ def test_public_exemptions_hold_their_own_contract(dash: H.Dashboard, inventory:
             if r.status_code not in (401, 403):
                 bad.append(f"{method} {path} (public, no credential) -> {r.status_code} {r.text[:120]!r}")
             continue
-        if r.status_code != 200:
+        # A public GET may still refuse a caller who lacks its own credential (a signed link, a
+        # bearer token); it only must not answer anything else.
+        if r.status_code not in (200, 401, 403):
             bad.append(f"GET {path} is declared public but answered {r.status_code}")
         bad += [f"GET {path} (public) leaked the {what}" for what, value in secrets.items() if value in r.text]
     assert not bad, "public allowlist grants more than read-only, secret-free access:\n  " + "\n  ".join(bad)
