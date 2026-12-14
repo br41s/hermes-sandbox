@@ -170,7 +170,7 @@ jobs:
       # The sampling policy (which releases are still in support) comes from the
       # workflow's own revision, not the candidate: a rerun of an older candidate
       # must sample the same baselines, and its tree may predate this picker.
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a  # v1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8  # v1
         with:
           ref: ${{ github.workflow_sha }}
           path: .release-picker
@@ -510,7 +510,7 @@ jobs:
         if: steps.pm-fetch.outcome == 'success'
         timeout-minutes: 2
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-e2e-pm-fetch-${{ matrix.os }}
           path: ${{ runner.temp }}/pm-fetch
@@ -521,7 +521,7 @@ jobs:
         if: steps.fetch.outcome == 'success'
         timeout-minutes: 2
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-e2e-inputs-${{ matrix.os }}
           path: ${{ runner.temp }}/e2e-inputs
