@@ -36,6 +36,8 @@ concurrency:
 jobs:
   decide:
     name: Decide trusted-tier approval
+    # fork: upstream-only, its runners (Blacksmith) do not exist here (ops/upstream-merge/upstream-merge-hygiene.md)
+    if: github.repository != 'br41s/hermes-sandbox'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:

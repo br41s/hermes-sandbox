@@ -33,6 +33,8 @@ concurrency:
 jobs:
   canaries:
     name: Canaries
+    # fork: upstream-only, its runners (Blacksmith) do not exist here (ops/upstream-merge/upstream-merge-hygiene.md)
+    if: github.repository != 'br41s/hermes-sandbox'
     permissions:
       actions: read
       contents: read
