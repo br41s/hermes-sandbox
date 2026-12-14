@@ -506,7 +506,7 @@ def test_distinct_titles_and_descriptions_are_silent(monkeypatch):
             body = page(
                 title=f"Titulo unico de {slug}",
                 desc=" ".join(
-                    f"{slug}{n}" for n in hashlib.sha1(slug.encode()).hexdigest()[:14]
+                    f"{slug}{n}" for n in hashlib.sha1(slug.encode(), usedforsecurity=False).hexdigest()[:14]
                 ),
                 ld=GOOD_LD,
             )

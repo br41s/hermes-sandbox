@@ -53,14 +53,14 @@ jobs:
           # the five sources of truth and skip vendored / test / worktree dirs.
           # --config: osv-scanner otherwise reads osv-scanner.toml from each
           # lockfile's own directory, so the root decision log silently did not
-          # apply to website/ or the sidecar (the braces acceptance, 2026-10-05).
+          # apply to apps/docs/ (was website/) or the sidecar (the braces acceptance, 2026-10-05).
           scan-args: |-
             --config=osv-scanner.toml
             --output=results.json
             --format=json
             --lockfile=uv.lock
             --lockfile=pnpm-lock.yaml
-            --lockfile=website/package-lock.json
+            --lockfile=apps/docs/package-lock.json
             --lockfile=plugins/platforms/photon/sidecar/package-lock.json
             --lockfile=scripts/whatsapp-bridge/package-lock.json
         continue-on-error: true

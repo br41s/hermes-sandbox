@@ -91,8 +91,10 @@ async def test_external_provider_keeps_upstreams_fire(isolated_profiles, monkeyp
             fired.append(job_id)
             return True
 
+    # The scheduler the gateway runs (upstream v1.0.0's effective_cron_scheduler): with several
+    # profiles sharing an external registry it is the built-in ticker, so pin it to the provider.
     monkeypatch.setattr(
-        "cron.scheduler_provider.resolve_cron_scheduler", lambda: ExternalProvider())
+        "cron.scheduler_provider.effective_cron_scheduler", lambda *a, **k: ExternalProvider())
 
     await fork_web.trigger_cron_job(job["id"], profile="worker_alpha")
 

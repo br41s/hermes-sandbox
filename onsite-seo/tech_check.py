@@ -36,6 +36,11 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
+
+# A client's sitemap is untrusted input: defusedxml (a core Hermes dependency) refuses entity
+# expansion and external references instead of parsing them.
+from defusedxml import DefusedXmlException
+from defusedxml.ElementTree import fromstring as _safe_fromstring
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from html.parser import HTMLParser
@@ -517,8 +522,8 @@ def parse_sitemap_xml(text):
     Namespaced and un-namespaced documents parse the same way.
     """
     try:
-        root = ET.fromstring(text)
-    except ET.ParseError as exc:
+        root = _safe_fromstring(text)
+    except (ET.ParseError, DefusedXmlException) as exc:
         raise FatalCheckError(f"XML inválido: {exc}") from exc
     kind = _local_name(root.tag)
     if kind not in ("sitemapindex", "urlset"):

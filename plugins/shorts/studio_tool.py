@@ -29,9 +29,10 @@ import logging
 import re
 import shutil
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from defusedxml.ElementTree import fromstring as _safe_fromstring
 
 from plugins.shorts._env import env
 from urllib.parse import urlparse
@@ -168,7 +169,7 @@ def _http_get(url: str) -> str:
 
 def parse_feed(xml_text: str) -> list[dict[str, str]]:
     """RSS items → ``[{title, url, slug, date}]`` in feed order (newest first)."""
-    root = ET.fromstring(xml_text)
+    root = _safe_fromstring(xml_text)  # defusedxml: the feed is fetched over the network
     items = []
     for item in root.iter("item"):
         link = (item.findtext("link") or "").strip()

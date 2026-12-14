@@ -12,8 +12,9 @@
  * logged by result only -- never the number, the note or the email address.
  * Dograh retries with backoff, so a failed email must NOT be marked done.
  *
- * The two in-call routes keep a little state per run so the order can remember
- * what the catalogue actually said; that state is bounded and short-lived.
+ * The in-call catalogue and order routes keep a little state per run so the
+ * order can remember what the catalogue actually said; that state is bounded
+ * and short-lived. Site lookup is stateless: it searches the saved feed.
  */
 
 import { createHash } from "node:crypto";
@@ -22,6 +23,9 @@ import { findEntryByVoiceSecret } from "./registry.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { parseCallNote, notifyCallEnded } from "./notify.js";
 import { lookupMemory, rememberCall, forgetCaller } from "./memory.js";
+import { getSnapshot } from "./snapshot.js";
+import { renderFacts } from "./facts.js";
+import { searchSite } from "./sitelookup.js";
 
 const router = Router();
 
@@ -40,6 +44,7 @@ const runs = new Map();
 // Catalogue search for the live call: the voice agent needs a short answer.
 const CATALOG_TIMEOUT_MS = 3000;
 const CATALOG_RESULTS = 5;
+const SITE_RESULTS = 3;
 const MAX_QUERY = 200;
 const MAX_NAME = 90;
 
@@ -195,6 +200,30 @@ export async function processCatalogSearch({ authorization, body } = {}) {
   return { status: 200, json: { ok: true, resultados } };
 }
 
+// --- in-call site lookup ----------------------------------------------------
+
+// Pure, exported for tests. Same authentication and run validation as
+// /catalog-search, but served only from the saved feed: a live call never waits
+// on the site.
+export async function processSiteLookup({ authorization, body } = {}) {
+  const entry = findEntryByVoiceSecret(bearerSecret(authorization));
+  if (!entry) return { status: 401, json: { ok: false } };
+
+  const runId = String(body?.run_id ?? "").trim();
+  if (!RUN_ID.test(runId)) return { status: 400, json: { ok: false, error: "run_id required" } };
+
+  const query = String(body?.q ?? "").trim();
+  if (!query || query.length > MAX_QUERY) return { status: 400, json: { ok: false, error: "q required" } };
+
+  const snapshot = getSnapshot(entry);
+  if (!snapshot) return { status: 200, json: { ok: true, sin_datos: true, resultados: [] } };
+
+  const resultados = searchSite(snapshot.feed, query, { limit: SITE_RESULTS });
+  console.log(`voice site lookup for ${entry.companyName} (run ${runId}): ${resultados.length} results`);
+  if (!resultados.length) return { status: 200, json: { ok: true, sin_resultado: true, resultados: [] } };
+  return { status: 200, json: { ok: true, resultados } };
+}
+
 // --- in-call order register -------------------------------------------------
 
 // Accepts numbers and numeric strings ("2"); anything else, fractions and
@@ -307,9 +336,17 @@ export async function processOrder({ authorization, body } = {}) {
 export async function processPreCall({ authorization, body } = {}) {
   const entry = findEntryByVoiceSecret(bearerSecret(authorization));
   if (!entry) return { status: 401, json: { ok: false } };
+  // Synchronous and from memory: the call starts on the facts block, never on
+  // a site round-trip. No snapshot yet is an ordinary call without facts.
+  const snapshot = getSnapshot(entry);
+  const hechos = snapshot
+    ? renderFacts(snapshot.feed, { answersPricing: entry.answersPricing === true, fetchedAt: snapshot.fetchedAt })
+    : "";
   const memory = await lookupMemory(entry, body?.call_inbound?.from_number);
-  console.log(`voice pre-call for ${entry.companyName}: ${memory.memoria ? "memory" : "none"}`);
-  return { status: 200, json: { initial_context: memory } };
+  console.log(
+    `voice pre-call for ${entry.companyName}: ${memory.memoria ? "memory" : "none"}, facts ${hechos ? `${Buffer.byteLength(hechos, "utf8")} bytes` : "none"}`,
+  );
+  return { status: 200, json: { initial_context: { ...memory, hechos } } };
 }
 
 // --- routes -----------------------------------------------------------------
@@ -324,6 +361,14 @@ router.post("/call-ended", json({ limit: "64kb" }), async (req, res) => {
 
 router.post("/catalog-search", json({ limit: "16kb" }), async (req, res) => {
   const { status, json: reply } = await processCatalogSearch({
+    authorization: req.get("authorization"),
+    body: req.body,
+  });
+  res.status(status).json(reply);
+});
+
+router.post("/site-lookup", json({ limit: "16kb" }), async (req, res) => {
+  const { status, json: reply } = await processSiteLookup({
     authorization: req.get("authorization"),
     body: req.body,
   });

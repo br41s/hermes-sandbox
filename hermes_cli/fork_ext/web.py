@@ -131,13 +131,15 @@ def _job_in_flight(home, job_id: str) -> bool:
 
 
 def _trigger_cron_job_sync(job_id: str, profile: Optional[str]) -> dict[str, Any]:
-    from cron.scheduler_provider import InProcessCronScheduler, resolve_cron_scheduler
+    from cron.scheduler_provider import InProcessCronScheduler, effective_cron_scheduler
     from hermes_cli.web_routers import cron as upstream_cron
 
     selected = upstream_cron._job_profile(job_id, profile)
     _name, home = _cron_helper("_cron_profile_home")(selected)
     with _cron_helper("_cron_store_scope")(home):
-        provider = resolve_cron_scheduler()
+        # The scheduler the gateway actually runs, as upstream's fire asks (v1.0.0): an external
+        # provider shared by several profiles falls back to the built-in ticker.
+        provider = effective_cron_scheduler()
     if not isinstance(provider, InProcessCronScheduler):
         # An external provider fires remotely; marking the local store due would do nothing.
         return upstream_cron._trigger_cron_job_sync(job_id, profile)

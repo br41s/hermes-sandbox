@@ -18,7 +18,7 @@ git config merge.ours.driver true
 echo "registered: merge.ours.driver"
 echo
 echo "Applies to (from .gitattributes):"
-git check-attr merge -- uv.lock website/static/api/model-catalog.json
+git check-attr merge -- uv.lock apps/docs/public/api/model-catalog.json website/static/api/model-catalog.json
 echo
 echo "REMINDER: after any upstream merge, regenerate both —"
 echo "  uv lock"

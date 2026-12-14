@@ -346,8 +346,7 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "::test_no_lane_shares_a_concurrency_group_with_pushes_to_the_default_branch",
     "tests/ci/test_stable_release_commit_threading.py"
     "::test_no_lane_uses_the_controller_commit_as_the_commit_under_test",
-    "tests/ci/test_stable_release_graph.py"
-    "::test_all_applicable_ci_jobs_are_aggregated_and_desktop_e2e_stays_deferred",
+    "tests/ci/test_stable_release_graph.py::test_all_applicable_ci_jobs_are_aggregated",
     "tests/ci/test_stable_release_graph.py::test_docker_dev_stamp_checkout_has_release_history",
     "tests/ci/test_stable_release_graph.py::test_docker_recovery_refuses_to_replace_a_divergent_version_tag",
     "tests/ci/test_stable_release_graph.py"
@@ -367,6 +366,63 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "tests/ci/test_update_ci_routing.py::test_update_path_change_selects_every_suite_that_exercises_it",
     "tests/ci/test_update_transitive_routing.py"
     "::test_second_hop_update_change_dispatches_real_update_consumers",
+    # upstream v1.0.x: read upstream's ci.yaml (the Windows ARM64 leg, the release sequencer's and
+    # release resume's view of its jobs); the fork runs ci.yml.
+    "tests/ci/test_update_ci_routing.py"
+    "::test_windows_arm64_is_path_gated_on_prs_and_fails_open_on_push_and_release",
+    "tests/scripts/test_release_resume.py"
+    "::test_a_retry_run_alone_decides_the_claims_state_and_its_auto_waivers",
+    "tests/scripts/test_release_resume.py::test_a_branch_dispatched_lookalike_run_never_decides_the_claim",
+    "tests/scripts/test_release_resume.py"
+    "::test_a_retry_gate_reads_reused_jobs_as_passed_and_auto_waives_a_red_leg",
+    "tests/scripts/test_release_sequencer.py::test_the_pass_that_observes_a_failure_reruns_it_once_only_for_infra",
+    "tests/scripts/test_release_sequencer.py::test_a_publish_that_died_before_the_retarget_is_repaired",
+    # upstream v1.0.x: the release waiver/publishable/failure-report gates, the CI budget check and the
+    # required-results gate read upstream's ci.yaml job graph; test_gha_expr reads the cache keys of
+    # upstream's staged-release docker.yml. The fork runs ci.yml and its own docker.yml.
+    "tests/ci/test_check_ci_budgets.py"
+    "::test_ci_budget_workflow_step_guards_with_hash_files_and_runs_cleanly",
+    "tests/ci/test_check_ci_budgets.py"
+    "::test_every_ci_workflow_job_is_budgeted_or_explicitly_exempt",
+    "tests/ci/test_gha_expr.py::test_docker_yml_cache_key_renders",
+    "tests/ci/test_required_results.py::test_gate_scripts_run_from_the_gate_jobs_sparse_checkout",
+    "tests/scripts/test_release_failure_report.py"
+    "::test_only_a_blocking_infra_red_reruns_and_auto_waived_legs_never_do",
+    "tests/scripts/test_release_failure_report.py"
+    "::test_relabelling_a_verdict_changes_only_the_report_text",
+    "tests/scripts/test_release_failure_report.py"
+    "::test_the_acceptance_gate_passes_a_red_test_leg_and_writes_the_failure_report",
+    "tests/scripts/test_release_failure_report.py"
+    "::test_verdicts_separate_auto_waived_legs_from_blocking_jobs",
+    "tests/scripts/test_release_publishable.py"
+    "::test_a_run_still_finishing_after_its_tests_needs_accept_pending_not_accept_waived",
+    "tests/scripts/test_release_publishable.py"
+    "::test_a_run_still_testing_is_publishable_once_its_publishable_gate_passed",
+    "tests/scripts/test_release_publishable.py"
+    "::test_the_pending_report_and_release_note_name_every_pending_and_failed_test",
+    "tests/scripts/test_release_waiver.py"
+    "::test_a_job_is_a_waivable_leg_exactly_when_nothing_but_an_aggregator_waits_on_it",
+    "tests/scripts/test_release_waiver.py"
+    "::test_a_red_best_effort_job_never_blocks_the_auto_waive_of_a_flaky_leg",
+    "tests/scripts/test_release_waiver.py"
+    "::test_a_red_test_leg_is_auto_waived_and_a_red_build_still_blocks",
+    "tests/scripts/test_release_waiver.py::test_a_waived_red_caller_needs_a_listed_red_it_names",
+    "tests/scripts/test_release_waiver.py"
+    "::test_a_waived_run_that_ends_red_is_green_for_publication_only_while_every_red_is_waived",
+    "tests/scripts/test_release_waiver.py"
+    "::test_auto_waive_never_empties_a_platforms_update_coverage",
+    "tests/scripts/test_release_waiver.py"
+    "::test_only_an_executed_leg_is_waivable_and_its_lanes_gate_is_excused_only_alongside_it",
+    "tests/scripts/test_release_waiver.py"
+    "::test_planners_are_refused_and_reusable_workflow_legs_are_waivable",
+    "tests/scripts/test_release_waiver.py"
+    "::test_publication_reads_the_attempts_waivers_and_skips_a_malformed_one",
+    "tests/scripts/test_release_waiver.py"
+    "::test_waive_records_the_waiver_on_the_finished_attempt_then_reruns_its_failed_jobs",
+    "tests/scripts/test_release_waiver.py"
+    "::test_waive_refuses_a_build_job_and_a_green_or_absent_job",
+    "tests/scripts/test_stable_release.py"
+    "::test_a_not_applicable_windows_arm_reads_as_skipped_never_as_a_pass",
 })
 
 
