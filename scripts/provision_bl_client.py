@@ -83,6 +83,11 @@ It requires no extra flags besides those two defaults, but it *uses*
 published paths and reports the ones that now dead-end. It is not listed in AGENTS_REQUIRING_OLD_SITE because it degrades
 cleanly without one.
 
+`geo-scout` is the *Off-Site GEO Scout*, on both platforms: once a week it finds one public
+thread or page where the client can earn a mention answer engines cite, drafts the text, and
+e-mails it to the client's report address (`--report-email`, MAINT_REPORT_EMAIL) in
+`--customer-lang`, from BigLobster's account. Without that address it mails nobody.
+
 Removing a client (unchanged from the runbook — still manual, still
 confirmed by hand): remove its cron jobs, then `hermes profile delete <slug>`.
 """
@@ -290,6 +295,19 @@ AGENT_SOURCES = {
     # The WordPress lane's list: the two prompts call the same tools (list_posts, get_post,
     # update_blog_post, shorts_render, video_generate, write_file). It ran with None, the cron
     # default, which carries none of the fork tools, so it could never render (2026-12-13).
+    # The "Off-Site GEO Scout" subscription product (customer lane, 2026-12-14). Once a week it
+    # finds ONE public thread or page where the customer's business can earn a mention answer
+    # engines cite, drafts the text, and e-mails it to the customer (geo_scout send_brief, from
+    # BigLobster's account to MAINT_REPORT_EMAIL). It never writes to the site and needs no
+    # site credential: `geo_scout` keeps its ledger in the profile home and `web` reads public
+    # pages. No terminal, no file, no todo (the prompt plans nothing). One prompt for both platforms; BigLobster's own scout
+    # (offsite-geo/geo-scout.prompt, biglobster store) is a separate job, untouched.
+    "geo-scout": (
+        "offsite-geo/customer-geo-scout.prompt",
+        "Off-Site GEO Scout",
+        "daily",
+        ["geo_scout", "web"],
+    ),
     "shorts": (
         "shorts/bl-site-package-shorts.prompt",
         "Social Shorts",
@@ -380,6 +398,9 @@ WORDPRESS_AGENT_SOURCES = {
         "daily",
         ["bl_site_publish", "site_infographic", "image_gen", "skills", "todo"],
     ),
+    # The Off-Site GEO Scout: the same prompt and toolset as the bl-site lane. It reads only
+    # public pages and the profile's own geo_scout ledger, so the platform makes no difference.
+    "geo-scout": AGENT_SOURCES["geo-scout"],
 }
 # WordPress agents that need a WooCommerce catalogue (wc/store/v1 with at least one product).
 WORDPRESS_AGENTS_REQUIRING_CATALOGUE = {"product-articles"}
@@ -730,6 +751,7 @@ def _write_env(
     publish_mode: str = "live",
     wordpress: tuple[str, str] | None = None,
     report_email: str | None = None,
+    customer: tuple[str, str] | None = None,
 ) -> Path:
     env_path = profile_dir / ".env"
     # A WordPress profile signs in with the user and Application Password the client
@@ -761,6 +783,10 @@ def _write_env(
     # with no notify route of its own (WordPress): tools/maintenance_mail.py sends from Hermes.
     if report_email:
         contents += f"MAINT_REPORT_EMAIL={report_email}\n"
+    # Who the GEO Scout's e-mail is about and in which language (tools/geo_scout_tool.py).
+    if customer:
+        name, lang = customer
+        contents += f"CUSTOMER_NAME={_one_line(name)}\nCUSTOMER_LANG={_one_line(lang) or 'es'}\n"
     # The customer chose to review new posts before they go live
     # (tools/site_adapters/base.py). Written only for drafts: a profile without the
     # key publishes live, as every rental always has, so "live" adds no line.
@@ -769,6 +795,11 @@ def _write_env(
     env_path.write_text(contents, encoding="utf-8")
     os.chmod(env_path, 0o600)
     return env_path
+
+
+def _one_line(value: str) -> str:
+    """A .env value on one line: a business name with a newline must not add a key."""
+    return " ".join(str(value or "").split())[:120]
 
 
 def _report_email(report_email: str | None, questionnaire: dict | None) -> str | None:
@@ -781,9 +812,11 @@ def _report_email(report_email: str | None, questionnaire: dict | None) -> str |
     return report_email or (notify_email if valid_address(notify_email) else None)
 
 
-def _report_email_status(report_email: str | None, platform: str) -> str:
+def _report_email_status(report_email: str | None, platform: str, agents=("maintenance",)) -> str:
     if report_email:
         return "set"
+    if "geo-scout" in agents:
+        return "NOT SET: the GEO Scout e-mails nobody until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)"
     if platform == DEFAULT_PLATFORM:
         return "NOT SET: the reports go through the site's own notify until MAINT_REPORT_EMAIL is set"
     return "NOT SET: the client gets no maintenance e-mails until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)"
@@ -833,6 +866,14 @@ DEFAULT_RUNS_PER_WEEK = 2
 # maintenance availability/drift check would let a site sit broken for days at
 # 2 runs a week. These ignore --runs-per-week.
 DAILY_ONLY_AGENTS = {"maintenance"}
+
+# Agents that run once a week whatever --runs-per-week says. The GEO Scout's product is one
+# e-mail a week: its platform cooldown is 21 days, and a daily brief would bury the owner.
+WEEKLY_ONLY_AGENTS = {"geo-scout"}
+
+# Agents that e-mail the customer from BigLobster's account (tools/maintenance_mail.py), to the
+# profile's report address MAINT_REPORT_EMAIL; they also need the customer's timezone (MAINT_TZ).
+AGENTS_EMAILING_CUSTOMER = {"maintenance", "geo-scout"}
 
 # The client's own timezone for Website Maintenance's daily live tests, and the
 # local hour by which their TEST e-mails must already be in the inbox.
@@ -931,7 +972,7 @@ def _job_schedule(slug: str, agent_key: str, schedule_kind: str, runs_per_week: 
         return pick_maintenance_schedule(slug, maint_ready_hour), maint_tz
     if schedule_kind == "once":
         return ONBOARDING_CONTENT_DELAY, None
-    runs = 7 if agent_key in DAILY_ONLY_AGENTS else runs_per_week
+    runs = 7 if agent_key in DAILY_ONLY_AGENTS else 1 if agent_key in WEEKLY_ONLY_AGENTS else runs_per_week
     return pick_stagger_schedule(slug, agent_key, runs, first_day=_setup_weekday() if first_now else None), None
 
 
@@ -967,6 +1008,7 @@ def provision(
     wp_app_password: str | None = None,
     first_article_now: bool = False,
     report_email: str | None = None,
+    customer_lang: str = "es",
 ) -> dict:
     """Create the rental. ``first_article_now`` (the connect page) writes the first article of each
     ``ARTICLE_AGENTS`` job right away and anchors its cadence on today; the webhook leaves it off."""
@@ -1088,10 +1130,11 @@ def provision(
         old_site_url,
         fal_key=fal_key,
         pexels_key=pexels_key,
-        maint_tz=maint_tz if "maintenance" in agents else None,
+        maint_tz=maint_tz if AGENTS_EMAILING_CUSTOMER & set(agents) else None,
         publish_mode=publish_mode,
         wordpress=(wp_user, wp_app_password) if platform == "wordpress" else None,
-        report_email=report_email if "maintenance" in agents else None,
+        report_email=report_email if AGENTS_EMAILING_CUSTOMER & set(agents) else None,
+        customer=(client_name, customer_lang) if "geo-scout" in agents else None,
     )
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
@@ -1145,7 +1188,8 @@ def provision(
         "env_path": str(env_path),
         "site_setup": site_setup_report,
         "platform": platform,
-        "maintenance_report_email": _report_email_status(report_email, platform) if "maintenance" in agents else None,
+        "maintenance_report_email": (_report_email_status(report_email, platform, agents)
+                                     if AGENTS_EMAILING_CUSTOMER & set(agents) else None),
         "jobs": created_jobs,
     }
 
@@ -1240,10 +1284,13 @@ def main() -> int:
     parser.add_argument("--wp-app-password", default=None,
                         help="The Application Password the client created for that user")
     parser.add_argument("--report-email", default=None,
-                        help="Where Website Maintenance e-mails the daily report and monthly summary "
-                             "(MAINT_REPORT_EMAIL), sent from BigLobster's account. Defaults to the "
-                             "questionnaire's notify_email; without either, a WordPress client gets no "
-                             "report and a bl-site client gets it through the site's own notify")
+                        help="The customer's report address (MAINT_REPORT_EMAIL): Website Maintenance's "
+                             "daily report and monthly summary and the GEO Scout's weekly brief go there, "
+                             "sent from BigLobster's account. Defaults to the questionnaire's notify_email; "
+                             "without either, a WordPress client gets no report, a bl-site client gets "
+                             "maintenance through the site's own notify, and the GEO Scout mails nobody")
+    parser.add_argument("--customer-lang", default="es",
+                        help="The language of the GEO Scout's e-mail (CUSTOMER_LANG): es (default) or en")
     args = parser.parse_args()
     if args.platform != "wordpress" and not args.panel_password:
         parser.error("--panel-password is required for a bl-site site")
@@ -1283,6 +1330,7 @@ def main() -> int:
             wp_user=args.wp_user,
             wp_app_password=args.wp_app_password,
             report_email=args.report_email,
+            customer_lang=args.customer_lang,
         )
     except (ValueError, FileExistsError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)

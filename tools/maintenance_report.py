@@ -443,7 +443,7 @@ def monthly_email(site: str, period: str, stats: dict, labels: dict[str, str],
 NOT_ATTEMPTED = ("no_recipient", "invalid_recipient", "smtp_not_configured")
 
 
-def _stamped(history: dict, kind: str, period: str) -> bool:
+def stamped(history: dict, kind: str, period: str) -> bool:
     return any(e.get("kind") == kind and e.get("period") == period and e.get("status") != "not_attempted"
                for e in history.get(HISTORY_KEY, []))
 
@@ -452,7 +452,7 @@ def previous_period(local_now: datetime) -> str:
     return (local_now.date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
 
 
-def _send_once(history: dict, kind: str, period: str, mail: tuple[str, str], operator_copy: bool,
+def send_once(history: dict, kind: str, period: str, mail: tuple[str, str], operator_copy: bool,
                send: Send, save: Callable[[], None]) -> dict:
     entry = {"kind": kind, "period": period, "at": datetime.now().astimezone().isoformat(timespec="seconds"),
              "status": "sending"}
@@ -483,12 +483,12 @@ def deliver(history: dict, *, site: str, local_now: datetime, tz: ZoneInfo, tz_n
     """
     out: dict[str, Optional[dict]] = {"daily": None, "monthly": None}
     today = local_now.date().isoformat()
-    if not _stamped(history, "daily", today):
+    if not stamped(history, "daily", today):
         mail = daily_email(site, local_now, tz_name, findings, extra)
-        out["daily"] = _send_once(history, "daily", today, mail, bool(findings["critical"]), send, save)
+        out["daily"] = send_once(history, "daily", today, mail, bool(findings["critical"]), send, save)
     period = previous_period(local_now)
     stats = month_stats(history, period, tz, daily_key)
-    if stats["runs"] and not _stamped(history, "monthly", period):
+    if stats["runs"] and not stamped(history, "monthly", period):
         mail = monthly_email(site, period, stats, labels, findings)
-        out["monthly"] = _send_once(history, "monthly", period, mail, True, send, save)
+        out["monthly"] = send_once(history, "monthly", period, mail, True, send, save)
     return out

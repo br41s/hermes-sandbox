@@ -244,6 +244,11 @@ def _report_email(order: dict) -> Optional[str]:
     return email.strip() if isinstance(email, str) and valid_address(email) else None
 
 
+def _customer_lang(order: dict) -> str:
+    """The GEO Scout's e-mail language: the order's ``lang`` (the checkout's), Spanish otherwise."""
+    return "en" if order.get("lang") == "en" else "es"
+
+
 def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_week: int,
                         fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
     """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``.
@@ -262,8 +267,10 @@ def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_
             wp_user=session["wp"]["user"], wp_app_password=session["wp"]["password"],
             first_article_now=True,
             # The buyer's e-mail from the signed link: Website Maintenance's daily and monthly
-            # reports go there (MAINT_REPORT_EMAIL). Not an address the site or the page typed.
+            # reports and the GEO Scout's weekly brief go there (MAINT_REPORT_EMAIL). Not an
+            # address the site or the page typed.
             report_email=_report_email(order),
+            customer_lang=_customer_lang(order),
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

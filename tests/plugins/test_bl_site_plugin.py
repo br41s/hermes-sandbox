@@ -22,6 +22,8 @@ EXPECTED_TOOLSETS = {
     "bl_site_redirect": "bl_site_publish",
     # The Infographic Engineer's WordPress lane (tools/site_infographic_tool.py).
     "site_infographic": "site_infographic",
+    # The rented Off-Site GEO Scout (tools/geo_scout_tool.py).
+    "geo_scout": "geo_scout",
 }
 
 

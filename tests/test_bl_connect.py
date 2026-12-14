@@ -464,12 +464,12 @@ def test_the_last_page_names_the_agents_we_activate_ourselves(client, monkeypatc
 
 
 def test_several_manual_agents_read_as_one_sentence_and_junk_is_dropped():
-    order = {"manual": ["chat-assistant", "offsite-geo-scout", "new-thing", 7, "", "x" * 61, "chat-assistant"]}
-    assert pages.manual_names(order) == ["Chat Assistant", "Off-Site GEO Scout", "New Thing"]
+    order = {"manual": ["chat-assistant", "product-sheet-writer", "new-thing", 7, "", "x" * 61, "chat-assistant"]}
+    assert pages.manual_names(order) == ["Chat Assistant", "Product Sheet Writer", "New Thing"]
     session = {"order": order}
-    assert ("Chat Assistant, Off-Site GEO Scout y New Thing los activamos nosotros"
+    assert ("Chat Assistant, Product Sheet Writer y New Thing los activamos nosotros"
             in pages._manual(session))
-    assert "We set up Chat Assistant, Off-Site GEO Scout and New Thing ourselves" in pages._manual(
+    assert "We set up Chat Assistant, Product Sheet Writer and New Thing ourselves" in pages._manual(
         {"order": {**order, "lang": "en"}})
     assert pages.manual_names({"manual": "chat-assistant"}) == [] and pages._manual({"order": {}}) == ""
 
@@ -636,3 +636,17 @@ def test_the_hand_made_link_carries_lang_manual_and_shorts(notes):
     assert "lang" not in plain and "manual" not in plain
     with pytest.raises(ValueError):
         build_link("o3", "bl-z", "Z", ["seo"], 2, 14, lang="fr")
+
+
+@pytest.mark.parametrize(("lang", "expected"), [("en", "en"), ("es", "es"), (None, "es"), ("fr", "es")])
+def test_the_geo_scout_writes_to_the_buyer_in_the_checkouts_language(monkeypatch, lang, expected):
+    import scripts.provision_bl_client as mod
+
+    seen = {}
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
+    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["geo-scout"],
+             "email": "dueno@x.example", "lang": lang}
+    session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
+    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert seen["customer_lang"] == expected and seen["report_email"] == "dueno@x.example"
+    assert "geo-scout" not in flow.unsupported_agents(["geo-scout"])
