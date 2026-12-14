@@ -431,3 +431,17 @@ def test_the_buyers_email_becomes_the_maintenance_report_address(monkeypatch, em
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
     assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
     assert seen["report_email"] == expected
+
+
+@pytest.mark.parametrize(("lang", "expected"), [("en", "en"), ("es", "es"), (None, "es"), ("fr", "es")])
+def test_the_geo_scout_writes_to_the_buyer_in_the_checkouts_language(monkeypatch, lang, expected):
+    import scripts.provision_bl_client as mod
+
+    seen = {}
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
+    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["geo-scout"],
+             "email": "dueno@x.example", "lang": lang}
+    session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
+    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert seen["customer_lang"] == expected and seen["report_email"] == "dueno@x.example"
+    assert "geo-scout" not in flow.unsupported_agents(["geo-scout"])

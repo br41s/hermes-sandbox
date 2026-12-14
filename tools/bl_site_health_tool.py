@@ -1659,7 +1659,7 @@ def _bl_site_customer_emails(report: dict, history: dict, site_url: str, token: 
     account, falls back to the client's own ``/api/site/notify`` as before. The site's own
     ``TEST:`` receipts stay on its mail server: they exist to prove it works.
     """
-    recipient = hermes_config.get_env_value("MAINT_REPORT_EMAIL")
+    recipient = maintenance_mail.customer_address()
 
     def notify(subject: str, body: str, operator_copy: bool) -> dict:
         return {**_send_notify(site_url, token, subject, body, operator_copy), "channel": "site_notify"}
@@ -1752,7 +1752,7 @@ def _wordpress_check() -> dict:
     _save_history(history)
     period = report["checked_at"][:7]
     report.update(history=_rollup(history), report_period=period, report_due=_report_due(history, period))
-    recipient = hermes_config.get_env_value("MAINT_REPORT_EMAIL")
+    recipient = maintenance_mail.customer_address()
 
     def smtp(subject: str, body: str, _operator_copy: bool) -> dict:
         # OPERATOR_EMAIL gets a blind copy of every message (maintenance_mail.send).

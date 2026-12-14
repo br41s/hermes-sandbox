@@ -19,6 +19,11 @@ able to point our mail at another server. Only the recipient is per profile.
 ``OPERATOR_EMAIL``          Optional blind copy of every message, for BigLobster.
 ==========================  =========================================================
 
+The recipient is the profile's ``MAINT_REPORT_EMAIL`` (:func:`customer_address`): the
+customer's report address, written from the order by the provisioner and the connect flow,
+and read by every agent that e-mails the customer (Website Maintenance, the Off-Site GEO
+Scout). The name predates the second agent; it is kept so no existing profile needs a change.
+
 :func:`send` never raises and never puts the password, or a full address, in what it
 returns: the result goes into the job's output.
 """
@@ -33,12 +38,23 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import Callable, Mapping, Optional
 
+from hermes_cli import config as hermes_config
+
 DEFAULT_PORT = 587
 TIMEOUT = 30
 _EMAIL_RE = re.compile(r"^[^@\s,;<>\"']+@[^@\s,;<>\"'.]+(\.[^@\s,;<>\"'.]+)+$")
 _SPACE_RE = re.compile(r"\s+")
 
 SmtpFactory = Callable[..., smtplib.SMTP]
+
+
+# The customer's report address in a profile's .env, shared by every agent that mails them.
+REPORT_EMAIL_KEY = "MAINT_REPORT_EMAIL"
+
+
+def customer_address() -> str:
+    """This profile's report address, read from its secret scope (never ``os.getenv``)."""
+    return (hermes_config.get_env_value(REPORT_EMAIL_KEY) or "").strip()
 
 
 def valid_address(value: Optional[str]) -> bool:

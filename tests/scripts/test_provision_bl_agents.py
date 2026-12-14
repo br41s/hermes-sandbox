@@ -1013,3 +1013,53 @@ def test_a_bl_site_rental_without_an_address_falls_back_to_notify(tmp_path, monk
     result = _provision_rental(tmp_path, monkeypatch)
     assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
     assert "site's own notify" in result["maintenance_report_email"]
+
+
+# ── The Off-Site GEO Scout's customer lane (tools/geo_scout_tool.py) ─────────────
+
+def test_the_geo_scout_is_rentable_on_both_platforms_with_one_prompt():
+    import scripts.provision_bl_client as mod
+
+    assert mod.WORDPRESS_AGENT_SOURCES["geo-scout"] == mod.AGENT_SOURCES["geo-scout"]
+    source, display, kind, toolsets = mod.AGENT_SOURCES["geo-scout"]
+    assert source == "offsite-geo/customer-geo-scout.prompt"
+    assert source != "offsite-geo/geo-scout.prompt", "BigLobster's own scout stays its own job"
+    assert (display, kind) == ("Off-Site GEO Scout", "daily")
+    # No shell, no file tools, nothing that writes to the site.
+    assert toolsets == ["geo_scout", "web"]
+
+
+def test_the_geo_scout_runs_once_a_week_whatever_the_order_says():
+    import scripts.provision_bl_client as mod
+
+    schedule, timezone = mod._job_schedule("bl-wp", "geo-scout", "daily", 5, 6, "Europe/Madrid", False)
+    assert timezone is None
+    assert len(schedule.split()[4].split(",")) == 1
+    assert mod.WEEKLY_ONLY_AGENTS == {"geo-scout"}
+
+
+def test_a_geo_scout_rental_gets_its_address_name_language_and_zone(tmp_path, monkeypatch):
+    import cron.jobs as cron_jobs
+
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=["geo-scout"], report_email="dueno@tienda.example",
+                                  client_name="Tienda\nBL_SITE_URL=https://evil", customer_lang="en")
+    env = _env(Path(result["env_path"]))
+    assert env["MAINT_REPORT_EMAIL"] == "dueno@tienda.example"
+    assert env["CUSTOMER_NAME"] == "Tienda BL_SITE_URL=https://evil", "one line, no extra key"
+    assert env["BL_SITE_URL"] == "https://tienda.example"
+    assert env["CUSTOMER_LANG"] == "en" and env["MAINT_TZ"] == "Europe/Madrid"
+    assert result["maintenance_report_email"] == "set"
+    with cron_jobs.use_cron_store(Path(result["profile_dir"])):
+        (job,) = cron_jobs.load_jobs()
+    assert job["enabled_toolsets"] == ["geo_scout", "web"] and job["deliver"] == "local"
+
+
+def test_a_geo_scout_rental_without_an_address_says_nobody_gets_it(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=["geo-scout"])
+    assert "MAINT_REPORT_EMAIL" not in _env(Path(result["env_path"]))
+    assert "GEO Scout e-mails nobody" in result["maintenance_report_email"]
+
+
+def test_other_agents_get_no_customer_name(tmp_path, monkeypatch):
+    env = _env(Path(_provision_wordpress(tmp_path, monkeypatch)["env_path"]))
+    assert "CUSTOMER_NAME" not in env and "CUSTOMER_LANG" not in env and "MAINT_TZ" not in env
