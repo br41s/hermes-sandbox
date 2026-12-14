@@ -64,6 +64,13 @@ porting it, and reproduce it there first.
     (`pre_gateway_dispatch` runs before auth, `post_gateway_admission` binds no session, `pre_llm_call`
     comes after the agent build).
 
+11. `tests-js/windows-bundled-helpers.test.mjs`: the wrapper gives its `node --test` child a 30 s
+    `execFileSync` budget but keeps vitest's 5 s test timeout, so the vitest timeout fires first on a slower
+    runner (red on two of three runs of our PR 645, 4 vCPU). Fork patch since the v1.0.3 merge: the test
+    passes `30_000` as its timeout. Draft PR text: *"test(js): let the Windows helper wrapper wait as long as
+    its child. The wrapper runs `node --test` with a 30 s `execFileSync` timeout, but vitest's default 5 s
+    test timeout fires first on runners smaller than Blacksmith's 16 vCPU. Pass the same 30 s to the test."*
+
 **Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
 #124241 may still be open: support it, do not duplicate).
@@ -104,6 +111,20 @@ per-job `profile` field is gone, then drop it).
 
 - Own Dockerfile `FROM` upstream's image (or a pinned build of it) with our layer: apt extras, cont-init `03-biglobster-config`, s6 grace, build-sha stamp, baked catalog plugins, `pyproject` constraint floors.
 - Our plugins and modules leave the repo as a pip package on the `hermes_agent.plugins` entry point; Hermes pinned by tag and bumped by a bot PR that waits for the next batched deploy (like `ops/model-watch.md`).
+
+## Upstream merges — what each one freed or added
+
+Every upstream merge (the weekly sync, `ops/upstream-merge/weekly-sync-routine.md`) records its line
+here. Counted with `scripts/ci/count_upstream_patches.sh <tag>` (upstream files the fork patches; runtime
+leaves out tests, CI and docs, CI is `.github/`).
+
+| Merge | Runtime files | `.github/` | Freed | Added (why unavoidable) |
+|---|---|---|---|---|
+| v1.0.3 (PR 645) | 99 → 98 | 48 → 47 | `cron/scheduler_preflight.py`: the fork's `satellite_delivery_adapters` wrapper, now upstream's per-platform `cron_delivery_adapters`. Also a stale `_check_disk_usage_warning` call an older merge had kept in `tools/terminal_tool.py`, and our `azure/login` pins in two upstream-only workflows | `lint.yml`: a 2-line seam (the ty gate step calls the fork drop-in `scripts/ci/upstream_merge_ty_gate.py`; the step takes no base input). `tests-js/windows-bundled-helpers.test.mjs`: a timeout, until wave 2 item 11 lands. `tools/file_operations.py` moved upstream to `tools/builtin/files/operations.py` with our tenant-sandbox hunk; same patch, new path |
+
+Noted on v1.0.3: the frozen-launch-env seam in `agent/secret_scope.py` broke without a conflict (upstream
+renamed `_is_process_home`; a `NameError` that would have silenced Telegram under multiplex). That is the
+cost of the wave 3 "secret source" row, so it moves up.
 
 ## CI side effect to remember
 

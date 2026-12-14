@@ -15,6 +15,36 @@ the `ci-reviewed` label**; the owner does all three.
 itself", "The failure mode that actually bites" and "Traps". The runbook is
 authoritative; this file only adds the weekly logistics.
 
+## 0b. The model this runs under (owner, 2026-12-10)
+
+Upstream is a **dependency**, not a codebase we co-edit: our capability never patches an
+upstream file (`CLAUDE.md`), and `ops/upstream-decoupling.md` is the plan that removes the
+patches we still carry. This sync is how that dependency is bumped **until wave 4** of that
+plan (our code as a package, Hermes pinned by tag and bumped by a bot PR). When wave 4
+lands, this routine is replaced by the bump bot; delete this file then. Until then every
+merge must move the fork towards that end state, never away from it:
+
+- **Count before and after.** `scripts/ci/count_upstream_patches.sh <previous tag> origin/main`
+  before the merge, `scripts/ci/count_upstream_patches.sh <tag>` after. The runtime count must
+  not grow; put both in the PR and add the merge's row to `ops/upstream-decoupling.md`
+  ("Upstream merges"): what it freed, and what it added and why that was unavoidable.
+- **When upstream now covers a fork patch, take upstream's and drop ours** (adjusting the fork's
+  own tests to the adopted rule, and saying so in the PR). That is the cheapest decoupling
+  there is: v1.0.3 freed `cron/scheduler_preflight.py` this way.
+- **New fork logic never goes into an upstream file.** Not a resolution, not a CI fix, not a
+  test fix. It goes in a fork-owned file (`hermes_cli/fork_ext/`, `cron/fork_ext/`, a plugin,
+  `scripts/ci/upstream_merge_*.py`, the fork's `ci.yml`, the fork's `conftest.py` lists) or
+  through an input upstream already has. The most an upstream file may get is an E-class seam
+  (one to three lines calling fork code), with the reason in the PR.
+- **An upstream bug the merge exposes** (a test that cannot pass on our runners, a core bug)
+  gets a fork patch only together with a wave 2 entry in `ops/upstream-decoupling.md` holding
+  the draft upstream PR text. The owner publishes it.
+- **Upstream-merge PRs get their own CI base.** Upstream's diff-scoped checks measure a PR
+  against `HEAD^1`, which on a merge PR is every upstream change. The fork's `ci.yml` passes
+  the merged tag (`scripts/ci/upstream_merge_base.py`) to `js-tests.yml` as `base_sha`, and the
+  ty gate step runs `scripts/ci/upstream_merge_ty_gate.py`, which fails only on errors new
+  against both `main` and the tag. Both do nothing on any other PR.
+
 ## 1. Is there anything to merge?
 
 ```bash
@@ -55,9 +85,15 @@ order:
   (runbook step 7);
   `python3 scripts/upstream_drift.py` must then print "up to date".
 
-Fork rules (see `CLAUDE.md`):
-- Fork code lives in `hermes_cli/fork_ext/` and `cron/fork_ext/` behind one-to-three-line
-  call sites. Re-anchor call sites; never re-paste copies.
+Fork rules (see `CLAUDE.md` and section 0b):
+- Fork code lives in `hermes_cli/fork_ext/`, `cron/fork_ext/` or a plugin, behind
+  one-to-three-line call sites. Re-anchor call sites; never re-paste copies. Where upstream
+  now does what our call site did, delete the call site instead.
+- **Silent breaks are the new splice.** A fork seam that calls an upstream name merges with no
+  conflict when upstream renames it, and fails only at run time (v1.0.3: `agent/secret_scope.py`
+  still called `_is_process_home`, which would have silenced Telegram). After the merge, diff
+  `ruff check --select F821` against the tag's own tree, and check that every
+  `from <upstream module> import <name>` in fork code still resolves.
 - Fork tests are the `*_fork.py` files.
 - The two invariants hold: prompt caching, and a narrow core.
 - Never touch `scripts/whatsapp-lead-bot`.
@@ -76,6 +112,7 @@ Open a PR titled `Upstream merge: <tag>` against `main`. The body covers:
 - **anything you are unsure of, first**;
 - each conflict and how it was resolved: union, ours, theirs, or re-anchored;
 - gate results, naming any new failing test files;
+- the patch count before and after (section 0b), and what the merge freed or added;
 - whether the `Dockerfile`, `.dockerignore`, `docker/` or
   `hermes_cli/fork_ext/boot_reconcile.py` changed, since those change how the
   production container boots;

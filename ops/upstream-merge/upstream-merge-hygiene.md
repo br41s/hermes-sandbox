@@ -222,6 +222,10 @@ upstream and a watchdog that keeps saying "up to date". Check with
 
 ## Reducing the 81 (do after a couple of clean monthly merges)
 
+> Superseded on 2026-12-10 by `ops/upstream-decoupling.md` (owner: our capability never patches
+> an upstream file). Every merge now follows `weekly-sync-routine.md` section 0b and records
+> its row there; the notes below are history.
+
 * **Move our features out of upstream files.** `agent/memory_curator.py` is
   1,219 lines of *ours* inside *upstream's* directory. Wired through the
   plugin/hook system in our own tree, it stops being conflict surface forever.
