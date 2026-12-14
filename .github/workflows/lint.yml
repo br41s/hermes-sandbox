@@ -157,6 +157,19 @@ jobs:
         run: |
           BASE_SHA=$(git rev-parse HEAD^1 2>/dev/null || git merge-base "origin/${{ github.base_ref }}" HEAD)
           echo "ref=HEAD^1" >> "$GITHUB_OUTPUT"
+          # fork: an upstream-merge PR (it moves UPSTREAM_VERSION) is gated against main AND the
+          # merged upstream tag (scripts/ci/upstream_merge_ty_gate.py says why).
+          if ! git diff --quiet HEAD^1 HEAD -- UPSTREAM_VERSION 2>/dev/null; then
+            tag="$(tr -d '[:space:]' < UPSTREAM_VERSION)"
+            refs="$(git ls-remote https://github.com/NousResearch/hermes-agent.git "refs/tags/${tag}" "refs/tags/${tag}^{}" 2>/dev/null || true)"
+            up="$(printf '%s\n' "$refs" | awk '/\^\{\}$/ {print $1; exit}')"
+            [ -n "$up" ] || up="$(printf '%s\n' "$refs" | awk 'NF {print $1; exit}')"
+            if [[ "$tag" =~ ^v[0-9][0-9.]*$ ]] && [ -n "$up" ] && git merge-base --is-ancestor "$up" HEAD 2>/dev/null; then
+              echo "upstream_sha=${up}" >> "$GITHUB_OUTPUT"
+              echo "upstream_tag=${tag}" >> "$GITHUB_OUTPUT"
+              echo "::notice::upstream merge: ty gate counts only errors new against main and upstream ${tag}"
+            fi
+          fi
           python scripts/ci/lint_baseline.py key --base-sha "$BASE_SHA"
 
       - name: Restore main lint baseline cache
@@ -183,6 +196,15 @@ jobs:
         run: |
           R="$RUNNER_TEMP/lint-reports"
           set +e
+          if [ -n "${{ steps.base.outputs.upstream_sha }}" ]; then
+            python scripts/ci/upstream_merge_ty_gate.py \
+              --main-sha "${{ steps.base.outputs.sha }}" \
+              --upstream-sha "${{ steps.base.outputs.upstream_sha }}" \
+              --upstream-tag "${{ steps.base.outputs.upstream_tag }}" \
+              --baseline-dir "$RUNNER_TEMP/lint-baseline" \
+              --out-dir "$R" \
+              --head-ref "$HEAD_REF"
+          else
           python scripts/ci/lint_baseline.py diff \
             --base-sha "${{ steps.base.outputs.sha }}" \
             --base-ref "${{ steps.base.outputs.ref }}" \
@@ -190,6 +212,7 @@ jobs:
             --baseline-dir "$RUNNER_TEMP/lint-baseline" \
             --out-dir "$R" \
             --ty-gate
+          fi
           rc=$?
           set -e
           if [ -f "$R/summary.md" ]; then
