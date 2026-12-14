@@ -50,7 +50,8 @@ async def owner(tmp_path, monkeypatch):
 
     yield SimpleNamespace(authority=authority, active=active, submit=submit, release=release)
     release.set()
-    task = authority.sessions['chat'].task
+    live = authority.sessions.get('chat')  # a test may retire it (upstream v1.0.x off-loop tests)
+    task = live.task if live is not None else None
     try:
         if task is not None:
             await asyncio.wait_for(task, 5)

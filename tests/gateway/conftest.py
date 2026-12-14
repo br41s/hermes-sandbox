@@ -96,6 +96,8 @@ _TURN_START_ACK_OFF = frozenset({
     "test_plugin_cards",
     # upstream v0.23.6
     "test_relay_connector_profile_admission",
+    # upstream v1.0.x
+    "test_voice_consult_native_admission",
 })
 
 
