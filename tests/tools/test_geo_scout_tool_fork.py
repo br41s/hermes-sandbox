@@ -183,3 +183,13 @@ def test_a_broken_ledger_is_never_read_as_empty(profile, tmp_path):
     (tmp_path / "geo_scout").mkdir()
     (tmp_path / "geo_scout" / "ledger.json").write_text("{nope", encoding="utf-8")
     assert "does not parse" in call(action="context")["error"]
+
+
+def test_a_refused_send_counts_as_attempted_so_a_retry_never_mails_twice(profile, smtp):
+    smtp.refuse = "dueno@toldosgarcia.example"
+    result = brief()
+    assert result["sent"] is False and result["error"] == "smtp_error"
+    ctx = call(action="context")
+    assert ctx["already_sent_today"] is True, "the week is spent rather than risk a second copy"
+    assert ctx["already_pitched"][-1]["url"] == BRIEF["url"]
+    assert brief(url="https://otro.example/t/1")["already_sent_today"] is True

@@ -87,10 +87,10 @@ PLATFORM_NAMES = {"shopify": "Shopify", "wix": "Wix", "squarespace": "Squarespac
                   "ghost": "Ghost", "bl-site": "BigLobster"}
 
 # The order link's ``manual`` keys (BigLobster's SKU without ``agent-`` and ``-anual``): the
-# agents of the order this page does not set up, which we activate by hand.
+# agents of the order this page does not set up, which we activate by hand. The Off-Site GEO
+# Scout is not one since 2026-12-14: it arrives in ``agents`` as ``geo-scout``.
 MANUAL_AGENT_NAMES = {
     "chat-assistant": "Chat Assistant",
-    "offsite-geo-scout": "Off-Site GEO Scout",
     "product-sheet-writer": "Product Sheet Writer",
     "website-launch": "Site Launch",
 }

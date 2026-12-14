@@ -337,6 +337,9 @@ kept so no existing profile needs a change. Each send is stamped in
 `<profile home>/geo_scout/history.json` (`customer_emails`, kind `geo_brief`, the local date in
 `MAINT_TZ`) **before** it goes out, so a retried run never mails twice. A send that was never
 attempted (no address, no SMTP account) does not count as sent and does not use up the pitch.
+One the server refused or that failed mid-send (a 5xx, a timeout) does count, as in Website
+Maintenance: that week's brief is lost rather than risk a second copy, and the job's one-line
+output carries the `smtp_error`, so look there when a customer says a week never arrived.
 
 **Profile files** (`<profile home>/geo_scout/`): `ledger.json` (every pitch and community, so
 runs never repeat), `history.json`, and `exclusiones.md`, which the operator keeps by hand
@@ -541,13 +544,13 @@ webhook body can never stand in for each other:
 `lang` ("es" default, "en") is the language of every page, step, notice and error of the
 flow, `<html lang>` included; BigLobster sets it from the checkout's language. `manual`
 lists the order's agents the page does not set up, as BigLobster's SKU without `agent-`
-and `-anual` (`chat-assistant`, `offsite-geo-scout`, `product-sheet-writer`): the last
+and `-anual` (`chat-assistant`, `product-sheet-writer`): the last
 page tells the customer we activate those ourselves within 24 business hours. Chat
 Assistant stays manual on purpose: it needs a Chatwoot inbox and a bot registry entry we
-create (`ops/chat-assistant-wordpress.md`). So does the Off-Site GEO Scout: its prompt is
-BigLobster's own (brand, owned channels and the operator's `exclusiones.md` hard-coded),
-and its whole output is a brief for a human to post, which a rental's `local` delivery
-never puts in front of the customer. A link without either field works as before.
+create (`ops/chat-assistant-wordpress.md`). The Off-Site GEO Scout left that set on
+2026-12-14: BigLobster puts `geo-scout` in `agents`, and the page sets it up like any other
+("Off-Site GEO Scout — the customer's weekly e-mail"). A link without either field works
+as before.
 
 `email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
 Website Maintenance sends the daily report and the monthly summary, and the Off-Site GEO

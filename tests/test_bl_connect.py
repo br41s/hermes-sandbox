@@ -464,12 +464,12 @@ def test_the_last_page_names_the_agents_we_activate_ourselves(client, monkeypatc
 
 
 def test_several_manual_agents_read_as_one_sentence_and_junk_is_dropped():
-    order = {"manual": ["chat-assistant", "offsite-geo-scout", "new-thing", 7, "", "x" * 61, "chat-assistant"]}
-    assert pages.manual_names(order) == ["Chat Assistant", "Off-Site GEO Scout", "New Thing"]
+    order = {"manual": ["chat-assistant", "product-sheet-writer", "new-thing", 7, "", "x" * 61, "chat-assistant"]}
+    assert pages.manual_names(order) == ["Chat Assistant", "Product Sheet Writer", "New Thing"]
     session = {"order": order}
-    assert ("Chat Assistant, Off-Site GEO Scout y New Thing los activamos nosotros"
+    assert ("Chat Assistant, Product Sheet Writer y New Thing los activamos nosotros"
             in pages._manual(session))
-    assert "We set up Chat Assistant, Off-Site GEO Scout and New Thing ourselves" in pages._manual(
+    assert "We set up Chat Assistant, Product Sheet Writer and New Thing ourselves" in pages._manual(
         {"order": {**order, "lang": "en"}})
     assert pages.manual_names({"manual": "chat-assistant"}) == [] and pages._manual({"order": {}}) == ""
 
