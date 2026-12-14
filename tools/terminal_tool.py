@@ -1498,8 +1498,6 @@ def _acquire_env(plan: _ExecPlan, task_id: Optional[str]) -> Any:
         if env is not None:
             return env
 
-        if env_type == "singularity":
-            _check_disk_usage_warning()
         # fork: log the full key -- a routed profile's is "home:<path>", which [:8] cuts to "home:/op".
         logger.info("Creating new %s environment for task %s...", env_type, eff)
         try:
