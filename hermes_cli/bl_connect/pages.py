@@ -1,14 +1,29 @@
-"""The connect page's HTML, in Spanish (fork-owned).
+"""The connect page's HTML, in Spanish or English (fork-owned).
 
-Server-rendered, no JavaScript: four short steps a customer can do on a phone. Every value
-that came from a request or a site is escaped with ``html.escape``; nothing a fetched site
+Server-rendered, no JavaScript: four short steps a customer can do on a phone (five when
+the order includes Social Shorts, which needs the customer's Pexels key). Every value that
+came from a request or a site is escaped with ``html.escape``; nothing a fetched site
 answered is ever shown, only fixed messages chosen by code.
+
+The language is the order link's ``lang`` ("es" unless it says "en"), carried in the
+session's order. Spanish is the default and its text is the text the page always had.
 """
 
 from __future__ import annotations
 
 from html import escape
 from typing import Optional
+
+LANGS = ("es", "en")
+
+
+def lang_of(order: Optional[dict]) -> str:
+    """``"en"`` for an order link that asks for English, else ``"es"``."""
+    return "en" if isinstance(order, dict) and order.get("lang") == "en" else "es"
+
+
+def _lang(session: dict) -> str:
+    return lang_of(session.get("order"))
 
 
 # Fixed messages for the codes flow and routes produce.
@@ -35,10 +50,212 @@ MESSAGES = {
     "invalid_api_key": "Alguna de las claves no funciona (OpenRouter o FAL). Revísalas y vuelve a intentarlo.",
     "in_progress": "Ya estamos preparando tus agentes. Recarga la página en un minuto.",
     "failed": "No hemos podido terminar la puesta en marcha. Ya nos ha llegado el aviso y te escribimos hoy mismo.",
+    "pexels_invalid": "Pexels no acepta esa clave. Cópiala entera desde pexels.com/api y vuelve a intentarlo.",
+    "pexels_limited": "Esa clave de Pexels ha llegado a su límite de uso por ahora. Prueba dentro de una hora o usa otra.",
 }
+
+MESSAGES_EN = {
+    "invalid_url": "That doesn't look like a website address. Type it as it appears in your browser, for example yourshop.com.",
+    "unreachable": "We couldn't open that website from here. Check the address and that the site is online.",
+    "unknown": "We don't recognise that website's platform. Write to us and we'll look at it with you.",
+    "too_many": "Too many attempts with this link. Write to us and we'll sort it out.",
+    "app_passwords_off": (
+        "Your WordPress has «application passwords» turned off, which is how you give us access without "
+        "giving us your password. A security plugin usually turns them off (Wordfence, iThemes, All In One "
+        "WP Security…): turn them on in its settings, or ask whoever runs your site, and try again."),
+    "rejected": "You cancelled the authorization in WordPress. You can try again whenever you like.",
+    "wrong_site": "WordPress sent us back a different site from the one you typed. Please start again.",
+    "login_refused": (
+        "WordPress doesn't accept the access you just approved. Sometimes the hosting strips the "
+        "authorization header: ask your provider to allow it for the WordPress API, and try again."),
+    "cannot_edit_posts": "The user you approved with can't write posts. Use one with the Author, Editor or Administrator role.",
+    "cannot_upload": "The user you approved with can't upload images. Use one with the Author, Editor or Administrator role.",
+    "post_write_failed": "We could sign in, but your WordPress won't let us save a test post. Check your security plugins.",
+    "media_write_failed": "We could sign in, but your WordPress won't let us upload a test image. Check your security plugins.",
+    "site_error": "Your WordPress returned an error while we checked the access. Try again in a few minutes.",
+    "openrouter_failed": "OpenRouter didn't confirm the connection. Press the button again to retry.",
+    "invalid_api_key": "One of the keys doesn't work (OpenRouter, FAL or Pexels). Check them and try again.",
+    "in_progress": "We're already setting up your agents. Reload the page in a minute.",
+    "failed": "We couldn't finish the setup. We've been notified and will write to you today.",
+    "pexels_invalid": "Pexels doesn't accept that key. Copy the whole key from pexels.com/api and try again.",
+    "pexels_limited": "That Pexels key has reached its usage limit for now. Try again in an hour or use another one.",
+}
+
+_MESSAGES = {"es": MESSAGES, "en": MESSAGES_EN}
 
 PLATFORM_NAMES = {"shopify": "Shopify", "wix": "Wix", "squarespace": "Squarespace", "webflow": "Webflow",
                   "ghost": "Ghost", "bl-site": "BigLobster"}
+
+# The order link's ``manual`` keys (BigLobster's SKU without ``agent-`` and ``-anual``): the
+# agents of the order this page does not set up, which we activate by hand.
+MANUAL_AGENT_NAMES = {
+    "chat-assistant": "Chat Assistant",
+    "offsite-geo-scout": "Off-Site GEO Scout",
+    "product-sheet-writer": "Product Sheet Writer",
+    "website-launch": "Site Launch",
+}
+
+# Every customer-facing sentence, by language. The Spanish ones are the page's original text.
+_T = {
+    "es": {
+        "steps_label": "Pasos",
+        "step_site": "Tu web", "step_authorize": "Autorizar", "step_openrouter": "OpenRouter",
+        "step_pexels": "Pexels", "step_choices": "Ajustes",
+        "authorize_title": "Autoriza a tus agentes",
+        "authorize_body": (
+            '<div class="card"><p>Tu web <strong>{url}</strong> es un WordPress.</p>'
+            "<p>Pulsa el botón: se abrirá tu propio WordPress y te pedirá aprobar el acceso de BigLobster. "
+            "Así tus agentes pueden publicar sin que nos des tu contraseña, y puedes retirar el acceso cuando "
+            "quieras desde tu perfil de WordPress.</p>"
+            "<p class=\"muted\">Entra con un usuario que pueda publicar entradas (Autor, Editor o Administrador).</p>"
+            '<a class="button" href="{link}" rel="noreferrer">Autorizar en mi WordPress</a>'),
+        "change_site": "No es esta web, cambiarla",
+        "other_platform": ("Tu web es {platform}. De momento conectamos webs WordPress; "
+                           "escríbenos y te contamos cuándo llega la tuya o qué alternativa tienes."),
+        "hello": "Hola, {name}. En {count} pasos tus agentes quedan trabajando en tu web.",
+        "count_4": "cuatro", "count_5": "cinco",
+        "site_question": "¿Cuál es la dirección de tu web?",
+        "site_placeholder": "tutienda.es",
+        "continue": "Continuar",
+        "site_title": "Conecta tu web",
+        "wp_connected": "Tu WordPress está conectado.",
+        "openrouter_body": (
+            "<p>Tus agentes escriben con inteligencia artificial a través de <strong>OpenRouter</strong>, en tu propia "
+            "cuenta: pagas solo lo que usan (unos céntimos por artículo) y puedes poner un límite de gasto o retirar "
+            "el acceso en cualquier momento.</p><p>Pulsa el botón, entra o crea tu cuenta en OpenRouter y acepta.</p>"),
+        "openrouter_button": "Conectar OpenRouter",
+        "openrouter_title": "Conecta OpenRouter",
+        "openrouter_connected": "OpenRouter está conectado.",
+        "pexels_connected": "Pexels está conectado.",
+        "pexels_title": "Conecta Pexels",
+        "pexels_body": (
+            "<p>Social Shorts monta tus vídeos con imágenes y clips de archivo de <strong>Pexels</strong>, con tu "
+            "propia clave. Es gratis: crea una cuenta en "
+            '<a href="https://www.pexels.com/api/" rel="noreferrer">pexels.com/api</a>, pide tu clave de la API '
+            "y pégala aquí.</p>"),
+        "pexels_label": "Tu clave de la API de Pexels",
+        "run_one": "vez", "run_many": "veces", "per_week": "por semana",
+        "daily_hint": " (a diario)", "recommended": " (recomendado)",
+        "live_option": "<span><strong>Publicar directamente.</strong> Cada artículo sale en tu blog en cuanto está listo.</span>",
+        "draft_option": "<span><strong>Dejarlos como borrador.</strong> Los revisas y publicas tú desde WordPress (Entradas).</span>",
+        "draft_only": "El usuario que has conectado no puede publicar, así que quedarán como borrador.",
+        "mode_legend": "¿Cómo se publican los artículos?",
+        "runs_label": "¿Cada cuánto escriben?",
+        "runs_hint": ("<strong>Recomendado: 1 o 2 artículos por semana.</strong> Para la mayoría de negocios "
+                      "funciona mejor que publicar a diario: da tiempo a que cada artículo se lea y se posicione."),
+        "fal_label": "Clave de FAL para las imágenes de portada <small>(opcional)</small>",
+        "fal_hint": "Sin ella los artículos salen sin imagen de portada. Puedes añadirla más tarde.",
+        "finish_button": "Poner en marcha mis agentes",
+        "choices_title": "Último paso",
+        "often_daily": "cada día", "often_weekly": "una vez por semana", "often_n": "{n} veces por semana",
+        "pace": "<p>Escribirán un artículo {often}.</p>",
+        "then_daily": "uno cada día", "then_weekly": "uno por semana", "then_n": "{n} por semana",
+        "first_article": (
+            "<p><strong>Tu primer artículo empieza a escribirse en 5 minutos</strong> y suele estar listo en "
+            "un cuarto de hora. A partir de ahí, escribirán {then}.</p>"
+            '<p class="muted">Los agentes solo escriben sobre lo que tu web cuenta de tu negocio: sus páginas, '
+            "productos y artículos. Si tu web todavía no tiene contenido propio, esperarán a que lo tenga.</p>"),
+        "mode_draft": "Los artículos quedarán como borrador en WordPress para que los revises.",
+        "mode_live": "Los artículos se publicarán directamente en tu blog.",
+        "working_on": "Tus agentes ya están trabajando en <strong>{url}</strong>.",
+        "revoke": ("Puedes retirar el acceso cuando quieras: en WordPress, Usuarios → Perfil → Contraseñas de "
+                   "aplicación; en OpenRouter, Settings → Keys. Si lo haces, escríbenos para dar de baja el servicio."),
+        "manual_one": "{names} lo activamos nosotros: te escribimos en menos de 24 horas laborables para ponerlo en marcha.",
+        "manual_many": "{names} los activamos nosotros: te escribimos en menos de 24 horas laborables para ponerlos en marcha.",
+        "and": "y",
+        "done_title": "¡Listo!",
+        "unsupported_title": "Este pedido lo activamos nosotros",
+        "unsupported_text": (
+            "Tu pedido incluye agentes que todavía no se pueden conectar solos a una web WordPress "
+            "({agents}). Ya nos ha llegado el aviso: te escribimos hoy mismo para ponerlos en marcha contigo."),
+        "expired_title": "Este enlace ya no sirve",
+        "expired_text": "Abre de nuevo el enlace del correo de tu pedido. Si ha caducado, escríbenos y te mandamos otro.",
+        "form_title": "No hemos podido enviar el formulario",
+        "form_text": "Recarga la página e inténtalo de nuevo.",
+    },
+    "en": {
+        "steps_label": "Steps",
+        "step_site": "Your site", "step_authorize": "Authorize", "step_openrouter": "OpenRouter",
+        "step_pexels": "Pexels", "step_choices": "Settings",
+        "authorize_title": "Authorize your agents",
+        "authorize_body": (
+            '<div class="card"><p>Your site <strong>{url}</strong> runs on WordPress.</p>'
+            "<p>Press the button: your own WordPress will open and ask you to approve BigLobster's access. "
+            "That way your agents can publish without you giving us your password, and you can withdraw the "
+            "access whenever you like from your WordPress profile.</p>"
+            "<p class=\"muted\">Sign in with a user who can publish posts (Author, Editor or Administrator).</p>"
+            '<a class="button" href="{link}" rel="noreferrer">Authorize in my WordPress</a>'),
+        "change_site": "Not this site? Change it",
+        "other_platform": ("Your site runs on {platform}. For now we connect WordPress sites; "
+                           "write to us and we'll tell you when yours is coming or what alternative you have."),
+        "hello": "Hi, {name}. In {count} steps your agents will be working on your site.",
+        "count_4": "four", "count_5": "five",
+        "site_question": "What is your website's address?",
+        "site_placeholder": "yourshop.com",
+        "continue": "Continue",
+        "site_title": "Connect your site",
+        "wp_connected": "Your WordPress is connected.",
+        "openrouter_body": (
+            "<p>Your agents write with artificial intelligence through <strong>OpenRouter</strong>, on your own "
+            "account: you only pay for what they use (a few cents per article) and you can set a spending limit or "
+            "withdraw the access at any time.</p><p>Press the button, sign in or create your OpenRouter account and accept.</p>"),
+        "openrouter_button": "Connect OpenRouter",
+        "openrouter_title": "Connect OpenRouter",
+        "openrouter_connected": "OpenRouter is connected.",
+        "pexels_connected": "Pexels is connected.",
+        "pexels_title": "Connect Pexels",
+        "pexels_body": (
+            "<p>Social Shorts builds your videos with stock photos and clips from <strong>Pexels</strong>, on your "
+            "own key. It's free: create an account at "
+            '<a href="https://www.pexels.com/api/" rel="noreferrer">pexels.com/api</a>, request your API key '
+            "and paste it here.</p>"),
+        "pexels_label": "Your Pexels API key",
+        "run_one": "time", "run_many": "times", "per_week": "a week",
+        "daily_hint": " (daily)", "recommended": " (recommended)",
+        "live_option": "<span><strong>Publish directly.</strong> Each article goes live on your blog as soon as it's ready.</span>",
+        "draft_option": "<span><strong>Leave them as drafts.</strong> You review and publish them yourself in WordPress (Posts).</span>",
+        "draft_only": "The user you connected can't publish, so they will stay as drafts.",
+        "mode_legend": "How are the articles published?",
+        "runs_label": "How often do they write?",
+        "runs_hint": ("<strong>Recommended: 1 or 2 articles a week.</strong> For most businesses it works better "
+                      "than publishing daily: each article has time to be read and to rank."),
+        "fal_label": "FAL key for the cover images <small>(optional)</small>",
+        "fal_hint": "Without it the articles have no cover image. You can add it later.",
+        "finish_button": "Start my agents",
+        "choices_title": "Last step",
+        "often_daily": "every day", "often_weekly": "once a week", "often_n": "{n} times a week",
+        "pace": "<p>They will write an article {often}.</p>",
+        "then_daily": "one every day", "then_weekly": "one a week", "then_n": "{n} a week",
+        "first_article": (
+            "<p><strong>Your first article starts being written in 5 minutes</strong> and is usually ready in "
+            "a quarter of an hour. From then on, they will write {then}.</p>"
+            '<p class="muted">The agents only write about what your site says about your business: its pages, '
+            "products and articles. If your site has no content of its own yet, they will wait until it does.</p>"),
+        "mode_draft": "The articles will stay as drafts in WordPress for you to review.",
+        "mode_live": "The articles will be published directly on your blog.",
+        "working_on": "Your agents are now working on <strong>{url}</strong>.",
+        "revoke": ("You can withdraw the access whenever you like: in WordPress, Users → Profile → Application "
+                   "Passwords; in OpenRouter, Settings → Keys. If you do, write to us to cancel the service."),
+        "manual_one": "We set up {names} ourselves: we'll write to you within 24 business hours to get it running.",
+        "manual_many": "We set up {names} ourselves: we'll write to you within 24 business hours to get them running.",
+        "and": "and",
+        "done_title": "All set!",
+        "unsupported_title": "We set up this order ourselves",
+        "unsupported_text": (
+            "Your order includes agents that can't yet connect to a WordPress site by themselves "
+            "({agents}). We've been notified and will write to you today to set them up with you."),
+        "expired_title": "This link no longer works",
+        "expired_text": "Open the link in your order e-mail again. If it has expired, write to us and we'll send you a new one.",
+        "form_title": "We couldn't send the form",
+        "form_text": "Reload the page and try again.",
+    },
+}
+
+
+def text(lang: str, key: str) -> str:
+    """One fixed sentence in ``lang`` (Spanish for anything else)."""
+    return _T.get(lang, _T["es"])[key]
+
 
 _STYLE = """
 body{margin:0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f3ee;color:#1d1b19}
@@ -58,24 +275,42 @@ input[type=text],input[type=url],select{width:100%;box-sizing:border-box;padding
 small,.muted{color:#6b645c}
 """
 
-_STEPS = ("Tu web", "Autorizar", "OpenRouter", "Ajustes")
+
+def needs_pexels(session: dict) -> bool:
+    """Whether this order has the Pexels step (Social Shorts, ``AGENTS_REQUIRING_PEXELS``)."""
+    return bool(session.get("needs_pexels"))
 
 
-def _steps(current: int) -> str:
+def _step_ids(session: dict) -> tuple[str, ...]:
+    middle = ("pexels",) if needs_pexels(session) else ()
+    return ("site", "authorize", "openrouter", *middle, "choices")
+
+
+def _step_no(session: dict, step: str) -> int:
+    """The position of ``step`` in this order's bar; ``done`` is one past the last."""
+    ids = _step_ids(session)
+    return ids.index(step) if step in ids else len(ids)
+
+
+def _steps(session: dict, current: int) -> str:
+    lang = _lang(session)
     items = "".join(
-        f'<li class="{"done" if i < current else "now" if i == current else ""}">{escape(name)}</li>'
-        for i, name in enumerate(_STEPS))
-    return f'<ol class="steps" aria-label="Pasos">{items}</ol>'
+        f'<li class="{"done" if i < current else "now" if i == current else ""}">{escape(text(lang, "step_" + step))}</li>'
+        for i, step in enumerate(_step_ids(session)))
+    return f'<ol class="steps" aria-label="{text(lang, "steps_label")}">{items}</ol>'
 
 
-def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[str] = None) -> str:
-    notice_html = f'<p class="notice" role="alert">{escape(MESSAGES.get(notice, notice))}</p>' if notice else ""
+def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[str] = None,
+          session: Optional[dict] = None, lang: Optional[str] = None) -> str:
+    lang = lang or _lang(session or {})
+    messages = _MESSAGES.get(lang, MESSAGES)
+    notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
     return (
-        '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
+        f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="robots" content="noindex,nofollow">'
         f"<title>{escape(title)} · BigLobster</title><style>{_STYLE}</style></head><body><main>"
-        f"{_steps(step) if step is not None else ''}<h1>{escape(title)}</h1>{notice_html}{body}"
+        f"{_steps(session or {}, step) if step is not None else ''}<h1>{escape(title)}</h1>{notice_html}{body}"
         "</main></body></html>"
     )
 
@@ -84,51 +319,63 @@ def _csrf(session: dict) -> str:
     return f'<input type="hidden" name="csrf" value="{escape(session["csrf"])}">'
 
 
-def error(title: str, text: str) -> str:
-    return _page(title, f'<div class="card"><p>{escape(text)}</p></div>')
+def error(title: str, body_text: str, lang: str = "es") -> str:
+    return _page(title, f'<div class="card"><p>{escape(body_text)}</p></div>', lang=lang)
+
+
+def fixed_error(kind: str, lang: str = "es") -> str:
+    """One of the fixed error pages (``expired``, ``form``) in ``lang``."""
+    return error(text(lang, f"{kind}_title"), text(lang, f"{kind}_text"), lang)
 
 
 def _site_step(session: dict, notice: Optional[str]) -> str:
+    lang = _lang(session)
+    t = _T[lang]
     order = session["order"]
     site = session.get("site") or {}
     if site.get("authorize"):
         body = (
-            f'<div class="card"><p>Tu web <strong>{escape(site["url"])}</strong> es un WordPress.</p>'
-            "<p>Pulsa el botón: se abrirá tu propio WordPress y te pedirá aprobar el acceso de BigLobster. "
-            "Así tus agentes pueden publicar sin que nos des tu contraseña, y puedes retirar el acceso cuando "
-            "quieras desde tu perfil de WordPress.</p>"
-            "<p class=\"muted\">Entra con un usuario que pueda publicar entradas (Autor, Editor o Administrador).</p>"
-            f'<a class="button" href="{escape(site["authorize_link"])}" rel="noreferrer">Autorizar en mi WordPress</a>'
-            f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="restart">'
-            '<p><button class="link" type="submit">No es esta web, cambiarla</button></p></form></div>'
+            t["authorize_body"].format(url=escape(site["url"]), link=escape(site["authorize_link"]))
+            + f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="restart">'
+            f'<p><button class="link" type="submit">{t["change_site"]}</button></p></form></div>'
         )
-        return _page("Autoriza a tus agentes", body, step=1, notice=notice)
+        return _page(t["authorize_title"], body, step=_step_no(session, "authorize"), notice=notice, session=session)
     unsupported = PLATFORM_NAMES.get(site.get("platform") or "")
     extra = ""
     if unsupported:
-        extra = (f'<p class="notice">Tu web es {escape(unsupported)}. De momento conectamos webs WordPress; '
-                 "escríbenos y te contamos cuándo llega la tuya o qué alternativa tienes.</p>")
+        extra = f'<p class="notice">{t["other_platform"].format(platform=escape(unsupported))}</p>'
+    count = t["count_5"] if needs_pexels(session) else t["count_4"]
     body = (
-        f"<p>Hola, {escape(order['client_name'])}. En cuatro pasos tus agentes quedan trabajando en tu web.</p>"
+        f"<p>{t['hello'].format(name=escape(order['client_name']), count=count)}</p>"
         f'{extra}<div class="card"><form method="post" action="/conectar">{_csrf(session)}'
         '<input type="hidden" name="action" value="site">'
-        '<label for="url">¿Cuál es la dirección de tu web?</label>'
+        f'<label for="url">{t["site_question"]}</label>'
         f'<input id="url" name="url" type="text" inputmode="url" autocomplete="url" required '
-        f'placeholder="tutienda.es" value="{escape(site.get("typed", ""))}">'
-        '<button class="button" type="submit">Continuar</button></form></div>'
+        f'placeholder="{t["site_placeholder"]}" value="{escape(site.get("typed", ""))}">'
+        f'<button class="button" type="submit">{t["continue"]}</button></form></div>'
     )
-    return _page("Conecta tu web", body, step=0, notice=notice)
+    return _page(t["site_title"], body, step=_step_no(session, "site"), notice=notice, session=session)
 
 
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
+    t = _T[_lang(session)]
     body = (
-        '<p class="notice ok">Tu WordPress está conectado.</p><div class="card">'
-        "<p>Tus agentes escriben con inteligencia artificial a través de <strong>OpenRouter</strong>, en tu propia "
-        "cuenta: pagas solo lo que usan (unos céntimos por artículo) y puedes poner un límite de gasto o retirar "
-        "el acceso en cualquier momento.</p><p>Pulsa el botón, entra o crea tu cuenta en OpenRouter y acepta.</p>"
-        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">Conectar OpenRouter</a></div>'
+        f'<p class="notice ok">{t["wp_connected"]}</p><div class="card">{t["openrouter_body"]}'
+        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
     )
-    return _page("Conecta OpenRouter", body, step=2, notice=notice)
+    return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
+
+
+def _pexels_step(session: dict, notice: Optional[str]) -> str:
+    t = _T[_lang(session)]
+    body = (
+        f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card">{t["pexels_body"]}'
+        f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="pexels">'
+        f'<label for="pexels">{t["pexels_label"]}</label>'
+        '<input id="pexels" name="pexels_key" type="text" autocomplete="off" spellcheck="false" required>'
+        f'<button class="button" type="submit">{t["continue"]}</button></form></div>'
+    )
+    return _page(t["pexels_title"], body, step=_step_no(session, "pexels"), notice=notice, session=session)
 
 
 # The paces the settings step marks «(recomendado)»: enough to keep a blog alive, few enough
@@ -136,38 +383,42 @@ def _openrouter_step(session: dict, notice: Optional[str]) -> str:
 RECOMMENDED_RUNS = (1, 2)
 
 
-def _choices_step(session: dict, notice: Optional[str]) -> str:
-    runs = int(session["order"].get("runs_per_week") or 2)
-    options = "".join(
-        f'<option value="{n}"{" selected" if n == runs else ""}>{n} {"vez" if n == 1 else "veces"} por semana'
-        f'{" (a diario)" if n == 7 else ""}{" (recomendado)" if n in RECOMMENDED_RUNS else ""}</option>'
+def _run_options(t: dict, runs: int) -> str:
+    return "".join(
+        f'<option value="{n}"{" selected" if n == runs else ""}>{n} {t["run_one"] if n == 1 else t["run_many"]} {t["per_week"]}'
+        f'{t["daily_hint"] if n == 7 else ""}{t["recommended"] if n in RECOMMENDED_RUNS else ""}</option>'
         for n in range(1, 8))
+
+
+def _choices_step(session: dict, notice: Optional[str]) -> str:
+    t = _T[_lang(session)]
+    runs = int(session["order"].get("runs_per_week") or 2)
     modes = session.get("publish_modes") or ["live", "draft"]
     live = "live" in modes
     mode_html = (
         f'<label class="choice"><input type="radio" name="publish_mode" value="live"{" checked" if live else ""}{"" if live else " disabled"}>'
-        "<span><strong>Publicar directamente.</strong> Cada artículo sale en tu blog en cuanto está listo.</span></label>"
+        f'{t["live_option"]}</label>'
         f'<label class="choice"><input type="radio" name="publish_mode" value="draft"{"" if live else " checked"}>'
-        "<span><strong>Dejarlos como borrador.</strong> Los revisas y publicas tú desde WordPress (Entradas).</span></label>"
+        f'{t["draft_option"]}</label>'
     )
     if not live:
-        mode_html += '<p class="muted">El usuario que has conectado no puede publicar, así que quedarán como borrador.</p>'
+        mode_html += f'<p class="muted">{t["draft_only"]}</p>'
+    connected = t["pexels_connected"] if needs_pexels(session) else t["openrouter_connected"]
     body = (
-        '<p class="notice ok">OpenRouter está conectado.</p><div class="card">'
+        f'<p class="notice ok">{connected}</p><div class="card">'
         f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
-        f"<fieldset style=\"border:0;padding:0;margin:0\"><legend><strong>¿Cómo se publican los artículos?</strong></legend>{mode_html}</fieldset>"
-        f'<label for="runs">¿Cada cuánto escriben?</label><select id="runs" name="runs_per_week">{options}</select>'
-        '<p class="muted"><strong>Recomendado: 1 o 2 artículos por semana.</strong> Para la mayoría de negocios '
-        'funciona mejor que publicar a diario: da tiempo a que cada artículo se lea y se posicione.</p>'
-        '<label for="fal">Clave de FAL para las imágenes de portada <small>(opcional)</small></label>'
+        f"<fieldset style=\"border:0;padding:0;margin:0\"><legend><strong>{t['mode_legend']}</strong></legend>{mode_html}</fieldset>"
+        f'<label for="runs">{t["runs_label"]}</label><select id="runs" name="runs_per_week">{_run_options(t, runs)}</select>'
+        f'<p class="muted">{t["runs_hint"]}</p>'
+        f'<label for="fal">{t["fal_label"]}</label>'
         '<input id="fal" name="fal_key" type="text" autocomplete="off" spellcheck="false">'
-        '<p class="muted">Sin ella los artículos salen sin imagen de portada. Puedes añadirla más tarde.</p>'
-        '<button class="button" type="submit">Poner en marcha mis agentes</button></form></div>'
+        f'<p class="muted">{t["fal_hint"]}</p>'
+        f'<button class="button" type="submit">{t["finish_button"]}</button></form></div>'
     )
-    return _page("Último paso", body, step=3, notice=notice)
+    return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
 
 
-def _pace(runs: int, first_article: bool = False) -> str:
+def _pace(runs: int, first_article: bool = False, lang: str = "es") -> str:
     """«Escribirán un artículo 2 veces por semana.», or nothing for an order from before.
 
     With ``first_article`` the first one is already queued (``provision(first_article_now=True)``):
@@ -175,44 +426,70 @@ def _pace(runs: int, first_article: bool = False) -> str:
     """
     if not 1 <= runs <= 7:
         return ""
-    often = "cada día" if runs == 7 else ("una vez por semana" if runs == 1 else f"{runs} veces por semana")
+    t = _T[lang]
     if not first_article:
-        return f"<p>Escribirán un artículo {often}.</p>"
-    then = "uno cada día" if runs == 7 else ("uno por semana" if runs == 1 else f"{runs} por semana")
-    return (
-        "<p><strong>Tu primer artículo empieza a escribirse en 5 minutos</strong> y suele estar listo en "
-        f"un cuarto de hora. A partir de ahí, escribirán {then}.</p>"
-        '<p class="muted">Los agentes solo escriben sobre lo que tu web cuenta de tu negocio: sus páginas, '
-        "productos y artículos. Si tu web todavía no tiene contenido propio, esperarán a que lo tenga.</p>"
-    )
+        often = t["often_daily"] if runs == 7 else (t["often_weekly"] if runs == 1 else t["often_n"].format(n=runs))
+        return t["pace"].format(often=often)
+    then = t["then_daily"] if runs == 7 else (t["then_weekly"] if runs == 1 else t["then_n"].format(n=runs))
+    return t["first_article"].format(then=then)
+
+
+def manual_names(order: dict) -> list[str]:
+    """The display names of the order's ``manual`` agents, the ones we activate by hand.
+
+    Unknown keys are shown readable (``some-agent`` → «Some Agent»); anything that is not a
+    short string is left out. Empty for a link without the field.
+    """
+    keys = order.get("manual") if isinstance(order, dict) else None
+    if not isinstance(keys, list):
+        return []
+    names = []
+    for key in keys[:10]:
+        if isinstance(key, str) and 0 < len(key) <= 60:
+            name = MANUAL_AGENT_NAMES.get(key) or " ".join(w.capitalize() for w in key.split("-") if w)
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def _join(names: list[str], word: str) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {word} {names[-1]}"
+
+
+def _manual(session: dict) -> str:
+    """«Chat Assistant lo activamos nosotros…» for the agents this page did not set up."""
+    names = manual_names(session.get("order") or {})
+    if not names:
+        return ""
+    t = _T[_lang(session)]
+    sentence = t["manual_one"] if len(names) == 1 else t["manual_many"]
+    return f'<p class="notice">{sentence.format(names=escape(_join(names, t["and"])))}</p>'
 
 
 def _done_step(session: dict, notice: Optional[str]) -> str:
+    lang = _lang(session)
+    t = _T[lang]
     done = session.get("done") or {}
-    pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")))
-    mode = ("Los artículos quedarán como borrador en WordPress para que los revises."
-            if done.get("publish_mode") == "draft" else "Los artículos se publicarán directamente en tu blog.")
+    pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
+    mode = t["mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"]
     body = (
-        f'<div class="card"><p>Tus agentes ya están trabajando en <strong>{escape(done.get("site_url", ""))}</strong>.</p>'
-        f"{pace}<p>{escape(mode)}</p>"
-        "<p class=\"muted\">Puedes retirar el acceso cuando quieras: en WordPress, Usuarios → Perfil → Contraseñas de "
-        "aplicación; en OpenRouter, Settings → Keys. Si lo haces, escríbenos para dar de baja el servicio.</p></div>"
+        f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
+        f"{pace}<p>{escape(mode)}</p>{_manual(session)}"
+        f'<p class="muted">{t["revoke"]}</p></div>'
     )
-    return _page("¡Listo!", body, step=4, notice=notice)
+    return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
 
 
-_STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step, "choices": _choices_step, "done": _done_step}
+_STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step, "pexels": _pexels_step,
+               "choices": _choices_step, "done": _done_step}
 
 
-def unsupported_agents(agents: list[str]) -> str:
+def unsupported_agents(agents: list[str], lang: str = "es") -> str:
     """The order includes an agent we cannot connect to WordPress by ourselves yet."""
-    return error(
-        "Este pedido lo activamos nosotros",
-        "Tu pedido incluye agentes que todavía no se pueden conectar solos a una web WordPress "
-        f"({', '.join(agents)}). Ya nos ha llegado el aviso: te escribimos hoy mismo para ponerlos en marcha contigo.")
+    return error(text(lang, "unsupported_title"),
+                 text(lang, "unsupported_text").format(agents=", ".join(agents)), lang)
 
 
 def render(session: dict, notice: Optional[str] = None) -> str:
     """The page for where ``session`` is in the flow."""
     return _STEP_PAGES.get(session.get("step"), _site_step)(session, notice)
-

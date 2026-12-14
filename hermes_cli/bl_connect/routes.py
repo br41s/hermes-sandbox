@@ -55,10 +55,8 @@ def _home() -> RedirectResponse:
     return RedirectResponse("/conectar", status_code=303, headers=_SECURITY_HEADERS)
 
 
-def _expired() -> HTMLResponse:
-    return _html(pages.error(
-        "Este enlace ya no sirve",
-        "Abre de nuevo el enlace del correo de tu pedido. Si ha caducado, escríbenos y te mandamos otro."), 403)
+def _expired(lang: str = "es") -> HTMLResponse:
+    return _html(pages.fixed_error("expired", lang), 403)
 
 
 async def _save(session_id: str, session: dict) -> None:
@@ -83,12 +81,14 @@ async def connect_page(request: Request, o: Optional[str] = None):
     if o is not None:
         order = order_link.verify(o)
         if order is None:
-            return _expired()
+            return _expired(order_link.peek_lang(o))
         unsupported = flow.unsupported_agents(order["agents"])
         if unsupported:  # say so before the customer does any step, not after the last one
             _report_unsupported(order, unsupported)
-            return _html(pages.unsupported_agents(unsupported))
+            return _html(pages.unsupported_agents(unsupported, pages.lang_of(order)))
         session_id, session = sessions.start(order)
+        if flow.needs_pexels(order["agents"]):
+            session["needs_pexels"] = True
         done = await _finished(order["order_id"])
         if done is not None:  # the link opened again after it did its job
             session.update(step="done", done=done)
@@ -137,8 +137,22 @@ async def _action_restart(session: dict, _form: dict) -> Optional[str]:
     return None
 
 
+async def _action_pexels(session: dict, form: dict) -> Optional[str]:
+    if session.get("step") != "pexels":
+        return None
+    key = (form.get("pexels_key") or "").strip()[:200]
+    problem = await asyncio.to_thread(flow.check_pexels_key, key)
+    if problem:
+        return problem
+    session.update(step="choices", pexels_key=key)
+    return None
+
+
 async def _action_finish(session: dict, form: dict) -> Optional[str]:
     if session.get("step") != "choices":
+        return None
+    if pages.needs_pexels(session) and not session.get("pexels_key"):
+        session["step"] = "pexels"  # never provision Social Shorts without the key it needs
         return None
     mode = form.get("publish_mode") if form.get("publish_mode") in PUBLISH_MODES else "draft"
     if mode not in (session.get("publish_modes") or PUBLISH_MODES):
@@ -150,7 +164,7 @@ async def _action_finish(session: dict, form: dict) -> Optional[str]:
     return await _provision(session, mode, runs, (form.get("fal_key") or "").strip()[:200] or None)
 
 
-_ACTIONS = {"site": _action_site, "restart": _action_restart, "finish": _action_finish}
+_ACTIONS = {"site": _action_site, "restart": _action_restart, "pexels": _action_pexels, "finish": _action_finish}
 
 
 @router.post("/conectar")
@@ -161,7 +175,7 @@ async def connect_submit(request: Request):
     form = await _form(request)
     action = _ACTIONS.get(form.get("action", ""))
     if action is None or not _same(form.get("csrf", ""), session["csrf"]):
-        return _html(pages.error("No hemos podido enviar el formulario", "Recarga la página e inténtalo de nuevo."), 400)
+        return _html(pages.fixed_error("form", pages.lang_of(session.get("order"))), 400)
     notice = await action(session, form)
     if notice:
         session["notice"] = notice
@@ -207,7 +221,7 @@ async def openrouter_return(request: Request, code: Optional[str] = None):
         return _expired()
     key = await asyncio.to_thread(flow.redeem_openrouter_code, code, session["pkce_verifier"]) if code else None
     if key:
-        session.update(step="choices", openrouter_key=key)
+        session.update(step="pexels" if pages.needs_pexels(session) else "choices", openrouter_key=key)
         session.pop("pkce_verifier", None)
     else:
         session["notice"] = "openrouter_failed"
@@ -287,7 +301,7 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
     rental._notify_ceo(f"✅ Connect: order {order['order_id']} provisioned for {order['client_name']} on WordPress "
                        f"{done['site_url']} ({mode}, {runs}/week). Profile: {result['profile']}")
     # The secrets now live in the profile's .env only.
-    for key in ("wp", "openrouter_key", "openrouter_link", "publish_modes"):
+    for key in ("wp", "openrouter_key", "openrouter_link", "publish_modes", "pexels_key"):
         session.pop(key, None)
     session.update(step="done", done=done)
     return None

@@ -6,7 +6,7 @@ network I/O; the routes run them in a thread.
 The URL a customer types is fetched by this server, so it is treated as hostile: only
 https, only hosts that resolve to public addresses, a redirect followed only to a host that
 passes the same check, and no response body ever shown back on the page (errors become
-fixed codes that ``pages`` words in Spanish). Otherwise the page would be a way to read this
+fixed codes that ``pages`` words in the order's language). Otherwise the page would be a way to read this
 server's internal network.
 """
 
@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import urllib.error
 import urllib.request
@@ -191,14 +192,49 @@ def redeem_openrouter_code(code: str, verifier: str) -> Optional[str]:
 # ── step 3: provisioning ────────────────────────────────────────────────────
 
 def unsupported_agents(agents: list[str]) -> list[str]:
-    """The ordered agents this page cannot set up on a WordPress site (yet).
+    """The ordered agents this page cannot set up on a WordPress site (yet): those WordPress
+    cannot run, which would only fail after the customer had approved everything."""
+    from scripts.provision_bl_client import WORDPRESS_AGENT_SOURCES  # health: allow PLC0415 -- the provisioner loads cron and profile code; only when a link is used, as in the rental webhook
 
-    Those WordPress cannot run, and those that need a key the page does not ask for (Social
-    Shorts' Pexels key): either would only fail after the customer had approved everything.
+    return [a for a in agents if a not in WORDPRESS_AGENT_SOURCES]
+
+
+def needs_pexels(agents: list[str]) -> bool:
+    """Whether the order has an agent that needs the customer's own Pexels key (Social Shorts):
+    the page then asks for it, between OpenRouter and the settings."""
+    from scripts.provision_bl_client import AGENTS_REQUIRING_PEXELS  # health: allow PLC0415 -- see unsupported_agents
+
+    return bool(AGENTS_REQUIRING_PEXELS & set(agents))
+
+
+# ── step 2b: Pexels (Social Shorts only) ────────────────────────────────────
+
+PEXELS_CHECK_URL = "https://api.pexels.com/v1/search?query=test&per_page=1"
+_PEXELS_KEY_RE = re.compile(r"[A-Za-z0-9]{20,100}")
+
+
+def check_pexels_key(key: str) -> Optional[str]:
+    """None when Pexels accepts ``key``, else ``pexels_invalid`` or ``pexels_limited``.
+
+    The provisioner's own check (``_validate_pexels_key``), made before the customer reaches the
+    last step: the cheapest real query, one result. A key that is not a plain token is refused
+    without a request; when Pexels cannot be reached the key passes, as it does there, and
+    provisioning checks it again.
     """
-    from scripts.provision_bl_client import AGENTS_REQUIRING_PEXELS, WORDPRESS_AGENT_SOURCES  # health: allow PLC0415 -- the provisioner loads cron and profile code; only when a link is used, as in the rental webhook
-
-    return [a for a in agents if a not in WORDPRESS_AGENT_SOURCES or a in AGENTS_REQUIRING_PEXELS]
+    if not _PEXELS_KEY_RE.fullmatch(key or ""):
+        return "pexels_invalid"
+    req = urllib.request.Request(PEXELS_CHECK_URL, headers={"Authorization": key, "User-Agent": USER_AGENT})
+    try:
+        urllib.request.urlopen(req, timeout=_TIMEOUT).close()
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            return "pexels_invalid"
+        if error.code == 429:
+            return "pexels_limited"
+        _log.info("connect: Pexels key check answered %s; accepted", error.code)
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        _log.info("connect: Pexels key check could not run (%s); accepted", type(error).__name__)
+    return None
 
 
 def _report_email(order: dict) -> Optional[str]:
@@ -210,7 +246,11 @@ def _report_email(order: dict) -> Optional[str]:
 
 def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_week: int,
                         fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
-    """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``."""
+    """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``.
+
+    The Pexels key, when the order needed one, is the one the Pexels step checked; the
+    provisioner writes it to the profile's ``.env`` as ``PEXELS_API_KEY``.
+    """
     from scripts.provision_bl_client import KeyValidationError, provision  # health: allow PLC0415 -- see unsupported_agents
 
     try:
@@ -218,7 +258,7 @@ def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_
             slug=order["slug"], client_name=order["client_name"], site_url=session["site"]["url"],
             panel_password="", openrouter_key=session["openrouter_key"], agents=list(order["agents"]),
             deliver="local", fal_key=fal_key or None, runs_per_week=runs_per_week,
-            publish_mode=publish_mode, platform="wordpress",
+            publish_mode=publish_mode, platform="wordpress", pexels_key=session.get("pexels_key") or None,
             wp_user=session["wp"]["user"], wp_app_password=session["wp"]["password"],
             first_article_now=True,
             # The buyer's e-mail from the signed link: Website Maintenance's daily and monthly

@@ -373,10 +373,10 @@ def test_same_site_ignores_www_only():
 
 
 def test_the_page_sets_up_only_agents_it_can_finish():
-    """WordPress agents are offered; one needing a key the page never asks for is handed to us."""
-    assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance"]) == []
-    assert flow.unsupported_agents(["gap-hunter", "shorts"]) == ["shorts"]
+    """Every WordPress agent is offered, Social Shorts too (the page asks for its Pexels key)."""
+    assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance", "shorts"]) == []
     assert flow.unsupported_agents(["product-sheet-writer"]) == ["product-sheet-writer"]
+    assert flow.needs_pexels(["gap-hunter", "shorts"]) and not flow.needs_pexels(["gap-hunter"])
 
 
 def test_the_settings_step_recommends_one_or_two_articles_a_week():
@@ -431,3 +431,208 @@ def test_the_buyers_email_becomes_the_maintenance_report_address(monkeypatch, em
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
     assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
     assert seen["report_email"] == expected
+
+
+# ── 6. The token both repos mint ────────────────────────────────────────────
+
+def test_the_token_matches_biglobsters_connect_link_byte_for_byte():
+    """The same vector is pinned in biglobster scripts/connect-link.test.mjs (src/connect-link.js
+    mintToken), with the optional ``lang`` and ``manual`` fields in the order BigLobster adds them."""
+    payload = {"order_id": "cs_test_a1B2c3", "slug": "bl-jose-munoz-1f2e", "client_name": "José Muñoz · Tienda/Ñ?",
+               "agents": ["gap-hunter", "product-articles"], "exp": 1767225600, "email": "jose@tienda.es",
+               "lang": "en", "manual": ["chat-assistant", "offsite-geo-scout"]}
+    assert order_link.mint(payload, b"test-secret-not-real") == (
+        "eyJvcmRlcl9pZCI6ImNzX3Rlc3RfYTFCMmMzIiwic2x1ZyI6ImJsLWpvc2UtbXVub3otMWYyZSIsImNsaWVudF9uYW1lIjoiSm9zw6kgTXXDsW96IMK3IFRpZW5kYS_DkT8iLCJhZ2VudHMiOlsiZ2FwLWh1bnRlciIsInByb2R1Y3QtYXJ0aWNsZXMiXSwiZXhwIjoxNzY3MjI1NjAwLCJlbWFpbCI6Impvc2VAdGllbmRhLmVzIiwibGFuZyI6ImVuIiwibWFudWFsIjpbImNoYXQtYXNzaXN0YW50Iiwib2Zmc2l0ZS1nZW8tc2NvdXQiXX0"
+        ".N6PMdycflQ565y0s8mLZtf6GwQM85KskRql-5_d4cgc")
+
+
+# ── 7. Agents we activate by hand ───────────────────────────────────────────
+
+def _done_page(client, monkeypatch, **order):
+    _stub_provision(monkeypatch, [])
+    _to_choices(client, order)
+    _finish(client)
+    return client.get("/conectar").text
+
+
+def test_the_last_page_names_the_agents_we_activate_ourselves(client, monkeypatch):
+    page = _done_page(client, monkeypatch, manual=["chat-assistant"])
+    assert "Chat Assistant lo activamos nosotros: te escribimos en menos de 24 horas laborables" in page
+    reopened = TestClient(client.app, follow_redirects=False)
+    _open(reopened, manual=["chat-assistant"])  # the link opened again after it did its job
+    assert "Chat Assistant lo activamos nosotros" in reopened.get("/conectar").text
+
+
+def test_several_manual_agents_read_as_one_sentence_and_junk_is_dropped():
+    order = {"manual": ["chat-assistant", "offsite-geo-scout", "new-thing", 7, "", "x" * 61, "chat-assistant"]}
+    assert pages.manual_names(order) == ["Chat Assistant", "Off-Site GEO Scout", "New Thing"]
+    session = {"order": order}
+    assert ("Chat Assistant, Off-Site GEO Scout y New Thing los activamos nosotros"
+            in pages._manual(session))
+    assert "We set up Chat Assistant, Off-Site GEO Scout and New Thing ourselves" in pages._manual(
+        {"order": {**order, "lang": "en"}})
+    assert pages.manual_names({"manual": "chat-assistant"}) == [] and pages._manual({"order": {}}) == ""
+
+
+def test_a_link_without_manual_agents_says_nothing_about_them(client, monkeypatch):
+    page = _done_page(client, monkeypatch)
+    assert "activamos nosotros" not in page
+
+
+# ── 8. Social Shorts: the Pexels step ───────────────────────────────────────
+
+SHORTS = {"agents": ["gap-hunter", "shorts"]}
+
+
+def _pexels(client, key):
+    return client.post("/conectar", data={"csrf": _csrf(client), "action": "pexels", "pexels_key": key})
+
+
+def test_an_order_with_shorts_asks_for_pexels_between_openrouter_and_the_settings(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(flow, "check_pexels_key", lambda key: seen.append(key) or (None if key == "good" * 6 else "pexels_invalid"))
+    _open(client, **SHORTS)
+    assert "En cinco pasos" in client.get("/conectar").text
+    _to_choices(client, SHORTS)
+    page = client.get("/conectar").text
+    assert _session(client)["step"] == "pexels" and "Conecta Pexels" in page and 'name="pexels_key"' in page
+    assert page.count("<li") == 5
+    _pexels(client, "nope")
+    assert _session(client)["step"] == "pexels" and "Pexels no acepta esa clave" in client.get("/conectar").text
+    _pexels(client, " " + "good" * 6 + " ")
+    assert _session(client)["step"] == "choices" and seen == ["nope", "good" * 6]
+    assert "Pexels está conectado." in client.get("/conectar").text
+
+
+def test_the_pexels_key_reaches_provisioning_and_is_then_forgotten(client, monkeypatch):
+    monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
+    seen = []
+    monkeypatch.setattr(flow, "provision_wordpress", lambda order, session, mode, runs, fal: (
+        seen.append(session.get("pexels_key")) or (None, "", {"profile": order["slug"], "jobs": []})))
+    _to_choices(client, SHORTS)
+    _pexels(client, "k" * 56)
+    _finish(client)
+    assert seen == ["k" * 56]
+    assert _session(client)["step"] == "done" and "pexels_key" not in _session(client)
+
+
+def test_shorts_is_never_provisioned_without_its_key(client, monkeypatch):
+    calls = []
+    _stub_provision(monkeypatch, calls)
+    _to_choices(client, SHORTS)
+    _finish(client)  # skipping the Pexels step
+    assert calls == [] and _session(client)["step"] == "pexels"
+
+
+def test_an_order_without_shorts_never_sees_the_pexels_step(client):
+    _open(client)
+    assert "En cuatro pasos" in client.get("/conectar").text
+    _to_choices(client)
+    assert _session(client)["step"] == "choices" and "Pexels" not in client.get("/conectar").text
+    _pexels(client, "k" * 56)  # a forged step does nothing
+    assert _session(client)["step"] == "choices" and "pexels_key" not in _session(client)
+
+
+class _Answer:
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize(("outcome", "expected"), [
+    (None, None), (401, "pexels_invalid"), (403, "pexels_invalid"), (429, "pexels_limited"), (500, None),
+    ("down", None)])
+def test_the_pexels_check_reads_pexels_own_answer(monkeypatch, outcome, expected):
+    import urllib.error
+
+    requests = []
+
+    def fake_urlopen(req, timeout):
+        requests.append(req)
+        if outcome == "down":
+            raise urllib.error.URLError("unreachable")
+        if outcome:
+            raise urllib.error.HTTPError(req.full_url, outcome, "x", {}, None)
+        return _Answer()
+
+    monkeypatch.setattr(flow.urllib.request, "urlopen", fake_urlopen)
+    assert flow.check_pexels_key("A" * 56) == expected
+    assert requests[0].full_url == flow.PEXELS_CHECK_URL and requests[0].get_header("Authorization") == "A" * 56
+
+
+def test_a_pexels_key_that_is_not_a_plain_token_is_refused_unsent(monkeypatch):
+    monkeypatch.setattr(flow.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no request"))
+    for key in ("", "short", "a" * 56 + "\r\nX: y", "ñ" * 30):
+        assert flow.check_pexels_key(key) == "pexels_invalid"
+
+
+def test_the_connect_page_passes_the_pexels_key_to_the_provisioner(monkeypatch):
+    import scripts.provision_bl_client as mod
+
+    seen = {}
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
+    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["shorts"]}
+    session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"},
+               "pexels_key": "P" * 56}
+    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert seen["pexels_key"] == "P" * 56 and seen["agents"] == ["shorts"]
+    del session["pexels_key"]
+    flow.provision_wordpress({**order, "agents": ["gap-hunter"]}, session, "live", 1, None)
+    assert seen["pexels_key"] is None
+
+
+# ── 9. English ──────────────────────────────────────────────────────────────
+
+def test_an_english_link_renders_every_step_in_english(client, monkeypatch):
+    monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
+    order = {**SHORTS, "lang": "en", "manual": ["chat-assistant"]}
+    _open(client, **order)
+    first = client.get("/conectar").text
+    assert '<html lang="en">' in first and "Connect your site" in first and "In five steps" in first
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "tienda.example"})
+    assert "Authorize in my WordPress" in client.get("/conectar").text
+    _to_choices(client, order)
+    assert "Connect Pexels" in client.get("/conectar").text
+    _pexels(client, "k" * 56)
+    choices = client.get("/conectar").text
+    assert "Last step" in choices and "2 times a week (recommended)" in choices and "Pexels is connected." in choices
+    monkeypatch.setattr(flow, "provision_wordpress", lambda *a: (None, "", {"profile": "p", "jobs": [
+        {"first_run_job_id": "b"}]}))
+    _finish(client)
+    done = client.get("/conectar").text
+    assert "All set!" in done and "From then on, they will write 3 a week." in done
+    assert "We set up Chat Assistant ourselves" in done
+    for page in (first, choices, done):
+        assert "<html lang=\"es\">" not in page and "Tu web" not in page and "Último paso" not in page
+
+
+def test_english_notices_errors_and_refusals(client, monkeypatch, notes):
+    _open(client, lang="en")
+    assert "We couldn&#x27;t send the form" in client.post("/conectar", data={"csrf": "wrong", "action": "site"}).text
+    monkeypatch.setattr(flow, "detect_site", lambda typed: {
+        "platform": "wordpress", "site_url": SITE, "authorize": None, "problem": "app_passwords_off"})
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "x"})
+    assert "application passwords" in client.get("/conectar").text
+    refused = client.get("/conectar", params={"o": _token(agents=["seo-onsite"], lang="en")})
+    assert "We set up this order ourselves" in refused.text and '<html lang="en">' in refused.text
+    expired = client.get("/conectar", params={"o": _token(lang="en", exp=int(time.time()) - 1)})
+    assert expired.status_code == 403 and "This link no longer works" in expired.text
+    assert "Este enlace ya no sirve" in client.get("/conectar", params={"o": _token(exp=1)}).text
+    assert "Este enlace ya no sirve" in client.get("/conectar", params={"o": "%%%.x"}).text
+
+
+def test_every_message_and_sentence_exists_in_both_languages():
+    assert set(pages.MESSAGES) == set(pages.MESSAGES_EN)
+    assert set(pages._T["es"]) == set(pages._T["en"])
+    assert pages.lang_of({"lang": "fr"}) == "es" and pages.lang_of({"lang": "en"}) == "en" and pages.lang_of(None) == "es"
+
+
+def test_the_hand_made_link_carries_lang_manual_and_shorts(notes):
+    from scripts.bl_connect_link import build_link
+
+    url = build_link("o1", "bl-x", "X", ["gap-hunter", "shorts"], 2, 14, lang="en", manual=["chat-assistant"])
+    payload = order_link.verify(parse_qs(urlparse(url).query)["o"][0])
+    assert payload["lang"] == "en" and payload["manual"] == ["chat-assistant"] and payload["agents"][-1] == "shorts"
+    plain = order_link.verify(parse_qs(urlparse(build_link("o2", "bl-y", "Y", ["seo"], 2, 14)).query)["o"][0])
+    assert "lang" not in plain and "manual" not in plain
+    with pytest.raises(ValueError):
+        build_link("o3", "bl-z", "Z", ["seo"], 2, 14, lang="fr")
