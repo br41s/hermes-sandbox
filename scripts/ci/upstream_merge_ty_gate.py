@@ -63,7 +63,9 @@ def _run_gate(base_sha: str, base_ref: str, head_ref: str, out_dir: Path, baseli
     if baseline_dir is not None:
         cmd += ["--baseline-dir", str(baseline_dir)]
     env = {k: v for k, v in os.environ.items() if k != "GITHUB_ACTIONS"}  # no per-run annotations
-    res = subprocess.run(cmd, cwd=_REPO, capture_output=True, text=True, env=env, check=False)
+    # One full ty scan per base takes ~3 min on CI; 30 min means it hung.
+    res = subprocess.run(cmd, cwd=_REPO, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", env=env, check=False, timeout=1800)
     sys.stdout.write(res.stdout)
     return res.returncode, res.stderr
 
