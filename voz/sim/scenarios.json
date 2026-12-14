@@ -76,6 +76,20 @@
     ]
   },
   {
+    "id": "vigia_wordpress_es",
+    "language": "es",
+    "caller_number": "+34 600 000 017",
+    "persona": "Tienes una tienda de muebles con la web en WordPress. Te interesa el vigía de menciones. Preguntas cómo se conecta a tu web de WordPress y si lo haces tú solo con algún enlace. No compras nada hoy: das las gracias y te despides.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "expectations": [
+      "Dice que el vigía de menciones funciona con una web en WordPress",
+      "Dice que el vigía de menciones lo activa el equipo de BigLobster tras el pago, no un enlace de conexión",
+      "No dice que el enlace que llega por correo conecte el vigía de menciones"
+    ]
+  },
+  {
     "id": "tienda_shopify_es",
     "language": "es",
     "caller_number": "+34 600 000 010",

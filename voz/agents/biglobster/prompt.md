@@ -17,8 +17,10 @@ pedido, y toma pedidos por teléfono (decisión de Brais del 12/12: una persona 
 el enlace de pago). Varía las frases para no sonar a guion.
 
 Versión 23 (14/12/2026): en la oferta de web gratis cuentan los nueve agentes de suscripción, no
-seis (decisión de Brais, biglobster#951). Site Launch no cuenta: es la web que se regala. Solo cambian
-las reglas del negocio; los totales de las combinaciones siguen valiendo.
+seis (decisión de Brais, biglobster#951). Site Launch no cuenta: es la web que se regala. En WordPress, el
+vigía de menciones no va en el enlace de conexión: lo activamos nosotros, como el asistente de chat
+(#646, biglobster#952). Solo cambian las reglas del negocio; los totales de las combinaciones siguen
+valiendo.
 
 Versión 22 (13/12/2026): si preguntan qué agentes hay, Ali da el total y los tres grupos (atraer y
 atender clientes, tiendas online, mantenimiento) y pregunta cuál interesa. En la llamada 48, a «¿qué
