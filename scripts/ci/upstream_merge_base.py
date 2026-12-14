@@ -45,7 +45,11 @@ def tag_commit(tag: str, url: str = UPSTREAM_URL) -> str | None:
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
-    refs = dict(reversed(line.split("\t", 1)) for line in out.splitlines() if "\t" in line)
+    refs: dict[str, str] = {}
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref:
+            refs[ref] = sha
     return refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")
 
 
