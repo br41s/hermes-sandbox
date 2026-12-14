@@ -6,7 +6,13 @@ webhook, ``BL_RENTAL_WEBHOOK_SECRET``; ``scripts/bl_connect_link.py`` mints one 
 
     token   = b64url(payload JSON) "." b64url(HMAC-SHA256(secret, "bl-connect.v1." + b64url(payload)))
     payload = {"order_id", "slug", "client_name", "agents": [...], "exp": unix time,
-               optional "email", "runs_per_week" (1-7)}
+               optional "email", "runs_per_week" (1-7), "lang" ("es" | "en"),
+               "manual": [...]}
+
+``lang`` is the language every page of the flow renders in (Spanish without it). ``manual``
+lists the order's agents this page does not set up, as BigLobster's SKU without ``agent-`` and
+``-anual`` (``chat-assistant``): the last page tells the customer we activate those ourselves.
+A link without either field works exactly as before.
 
 The prefix in the signed text keeps a connect token from ever verifying as a webhook body,
 or the other way round. The page trusts nothing in the link it cannot check: the agents are
@@ -55,6 +61,16 @@ def mint(payload: dict[str, Any], secret: Optional[bytes] = None) -> str:
         raise ValueError(f"order link payload is missing {', '.join(missing)}")
     body = _b64(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
     return f"{body}.{_signature(secret, body)}"
+
+
+def peek_lang(token: Optional[str]) -> str:
+    """The ``lang`` a token asks for, read WITHOUT checking it: only to word the page that says
+    the link is no good. ``"en"`` or ``"es"``, never anything taken further from the token."""
+    try:
+        payload = json.loads(_unb64(str(token or "").split(".")[0][:4096]).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return "es"
+    return "en" if isinstance(payload, dict) and payload.get("lang") == "en" else "es"
 
 
 def verify(token: str, now: Optional[float] = None) -> Optional[dict[str, Any]]:
