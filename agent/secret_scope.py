@@ -349,7 +349,7 @@ def build_profile_secret_scope(hermes_home: Path, *, process_home: Optional[bool
     # must import nothing from it (test_update_post_swap_imports).
     if os.environ.get("HERMES_FORK_SCOPE_PROCESS_ENV"):
         from hermes_cli.fork_ext import process_env_scope as _fork_process_env
-        if _fork_process_env.enabled() and _is_process_home(hermes_home):
+        if _fork_process_env.enabled() and _owns(hermes_home, process_home):
             for name, value in _fork_process_env.process_env_fallback().items():
                 secrets.setdefault(name, value)
     # Administrator-managed ``.env`` LAST, with override: the launch process applies it that way
