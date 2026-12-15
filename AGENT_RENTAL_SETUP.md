@@ -1127,12 +1127,16 @@ The webhook, and the connect page's Site Launch through the same function
 id, and releases it again if provisioning fails (so a transient failure cannot
 drain the pool one retry at a time). An empty pool bounces the order with
 `503 no_instance_available` and pings the CEO — the buyer has paid, so this
-must never be silent. The CEO also gets a low-stock warning at ≤2 free.
+must never be silent.
 
-This is the honest shape of the remaining human work: keeping the pool
-stocked. It is **not per-order and not per-customer** — it's restocking
-inventory, the same category as a SaaS adding capacity — which is why it
-doesn't reintroduce the "human negotiates scope per sale" problem. Custom
+**Restock is automatic once the sites runner is installed** (`ops/README.md` "Sites runner"):
+below 3 free and under 10 in all, Hermes hands the root-only host runner one `create_instance`
+task (`hermes_cli/bl_site_ops.py`), and registers the new instance as `free` only from the
+runner's signed report on that task, at an `s-<6>.sites.biglobster.top` address. Hermes never
+holds the Coolify token. The CEO then hears problems only, once each, from the hourly
+"Pedidos — barrido" job: runner silent 30 min, restock failed twice, pool empty over an hour,
+cap reached (upgrade the server or rent one for customers, D5). Until `BL_OPS_RUNNER_SECRET` is
+set on the Hermes app, the old low-stock warning at ≤2 free stays on and restock is by hand. Custom
 domain setup (the buyer pointing their own DNS at the instance) also stays
 manual and remains **outside** the SKU: the product delivers a working site on
 its own URL.

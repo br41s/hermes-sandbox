@@ -53,6 +53,12 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # BL_RENTAL_WEBHOOK_SECRET. Those, not this allowlist, are the boundary; unset, both refuse.
     "/api/bl/order/notify",
     "/api/bl/order/sweep",
+    # fork: pool restock by the root-only host runner (hermes_cli/bl_site_ops.py). NOT cookie-gated:
+    # HMAC over "<timestamp>.<raw body>" keyed on BL_OPS_RUNNER_SECRET (its own, not the webhook's),
+    # verified by the handler; unset, both refuse. A report registers an instance only for the task
+    # Hermes handed out, and only at a pool-shaped address.
+    "/api/bl/ops/pending",
+    "/api/bl/ops/result",
     # fork: the Chat Assistant's knowledge for non-bl-site customers (hermes_cli/bl_knowledge), read by
     # the lead bot, which has no dashboard login. NOT cookie-gated: each request carries the client's
     # own Bearer token (CHAT_KNOWLEDGE_TOKEN in that profile's .env, compared in constant time, refused

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Root-only host runner: creates the blank bl-site-package instances Hermes asks for.
+
+Why it exists: a Coolify token can delete every app on the server, Hermes included, and anything
+in Hermes's service env can be read by a default-profile agent with a terminal. So the token lives
+here, on the host, readable by root only, and Hermes never holds it (D3 of the Site Launch plan;
+``hermes_cli/bl_site_ops.py`` is the other half).
+
+Every 5 minutes (root's crontab, see ``ops/README.md``) it asks Hermes what to do
+(``POST /api/bl/ops/pending``), does it on Coolify, and reports back (``POST /api/bl/ops/result``),
+both signed with ``BL_OPS_RUNNER_SECRET``. ``create_instance`` is exactly the hand recipe of
+2026-12-15: an app from ``br41s/bl-site-package`` through the GitHub App, auto-deploy off, a
+persistent ``/app/data``, ``TRUST_PROXY_HOPS=1`` and the fleet's ``RENTAL_AUTOMATION_KEY`` (read
+from the Hermes container, never from argv or a file), deploy, then wait until the site answers
+``/api/setup/status`` with ``configured: false``. A failure is reported with the app's uuid and the
+app is left in place for a look: this script never deletes anything.
+
+Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
+``COOLIFY_TOKEN=``. Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
+checking in. ``--dry-run`` asks for work and prints it without doing it.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import hmac
+import json
+import secrets
+import string
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+CONFIG = "/etc/bl-sites-runner.env"
+LOCK = "/run/bl-sites-runner.lock"
+HERMES_URL = "https://hermes.biglobster.top"
+COOLIFY_API = "http://localhost:8000/api/v1"
+HERMES_APP = "nqonduf6dnveg889xjvoubbw"  # its container holds BL_SITE_AUTOMATION_KEY
+APP = {  # the pool's Coolify placement (D1, D2): project "sites" on this server
+    "project_uuid": "p7l1qc6e2gpovbwrwmcyigqq", "server_uuid": "ow3rvipy8bh1lszd3098fbzw",
+    "environment_name": "production", "github_app_uuid": "fulqtvb2n5149oyd3t5qnkeo",
+    "git_repository": "br41s/bl-site-package", "git_branch": "main", "build_pack": "dockerfile",
+    "ports_exposes": "3000", "limits_memory": "384m", "instant_deploy": False,
+    "description": "Site Launch pool instance",
+}
+DOMAIN = "sites.biglobster.top"
+READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
+
+
+def log(msg: str) -> None:
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", flush=True)
+
+
+def load_config() -> dict:
+    config = {}
+    with open(CONFIG, encoding="utf-8") as handle:
+        for line in handle:
+            key, sep, value = line.strip().partition("=")
+            if sep and not key.startswith("#"):
+                config[key.strip()] = value.strip()
+    for key in ("BL_OPS_RUNNER_SECRET", "COOLIFY_TOKEN"):
+        if not config.get(key):
+            raise SystemExit(f"{CONFIG} lacks {key}")
+    return config
+
+
+def hermes(path: str, body: dict, secret: str) -> dict:
+    raw = json.dumps(body).encode()
+    stamp = str(int(time.time()))
+    sig = hmac.new(secret.encode(), stamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    request = urllib.request.Request(f"{HERMES_URL}{path}", data=raw, method="POST", headers={
+        "Content-Type": "application/json", "X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={sig}"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode())
+
+
+def coolify(method: str, path: str, token: str, body: dict | None = None):
+    request = urllib.request.Request(f"{COOLIFY_API}{path}", method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
+                                              "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        text = response.read().decode()
+        return json.loads(text) if text else {}
+
+
+def automation_key() -> str:
+    names = subprocess.run(["docker", "ps", "--filter", f"name=^/{HERMES_APP}-", "--format", "{{.Names}}"],
+                           capture_output=True, text=True, timeout=30, check=True).stdout.split()
+    if len(names) != 1:
+        raise RuntimeError(f"expected one Hermes container, found {len(names)}")
+    key = subprocess.run(["docker", "exec", names[0], "printenv", "BL_SITE_AUTOMATION_KEY"],
+                         capture_output=True, text=True, timeout=30, check=False).stdout.strip()
+    if len(key) < 20:
+        raise RuntimeError("the Hermes container has no BL_SITE_AUTOMATION_KEY")
+    return key
+
+
+def site_json(url: str):
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            return json.loads(response.read().decode())
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
+def create_instance(token: str) -> dict:
+    """Returns the report for Hermes: ``ok`` with the site, or ``error`` (and the app if created)."""
+    name = "s-" + "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
+    site = f"https://{name}.{DOMAIN}"
+    uuid = ""
+    try:
+        key = automation_key()
+        uuid = coolify("POST", "/applications/private-github-app", token,
+                       {**APP, "name": name, "domains": site})["uuid"]
+        log(f"created {name} ({uuid})")
+        coolify("PATCH", f"/applications/{uuid}", token, {"is_auto_deploy_enabled": False})
+        coolify("POST", f"/applications/{uuid}/storages", token,
+                {"type": "persistent", "name": f"{uuid}-bl-site-data", "mount_path": "/app/data"})
+        for env_key, value in (("TRUST_PROXY_HOPS", "1"), ("RENTAL_AUTOMATION_KEY", key)):
+            coolify("POST", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
+        coolify("GET", f"/deploy?uuid={uuid}&force=false", token)
+        deadline = time.time() + READY_TIMEOUT
+        while time.time() < deadline:
+            status = site_json(f"{site}/api/setup/status")
+            if isinstance(status, dict) and status.get("configured") is False:
+                version = (site_json(f"{site}/api/site/status") or {}).get("version", "")
+                log(f"{name} is up and blank (version {version or '?'})")
+                return {"ok": True, "site_url": site, "coolify_uuid": uuid, "version": str(version)}
+            time.sleep(20)
+        return {"ok": False, "coolify_uuid": uuid, "error": f"{site} did not answer setup/status within 15 min"}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        detail = exc.read().decode(errors="replace")[:200] if isinstance(exc, urllib.error.HTTPError) else ""
+        return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
+
+
+def main() -> int:
+    dry = "--dry-run" in sys.argv
+    with open(LOCK, "w", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0  # the previous run is still waiting for a deploy
+        config = load_config()
+        try:
+            tasks = hermes("/api/bl/ops/pending", {"runner": "netcup"}, config["BL_OPS_RUNNER_SECRET"])["tasks"]
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
+            log(f"could not ask Hermes for work: {exc}")
+            return 1
+        for task in tasks:
+            if dry:
+                log(f"dry run: would do {task}")
+                continue
+            if task.get("type") != "create_instance":
+                report = {"ok": False, "error": f"unknown task type {task.get('type')!r}"}
+            else:
+                report = create_instance(config["COOLIFY_TOKEN"])
+            log(f"task {task.get('id')}: {'ok' if report['ok'] else report['error']}")
+            try:
+                hermes("/api/bl/ops/result", {"id": task.get("id"), **report}, config["BL_OPS_RUNNER_SECRET"])
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                log(f"could not report task {task.get('id')}: {exc}")  # Hermes expires it at 30 min
+                return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

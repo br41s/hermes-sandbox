@@ -124,6 +124,30 @@ daily `app-drift-blind:api-404`.
 created as "Public GitHub" (`source_id=0`, no `repository_project_id`) never matches a push
 webhook (`app/Http/Controllers/Webhook/Github.php`), so its auto-deploy silently never runs.
 
+## Sites runner (pool restock)
+
+`ops/sites-runner.py` keeps the Site Launch pool at 3 free instances, at most 10 on this server. It
+runs as root from host cron because it holds a **Coolify API token**, which must never be in Hermes
+(any default-profile agent with a terminal could read it). Every 5 minutes it asks Hermes for work
+(`POST https://hermes.biglobster.top/api/bl/ops/pending`), creates the instance on Coolify with the
+hand recipe (app from `br41s/bl-site-package` through the GitHub App, project `sites`, auto-deploy
+off, `/app/data`, `TRUST_PROXY_HOPS=1`, `RENTAL_AUTOMATION_KEY` read from the Hermes container),
+waits until `/api/setup/status` answers `configured: false`, and reports
+(`POST .../api/bl/ops/result`). Both calls are signed with `BL_OPS_RUNNER_SECRET`, which lives in
+the Hermes app's Coolify env and in the runner's config only. It never deletes: a failed instance
+is reported with its app uuid and left for a look. Hermes decides and registers
+(`hermes_cli/bl_site_ops.py`); the hourly "Pedidos — barrido" job alerts, once each, when the
+runner has not checked in for 30 min, restock failed twice, the pool has been empty over an hour,
+or the cap is reached.
+
+Install by hand on the host:
+1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>` and
+   `COOLIFY_TOKEN=<a Coolify API token>`.
+2. Copy `ops/sites-runner.py` to `/root/`, `chmod 700`.
+3. `/etc/cron.d/bl-sites-runner` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes`
+   plus `*/5 * * * * root /usr/bin/python3 /root/sites-runner.py >> /var/log/bl-sites-runner.log 2>&1`.
+4. Check with `python3 /root/sites-runner.py --dry-run`: it asks for work and prints it.
+
 ## Server access
 
 `ssh netcup-nue` (`62.83.91.62`, Debian 13) logs in as root with the key `~/.ssh/netcup-nue`
