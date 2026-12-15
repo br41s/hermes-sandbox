@@ -129,3 +129,84 @@ def test_the_cap_alert_and_silence_while_unconfigured(home, monkeypatch):
     assert any("cap of 10" in a for a in asyncio.run(ops.alerts(now)))
     monkeypatch.delenv(ops.SECRET_ENV_VAR)
     assert asyncio.run(ops.alerts(now + 7200)) == []
+
+
+def _queue(task_type, params, now=None):
+    state = rental._load_state(ops.OPS_FILENAME)
+    task_id = ops.queue_task(state, task_type, params, now or int(time.time()))
+    rental._save_state(ops.OPS_FILENAME, state)
+    return task_id
+
+
+def test_a_queued_task_goes_before_restock_and_its_secret_is_not_kept(client, home):
+    _pool()  # the pool is short: restock would be due
+    task_id = _queue("set_turnstile", {"site_url": SITE, "site_key": "0x4AAAAAAnew", "secret": "widget-secret"})
+    [task] = _pending(client).json()["tasks"]
+    assert (task["id"], task["type"], task["secret"]) == (task_id, "set_turnstile", "widget-secret")
+    assert "widget-secret" not in (home / ops.OPS_FILENAME).read_text()
+    assert ops.task_outcome(rental._load_state(ops.OPS_FILENAME), task_id)["status"] == "running"
+    assert _pending(client).json()["tasks"] == []  # one task at a time
+    assert client.post("/api/bl/ops/result", **_signed({"id": task_id, "ok": False, "error": "boom"})).status_code == 200
+    state = rental._load_state(ops.OPS_FILENAME)
+    assert ops.task_outcome(state, task_id).items() >= {"status": "failed", "error": "boom"}.items()
+    assert state.get("failures", 0) == 0 and _instances() == []  # not a restock failure, no instance
+    assert _pending(client).json()["tasks"][0]["type"] == "create_instance"  # restock resumes
+
+
+def test_a_queued_task_never_reported_fails_for_its_owner_and_not_as_restock(client, home):
+    task_id = _queue("add_domain", {"site_url": SITE, "domain": "tienda.es", "www": True})
+    _pool("free", "free", "free")
+    _pending(client)
+    state = rental._load_state(ops.OPS_FILENAME)
+    state["task"]["handed_at"] -= ops.TASK_TIMEOUT_SECONDS + 1
+    rental._save_state(ops.OPS_FILENAME, state)
+    _pending(client)
+    state = rental._load_state(ops.OPS_FILENAME)
+    assert ops.task_outcome(state, task_id)["status"] == "failed" and state.get("failures", 0) == 0
+    assert ops.task_outcome(state, "add_domain-0-unknown") is None
+    with pytest.raises(ValueError):
+        ops.queue_task(state, "create_instance", {}, 0)
+
+
+CHAT = {"order_id": "ord_1", "company_name": "Tienda", "customer_email": "ana@tienda.es", "site_url": SITE,
+        "bot_webhook_url": "https://wa.biglobster.top/webhook?secret=" + "w" * 43}
+BOT_TOKEN = "botTokenAbc123xyz789"
+CHAT_REPORT = {"ok": True, "account_id": "7", "inbox_id": "12", "website_token": "WebTok123abc",
+               "base_url": "https://chat.biglobster.top", "agent_bot_token": BOT_TOKEN}
+
+
+def _run_chat(client, report):
+    task_id = _queue("create_chat_inbox", CHAT)
+    [task] = _pending(client).json()["tasks"]
+    assert task["bot_webhook_url"] == CHAT["bot_webhook_url"]  # the runner gets it once
+    assert client.post("/api/bl/ops/result", **_signed({"id": task_id, **report})).status_code == 200
+    return task_id
+
+
+def test_a_chat_inbox_report_keeps_its_fields_and_its_token_apart(client, home):
+    task_id = _run_chat(client, CHAT_REPORT)
+    state = rental._load_state(ops.OPS_FILENAME)
+    outcome = ops.task_outcome(state, task_id)
+    assert outcome["status"] == "done" and outcome["account_id"] == "7" and outcome["website_token"] == "WebTok123abc"
+    assert BOT_TOKEN not in json.dumps(outcome) and ops.task_secret(state, task_id) == BOT_TOKEN
+    assert "w" * 43 not in json.dumps(state["finished"]) + json.dumps(state["task"])  # the webhook secret left with the queue
+    assert BOT_TOKEN not in json.dumps(ops.status())  # /estado
+    ops.drop_task_secret(state, task_id)
+    assert ops.task_secret(state, task_id) is None
+
+
+@pytest.mark.parametrize("missing", ["agent_bot_token", "website_token", "base_url"])
+def test_a_chat_inbox_report_without_a_field_or_with_a_bad_one_fails(client, home, missing):
+    task_id = _run_chat(client, {**CHAT_REPORT, missing: "not ok!"})
+    state = rental._load_state(ops.OPS_FILENAME)
+    assert ops.task_outcome(state, task_id).items() >= {
+        "status": "failed", "error": "the report lacked a field this task returns"}.items()
+    assert BOT_TOKEN not in json.dumps(state["finished"])
+
+
+def test_a_finished_tasks_secret_leaves_with_it(client, home):
+    task_id = _run_chat(client, CHAT_REPORT)
+    state = rental._load_state(ops.OPS_FILENAME)
+    for i in range(ops.FINISHED_KEPT + 1):  # newer finished tasks push it out
+        ops._keep_finished(state, {"id": f"x{i}", "type": "add_domain", "done_at": int(time.time()) + 10 + i})
+    assert task_id not in state["finished"] and ops.task_secret(state, task_id) is None

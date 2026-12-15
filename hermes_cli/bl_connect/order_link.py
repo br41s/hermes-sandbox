@@ -11,13 +11,16 @@ webhook, ``BL_RENTAL_WEBHOOK_SECRET``; ``scripts/bl_connect_link.py`` mints one 
 
 ``lang`` is the language every page of the flow renders in (Spanish without it). ``manual``
 lists the order's agents this page does not set up, as BigLobster's SKU without ``agent-`` and
-``-anual`` (``chat-assistant``): the last page tells the customer we activate those ourselves.
+``-anual`` (``product-sheet-writer``): the last page tells the customer we activate those ourselves.
+``chat-assistant`` is the exception: in ``agents`` or in ``manual``, this page sets it up (``chat.py``).
 ``site_launch`` (the free website of BigLobster's pack offer) replaces the site step with the
 Site Launch questionnaire and provisions a blank pool instance (``site_launch.py``); its
 ``agents`` are bl-site agents. A link without these fields works exactly as before.
 
 The prefix in the signed text keeps a connect token from ever verifying as a webhook body,
-or the other way round. The page trusts nothing in the link it cannot check: the agents are
+or the other way round. The domain page's link (``/conectar/dominio?o=``, ``mint_domain``) is
+signed the same way under its own prefix, ``bl-domain.v1.``, and carries only the order id, the
+language and its expiry: it can never open ``/conectar``, nor a connect link the domain page. The page trusts nothing in the link it cannot check: the agents are
 re-checked against what the platform offers, and the slug against existing profiles.
 """
 
@@ -33,6 +36,7 @@ from typing import Any, Optional
 
 SECRET_ENV_VAR = "BL_RENTAL_WEBHOOK_SECRET"
 _SIGNED_PREFIX = b"bl-connect.v1."
+_DOMAIN_PREFIX = b"bl-domain.v1."
 _REQUIRED = ("order_id", "slug", "client_name", "agents", "exp")
 
 
@@ -49,8 +53,8 @@ def _secret() -> Optional[bytes]:
     return value.encode() if value else None
 
 
-def _signature(secret: bytes, body: str) -> str:
-    return _b64(hmac.new(secret, _SIGNED_PREFIX + body.encode("ascii"), hashlib.sha256).digest())
+def _signature(secret: bytes, body: str, prefix: bytes = _SIGNED_PREFIX) -> str:
+    return _b64(hmac.new(secret, prefix + body.encode("ascii"), hashlib.sha256).digest())
 
 
 def mint(payload: dict[str, Any], secret: Optional[bytes] = None) -> str:
@@ -61,8 +65,48 @@ def mint(payload: dict[str, Any], secret: Optional[bytes] = None) -> str:
     missing = [key for key in _REQUIRED if key not in payload]
     if missing:
         raise ValueError(f"order link payload is missing {', '.join(missing)}")
+    return _sign(payload, secret, _SIGNED_PREFIX)
+
+
+def _sign(payload: dict[str, Any], secret: bytes, prefix: bytes) -> str:
     body = _b64(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-    return f"{body}.{_signature(secret, body)}"
+    return f"{body}.{_signature(secret, body, prefix)}"
+
+
+def _payload(token: Any, prefix: bytes, now: Optional[float]) -> Optional[dict[str, Any]]:
+    """The payload of a token signed under ``prefix`` and not expired, else None."""
+    secret = _secret()
+    if not secret or not isinstance(token, str) or token.count(".") != 1 or len(token) > 4096:
+        return None
+    body, signature = token.split(".")
+    if not hmac.compare_digest(signature.encode("ascii", "replace"), _signature(secret, body, prefix).encode("ascii")):
+        return None
+    try:
+        payload = json.loads(_unb64(body).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("exp"), (int, float)):
+        return None
+    if payload["exp"] < (time.time() if now is None else now):
+        return None
+    return payload
+
+
+def mint_domain(order_id: str, lang: str, exp: int, secret: Optional[bytes] = None) -> str:
+    """The domain page's token for one provisioned order (``domain.link_for``)."""
+    secret = secret or _secret()
+    if not secret:
+        raise RuntimeError(f"{SECRET_ENV_VAR} is not set.")
+    return _sign({"order_id": order_id, "lang": "en" if lang == "en" else "es", "exp": int(exp)}, secret,
+                 _DOMAIN_PREFIX)
+
+
+def verify_domain(token: Any, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """``{"order_id", "lang", "exp"}`` of a genuine, unexpired domain token; None for anything else."""
+    payload = _payload(token, _DOMAIN_PREFIX, now)
+    if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"]:
+        return None
+    return payload
 
 
 def peek_lang(token: Optional[str]) -> str:
@@ -80,20 +124,7 @@ def verify(token: str, now: Optional[float] = None) -> Optional[dict[str, Any]]:
 
     With no secret configured every token is refused, as the webhook refuses every request.
     """
-    secret = _secret()
-    if not secret or not isinstance(token, str) or token.count(".") != 1 or len(token) > 4096:
-        return None
-    body, signature = token.split(".")
-    if not hmac.compare_digest(signature.encode("ascii", "replace"), _signature(secret, body).encode("ascii")):
-        return None
-    try:
-        payload = json.loads(_unb64(body).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        return None
-    if not isinstance(payload, dict) or any(key not in payload for key in _REQUIRED):
-        return None
-    if not isinstance(payload["agents"], list) or not isinstance(payload["exp"], (int, float)):
-        return None
-    if payload["exp"] < (time.time() if now is None else now):
+    payload = _payload(token, _SIGNED_PREFIX, now)
+    if payload is None or any(key not in payload for key in _REQUIRED) or not isinstance(payload["agents"], list):
         return None
     return payload

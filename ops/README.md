@@ -138,14 +138,50 @@ waits until `/api/setup/status` answers `configured: false`, and reports
 (`POST .../api/bl/ops/result`). Both calls are signed with `BL_OPS_RUNNER_SECRET`, which lives in
 the Hermes app's Coolify env and in the runner's config only. It never deletes: a failed instance
 is reported with its app uuid and left for a look. Hermes decides and registers
-(`hermes_cli/bl_site_ops.py`); the hourly "Pedidos — barrido" job alerts, once each, when the
+(`hermes_cli/bl_site_ops.py`); the "Pedidos — barrido" job (every 10 minutes) alerts, once each, when the
 runner has not checked in for 30 min, restock failed twice, the pool has been empty over an hour,
 or the cap is reached. Every pool instance and bl-site profile is also probed hourly for "down"
 (`incidents/site_probes.py` `registry_probes`), and `app_drift` flags one that lags its branch.
 
+It also does the customer-domain step's work (`AGENT_RENTAL_SETUP.md` "The customer's own domain"),
+queued by Hermes and handed out before any restock, still one task at a time:
+
+- **`add_domain`** `{site_url, domain, www}`: finds the one Coolify app whose domains include that
+  pool address (anything else, or two apps, is refused untouched), adds `https://<domain>` and,
+  with `www`, `https://www.<domain>` plus `redirect: non-www`, keeps every domain it had, then
+  restarts with `POST /applications/<uuid>/restart`, on every call, so a retry also restarts. It
+  reports the app's domains. A `biglobster.top` name is refused, and so is a name any other app,
+  or any application inside a Coolify service (`GET /services`), already serves: pointing at this
+  server proves nothing, every site here does. A service list it cannot read refuses too.
+  Hand-written Traefik files (`hook.biglobster.top`) are not in Coolify's API, so this check
+  cannot see them; Hermes covers that before any task is queued: a domain that already points
+  here when it is typed must prove ownership with a TXT record (`AGENT_RENTAL_SETUP.md`).
+- **`set_turnstile`** `{site_url, site_key, secret}`: sets `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`
+  on that app (a widget other than the shared one) and restarts it. Coolify's answer is never
+  forwarded, since the request carried the secret; Hermes drops the secret once it is handed out.
+
+- **`create_chat_inbox`** `{order_id, company_name, customer_email, site_url, bot_webhook_url}`: the
+  Chat Assistant's Chatwoot side (`hermes_cli/bl_connect/chat.py`). Chatwoot CE refuses a
+  platform-app token on its account API, so the runner creates, through the Platform API, one
+  service user of its own (`chatwoot-runner@biglobster.top`, shown as "BigLobster" in each
+  customer's agent list), makes it administrator of the customer's account and takes its token
+  for that run only. Then the account (found again by the custom attribute `bl_order_id`), the
+  Agent Bot "BigLobster" pointed at `bot_webhook_url`, the website inbox for `site_url` with that
+  bot, and the customer invited as administrator. A retry finds what an earlier run made. It
+  reports `{account_id, inbox_id, website_token, base_url, agent_bot_token}`; Hermes keeps the bot
+  token apart from the task (`bl_ops_state.json` `secrets`, 0600, never on `/estado`) until the
+  bot's registry holds it. The log and the error text name the Chatwoot call and its status, never
+  a body or a token.
+
+All three only add or set, never delete. Updating the runner means copying `ops/sites-runner.py` to
+`/root/` again (step 2 below); the cron entry stays.
+
 Install by hand on the host:
-1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>` and
-   `COOLIFY_TOKEN=<a Coolify API token>`.
+1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>`,
+   `COOLIFY_TOKEN=<a Coolify API token>`, and for the Chat Assistant `CHATWOOT_URL=<Chatwoot's
+   public origin, https>` and `CHATWOOT_PLATFORM_TOKEN=<a Platform App's token>` (Chatwoot super
+   admin → Platform Apps → New). Without the two Chatwoot lines every `create_chat_inbox` fails
+   with a message naming them, and the order sweep retries and alerts.
 2. Copy `ops/sites-runner.py` to `/root/`, `chmod 700`.
 3. `/etc/cron.d/bl-sites-runner` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes`
    plus `*/5 * * * * root /usr/bin/python3 /root/sites-runner.py >> /var/log/bl-sites-runner.log 2>&1`.

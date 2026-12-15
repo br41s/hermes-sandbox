@@ -7,7 +7,7 @@ the environment, the secret the rental webhook already uses) and send the printe
 
     scripts/bl_connect_link.py --order-id ord_123 --slug bl-tienda \
         --client-name "Tienda Ejemplo" --agents gap-hunter [--runs-per-week 2] [--days 14] \
-        [--lang en] [--manual chat-assistant] [--site-launch]
+        [--lang en] [--manual product-sheet-writer] [--site-launch]
 
 ``--agents shorts`` works too: the page then asks for the customer's Pexels key. ``--manual``
 names agents of the order we activate by hand (the last page says so); ``--lang en`` renders
@@ -64,7 +64,7 @@ def main() -> int:
     parser.add_argument("--email", default=None)
     parser.add_argument("--lang", choices=pages.LANGS, default="es", help="Language of every page of the flow")
     parser.add_argument("--manual", default="",
-                        help="Comma-separated agents we activate by hand, e.g. chat-assistant")
+                        help="Comma-separated agents we activate by hand, e.g. product-sheet-writer")
     parser.add_argument("--site-launch", action="store_true",
                         help="The free website: Site Launch questionnaire and a blank pool instance")
     args = parser.parse_args()

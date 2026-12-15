@@ -30,6 +30,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from hermes_cli.bl_chat_registry import router as _bl_chat_registry_router
 from hermes_cli.bl_connect import router as _bl_connect_router
 from hermes_cli.bl_knowledge import router as _bl_knowledge_router
 from hermes_cli.bl_rental_webhook import router as _bl_rental_router
@@ -60,6 +61,10 @@ router.include_router(_bl_connect_router)
 # The Chat Assistant's knowledge for customers on WordPress (and later platforms), built from
 # their own site. Public, behind a per-client Bearer token; see hermes_cli/bl_knowledge/routes.py.
 router.include_router(_bl_knowledge_router)
+
+# The lead bot's per-customer registry (Chat Assistant). Public, behind an HMAC keyed on
+# BL_CHAT_REGISTRY_SECRET; see hermes_cli/bl_chat_registry.py.
+router.include_router(_bl_chat_registry_router)
 
 
 # ---------------------------------------------------------------------------

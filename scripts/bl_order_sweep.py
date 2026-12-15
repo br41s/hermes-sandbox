@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""The hourly sweep of paid orders, as a ``no_agent`` cron script (default store; boot seeds
+"""The sweep of paid orders, every 10 minutes, as a ``no_agent`` cron script (default store; boot seeds
 ``$HERMES_HOME/scripts/bl_order_sweep.sh``, which runs this file).
 
 It asks the dashboard to do the work (``POST /api/bl/order/sweep``, signed with
 ``BL_RENTAL_WEBHOOK_SECRET`` like the rental webhook): the dashboard e-mails the customer's 24 h
 and 72 h reminders itself, because a script never sees the SMTP password. It prints what came
 back for the CEO, an order open after 7 days or with an expired link, and at 09:00 Madrid the
-day's digest, so Hermes delivers it to Telegram. Silent when there is nothing to say: an empty
-stdout is no delivery. An unreachable or refusing dashboard prints why and exits 1.
+day's digest, so Hermes delivers it to Telegram. The same call moves every customer domain one
+step (``bl_connect/domain.py``: DNS check, Coolify through the runner, the switch), which is why it
+runs every 10 minutes; reminders, alerts and the digest are each marked once, so the cadence does
+not repeat them. Silent when there is nothing to say: an empty stdout is no delivery. An
+unreachable or refusing dashboard prints why and exits 1.
 
-    hermes cron create "5 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram \\
+    hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram \\
         --name "Pedidos — barrido"
+
+The job registered on 2026-12-15 (``95111db7b93c``) ran hourly; ``cron edit --schedule`` moves it.
 """
 
 from __future__ import annotations

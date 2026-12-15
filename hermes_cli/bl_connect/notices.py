@@ -5,8 +5,10 @@ BigLobster posts the order's signed connect token when the customer pays
 opened and abandoned. The token is its own authentication: the same HMAC the page checks, keyed
 on ``BL_RENTAL_WEBHOOK_SECRET``; posting it twice records the order once.
 
-An hourly no-agent cron job (``scripts/bl_order_sweep.py``) calls ``POST /api/bl/order/sweep``,
-signed like the rental webhook. The work runs here, in the dashboard, because it e-mails: the
+A no-agent cron job every 10 minutes (``scripts/bl_order_sweep.py``) calls
+``POST /api/bl/order/sweep``, signed like the rental webhook. Nothing here depends on the cadence
+(reminders, alerts and the digest are each marked once in the state file); the customer-domain
+step (``domain.sweep``) rides the same call because it wants a DNS check every 10 minutes. The work runs here, in the dashboard, because it e-mails: the
 customer gets a reminder at 24 h and at 72 h (``tools/maintenance_mail.py``, whose password no
 script ever sees). The answer is what the CEO must hear: an order still open after 7 days or
 whose link expired (once each), and at 09:00 Madrid the day's digest, skipped when the day was
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 from datetime import datetime
@@ -28,8 +31,10 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
-from hermes_cli.bl_connect import order_link
+from hermes_cli.bl_connect import chat, domain, order_link
 from hermes_cli.bl_connect.flow import base_url
+
+_log = logging.getLogger(__name__)
 
 NOTICES_FILENAME = "bl_order_notices.json"
 REMINDER_HOURS = (24, 72)
@@ -120,13 +125,25 @@ _REMINDER = {
 }
 _STEP = {"es": ("conectar tu web", "contarnos cómo quieres tu web"),
          "en": ("connecting your site", "telling us how you want your website")}
+# A Site Launch sold on its own has no agents to wait: the reminder speaks of the website.
+_REMINDER_ALONE = {
+    "es": ("Tu web de BigLobster te espera",
+           "Hola, {name}:\n\nTu pedido está pagado, pero tu web aún no está en marcha: falta {step}. Son unos "
+           "minutos desde este enlace:\n\n{link}\n\nEl enlace vale hasta el {until}. Si algo no te funciona, "
+           "responde a este correo y lo hacemos contigo.\n\nBigLobster"),
+    "en": ("Your BigLobster website is waiting",
+           "Hi {name},\n\nYour order is paid, but your website is not up yet: {step} is still to do. It "
+           "takes a few minutes from this link:\n\n{link}\n\nThe link works until {until}. If anything does "
+           "not work for you, reply to this e-mail and we'll do it with you.\n\nBigLobster"),
+}
 
 
 def _send_reminder(notice: dict) -> dict:
     from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a reminder is due
 
     lang = "en" if notice.get("lang") == "en" else "es"
-    subject, body = _REMINDER[lang]
+    alone = notice.get("site_launch") and not [a for a in notice.get("agents") or [] if a != "site-setup"]
+    subject, body = (_REMINDER_ALONE if alone else _REMINDER)[lang]
     until = datetime.fromtimestamp(notice["exp"], DIGEST_TZ).strftime("%d/%m/%Y")
     text = body.format(name=notice.get("client_name") or "", step=_STEP[lang][bool(notice.get("site_launch"))],
                        link=f"{base_url()}/conectar?o={notice['token']}", until=until)
@@ -188,7 +205,19 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
         hours = [h for h in REMINDER_HOURS if age >= h * 3600 and h not in notice.get("reminded", [])]
         if hours and notice.get("email"):
             due.append((order_id, notice, hours))
-    alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same hourly job
+    alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same job
+    try:  # and the customer-domain step, which wants it every 10 minutes; it never costs the rest
+        alerts += await domain.sweep(now)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("customer-domain sweep failed")
+        alerts.append(f"⚠️ The customer-domain step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
+    try:  # the Chat Assistant's set-up, likewise
+        alerts += await chat.sweep(now)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("chat set-up sweep failed")
+        alerts.append(f"⚠️ The Chat Assistant set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds
         result = await asyncio.to_thread(_send_reminder, notice)

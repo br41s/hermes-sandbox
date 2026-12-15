@@ -32,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, notices, order_link, pages, sessions, site_launch
+from hermes_cli.bl_connect import chat, domain, flow, notices, order_link, pages, sessions, site_launch
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -81,17 +81,20 @@ def _session(request: Request) -> tuple[Optional[str], Optional[dict]]:
 @router.get("/conectar")
 async def connect_page(request: Request, o: Optional[str] = None):
     if o is not None:
-        order = order_link.verify(o)
-        if order is None:
+        signed = order_link.verify(o)
+        if signed is None:
             return _expired(order_link.peek_lang(o))
+        order, wants_chat = chat.split(signed)  # the chat is set up apart from the agents (chat.py)
         launch = site_launch.is_site_launch(order)
         platform = "bl-site" if launch else None
         unsupported = flow.unsupported_agents(order["agents"], platform)
         if unsupported:  # say so before the customer does any step, not after the last one
             _report_unsupported(order, unsupported, platform)
             return _html(pages.unsupported_agents(unsupported, pages.lang_of(order)))
-        await notices.record(order, o, opened=True)  # followed even when the shop's notice never came
+        await notices.record(signed, o, opened=True)  # followed even when the shop's notice never came
         session_id, session = sessions.start(order)
+        if wants_chat:
+            session["chat"] = True
         if launch:  # the free website: no site to type, the Site Launch questionnaire instead
             session.update(site_launch=True, step="questionnaire")
         if flow.needs_pexels(order["agents"]):
@@ -108,6 +111,16 @@ async def connect_page(request: Request, o: Optional[str] = None):
     notice = session.pop("notice", None)
     if notice:  # left by a redirect: shown once, then forgotten
         await _save(session_id, session)
+    done = session.get("done") or {}
+    if session.get("step") == "done" and done.get("site_launch"):  # the website's own domain, next (domain.py)
+        done = {**done, "domain_link": domain.link_for(session["order"]["order_id"], pages.lang_of(session["order"]))}
+        session = {**session, "done": done}
+    if session.get("chat") and session.get("step") in ("done", "pending"):  # read fresh: the runner moves it
+        async with rental._state_lock:
+            info = chat.facts(str(session["order"]["order_id"]))
+        platform = "bl-site" if session.get("site_launch") else str((session.get("site") or {}).get("platform") or "")
+        chat_html = chat.page_html(info, str(pages.lang_of(session["order"])), platform)
+        session = {**session, "done": {**done, "chat_html": chat_html}}
     return _html(pages.render(session, notice))
 
 
@@ -174,7 +187,8 @@ async def _action_panel(session: dict, form: dict) -> Optional[str]:
 def _after_site_proof(session: dict) -> None:
     """The step after the customer proved the site is theirs: OpenRouter, or for a site whose
     profile is getting more agents (``add_to``), straight past it: that profile has its key."""
-    if session["site"].get("add_to"):
+    add_to = session["site"].get("add_to")
+    if add_to and not (session.get("chat") and not flow.profile_has_key(add_to, "OPENROUTER_API_KEY")):
         session["step"] = "pexels" if pages.needs_pexels(session) else "choices"
         return
     verifier, challenge = flow.pkce_pair()
@@ -227,7 +241,13 @@ async def _action_finish(session: dict, form: dict) -> Optional[str]:
         runs = min(7, max(1, int(form.get("runs_per_week") or 2)))
     except ValueError:
         runs = 2
-    return await _provision(session, mode, runs, (form.get("fal_key") or "").strip()[:200] or None)
+    # A profile that already had agents keeps its own key; only one with none was asked for one.
+    chat_key = session.get("openrouter_key") if (session.get("site") or {}).get("add_to") else None
+    notice = await _provision(session, mode, runs, (form.get("fal_key") or "").strip()[:200] or None)
+    if notice is None and session.get("chat") and session.get("step") in ("done", "pending") \
+            and not session.get("chat_by_hand"):
+        await chat.request(session["order"], chat_key)
+    return notice
 
 
 _ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire, "restart": _action_restart, "pexels": _action_pexels,
@@ -481,6 +501,8 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
         return None
     if claimed:
         return "in_progress"
+    if not order["agents"]:  # the Chat Assistant alone (chat.py sets it up, not the provisioner)
+        return await _chat_alone(session)
     if session["site"].get("add_to"):
         return await _add_agents(session, runs, fal_key)
     label = PLATFORM_LABELS.get(platform, platform)
@@ -501,6 +523,32 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
     for key in _SECRETS:
         session.pop(key, None)
     session.update(step="done", done=done)
+    return None
+
+
+async def _chat_alone(session: dict) -> Optional[str]:
+    """An order of only the Chat Assistant. Its site's profile gets it (no agent is added); a site
+    with no profile yet is ours to set up, since the provisioner makes a profile only for agents.
+    The order is claimed."""
+    order, site = session["order"], session["site"]
+    if not site.get("add_to"):
+        await _record_order(order["order_id"], {"status": "failed", "code": "chat_alone_new_site",
+                                                "failed_at": int(time.time()), "slug": order["slug"], "via": "connect"})
+        rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) is the Chat Assistant "
+                           f"alone for {site['url']}, which has no profile yet: create the profile by hand "
+                           "(ops/chat-assistant-wordpress.md), then set up the chat.")
+        for key in _SECRETS:
+            session.pop(key, None)
+        session.update(step="pending", chat_by_hand=True)
+        return None
+    done = {"site_url": site["url"], "publish_mode": "", "runs_per_week": 0, "platform": site.get("platform")}
+    await _record_order(order["order_id"], {
+        "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
+        "result": {"order_id": order["order_id"], "profile": site["add_to"], "added_to_existing": True,
+                   "chat_only": True, **done, "jobs": []}})
+    for key in _SECRETS:
+        session.pop(key, None)
+    session.update(step="done", done={**done, "chat_only": True})
     return None
 
 

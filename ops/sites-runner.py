@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Root-only host runner: creates the blank bl-site-package instances Hermes asks for.
+"""Root-only host runner: creates the blank bl-site-package instances Hermes asks for, and puts a
+customer's own domain on one.
 
 Why it exists: a Coolify token can delete every app on the server, Hermes included, and anything
 in Hermes's service env can be read by a default-profile agent with a terminal. So the token lives
@@ -15,8 +16,20 @@ Turnstile widget's keys (the secrets read from the Hermes container, never from 
 ``/api/setup/status`` with ``configured: false``. A failure is reported with the app's uuid and the
 app is left in place for a look: this script never deletes anything.
 
+``add_domain`` (the customer-domain step, ``hermes_cli/bl_connect/domain.py``) finds the one app that
+serves the task's pool address, adds the customer's domain (and ``www.``, redirected to it) to that
+app's domains without removing any, and restarts it so Traefik picks the new names up and asks
+Let's Encrypt for the certificate. ``set_turnstile`` gives such an app the keys of the Turnstile
+widget that lists its domain (only when the shared widget is full) and restarts it. Hermes checks
+the result itself (HTTPS on the domain answering as this instance) before it switches anything.
+
+``create_chat_inbox`` (the Chat Assistant, ``hermes_cli/bl_connect/chat.py``) makes the customer's
+Chatwoot account, its Agent Bot and its website inbox (see ``create_chat_inbox``). It holds
+Chatwoot's platform-app token, which reaches every customer account, so that token lives here too.
+
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
-``COOLIFY_TOKEN=``. Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
+``COOLIFY_TOKEN=``, and for the Chat Assistant ``CHATWOOT_URL=`` (the public origin, e.g.
+``https://chat.example.com``) and ``CHATWOOT_PLATFORM_TOKEN=`` (Chatwoot super admin → Platform Apps). Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
 checking in. ``--dry-run`` asks for work and prints it without doing it.
 """
 
@@ -26,17 +39,21 @@ import fcntl
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import string
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 CONFIG = "/etc/bl-sites-runner.env"
 LOCK = "/run/bl-sites-runner.lock"
 HERMES_URL = "https://hermes.biglobster.top"
+# Hermes and Chatwoot sit behind Cloudflare, which refuses Python's default User-Agent (error 1010).
+USER_AGENT = "bl-sites-runner/1 (+https://biglobster.top)"
 COOLIFY_API = "http://localhost:8000/api/v1"
 HERMES_APP = "nqonduf6dnveg889xjvoubbw"  # its container holds BL_SITE_AUTOMATION_KEY
 APP = {  # the pool's Coolify placement (D1, D2): project "sites" on this server
@@ -47,6 +64,10 @@ APP = {  # the pool's Coolify placement (D1, D2): project "sites" on this server
     "description": "Site Launch pool instance",
 }
 DOMAIN = "sites.biglobster.top"
+POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
+# A customer's domain as Hermes normalised it: lower-case ASCII (IDNA), no scheme, no port.
+CUSTOMER_DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$")
+SITE_KEY_RE = re.compile(r"^0x[0-9A-Za-z_-]{10,40}$")
 READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
 # The shared Turnstile widget (hostnames sites.biglobster.top and cliente.biglobster.top, Brais
 # 2026-12-15): its site key is public by design; its secret is read from the Hermes container.
@@ -79,7 +100,8 @@ def hermes(path: str, body: dict, secret: str) -> dict:
     stamp = str(int(time.time()))
     sig = hmac.new(secret.encode(), stamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
     request = urllib.request.Request(f"{HERMES_URL}{path}", data=raw, method="POST", headers={
-        "Content-Type": "application/json", "X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={sig}"})
+        "Content-Type": "application/json", "X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={sig}",
+        "User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.loads(response.read().decode())
 
@@ -152,6 +174,280 @@ def create_instance(token: str) -> dict:
         return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
 
 
+def fqdns(app: dict) -> list[str]:
+    return [d.strip().rstrip("/") for d in str(app.get("fqdn") or "").split(",") if d.strip()]
+
+
+def pool_app(token: str, site_url: str) -> tuple[dict, list[dict]]:
+    """The one Coolify app that serves ``site_url``, a pool address, and every other app; raises
+    for anything else.
+
+    Hermes names the site, never an app: a task can only reach an app that already serves an
+    ``s-xxxxxx`` pool address, so it can never touch Hermes's own app or another project's.
+    """
+    if not POOL_URL_RE.match(str(site_url or "")):
+        raise RuntimeError(f"not a pool address: {site_url!r}")
+    apps = coolify("GET", "/applications", token)
+    found = [app for app in apps if isinstance(app, dict) and site_url in fqdns(app)] if isinstance(apps, list) else []
+    if len(found) != 1:
+        raise RuntimeError(f"expected one Coolify app serving {site_url}, found {len(found)}")
+    return found[0], [app for app in apps if isinstance(app, dict) and app is not found[0]]
+
+
+def taken_hosts(token: str, others: list[dict]) -> set:
+    """Every host another Coolify app, or an application inside a Coolify service, already serves.
+
+    Hand-written Traefik files (``hook.biglobster.top``) are not in Coolify's API, so they are not
+    seen here: a per-order DNS ownership record would cover them, and that is still to decide.
+    A service list that cannot be read refuses, never counts as empty.
+    """
+    names = [d for other in others for d in fqdns(other)]
+    services = coolify("GET", "/services", token)
+    if not isinstance(services, list):
+        raise RuntimeError("Coolify did not list its services")
+    for service in services:
+        if isinstance(service, dict) and "applications" not in service and service.get("uuid"):
+            service = coolify("GET", f"/services/{service['uuid']}", token)
+        for sub in (service.get("applications") or []) if isinstance(service, dict) else []:
+            names += fqdns(sub) if isinstance(sub, dict) else []
+    return {urllib.parse.urlsplit(d).hostname for d in names}
+
+
+def _failure(exc: Exception, uuid: str) -> dict:
+    detail = exc.read().decode(errors="replace")[:200] if isinstance(exc, urllib.error.HTTPError) else ""
+    return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
+
+
+def add_domain(token: str, task: dict) -> dict:
+    """Add the customer's domain (and ``www.`` when asked, redirected to it) and restart the app.
+
+    Only adds: the pool address and every domain the app already has stay. Restarts every time,
+    so a retry after a restart that failed still serves the new names. The report carries the
+    app's domains as they are now.
+    """
+    domain, www = str(task.get("domain") or ""), task.get("www") is True
+    if not CUSTOMER_DOMAIN_RE.match(domain) or domain == "biglobster.top" or domain.endswith(".biglobster.top"):
+        return {"ok": False, "error": f"not a customer domain: {domain!r}"}
+    uuid = ""
+    try:
+        app, others = pool_app(token, str(task.get("site_url") or ""))
+        uuid = str(app["uuid"])
+        current = fqdns(app)
+        wanted = [f"https://{domain}"] + ([f"https://www.{domain}"] if www else [])
+        hosts = {name.removeprefix("https://") for name in wanted}
+        served = taken_hosts(token, others)
+        if hosts & served:  # pointing at this server proves nothing: every site here does
+            return {"ok": False, "coolify_uuid": uuid, "error": f"{', '.join(sorted(hosts & served))} is another app's"}
+        missing = [name for name in wanted if name not in current]
+        if missing:
+            change = {"domains": ",".join(current + missing)}
+            if www:
+                change["redirect"] = "non-www"  # www.<domain> answers with a redirect to <domain>
+            coolify("PATCH", f"/applications/{uuid}", token, change)
+            log(f"{uuid}: added {', '.join(missing)}")
+        coolify("POST", f"/applications/{uuid}/restart", token, {})  # GET only answers "changed to POST"
+        return {"ok": True, "coolify_uuid": uuid, "fqdn": current + missing}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError) as exc:
+        return _failure(exc, uuid)
+
+
+def set_turnstile(token: str, task: dict) -> dict:
+    """Give the app the keys of the Turnstile widget its domain is listed on, then restart it."""
+    site_key, secret = str(task.get("site_key") or ""), str(task.get("secret") or "")
+    if not SITE_KEY_RE.match(site_key) or len(secret) < 20:
+        return {"ok": False, "error": "the task carries no valid widget keys"}
+    uuid = ""
+    try:
+        uuid = str(pool_app(token, str(task.get("site_url") or ""))[0]["uuid"])
+        for env_key, value in (("TURNSTILE_SITE_KEY", site_key), ("TURNSTILE_SECRET_KEY", secret)):
+            try:  # carries a secret: its error is never forwarded
+                coolify("PATCH", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
+            except (urllib.error.URLError, OSError, ValueError):
+                return {"ok": False, "coolify_uuid": uuid, "error": f"Coolify refused {env_key} (detail withheld)"}
+        coolify("POST", f"/applications/{uuid}/restart", token, {})
+        log(f"{uuid}: Turnstile widget {site_key}")
+        return {"ok": True, "coolify_uuid": uuid}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError) as exc:
+        return _failure(exc, uuid)
+
+
+# ── the Chat Assistant: one Chatwoot account per order ─────────────────────
+#
+# Chatwoot v4.17 CE, read in its source (chatwoot/chatwoot@v4.17.0):
+# - The Platform API (``/platform/api/v1``, header ``api_access_token``, app/controllers/platform_controller.rb)
+#   creates accounts, users, account users and lists the accounts this app made
+#   (accounts_controller.rb ``index``: only its own "permissibles").
+# - A platform-app token is refused by the Account API (access_token_auth_helper.rb: only a User or
+#   an AgentBot becomes ``Current.user``). Inboxes are created only there. So the runner makes one
+#   service user of its own through the Platform API, makes it administrator of the customer's
+#   account (account_users, role ``administrator``) and asks the Platform API for that user's token
+#   (``POST /platform/api/v1/users/:id/token``, users/token.json.jbuilder), used for this run only.
+# - As that administrator: the Agent Bot (``POST /api/v1/accounts/:id/agent_bots``; its
+#   ``access_token`` is rendered only to an administrator, _agent_bot.json.jbuilder), the website
+#   inbox (``POST .../inboxes`` with ``channel: {type: web_widget, website_url}``; ``website_token`` in
+#   _inbox.json.jbuilder), the bot on it (``POST .../inboxes/:id/set_agent_bot`` with ``agent_bot``;
+#   without it Chatwoot REMOVES the bot, so it is always sent), and the customer invited as
+#   administrator (``POST .../agents`` with ``agent: {name, email, role}``: Chatwoot e-mails the invite).
+#
+# Every step looks before it creates, keyed on the order id in the account's custom attributes, so
+# a retry finds what an earlier run made. Nothing is ever deleted. The Agent Bot's token goes to
+# Hermes in the report only: never printed, never in an error.
+
+CHAT_SERVICE_EMAIL = "chatwoot-runner@biglobster.top"  # the service user; never a person's address
+CHAT_BOT_NAME = "BigLobster"
+BOT_WEBHOOK_PREFIX = "https://wa.biglobster.top/webhook?secret="
+CHAT_ORDER_RE = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
+ORIGIN_RE = re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")
+
+
+class ChatwootError(RuntimeError):
+    """A Chatwoot call that failed; its text names the call and the status, never a body or a token."""
+
+
+def chatwoot(base: str, method: str, path: str, token: str, body: dict | None = None):
+    request = urllib.request.Request(f"{base}{path}", method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"api_access_token": token, "Accept": "application/json",
+                                              "Content-Type": "application/json", "User-Agent": USER_AGENT})
+    label = re.sub(r"/[0-9]+", "/:id", path)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            text = response.read().decode()
+    except urllib.error.HTTPError as exc:  # its body may echo what was sent: never forwarded
+        raise ChatwootError(f"Chatwoot {method} {label} answered {exc.code}") from None
+    except (urllib.error.URLError, OSError) as exc:
+        raise ChatwootError(f"Chatwoot {method} {label} unreachable ({type(exc).__name__})") from None
+    try:
+        return json.loads(text) if text else {}
+    except ValueError:
+        raise ChatwootError(f"Chatwoot {method} {label} answered something that is not JSON") from None
+
+
+def _items(answer) -> list:
+    """A Chatwoot list, bare or under ``payload`` / ``data``."""
+    if isinstance(answer, dict):
+        answer = answer.get("payload", answer.get("data", []))
+    return [x for x in answer if isinstance(x, dict)] if isinstance(answer, list) else []
+
+
+def _token_of(value) -> str:
+    """An access token, rendered as a string or as its record (``{"token": …}``)."""
+    return str(value.get("token") or "") if isinstance(value, dict) else str(value or "")
+
+
+def _chat_task(task: dict) -> tuple[dict, str]:
+    """The task's fields, checked; ``({}, why)`` when one is not what Hermes sends."""
+    fields = {k: str(task.get(k) or "").strip() for k in
+              ("order_id", "company_name", "customer_email", "site_url", "bot_webhook_url")}
+    if not CHAT_ORDER_RE.match(fields["order_id"]):
+        return {}, "the task carries no valid order_id"
+    if not fields["company_name"] or len(fields["company_name"]) > 120:
+        return {}, "the task carries no company name"
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", fields["customer_email"]):
+        return {}, "the task carries no valid customer e-mail"
+    parts = urllib.parse.urlsplit(fields["site_url"])
+    if parts.scheme != "https" or not parts.hostname:
+        return {}, "the task's site_url is not https"
+    secret = fields["bot_webhook_url"].removeprefix(BOT_WEBHOOK_PREFIX)
+    if not fields["bot_webhook_url"].startswith(BOT_WEBHOOK_PREFIX) or not re.match(r"^[A-Za-z0-9_-]{32,128}$", secret):
+        return {}, "the task's bot_webhook_url is not the lead bot's"  # its secret is never echoed
+    return fields, ""
+
+
+def _chat_account(base: str, platform: str, task: dict) -> int:
+    """The order's account, found by its ``bl_order_id`` among the accounts this app made, else created."""
+    for account in _items(chatwoot(base, "GET", "/platform/api/v1/accounts", platform)):
+        if str((account.get("custom_attributes") or {}).get("bl_order_id") or "") == task["order_id"]:
+            return int(account["id"])
+    made = chatwoot(base, "POST", "/platform/api/v1/accounts", platform, {
+        "name": task["company_name"], "custom_attributes": {"bl_order_id": task["order_id"], "site_url": task["site_url"]}})
+    log(f"chat {task['order_id']}: account {made['id']} created")
+    return int(made["id"])
+
+
+def _chat_admin_token(base: str, platform: str, account_id: int) -> str:
+    """The runner's service user, administrator of the account, and its access token for this run."""
+    user = chatwoot(base, "POST", "/platform/api/v1/users", platform, {  # an existing user is returned as is
+        "name": "BigLobster", "email": CHAT_SERVICE_EMAIL, "password": secrets.token_urlsafe(24) + "aA1!"})
+    chatwoot(base, "POST", f"/platform/api/v1/accounts/{account_id}/account_users", platform,
+             {"user_id": int(user["id"]), "role": "administrator"})  # find_or_initialize: a retry changes nothing
+    token = _token_of(chatwoot(base, "POST", f"/platform/api/v1/users/{int(user['id'])}/token", platform).get("access_token"))
+    if not token:
+        raise ChatwootError("Chatwoot gave no access token for the service user")
+    return token
+
+
+def _chat_bot(base: str, admin: str, account_id: int, outgoing_url: str) -> tuple[int, str]:
+    """The account's own Agent Bot, pointed at the lead bot; ``(id, access token)``."""
+    path = f"/api/v1/accounts/{account_id}/agent_bots"
+    bot = next((b for b in _items(chatwoot(base, "GET", path, admin))
+                if b.get("account_id") == account_id and b.get("name") == CHAT_BOT_NAME), None)
+    if bot is None:
+        bot = chatwoot(base, "POST", path, admin, {"name": CHAT_BOT_NAME, "outgoing_url": outgoing_url,
+                                                   "description": "Chat Assistant (BigLobster)"})
+    elif bot.get("outgoing_url") != outgoing_url:
+        bot = chatwoot(base, "PATCH", f"{path}/{int(bot['id'])}", admin, {"outgoing_url": outgoing_url})
+    token = _token_of(bot.get("access_token"))
+    if not token:
+        raise ChatwootError("Chatwoot gave no access token for the Agent Bot")
+    return int(bot["id"]), token
+
+
+def _chat_inbox(base: str, admin: str, account_id: int, task: dict, bot_id: int) -> tuple[int, str]:
+    """The website inbox for the site, with the bot on it; ``(id, website token)``."""
+    path = f"/api/v1/accounts/{account_id}/inboxes"
+    inbox = next((i for i in _items(chatwoot(base, "GET", path, admin))
+                  if i.get("channel_type") == "Channel::WebWidget"
+                  and str(i.get("website_url") or "").rstrip("/") == task["site_url"].rstrip("/")), None)
+    if inbox is None:
+        inbox = chatwoot(base, "POST", path, admin, {"name": task["company_name"],
+                                                     "channel": {"type": "web_widget", "website_url": task["site_url"]}})
+    inbox_id = int(inbox["id"])
+    chatwoot(base, "POST", f"{path}/{inbox_id}/set_agent_bot", admin, {"agent_bot": bot_id})
+    website_token = str(inbox.get("website_token") or "")
+    if not re.match(r"^[A-Za-z0-9]{10,64}$", website_token):
+        raise ChatwootError("Chatwoot gave no website token for the inbox")
+    return inbox_id, website_token
+
+
+def _chat_invite(base: str, admin: str, account_id: int, task: dict) -> None:
+    """The customer, administrator of their account; Chatwoot e-mails a new user the invite."""
+    path = f"/api/v1/accounts/{account_id}/agents"
+    email = task["customer_email"].lower()
+    if any(str(a.get("email") or "").lower() == email for a in _items(chatwoot(base, "GET", path, admin))):
+        return
+    chatwoot(base, "POST", path, admin, {"agent": {"name": task["company_name"], "email": email, "role": "administrator"}})
+    log(f"chat {task['order_id']}: customer invited to account {account_id}")
+
+
+def create_chat_inbox(config: dict, task: dict) -> dict:
+    """The customer's Chatwoot account, Agent Bot and website inbox, found or made; the report
+    ``{ok, account_id, inbox_id, website_token, agent_bot_token, base_url}``."""
+    base = config.get("CHATWOOT_URL", "").rstrip("/")
+    platform = config.get("CHATWOOT_PLATFORM_TOKEN", "")
+    if not ORIGIN_RE.match(base) or len(platform) < 10:
+        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    fields, problem = _chat_task(task)
+    if problem:
+        return {"ok": False, "error": problem}
+    account_id = 0
+    try:
+        account_id = _chat_account(base, platform, fields)
+        admin = _chat_admin_token(base, platform, account_id)
+        bot_id, bot_token = _chat_bot(base, admin, account_id, fields["bot_webhook_url"])
+        inbox_id, website_token = _chat_inbox(base, admin, account_id, fields, bot_id)
+        _chat_invite(base, admin, account_id, fields)
+    except (ChatwootError, KeyError, TypeError, ValueError) as exc:
+        where = f" (account {account_id})" if account_id else ""
+        detail = str(exc) if isinstance(exc, ChatwootError) else f"Chatwoot answered an unexpected shape ({type(exc).__name__})"
+        return {"ok": False, "error": detail + where}
+    return {"ok": True, "account_id": account_id, "inbox_id": inbox_id, "website_token": website_token,
+            "agent_bot_token": bot_token, "base_url": base}
+
+
+TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile}
+
+
 def main() -> int:
     dry = "--dry-run" in sys.argv
     with open(LOCK, "w", encoding="utf-8") as lock:
@@ -167,12 +463,16 @@ def main() -> int:
             return 1
         for task in tasks:
             if dry:
-                log(f"dry run: would do {task}")
+                log(f"dry run: would do {task.get('type')} {task.get('id')}")  # a task may carry a secret
                 continue
-            if task.get("type") != "create_instance":
-                report = {"ok": False, "error": f"unknown task type {task.get('type')!r}"}
-            else:
+            if task.get("type") == "create_instance":
                 report = create_instance(config["COOLIFY_TOKEN"])
+            elif task.get("type") == "create_chat_inbox":
+                report = create_chat_inbox(config, task)
+            elif task.get("type") in TASKS:
+                report = TASKS[task["type"]](config["COOLIFY_TOKEN"], task)
+            else:
+                report = {"ok": False, "error": f"unknown task type {task.get('type')!r}"}
             log(f"task {task.get('id')}: {'ok' if report['ok'] else report['error']}")
             try:
                 hermes("/api/bl/ops/result", {"id": task.get("id"), **report}, config["BL_OPS_RUNNER_SECRET"])

@@ -107,9 +107,9 @@ PLATFORM_NAMES = {"shopify": "Shopify", "wix": "Wix", "squarespace": "Squarespac
 
 # The order link's ``manual`` keys (BigLobster's SKU without ``agent-`` and ``-anual``): the
 # agents of the order this page does not set up, which we activate by hand. The Off-Site GEO
-# Scout is not one since 2026-12-14: it arrives in ``agents`` as ``geo-scout``.
+# Scout is not one since 2026-12-14: it arrives in ``agents`` as ``geo-scout``. Nor the Chat
+# Assistant since step 8 of Site Launch: this page sets it up (``chat.py``), from either list.
 MANUAL_AGENT_NAMES = {
-    "chat-assistant": "Chat Assistant",
     "product-sheet-writer": "Product Sheet Writer",
     "website-launch": "Site Launch",
 }
@@ -120,6 +120,9 @@ _T = {
         "steps_label": "Pasos",
         "step_questionnaire": "Tu web",
         "hello_launch": "Hola, {name}. En {count} pasos tu web y tus agentes quedan en marcha.",
+        "hello_launch_alone": "Hola, {name}. En {count} pasos tu web queda en marcha.",
+        "alone_text": "Con esto montamos tu web. Tarda unos minutos.",
+        "finish_alone": "Poner en marcha mi web",
         "count_3": "tres",
         "questionnaire_title": "Cuéntanos sobre tu empresa",
         "questionnaire_intro": ("<p>Con estos datos montamos tu web: inicio, quiénes somos, servicios, contacto y blog. "
@@ -136,7 +139,11 @@ _T = {
         "launch_emailed": "Guarda esta contraseña: también te la hemos enviado a {to}.",
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
+        "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y del resto nos ocupamos nosotros.",
         "pending_title": "Lo terminamos nosotros",
+        "pending_chat_text": ("Tu pedido está pagado y no tienes que hacer nada más: activamos tu Chat Assistant "
+                              "nosotros y te escribimos en menos de 24 horas laborables para ponerlo en marcha."),
+        "chat_only_text": "Tu Chat Assistant ya está en marcha para {url}.",
         "pending_text": ("Tu pedido está pagado y no tienes que hacer nada más: terminamos de preparar tu web y te "
                          "escribimos en menos de 24 horas laborables con ella lista."),
         "step_site": "Tu web", "step_authorize": "Autorizar", "step_openrouter": "OpenRouter",
@@ -235,6 +242,9 @@ _T = {
         "steps_label": "Steps",
         "step_questionnaire": "Your site",
         "hello_launch": "Hi, {name}. In {count} steps your website and your agents will be up and running.",
+        "hello_launch_alone": "Hi, {name}. In {count} steps your website will be up and running.",
+        "alone_text": "That's all we need to build your website. It takes a few minutes.",
+        "finish_alone": "Start my website",
         "count_3": "three",
         "questionnaire_title": "Tell us about your company",
         "questionnaire_intro": ("<p>We build your website from these details: home, about us, services, contact and "
@@ -251,7 +261,11 @@ _T = {
         "launch_emailed": "Keep this password: we've also sent it to {to}.",
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
+        "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and take care of the rest.",
         "pending_title": "We'll finish it for you",
+        "pending_chat_text": ("Your order is paid and there's nothing else you need to do: we set up your Chat "
+                              "Assistant ourselves and write to you within 24 business hours to get it running."),
+        "chat_only_text": "Your Chat Assistant is being set up for {url}.",
         "pending_text": ("Your order is paid and there's nothing else you need to do: we'll finish preparing your "
                          "website and write to you within 24 business hours with it ready."),
         "step_site": "Your site", "step_authorize": "Authorize", "step_openrouter": "OpenRouter",
@@ -435,6 +449,15 @@ def _step_ids(session: dict) -> tuple[str, ...]:
     return (*first, *key, *middle, "choices")
 
 
+def site_alone(session: dict) -> bool:
+    """A Site Launch sold on its own: the free website and no agent beside ``site-setup``.
+
+    Its last step has nothing to choose (no article is written), and no page talks of agents.
+    """
+    agents = (session.get("order") or {}).get("agents") or []
+    return bool(session.get("site_launch")) and not [a for a in agents if a != "site-setup"]
+
+
 def _adding(session: dict) -> bool:
     """Whether this order adds agents to the profile its site already has (``add_to``)."""
     return bool((session.get("site") or {}).get("add_to"))
@@ -570,7 +593,7 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         for key in OPTIONAL_FIELDS)
     count = t["count_4"] if needs_pexels(session) else t["count_3"]
     body = (
-        f"<p>{t['hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
+        f"<p>{t['hello_launch_alone' if site_alone(session) else 'hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
         f'<div class="card">{t["questionnaire_intro"]}<form method="post" action="/conectar">{_csrf(session)}'
         '<input type="hidden" name="action" value="questionnaire">'
         + _field(fields, "company_name", answers.get("company_name", ""), required=True)
@@ -620,6 +643,13 @@ def _run_options(t: dict, runs: int) -> str:
 
 def _choices_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
+    if site_alone(session):  # no agent writes articles: nothing to choose, one button
+        body = (
+            f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card"><p>{t["alone_text"]}</p>'
+            f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
+            f'<button class="button" type="submit">{t["finish_alone"]}</button></form></div>'
+        )
+        return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
     runs = int(session["order"].get("runs_per_week") or 2)
     modes = session.get("publish_modes") or ["live", "draft"]
     live = "live" in modes
@@ -676,6 +706,8 @@ def manual_names(order: dict) -> list[str]:
         return []
     names = []
     for key in keys[:10]:
+        if key == "website-launch" and order.get("site_launch") is True:
+            continue  # this page sets the website up itself: it is not one we activate by hand
         if isinstance(key, str) and 0 < len(key) <= 60:
             name = MANUAL_AGENT_NAMES.get(key) or " ".join(w.capitalize() for w in key.split("-") if w)
             if name and name not in names:
@@ -704,6 +736,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
     done = session.get("done") or {}
     pace = _pace(int(done.get("runs_per_week") or 0), False, lang)
     mode = t["mode_draft_bl"] if done.get("publish_mode") == "draft" else t["mode_live"]
+    agents = "" if site_alone(session) else f"{pace}<p>{escape(mode)}</p>"
     kept = t["launch_emailed"].format(to=done["emailed_to"]) if done.get("emailed_to") else t["launch_keep"]
     body = (
         f'<div class="card"><p>{t["launch_working"].format(url=escape(done.get("site_url", "")))}</p>'
@@ -712,7 +745,8 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
         f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
-        f"{pace}<p>{escape(mode)}</p>{_manual(session)}"
+        + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
+        + f"{agents}{done.get('chat_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
@@ -721,7 +755,9 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
 def _pending_step(session: dict, notice: Optional[str]) -> str:
     """A paid Site Launch we could not finish now: we do, within 24 business hours."""
     lang = _lang(session)
-    body = f'<div class="card"><p>{escape(text(lang, "pending_text"))}</p>{_manual(session)}</div>'
+    key = "pending_chat_text" if session.get("chat_by_hand") else "pending_text"
+    chat = (session.get("done") or {}).get("chat_html", "")
+    body = f'<div class="card"><p>{escape(text(lang, key))}</p>{chat}{_manual(session)}</div>'
     return _page(text(lang, "pending_title"), body, notice=notice, session=session)
 
 
@@ -731,12 +767,16 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
     lang = _lang(session)
     t = _T[lang]
     done = session.get("done") or {}
-    pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
     bl_site = _bl_site(session)
+    if done.get("chat_only"):  # no agent was added: only the chat
+        body = (f'<div class="card"><p>{escape(t["chat_only_text"].format(url=done.get("site_url", "")))}</p>'
+                f'{done.get("chat_html", "")}<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>')
+        return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
+    pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
     mode = (t["mode_draft_bl" if bl_site else "mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"])
     body = (
         f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
-        f"{pace}<p>{escape(mode)}</p>{_manual(session)}"
+        f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>'
     )
     return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)

@@ -9,10 +9,13 @@ the rental is provisioned with ``scripts/provision_bl_client.provision()`` — n
 loop. ``routes`` says what keeps a public page that ends in a paid provisioning safe.
 """
 
+from hermes_cli.bl_connect.domain import router as _domain_router
 from hermes_cli.bl_connect.notices import router as _notices_router
 from hermes_cli.bl_connect.routes import router
 
-# The order notice and the hourly sweep (reminders, 7-day alert, daily digest): notices.py.
+# The order notice and the sweep (reminders, 7-day alert, daily digest): notices.py.
 router.include_router(_notices_router)
+# The customer's own domain for a Site Launch website (/conectar/dominio): domain.py.
+router.include_router(_domain_router)
 
 __all__ = ["router"]

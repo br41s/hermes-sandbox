@@ -89,20 +89,21 @@ def _hop(method: str, url: str, headers: dict, body: Optional[bytes], timeout: f
 
 
 def request(method: str, url: str, headers: dict, body: Optional[bytes], *, timeout: float,
-            max_bytes: int, allow_local: bool = False) -> tuple[int, dict, bytes]:
-    """``(status, headers, body)`` from a public host, following up to three checked redirects.
+            max_bytes: int, allow_local: bool = False, max_redirects: int = MAX_REDIRECTS) -> tuple[int, dict, bytes]:
+    """``(status, headers, body)`` from a public host, following up to ``max_redirects`` (three)
+    checked redirects; ``max_redirects=0`` returns the first answer as it came.
 
     Raises ``BlockedAddress`` for a hop that is not public, and ``urllib.error.URLError`` /
     ``OSError`` when the host cannot be reached. A 3xx it will not follow (a write, or past
     the limit) is returned as it came.
     """
     local_host = (urlparse(url).hostname or "").lower() if allow_local else None
-    for hop in range(MAX_REDIRECTS + 1):
+    for hop in range(max_redirects + 1):
         reason = block_reason(url, allow_local=(urlparse(url).hostname or "").lower() == local_host)
         if reason:
             raise BlockedAddress(f"blocked: {reason}")
         status, resp_headers, data, location = _hop(method, url, headers, body, timeout, max_bytes)
-        if not location or method.upper() not in _FOLLOWED or hop == MAX_REDIRECTS:
+        if not location or method.upper() not in _FOLLOWED or hop == max_redirects:
             return status, resp_headers, data
         url = urljoin(url, location)
         headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}

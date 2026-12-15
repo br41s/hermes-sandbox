@@ -62,6 +62,12 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     "/conectar",
     "/conectar/wp",
     "/conectar/openrouter",
+    # The customer's own domain for a Site Launch website (fork-specific; hermes_cli/bl_connect/domain.py).
+    # Fails closed: without a domain token that order_link.verify_domain accepts (HMAC keyed on
+    # BL_RENTAL_WEBHOOK_SECRET under the "bl-domain.v1." prefix, refused while unset) every request
+    # gets the "link no longer valid" page. A valid one only records the typed domain for the sweep;
+    # nothing is returned but the DNS records to create. If it grows an unauthenticated write, remove it.
+    "/conectar/dominio",
     # What happens to a paid order before /conectar ends (fork-specific; hermes_cli/bl_connect/notices.py).
     # The notice records an order only for a connect token that order_link.verify accepts (HMAC keyed
     # on BL_RENTAL_WEBHOOK_SECRET, refused while unset); the sweep sends customer reminders and needs
@@ -81,6 +87,12 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # Bearer matches it (hmac.compare_digest on SHA-256 digests). The token, not this list, is the boundary.
     "/api/bl/knowledge",
     "/api/bl/knowledge/search",
+    # The lead bot's per-customer registry (fork-specific; hermes_cli/bl_chat_registry.py). Read-only
+    # GET. It fails closed: every request needs X-BL-Chat-Signature, an HMAC-SHA256 over
+    # "<t>.GET./api/bl/chat/registry" keyed on BL_CHAT_REGISTRY_SECRET (>= 32 chars, else refused),
+    # |now - t| <= 300 s, compared with hmac.compare_digest. It returns customer keys, so the HMAC,
+    # not this list, is the boundary; if it ever accepts a write, remove its entry with it.
+    "/api/bl/chat/registry",
 })
 
 # Substrings that must NEVER appear in any public path. These mark write /
