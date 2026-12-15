@@ -25,8 +25,10 @@ from fastapi.testclient import TestClient
 
 from fork_evals.checks.dashboard_gate import EXPECTED_PUBLIC
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, order_link, pages, routes, sessions
+from hermes_cli.bl_connect import flow, order_link, pages, routes, sessions, site_launch
 from hermes_cli.dashboard_auth.public_paths import PUBLIC_API_PATHS
+from scripts import bl_site_setup
+from tools import maintenance_mail
 from tools.site_adapters import wordpress as wp
 
 SECRET = "test-webhook-secret"
@@ -873,3 +875,212 @@ def test_a_second_browser_finishing_after_the_order_provisioned_lands_on_done_si
     assert "Ya tienes agentes" not in second.get("/conectar").text
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert order["status"] == "provisioned"
+
+# ── 9. The free website (site_launch): questionnaire, pool instance, panel ──
+
+
+POOL_SITE = "https://bl-blank-01.example"
+ANSWERS = {"company_name": "Tienda Ejemplo SL", "sector": "Distribución", "notify_email": "dueno@tienda.example",
+           "biz_city": "Lugo"}
+
+
+@pytest.fixture
+def launch(notes, tmp_path, monkeypatch):
+    """A pool with one blank instance, the provisioner and the mail stubbed."""
+    (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
+        {"instances": [{"site_url": POOL_SITE, "status": "free"}]}))
+    state = {"runs": [], "mails": [], "outcome": None}
+
+    def run(order, site_url, panel_password):
+        state["runs"].append({"order": order, "site_url": site_url, "password": panel_password})
+        return state["outcome"] or (None, "", {"profile": order.slug, "jobs": [{"job_id": "j"}],
+                                               "site_setup": {"setup_completed": True}})
+    monkeypatch.setattr(rental, "_run_provision", run)
+
+    def send(to, subject, body, **kw):
+        state["mails"].append({"to": to, "subject": subject, "body": body})
+        return {"sent": True, "to": maintenance_mail.mask(to), "error": None}
+    monkeypatch.setattr(maintenance_mail, "send", send)
+    return state
+
+
+def _open_launch(client, **order):
+    _open(client, site_launch=True, email="dueno@tienda.example", **order)
+    return client.get("/conectar").text
+
+
+def _answer(client, **answers):
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "questionnaire", **ANSWERS, **answers})
+
+
+def _launch_to_choices(client, **order):
+    _open_launch(client, **order)
+    _answer(client)
+    client.get("/conectar/openrouter", params={"code": "good"})
+
+
+def _pool(tmp_path):
+    return json.loads((tmp_path / rental.INSTANCES_FILENAME).read_text())["instances"][0]
+
+
+def test_a_site_launch_link_asks_the_questionnaire_not_the_site(client, launch):
+    page = _open_launch(client)
+    assert "Cuéntanos sobre tu empresa" in page and 'name="url"' not in page
+    assert "En tres pasos tu web y tus agentes quedan en marcha" in page
+    assert 'name="notify_email" type="email" maxlength="300" required value="dueno@tienda.example"' in page
+    for sector in bl_site_setup.SECTORS:
+        assert f'<option value="{sector}">' in page
+    assert "<details" in page and 'name="legal_id"' in page and 'name="logo_url"' in page
+    assert ">Tu web</li>" in page and "Autorizar" not in page
+
+
+@pytest.mark.parametrize(("answers", "code_text"), [
+    ({"company_name": ""}, "el nombre de tu empresa, el sector y el correo son obligatorios"),
+    ({"notify_email": "dos@a.example, tres@b.example"}, "Ese correo no parece válido"),
+    ({"sector": "Astronáutica"}, "Revisa el sector"),
+    ({"biz_type": "Castle"}, "Revisa el sector y el tipo de negocio"),
+    ({"logo_url": "http://tienda.example/logo.png"}, "debe empezar por https://"),
+    ({"logo_url": "https://127.0.0.1/logo.png"}, "debe empezar por https://"),
+])
+def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, launch, answers, code_text):
+    _open_launch(client)
+    _answer(client, **answers)
+    page = client.get("/conectar").text
+    assert code_text in page and _session(client)["step"] == "questionnaire"
+    assert "Lugo" in page  # what they typed is kept
+
+
+def test_the_questionnaire_asks_exactly_the_schema_and_labels_it_in_both_languages():
+    asked = set(site_launch.REQUIRED_FIELDS) | set(site_launch.OPTIONAL_FIELDS)
+    schema = set(bl_site_setup.REQUIRED_ANSWERS) | set(bl_site_setup.VERBATIM_FIELDS) | {"logo_url", "old_site_url"}
+    assert asked == schema and set(site_launch.REQUIRED_FIELDS) == set(bl_site_setup.REQUIRED_ANSWERS)
+    assert set(pages.FIELD_LABELS["es"]) == set(pages.FIELD_LABELS["en"]) == schema
+    assert set(pages.SECTOR_NAMES_EN) == set(bl_site_setup.SECTORS)
+    assert set(pages.BIZ_TYPE_NAMES["es"]) == set(pages.BIZ_TYPE_NAMES["en"]) == set(bl_site_setup.BIZ_TYPES)
+
+
+def test_a_site_launch_provisions_a_pool_instance_through_the_webhooks_path(client, launch, tmp_path, notes):
+    _open_launch(client, agents=["gap-hunter", "maintenance"])
+    _answer(client)
+    assert "Tus datos están guardados." in client.get("/conectar").text  # the OpenRouter step
+    client.get("/conectar/openrouter", params={"code": "good"})
+    assert "desde tu panel (Blog)" in client.get("/conectar").text
+    _finish(client, publish_mode="live", runs_per_week="2")
+    [run] = launch["runs"]
+    order = run["order"]
+    assert run["site_url"] == POOL_SITE and len(run["password"]) >= 20
+    assert order.agents == ["site-setup", "gap-hunter", "maintenance"]
+    assert order.questionnaire == ANSWERS and order.openrouter_key == "sk-or-v1-test"
+    assert (order.runs_per_week, order.publish_mode, order.customer_lang) == (2, "live", "es")
+    assert _pool(tmp_path)["status"] == "claimed" and _pool(tmp_path)["order_id"] == "ord_1"
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["status"] == "provisioned" and record["via"] == "connect" and record["site_launch"] is True
+    assert record["result"]["panel_url"] == f"{POOL_SITE}/panel"
+    assert any(n.startswith("✅ Connect (Site Launch): order ord_1") for n in notes)
+    [mail] = launch["mails"]
+    assert mail["to"] == "dueno@tienda.example" and run["password"] in mail["body"] and POOL_SITE in mail["body"]
+    session = _session(client)
+    assert session["step"] == "done" and not {"openrouter_key", "questionnaire"} & set(session)
+    done = client.get("/conectar").text
+    assert "¡Tu web está lista!" in done and f"{POOL_SITE}/panel" in done and run["password"] in done
+    assert "también te la hemos enviado a d***@tienda.example" in done
+    reopened = TestClient(client.app, follow_redirects=False)
+    _open(reopened, site_launch=True)
+    again = reopened.get("/conectar").text
+    assert run["password"] in again and "Guarda esta contraseña en un lugar seguro." in again
+    assert len(launch["runs"]) == 1 and len(launch["mails"]) == 1
+
+
+def test_an_empty_pool_is_never_silent_and_the_retry_finishes_it(client, launch, tmp_path, notes):
+    (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps({"instances": []}))
+    _launch_to_choices(client)
+    _finish(client)
+    page = client.get("/conectar").text
+    assert "Lo terminamos nosotros" in page and "menos de 24 horas laborables" in page
+    assert launch["runs"] == [] and "openrouter_key" not in _session(client)
+    assert any("pool is empty" in n and "bl_site_launch_retry.py" in n for n in notes)
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["pending"] is True and record["connect_inputs"]["questionnaire"] == ANSWERS
+    reopened = TestClient(client.app, follow_redirects=False)
+    _open(reopened, site_launch=True)
+    assert "Lo terminamos nosotros" in reopened.get("/conectar").text
+
+    (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
+        {"instances": [{"site_url": POOL_SITE, "status": "free"}]}))
+    import asyncio
+
+    outcome = asyncio.run(site_launch.retry("ord_1"))
+    assert outcome["status"] == "provisioned" and outcome["emailed"] == "d***@tienda.example"
+    assert launch["runs"][0]["order"].openrouter_key == "sk-or-v1-test"
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["status"] == "provisioned" and "connect_inputs" not in record
+    final = TestClient(client.app, follow_redirects=False)
+    _open(final, site_launch=True)
+    assert "¡Tu web está lista!" in final.get("/conectar").text
+
+
+def test_a_failed_site_launch_releases_its_instance_and_comes_to_us(client, launch, tmp_path, notes):
+    launch["outcome"] = ("site_setup_failed", "the instance answered 500", None)
+    _launch_to_choices(client)
+    _finish(client)
+    assert _pool(tmp_path)["status"] == "free"
+    assert "Lo terminamos nosotros" in client.get("/conectar").text
+    assert any("FAILED to provision" in n and "Site Launch" in n for n in notes)
+    assert json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["pending"] is True
+
+
+def test_a_bad_key_of_the_customers_own_stays_on_the_last_step(client, launch, tmp_path):
+    launch["outcome"] = ("invalid_api_key", "FAL said no", None)
+    _launch_to_choices(client)
+    _finish(client, fal_key="mala")
+    assert _session(client)["step"] == "choices" and _pool(tmp_path)["status"] == "free"
+    assert "Alguna de las claves no funciona" in client.get("/conectar").text
+
+
+def test_a_panel_email_that_does_not_leave_reaches_the_ceo(client, launch, monkeypatch, notes):
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: {
+        "sent": False, "to": None, "error": "smtp_not_configured", "detail": None})
+    _launch_to_choices(client)
+    _finish(client)
+    done = client.get("/conectar").text
+    assert "Guarda esta contraseña en un lugar seguro." in done
+    assert any("did not leave (smtp_not_configured" in n for n in notes)
+    assert not any(launch["runs"][0]["password"] in n for n in notes)
+
+
+def test_an_english_site_launch_is_english_throughout(client, launch):
+    page = _open_launch(client, lang="en")
+    assert "Tell us about your company" in page and ">Distribution</option>" in page
+    assert 'value="Distribución"' in page and "More details for your site (optional)" in page
+    _answer(client)
+    client.get("/conectar/openrouter", params={"code": "good"})
+    _finish(client)
+    assert launch["runs"][0]["order"].customer_lang == "en"
+    assert "Your BigLobster website is ready" == launch["mails"][0]["subject"]
+    assert "Your website is ready!" in client.get("/conectar").text
+
+
+def test_a_site_launch_link_takes_bl_site_agents_and_refuses_unknown_ones(client, launch, notes):
+    assert "Cuéntanos sobre tu empresa" in _open_launch(client, agents=["translation-reviewer", "seo"])
+    response = client.get("/conectar", params={"o": _token(site_launch=True, agents=["chat-assistant"])})
+    assert response.status_code == 200 and "Este pedido lo activamos nosotros" in response.text
+
+
+def test_the_retry_script_never_prints_the_password_and_refuses_what_is_not_pending(notes):
+    import asyncio
+
+    from scripts import bl_site_launch_retry
+
+    printed = bl_site_launch_retry.summary({"status": "provisioned", "payload": {
+        "panel_password": "secreto", "panel_url": "https://x/panel", "site_url": "https://x"}})
+    assert "secreto" not in json.dumps(printed) and printed["panel_url"] == "https://x/panel"
+    assert asyncio.run(site_launch.retry("nope"))["code"] == "not_pending"
+
+
+def test_the_hand_made_link_can_be_a_site_launch(notes):
+    from scripts.bl_connect_link import build_link
+
+    link = build_link("o1", "bl-x", "X", ["translation-reviewer"], 2, 7, site_launch=True)
+    assert order_link.verify(parse_qs(urlparse(link).query)["o"][0])["site_launch"] is True
+    with pytest.raises(ValueError):
+        build_link("o1", "bl-x", "X", ["chat-assistant"], 2, 7, site_launch=True)

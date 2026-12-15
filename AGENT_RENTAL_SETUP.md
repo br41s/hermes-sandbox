@@ -572,6 +572,32 @@ create (`ops/chat-assistant-wordpress.md`). The Off-Site GEO Scout left that set
 ("Off-Site GEO Scout — the customer's weekly e-mail"). A link without either field works
 as before.
 
+**`site_launch: true` — the free website, self-serve.** BigLobster's pack offer (enough
+yearly agents to get the website free, `biglobster/src/offer.js` `isFreeWebsitePack`) sends a
+link with `site_launch: true` and bl-site agent keys in `agents` (`hermes_cli/bl_connect/site_launch.py`).
+The page then has no site step: **the Site Launch questionnaire** comes first
+(`scripts/bl_site_setup.py`'s schema, the same `validate_answers`; company name, sector as a
+select of `SECTORS`, `notify_email` prefilled from the link's `email`, every other field
+optional under «Más datos para tu web»; a logo or old-site address must be a public https
+host, since this server downloads the logo), then OpenRouter, Pexels when Shorts is ordered,
+and the choices step. «Poner en marcha» calls the rental webhook's own
+`bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
+from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
+ordered agents (no first article right away: the pages are written first), the instance is
+released on a failure, and the CEO gets `✅ Connect (Site Launch): order …` with the pool
+count, or the low-stock warning. The last page shows the panel URL and password, and both are
+e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
+the password). Reopening the link shows them again.
+**An empty pool or a failed provision is never silent:** the CEO is pinged as by the webhook,
+the customer reads «Lo terminamos nosotros… en menos de 24 horas laborables», and the order
+record keeps what they gave (`pending`, `connect_order`, `connect_inputs`: the questionnaire,
+their OpenRouter, FAL and Pexels keys; the file is 0600, like the panel passwords it already
+holds). Fix the cause (restock the pool, or whatever the notice names), then in the pod, as the
+hermes user: `scripts/bl_site_launch_retry.py <order_id>`. It provisions the same way, e-mails
+the panel and prints the outcome without the password. A bad FAL key of the customer's own
+leaves them on the last step to fix it. Custom domains stay manual and out of the product.
+`scripts/bl_connect_link.py --site-launch` mints such a link by hand.
+
 `email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
 Website Maintenance sends the daily report and the monthly summary, and the Off-Site GEO
 Scout its weekly brief. A malformed one is left
@@ -1047,7 +1073,8 @@ The inventory lives in `~/.hermes/bl_site_instances.json`:
 ]}
 ```
 
-The webhook claims the first `free` entry, marks it `claimed` with the order
+The webhook, and the connect page's Site Launch through the same function
+(`provision_order`), claims the first `free` entry, marks it `claimed` with the order
 id, and releases it again if provisioning fails (so a transient failure cannot
 drain the pool one retry at a time). An empty pool bounces the order with
 `503 no_instance_available` and pings the CEO — the buyer has paid, so this
@@ -1361,6 +1388,7 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `pexels_key` | with `shorts` | The buyer's own Pexels key (BYOK, free at pexels.com/api). Stock B-roll bills to their 200/hour + 20k/month, never BigLobster's. A `shorts` order without one is rejected as `invalid_order`. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
 | `image_model` | no | Pins the FAL image model. |
+| `runs_per_week`, `publish_mode`, `customer_lang` | no | `provision()`'s defaults when omitted (2, `live`, `es`). The connect page's Site Launch sends what the customer chose; BigLobster need not. |
 
 The body has no e-mail field of its own: a maintenance order's report address
 (`MAINT_REPORT_EMAIL`) comes from `questionnaire.notify_email` when there is one; without it

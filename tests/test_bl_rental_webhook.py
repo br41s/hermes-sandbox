@@ -252,3 +252,19 @@ def test_malformed_payload_is_a_400_not_a_crash(client, pool):
     resp = _post(client, {"order_id": "ord_9"})  # missing required fields
     assert resp.status_code == 400
     assert resp.json()["code"] == "invalid_order"
+
+
+def test_the_connect_pages_choices_reach_provision_and_default_as_before(monkeypatch):
+    """runs_per_week, publish_mode and customer_lang are optional: a webhook body without them
+    provisions exactly as before (provision()'s own defaults)."""
+    import scripts.provision_bl_client as mod
+
+    seen = []
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.append(kw) or {"profile": "p", "jobs": []})
+    base = {"order_id": "o", "slug": "bl-x", "client_name": "X", "openrouter_key": "k", "agents": ["gap-hunter"]}
+    assert whook._run_provision(whook.RentalOrder(**base), "https://s.example", "pw")[0] is None
+    assert whook._run_provision(whook.RentalOrder(**base, runs_per_week=5, publish_mode="draft",
+                                                  customer_lang="en"), "https://s.example", "pw")[0] is None
+    assert (seen[0]["runs_per_week"], seen[0]["publish_mode"], seen[0]["customer_lang"]) == (
+        mod.DEFAULT_RUNS_PER_WEEK, "live", "es")
+    assert (seen[1]["runs_per_week"], seen[1]["publish_mode"], seen[1]["customer_lang"]) == (5, "draft", "en")

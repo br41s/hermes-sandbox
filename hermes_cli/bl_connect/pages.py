@@ -56,6 +56,10 @@ MESSAGES = {
     "panel_rate_limited": "Tu panel ha bloqueado los intentos durante unos minutos. Espera un poco y vuelve a probar.",
     "panel_check_failed": ("No hemos podido comprobar la contraseña en tu panel. Ya nos ha llegado el aviso: "
                            "te escribimos hoy mismo para terminarlo contigo."),
+    "questionnaire_missing": "Faltan datos: el nombre de tu empresa, el sector y el correo son obligatorios.",
+    "questionnaire_email": "Ese correo no parece válido. Escribe una sola dirección, por ejemplo hola@tuempresa.es.",
+    "questionnaire_url": "La dirección del logo o de tu web anterior debe empezar por https:// y abrirse desde internet.",
+    "questionnaire_invalid": "Algún dato no es válido. Revisa el sector y el tipo de negocio y vuelve a intentarlo.",
 }
 
 MESSAGES_EN = {
@@ -87,6 +91,10 @@ MESSAGES_EN = {
     "panel_rate_limited": "Your panel has blocked sign-in attempts for a few minutes. Wait a little and try again.",
     "panel_check_failed": ("We couldn't check the password on your panel. We've been notified and will write to you "
                            "today to finish it with you."),
+    "questionnaire_missing": "Some details are missing: your company's name, the sector and the e-mail are required.",
+    "questionnaire_email": "That e-mail doesn't look valid. Type one address, for example hello@yourcompany.com.",
+    "questionnaire_url": "The address of the logo or of your old site must start with https:// and open from the internet.",
+    "questionnaire_invalid": "Some detail isn't valid. Check the sector and the type of business and try again.",
 }
 
 _MESSAGES = {"es": MESSAGES, "en": MESSAGES_EN}
@@ -110,6 +118,27 @@ MANUAL_AGENT_NAMES = {
 _T = {
     "es": {
         "steps_label": "Pasos",
+        "step_questionnaire": "Tu web",
+        "hello_launch": "Hola, {name}. En {count} pasos tu web y tus agentes quedan en marcha.",
+        "count_3": "tres",
+        "questionnaire_title": "Cuéntanos sobre tu empresa",
+        "questionnaire_intro": ("<p>Con estos datos montamos tu web: inicio, quiénes somos, servicios, contacto y blog. "
+                                "Los datos de tu empresa salen tal cual los escribas; los textos de las páginas los "
+                                "escribe tu agente a partir de ellos.</p>"),
+        "optional_summary": "Más datos para tu web (opcional)",
+        "optional_hint": "Todo lo que rellenes aquí aparece en tu web tal cual. Lo puedes cambiar más tarde en tu panel.",
+        "choose": "Elige…",
+        "questionnaire_saved": "Tus datos están guardados.",
+        "launch_title": "¡Tu web está lista!",
+        "launch_working": "Tu web ya está en marcha en <strong>{url}</strong>.",
+        "launch_panel": "Entra en tu panel para verla y cambiar lo que quieras:",
+        "launch_panel_label": "Panel", "launch_password_label": "Contraseña",
+        "launch_emailed": "Guarda esta contraseña: también te la hemos enviado a {to}.",
+        "launch_keep": "Guarda esta contraseña en un lugar seguro.",
+        "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
+        "pending_title": "Lo terminamos nosotros",
+        "pending_text": ("Tu pedido está pagado y no tienes que hacer nada más: terminamos de preparar tu web y te "
+                         "escribimos en menos de 24 horas laborables con ella lista."),
         "step_site": "Tu web", "step_authorize": "Autorizar", "step_openrouter": "OpenRouter",
         "step_pexels": "Pexels", "step_choices": "Ajustes",
         "authorize_title": "Autoriza a tus agentes",
@@ -201,6 +230,27 @@ _T = {
     },
     "en": {
         "steps_label": "Steps",
+        "step_questionnaire": "Your site",
+        "hello_launch": "Hi, {name}. In {count} steps your website and your agents will be up and running.",
+        "count_3": "three",
+        "questionnaire_title": "Tell us about your company",
+        "questionnaire_intro": ("<p>We build your website from these details: home, about us, services, contact and "
+                                "blog. Your company's details appear exactly as you type them; your agent writes "
+                                "the text of the pages from them.</p>"),
+        "optional_summary": "More details for your site (optional)",
+        "optional_hint": "Everything you fill in here appears on your site as typed. You can change it later in your panel.",
+        "choose": "Choose…",
+        "questionnaire_saved": "Your details are saved.",
+        "launch_title": "Your website is ready!",
+        "launch_working": "Your website is now live at <strong>{url}</strong>.",
+        "launch_panel": "Sign in to your panel to see it and change anything you like:",
+        "launch_panel_label": "Panel", "launch_password_label": "Password",
+        "launch_emailed": "Keep this password: we've also sent it to {to}.",
+        "launch_keep": "Keep this password somewhere safe.",
+        "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
+        "pending_title": "We'll finish it for you",
+        "pending_text": ("Your order is paid and there's nothing else you need to do: we'll finish preparing your "
+                         "website and write to you within 24 business hours with it ready."),
         "step_site": "Your site", "step_authorize": "Authorize", "step_openrouter": "OpenRouter",
         "step_pexels": "Pexels", "step_choices": "Settings",
         "authorize_title": "Authorize your agents",
@@ -293,6 +343,48 @@ _T = {
 }
 
 
+# The Site Launch questionnaire (``site_launch.REQUIRED_FIELDS`` / ``OPTIONAL_FIELDS``): each
+# field's label, in both languages. A test holds the keys to the schema.
+FIELD_LABELS = {
+    "es": {
+        "company_name": "Nombre de tu empresa", "sector": "Sector",
+        "notify_email": "Correo donde recibir los avisos de tu web",
+        "logo_url": "Dirección de tu logo (https, PNG, JPG o WebP)", "whatsapp_number": "WhatsApp",
+        "biz_type": "Tipo de negocio", "biz_phone": "Teléfono", "biz_street": "Calle y número",
+        "biz_city": "Ciudad", "biz_postal_code": "Código postal", "biz_region": "Provincia",
+        "biz_country": "País", "biz_hours": "Horario", "biz_price_range": "Rango de precios (por ejemplo, €€)",
+        "biz_facebook": "Facebook (dirección de tu página)", "biz_instagram": "Instagram (dirección de tu perfil)",
+        "legal_name": "Razón social", "legal_id": "NIF o CIF", "legal_address": "Domicilio fiscal",
+        "legal_email": "Correo para asuntos legales", "old_site_url": "Tu web anterior, si tienes una (https)",
+    },
+    "en": {
+        "company_name": "Your company's name", "sector": "Sector",
+        "notify_email": "E-mail for your site's notifications",
+        "logo_url": "Address of your logo (https, PNG, JPG or WebP)", "whatsapp_number": "WhatsApp",
+        "biz_type": "Type of business", "biz_phone": "Phone", "biz_street": "Street and number",
+        "biz_city": "City", "biz_postal_code": "Postcode", "biz_region": "Region",
+        "biz_country": "Country", "biz_hours": "Opening hours", "biz_price_range": "Price range (for example, €€)",
+        "biz_facebook": "Facebook (your page's address)", "biz_instagram": "Instagram (your profile's address)",
+        "legal_name": "Registered company name", "legal_id": "Tax ID", "legal_address": "Registered address",
+        "legal_email": "E-mail for legal matters", "old_site_url": "Your old website, if you have one (https)",
+    },
+}
+# How the two enums read; the values sent are the schema's own (``SECTORS``, ``BIZ_TYPES``).
+SECTOR_NAMES_EN = {"Fabricación": "Manufacturing", "Logística": "Logistics", "Distribución": "Distribution",
+                   "Instalaciones": "Installations", "Construcción": "Construction", "Alimentación": "Food",
+                   "Otro": "Other"}
+BIZ_TYPE_NAMES = {
+    "es": {"LocalBusiness": "Negocio local", "Store": "Tienda", "Restaurant": "Restaurante",
+           "ProfessionalService": "Servicios profesionales", "HomeAndConstructionBusiness": "Hogar y construcción",
+           "AutomotiveBusiness": "Automoción", "FoodEstablishment": "Alimentación y hostelería"},
+    "en": {"LocalBusiness": "Local business", "Store": "Shop", "Restaurant": "Restaurant",
+           "ProfessionalService": "Professional services", "HomeAndConstructionBusiness": "Home and construction",
+           "AutomotiveBusiness": "Automotive", "FoodEstablishment": "Food and hospitality"},
+}
+_FIELD_TYPES = {"notify_email": "email", "legal_email": "email", "biz_phone": "tel", "whatsapp_number": "tel",
+                "logo_url": "url", "old_site_url": "url", "biz_facebook": "url", "biz_instagram": "url"}
+
+
 def text(lang: str, key: str) -> str:
     """One fixed sentence in ``lang`` (Spanish for anything else)."""
     return _T.get(lang, _T["es"])[key]
@@ -318,7 +410,10 @@ small,.muted{color:#6b645c}
 
 
 def _bl_site(session: dict) -> bool:
-    """Whether the customer's site is a bl-site-package site (its panel password, not WordPress)."""
+    """Whether the customer's site is a bl-site-package site (its panel password, not WordPress):
+    one they have, or the free website (``site_launch``)."""
+    if session.get("site_launch"):
+        return True
     return ((session.get("site") or {}).get("platform") or (session.get("done") or {}).get("platform")) == "bl-site"
 
 
@@ -329,7 +424,8 @@ def needs_pexels(session: dict) -> bool:
 
 def _step_ids(session: dict) -> tuple[str, ...]:
     middle = ("pexels",) if needs_pexels(session) else ()
-    return ("site", "authorize", "openrouter", *middle, "choices")
+    first = ("questionnaire",) if session.get("site_launch") else ("site", "authorize")
+    return (*first, "openrouter", *middle, "choices")
 
 
 def _step_no(session: dict, step: str) -> int:
@@ -421,10 +517,66 @@ def _panel_step(session: dict, notice: Optional[str]) -> str:
     return _page(t["panel_title"], body, step=_step_no(session, "authorize"), notice=notice, session=session)
 
 
+def _connected_key(session: dict) -> str:
+    if session.get("site_launch"):
+        return "questionnaire_saved"
+    return "bl_connected" if _bl_site(session) else "wp_connected"
+
+
+def _field(t_fields: dict, key: str, value: str, required: bool = False, options: str = "") -> str:
+    label = f'<label for="q_{key}">{escape(t_fields[key])}</label>'
+    if options:
+        return f'{label}<select id="q_{key}" name="{key}"{" required" if required else ""}>{options}</select>'
+    kind = _FIELD_TYPES.get(key, "text")
+    return (f'{label}<input id="q_{key}" name="{key}" type="{kind}" maxlength="300"'
+            f'{" required" if required else ""} value="{escape(value)}">')
+
+
+def _options(names: dict[str, str], chosen: str, placeholder: str) -> str:
+    first = f'<option value="">{escape(placeholder)}</option>'
+    return first + "".join(
+        f'<option value="{escape(value)}"{" selected" if value == chosen else ""}>{escape(name)}</option>'
+        for value, name in names.items())
+
+
+def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
+    """The free website: the Site Launch questionnaire, ``notify_email`` prefilled from the order."""
+    from hermes_cli.bl_connect.site_launch import OPTIONAL_FIELDS  # health: allow PLC0415 -- site_launch imports flow and the webhook; pages stays importable alone
+    from scripts.bl_site_setup import BIZ_TYPES, SECTORS  # health: allow PLC0415 -- the schema module, only for this step
+
+    lang = _lang(session)
+    t, fields = _T[lang], FIELD_LABELS[lang]
+    order = session["order"]
+    answers = session.get("questionnaire") or {}
+    if "notify_email" not in answers and isinstance(order.get("email"), str):
+        answers = {**answers, "notify_email": order["email"].strip()}
+    sectors = {s: (SECTOR_NAMES_EN.get(s, s) if lang == "en" else s) for s in SECTORS}
+    biz_types = {b: BIZ_TYPE_NAMES[lang].get(b, b) for b in BIZ_TYPES}
+    optional = "".join(
+        _field(fields, key, answers.get(key, ""),
+               options=_options(biz_types, answers.get(key, ""), t["choose"]) if key == "biz_type" else "")
+        for key in OPTIONAL_FIELDS)
+    count = t["count_4"] if needs_pexels(session) else t["count_3"]
+    body = (
+        f"<p>{t['hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
+        f'<div class="card">{t["questionnaire_intro"]}<form method="post" action="/conectar">{_csrf(session)}'
+        '<input type="hidden" name="action" value="questionnaire">'
+        + _field(fields, "company_name", answers.get("company_name", ""), required=True)
+        + _field(fields, "sector", "", required=True,
+                 options=_options(sectors, answers.get("sector", ""), t["choose"]))
+        + _field(fields, "notify_email", answers.get("notify_email", ""), required=True)
+        + f'<details style="margin-top:1.25rem"><summary><strong>{t["optional_summary"]}</strong></summary>'
+        f'<p class="muted">{t["optional_hint"]}</p>{optional}</details>'
+        f'<button class="button" type="submit">{t["continue"]}</button></form></div>'
+    )
+    return _page(t["questionnaire_title"], body, step=_step_no(session, "questionnaire"), notice=notice,
+                 session=session)
+
+
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
     body = (
-        f'<p class="notice ok">{t["bl_connected" if _bl_site(session) else "wp_connected"]}</p><div class="card">{t["openrouter_body"]}'
+        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{t["openrouter_body"]}'
         f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
@@ -530,7 +682,37 @@ def _manual(session: dict) -> str:
     return f'<p class="notice">{sentence.format(names=escape(_join(names, t["and"])))}</p>'
 
 
+def _launch_done(session: dict, notice: Optional[str]) -> str:
+    """The free website is live: its panel and password, then the agents' pace."""
+    lang = _lang(session)
+    t = _T[lang]
+    done = session.get("done") or {}
+    pace = _pace(int(done.get("runs_per_week") or 0), False, lang)
+    mode = t["mode_draft_bl"] if done.get("publish_mode") == "draft" else t["mode_live"]
+    kept = t["launch_emailed"].format(to=done["emailed_to"]) if done.get("emailed_to") else t["launch_keep"]
+    body = (
+        f'<div class="card"><p>{t["launch_working"].format(url=escape(done.get("site_url", "")))}</p>'
+        f'<p>{t["launch_panel"]}</p>'
+        f'<p>{t["launch_panel_label"]}: <a href="{escape(done.get("panel_url", ""))}" rel="noreferrer">'
+        f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
+        f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
+        f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
+        f"{pace}<p>{escape(mode)}</p>{_manual(session)}"
+        f'<p class="muted">{t["revoke_bl"]}</p></div>'
+    )
+    return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
+
+
+def _pending_step(session: dict, notice: Optional[str]) -> str:
+    """A paid Site Launch we could not finish now: we do, within 24 business hours."""
+    lang = _lang(session)
+    body = f'<div class="card"><p>{escape(text(lang, "pending_text"))}</p>{_manual(session)}</div>'
+    return _page(text(lang, "pending_title"), body, notice=notice, session=session)
+
+
 def _done_step(session: dict, notice: Optional[str]) -> str:
+    if (session.get("done") or {}).get("site_launch"):
+        return _launch_done(session, notice)
     lang = _lang(session)
     t = _T[lang]
     done = session.get("done") or {}
@@ -560,7 +742,7 @@ def _unsupported_step(session: dict, notice: Optional[str]) -> str:
 
 _STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step, "pexels": _pexels_step,
                "choices": _choices_step, "done": _done_step, "existing": _existing_step,
-               "unsupported": _unsupported_step}
+               "unsupported": _unsupported_step, "questionnaire": _questionnaire_step, "pending": _pending_step}
 
 
 def unsupported_agents(agents: list[str], lang: str = "es") -> str:

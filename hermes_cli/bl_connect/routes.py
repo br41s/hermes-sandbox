@@ -32,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, order_link, pages, sessions
+from hermes_cli.bl_connect import flow, order_link, pages, sessions, site_launch
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -84,11 +84,15 @@ async def connect_page(request: Request, o: Optional[str] = None):
         order = order_link.verify(o)
         if order is None:
             return _expired(order_link.peek_lang(o))
-        unsupported = flow.unsupported_agents(order["agents"])
+        launch = site_launch.is_site_launch(order)
+        platform = "bl-site" if launch else None
+        unsupported = flow.unsupported_agents(order["agents"], platform)
         if unsupported:  # say so before the customer does any step, not after the last one
-            _report_unsupported(order, unsupported)
+            _report_unsupported(order, unsupported, platform)
             return _html(pages.unsupported_agents(unsupported, pages.lang_of(order)))
         session_id, session = sessions.start(order)
+        if launch:  # the free website: no site to type, the Site Launch questionnaire instead
+            session.update(site_launch=True, step="questionnaire")
         if flow.needs_pexels(order["agents"]):
             session["needs_pexels"] = True
         await _resume(session)
@@ -167,6 +171,19 @@ async def _action_panel(session: dict, form: dict) -> Optional[str]:
     return None
 
 
+async def _action_questionnaire(session: dict, form: dict) -> Optional[str]:
+    if session.get("step") != "questionnaire":
+        return None
+    answers, problem = await asyncio.to_thread(site_launch.check_questionnaire, form)
+    session["questionnaire"] = answers
+    if problem:
+        return problem
+    verifier, challenge = flow.pkce_pair()
+    session.update(step="openrouter", publish_modes=list(PUBLISH_MODES), pkce_verifier=verifier,
+                   openrouter_link=flow.openrouter_link(challenge))
+    return None
+
+
 async def _action_restart(session: dict, _form: dict) -> Optional[str]:
     if session.get("step") not in ("site", "openrouter"):
         return None
@@ -203,7 +220,7 @@ async def _action_finish(session: dict, form: dict) -> Optional[str]:
     return await _provision(session, mode, runs, (form.get("fal_key") or "").strip()[:200] or None)
 
 
-_ACTIONS = {"site": _action_site, "panel": _action_panel, "restart": _action_restart, "pexels": _action_pexels,
+_ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire, "restart": _action_restart, "pexels": _action_pexels,
             "finish": _action_finish}
 
 
@@ -295,9 +312,13 @@ def _done_facts(record: dict) -> Optional[dict]:
     if record.get("status") != "provisioned":
         return None
     result = record.get("result") or {}
-    return {"site_url": result.get("site_url", ""), "publish_mode": result.get("publish_mode", ""),
-            "runs_per_week": result.get("runs_per_week"), "first_article": _first_article(result.get("jobs")),
-            "platform": result.get("platform", "")}
+    facts = {"site_url": result.get("site_url", ""), "publish_mode": result.get("publish_mode", ""),
+             "runs_per_week": result.get("runs_per_week"), "first_article": _first_article(result.get("jobs")),
+             "platform": result.get("platform", "")}
+    if result.get("site_launch"):  # the free website: the page shows its panel again
+        facts.update(site_launch=True, panel_url=result.get("panel_url", ""),
+                     panel_password=result.get("panel_password", ""))
+    return facts
 
 
 async def _finished(order_id: str) -> Optional[dict]:
@@ -315,6 +336,9 @@ async def _resume(session: dict) -> bool:
         return True
     if record.get("status") == "existing_profile":
         session.update(step="existing", existing={"site_url": record.get("site_url", "")})
+        return True
+    if record.get("pending"):  # a Site Launch we finish by hand
+        session["step"] = "pending"
         return True
     return False
 
@@ -375,7 +399,39 @@ def _report_unsupported(order: dict, unsupported: list[str], platform: Optional[
                        f"{where} cannot run yet: {', '.join(unsupported)}. Write to the customer.")
 
 
+
+
+async def _provision_site_launch(session: dict, mode: str, runs: int, fal_key: Optional[str]) -> Optional[str]:
+    """The free website: a pool instance, ``site-setup`` and the agents, the webhook's own way."""
+    order = session["order"]
+    unsupported = flow.unsupported_agents(order["agents"], "bl-site")
+    if unsupported:  # only if the offer shrank after the link was opened
+        _report_unsupported(order, unsupported, "bl-site")
+        return "failed"
+    inputs = {"questionnaire": session["questionnaire"], "openrouter_key": session["openrouter_key"],
+              "publish_mode": mode, "runs_per_week": runs, "fal_key": fal_key,
+              "pexels_key": session.get("pexels_key")}
+    outcome = await site_launch.provision(order, inputs)
+    if outcome["status"] == "in_progress":
+        return "in_progress"
+    if outcome["status"] == "failed":
+        if outcome["code"] == "invalid_api_key":  # the customer's own key: theirs to fix here
+            return "invalid_api_key"
+        for key in _SECRETS:  # kept in the order record for the retry, not in the browser's session
+            session.pop(key, None)
+        session["step"] = "pending"
+        return None
+    done = _done_facts({"status": "provisioned", "result": outcome["payload"]}) or {}
+    done["emailed_to"] = outcome.get("emailed")
+    for key in (*_SECRETS, "questionnaire"):
+        session.pop(key, None)
+    session.update(step="done", done=done)
+    return None
+
+
 async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]) -> Optional[str]:
+    if session.get("site_launch"):
+        return await _provision_site_launch(session, mode, runs, fal_key)
     order = session["order"]
     platform = session["site"].get("platform")
     unsupported = flow.unsupported_agents(order["agents"], platform)
