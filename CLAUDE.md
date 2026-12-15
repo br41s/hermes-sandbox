@@ -255,6 +255,20 @@ is per platform, upstream #115460). Upstream v0.23.0 fixed the emptiness test in
 (`satellite_delivery_adapters`) went in the v1.0.3 merge. Cron's routed map no longer hands
 back the satellite's `local` adapter: no cron delivery goes through it.
 
+### A cron agent cannot merge, write through the GitHub API or push to `main`
+
+Since upstream v1.0.0 (`approval/detection/remote_vcs.py`), with `approvals.cron_mode: deny`
+a turn Hermes started itself refuses `gh pr merge`, `gh api` writes, `gh release
+create/edit/delete` and a push to `main`/`master`; feature-branch pushes stay allowed.
+Two of our jobs need one of those, so each profile's `command_allowlist` carries exactly
+that key (added by hand in the pod 2026-12-15, backups `config.yaml.bak-20261215`):
+`auditor` has `gh pr merge (merges a pull request)` for auditor-review's content-tier
+merges, `biglobster` has `git push to main/master (default branch)` for the SEO / GEO
+agent's article and redirect commits. Hand edits apply live, no restart. A new job that
+needs one of these gets the key on its own profile only, never `cron_mode: approve`; the
+refusal reads `BLOCKED: … cron jobs run without a user present to approve it`. No-agent
+script jobs (merge-on-green) are not gated.
+
 ## Deployment — Coolify on Netcup, Nuremberg
 
 One server, `ssh netcup-nue` (`62.83.91.62`, Netcup VPS Lite 2, 4 vCore/8 GB/160 GB), running
@@ -266,7 +280,7 @@ region for GDPR residency and to clear a Spanish Plesk geo-block. Panel at
 2026-11-05: the Zeabur rules in older decisions and incident write-ups no longer apply.
 
 **Deploy as rarely as the work allows (owner's rule, 2026-10-01).** Every deploy
-restarts the gateway: Telegram drops what arrives during the cold boot, an in-flight
+restarts the gateway: Telegram answers late what arrives during the cold boot, an in-flight
 cron run can be cut, and the owner has to run `deploy.sh` and verify. So batch:
 group related changes into one PR with one commit per change, or open several PRs,
 merge them all, and hand over **one** deploy for the lot. Merging is not deploying;
@@ -287,10 +301,15 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   one.
 
   **"Container is serving" does not mean Telegram is listening.** The script reports
-  when the container runs the new commit; the gateway connects Telegram later,
-  and `drop_pending_on_cold_boot` discards every message sent in between. Test
-  only after `agent.log` shows `Cold boot: dropping Telegram updates` followed
-  by `Gateway running`, or a silent General reads as a broken deploy.
+  when the container runs the new commit; the gateway connects Telegram later.
+  Messages sent in between are kept, not lost: upstream's
+  `platforms.telegram.extra.drop_pending_on_cold_boot` defaults to false and we do not
+  set it, so Telegram holds them (up to 24 h) and the gateway answers them once it is
+  up, deduped by update receipts. Test only after `agent.log` shows `Cold boot:
+  preserving Telegram updates queued while offline` followed by `Gateway running`,
+  or a slow first answer reads as a broken deploy. The first boot of an image that
+  brings an upstream merge can take ~8 minutes before that line (it installs new
+  Python environments first; 2026-12-15, v1.0.3).
 
   That gap is up to 4 minutes whenever the old gateway is SIGKILLed mid-shutdown:
   the new one sees an unclean exit and runs `PRAGMA quick_check` on the 2.2 GB
