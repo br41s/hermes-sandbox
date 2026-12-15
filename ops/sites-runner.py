@@ -10,8 +10,8 @@ Every 5 minutes (root's crontab, see ``ops/README.md``) it asks Hermes what to d
 (``POST /api/bl/ops/pending``), does it on Coolify, and reports back (``POST /api/bl/ops/result``),
 both signed with ``BL_OPS_RUNNER_SECRET``. ``create_instance`` is exactly the hand recipe of
 2026-12-15: an app from ``br41s/bl-site-package`` through the GitHub App, auto-deploy off, a
-persistent ``/app/data``, ``TRUST_PROXY_HOPS=1`` and the fleet's ``RENTAL_AUTOMATION_KEY`` (read
-from the Hermes container, never from argv or a file), deploy, then wait until the site answers
+persistent ``/app/data``, ``TRUST_PROXY_HOPS=1``, the fleet's ``RENTAL_AUTOMATION_KEY`` and the shared
+Turnstile widget's keys (the secrets read from the Hermes container, never from argv or a file), deploy, then wait until the site answers
 ``/api/setup/status`` with ``configured: false``. A failure is reported with the app's uuid and the
 app is left in place for a look: this script never deletes anything.
 
@@ -48,6 +48,13 @@ APP = {  # the pool's Coolify placement (D1, D2): project "sites" on this server
 }
 DOMAIN = "sites.biglobster.top"
 READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
+# The shared Turnstile widget (hostnames sites.biglobster.top and cliente.biglobster.top, Brais
+# 2026-12-15): its site key is public by design; its secret is read from the Hermes container.
+TURNSTILE_SITE_KEY = "0x4AAAAAAGwsig9uzvHA84x6"
+# Site env var -> the Hermes container's variable it is copied from. Set at creation, so the site
+# boots with both; on bl-site an env var wins over the panel, so a customer cannot switch them off.
+SECRETS = (("RENTAL_AUTOMATION_KEY", "BL_SITE_AUTOMATION_KEY"),
+           ("TURNSTILE_SECRET_KEY", "BL_SITES_TURNSTILE_SECRET"))
 
 
 def log(msg: str) -> None:
@@ -87,16 +94,20 @@ def coolify(method: str, path: str, token: str, body: dict | None = None):
         return json.loads(text) if text else {}
 
 
-def automation_key() -> str:
+def hermes_secrets() -> dict:
+    """Each ``SECRETS`` value for the new site, read from the Hermes container; refuses if one is missing."""
     names = subprocess.run(["docker", "ps", "--filter", f"name=^/{HERMES_APP}-", "--format", "{{.Names}}"],
                            capture_output=True, text=True, timeout=30, check=True).stdout.split()
     if len(names) != 1:
         raise RuntimeError(f"expected one Hermes container, found {len(names)}")
-    key = subprocess.run(["docker", "exec", names[0], "printenv", "BL_SITE_AUTOMATION_KEY"],
-                         capture_output=True, text=True, timeout=30, check=False).stdout.strip()
-    if len(key) < 20:
-        raise RuntimeError("the Hermes container has no BL_SITE_AUTOMATION_KEY")
-    return key
+    values = {}
+    for site_var, hermes_var in SECRETS:
+        value = subprocess.run(["docker", "exec", names[0], "printenv", hermes_var],
+                               capture_output=True, text=True, timeout=30, check=False).stdout.strip()
+        if len(value) < 20:
+            raise RuntimeError(f"the Hermes container has no {hermes_var}")
+        values[site_var] = value
+    return values
 
 
 def site_json(url: str):
@@ -113,19 +124,20 @@ def create_instance(token: str) -> dict:
     site = f"https://{name}.{DOMAIN}"
     uuid = ""
     try:
-        key = automation_key()
+        site_secrets = hermes_secrets()
         uuid = coolify("POST", "/applications/private-github-app", token,
                        {**APP, "name": name, "domains": site})["uuid"]
         log(f"created {name} ({uuid})")
         coolify("PATCH", f"/applications/{uuid}", token, {"is_auto_deploy_enabled": False})
         coolify("POST", f"/applications/{uuid}/storages", token,
                 {"type": "persistent", "name": f"{uuid}-bl-site-data", "mount_path": "/app/data"})
-        coolify("POST", f"/applications/{uuid}/envs", token, {"key": "TRUST_PROXY_HOPS", "value": "1", "is_preview": False})
-        try:  # the one call that carries the key: its error is never forwarded, so no fragment can leak
-            coolify("POST", f"/applications/{uuid}/envs", token,
-                    {"key": "RENTAL_AUTOMATION_KEY", "value": key, "is_preview": False})
-        except (urllib.error.URLError, OSError, ValueError):
-            return {"ok": False, "coolify_uuid": uuid, "error": "Coolify refused RENTAL_AUTOMATION_KEY (detail withheld)"}
+        for env_key, value in (("TRUST_PROXY_HOPS", "1"), ("TURNSTILE_SITE_KEY", TURNSTILE_SITE_KEY)):
+            coolify("POST", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
+        for env_key, value in site_secrets.items():
+            try:  # a call that carries a secret: its error is never forwarded, so no fragment can leak
+                coolify("POST", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
+            except (urllib.error.URLError, OSError, ValueError):
+                return {"ok": False, "coolify_uuid": uuid, "error": f"Coolify refused {env_key} (detail withheld)"}
         coolify("GET", f"/deploy?uuid={uuid}&force=false", token)
         deadline = time.time() + READY_TIMEOUT
         while time.time() < deadline:

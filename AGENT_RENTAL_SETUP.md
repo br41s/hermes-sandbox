@@ -1135,7 +1135,15 @@ task (`hermes_cli/bl_site_ops.py`), and registers the new instance as `free` onl
 runner's signed report on that task, at an `s-<6>.sites.biglobster.top` address. Hermes never
 holds the Coolify token. The CEO then hears problems only, once each, from the hourly
 "Pedidos — barrido" job: runner silent 30 min, restock failed twice, pool empty over an hour,
-cap reached (upgrade the server or rent one for customers, D5). Until `BL_OPS_RUNNER_SECRET` is
+cap reached (upgrade the server or rent one for customers, D5).
+
+**Every pool instance boots with Turnstile on** (panel login and contact form): one shared widget,
+hostnames `sites.biglobster.top` (covers every `s-<6>` instance) and `cliente.biglobster.top` (the
+reference), because Cloudflare's free plan allows 20 widgets per account and 10 hostnames per
+widget. The runner sets its keys as env vars, which win over the panel, so a customer cannot switch
+it off. Agents are not locked out: bl-site skips Turnstile for a request with the automation key, and
+maintenance test submissions skip it too. A customer's own domain must be added to the widget's
+hostnames when it is connected, or the widget refuses on that domain. Until `BL_OPS_RUNNER_SECRET` is
 set on the Hermes app, the old low-stock warning at ≤2 free stays on and restock is by hand. Custom
 domain setup (the buyer pointing their own DNS at the instance) also stays
 manual and remains **outside** the SKU: the product delivers a working site on

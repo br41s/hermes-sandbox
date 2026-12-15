@@ -131,7 +131,9 @@ runs as root from host cron because it holds a **Coolify API token**, which must
 (any default-profile agent with a terminal could read it). Every 5 minutes it asks Hermes for work
 (`POST https://hermes.biglobster.top/api/bl/ops/pending`), creates the instance on Coolify with the
 hand recipe (app from `br41s/bl-site-package` through the GitHub App, project `sites`, auto-deploy
-off, `/app/data`, `TRUST_PROXY_HOPS=1`, `RENTAL_AUTOMATION_KEY` read from the Hermes container),
+off, `/app/data`, `TRUST_PROXY_HOPS=1`, `RENTAL_AUTOMATION_KEY` and the shared Turnstile widget's
+`TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`, the secrets read from the Hermes container's
+`BL_SITE_AUTOMATION_KEY` and `BL_SITES_TURNSTILE_SECRET`),
 waits until `/api/setup/status` answers `configured: false`, and reports
 (`POST .../api/bl/ops/result`). Both calls are signed with `BL_OPS_RUNNER_SECRET`, which lives in
 the Hermes app's Coolify env and in the runner's config only. It never deletes: a failed instance

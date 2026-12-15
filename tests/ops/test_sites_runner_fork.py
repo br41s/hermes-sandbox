@@ -22,7 +22,8 @@ def fake(monkeypatch):
         calls.append((method, path, body))
         return {"uuid": "app123"} if path == "/applications/private-github-app" else {}
     monkeypatch.setattr(runner, "coolify", coolify)
-    monkeypatch.setattr(runner, "automation_key", lambda: "k" * 32)
+    monkeypatch.setattr(runner, "hermes_secrets", lambda: {"RENTAL_AUTOMATION_KEY": "k" * 32,
+                                                        "TURNSTILE_SECRET_KEY": "t" * 32})
     monkeypatch.setattr(runner.time, "sleep", lambda s: None)
     return calls
 
@@ -36,11 +37,14 @@ def test_a_new_instance_follows_the_recipe_and_reports_its_address(fake, monkeyp
     methods = [(m, p) for m, p, _ in fake]
     assert methods == [("POST", "/applications/private-github-app"), ("PATCH", "/applications/app123"),
                        ("POST", "/applications/app123/storages"), ("POST", "/applications/app123/envs"),
+                       ("POST", "/applications/app123/envs"), ("POST", "/applications/app123/envs"),
                        ("POST", "/applications/app123/envs"), ("GET", "/deploy?uuid=app123&force=false")]
     app = fake[0][2]
     assert app["git_repository"] == "br41s/bl-site-package" and app["domains"] == report["site_url"]
     assert fake[1][2] == {"is_auto_deploy_enabled": False} and fake[2][2]["mount_path"] == "/app/data"
-    assert {fake[3][2]["key"], fake[4][2]["key"]} == {"TRUST_PROXY_HOPS", "RENTAL_AUTOMATION_KEY"}
+    envs = {body["key"]: body["value"] for _m, path, body in fake if path.endswith("/envs")}
+    assert envs == {"TRUST_PROXY_HOPS": "1", "TURNSTILE_SITE_KEY": runner.TURNSTILE_SITE_KEY,
+                    "RENTAL_AUTOMATION_KEY": "k" * 32, "TURNSTILE_SECRET_KEY": "t" * 32}
     assert not any(m == "DELETE" for m, _ in methods)
 
 
@@ -52,10 +56,10 @@ def test_a_site_that_never_comes_up_is_reported_with_its_app_and_left_in_place(f
     assert not any(m == "DELETE" for m, _, _ in fake)
 
 
-def test_no_automation_key_creates_nothing(fake, monkeypatch):
+def test_a_missing_secret_creates_nothing(fake, monkeypatch):
     def missing():
-        raise RuntimeError("the Hermes container has no BL_SITE_AUTOMATION_KEY")
-    monkeypatch.setattr(runner, "automation_key", missing)
+        raise RuntimeError("the Hermes container has no BL_SITES_TURNSTILE_SECRET")
+    monkeypatch.setattr(runner, "hermes_secrets", missing)
     report = runner.create_instance("token")
     assert not report["ok"] and report["coolify_uuid"] == "" and fake == []
 
@@ -63,10 +67,10 @@ def test_no_automation_key_creates_nothing(fake, monkeypatch):
 def test_an_error_never_carries_the_automation_key(fake, monkeypatch):
     def echo_body(method, path, token, body=None):
         fake.append((method, path, body))
-        if path.endswith("/envs") and body["key"] == "RENTAL_AUTOMATION_KEY":
+        if path.endswith("/envs") and body["key"] == "TURNSTILE_SECRET_KEY":
             raise ValueError(f"rejected value {body['value']}")
         return {"uuid": "app123"} if path == "/applications/private-github-app" else {}
     monkeypatch.setattr(runner, "coolify", echo_body)
     report = runner.create_instance("token")
-    assert not report["ok"] and report["error"] == "Coolify refused RENTAL_AUTOMATION_KEY (detail withheld)"
+    assert not report["ok"] and report["error"] == "Coolify refused TURNSTILE_SECRET_KEY (detail withheld)"
     assert report["coolify_uuid"] == "app123"
