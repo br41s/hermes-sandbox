@@ -29,6 +29,7 @@ from typing import Optional
 from tools.bl_site_client import USER_AGENT
 
 KEEP = 3
+STALE_HOURS = 48  # no archive newer than this raises an incident: a daily backup plus a missed day
 DIRNAME = "bl-site-backups"
 LAST_FILE = "last.json"
 PREFIX = "bl-site-backup-"

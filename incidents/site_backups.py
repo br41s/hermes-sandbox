@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Optional
 
 from incidents.common import Incident, _now
+from tools.bl_site_backup import STALE_HOURS
 
-STALE_HOURS = 48  # a daily backup plus a missed day's slack
 
 
 def site_backup_incidents(*, root: Optional[Path] = None,
@@ -34,7 +34,7 @@ def site_backup_incidents(*, root: Optional[Path] = None,
         if taken and now - taken <= timedelta(hours=STALE_HOURS):
             continue
         try:
-            last = json.loads((folder / "last.json").read_text(encoding="utf-8"))
+            last = json.loads((folder / "last.json").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             last = {}
         since = taken.strftime("%Y-%m-%d %H:%M UTC") if taken else "never"
