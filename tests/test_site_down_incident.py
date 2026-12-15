@@ -128,3 +128,21 @@ def test_the_three_stack_signals_reach_the_brief_and_are_deduped(tmp_path):
                   "OpenRouter key held by main is low"):
         assert title in first
     assert sw.sweep(**kwargs) == "", "each incident is one brief"
+
+
+def test_registry_sites_are_probed_once_each_and_wordpress_is_left_out(tmp_path):
+    import json
+    from incidents.site_probes import registry_probes
+    (tmp_path / "bl_site_instances.json").write_text(json.dumps({"instances": [
+        {"site_url": "https://s-aaaaaa.sites.biglobster.top", "status": "free"},
+        {"site_url": "https://s-bbbbbb.sites.biglobster.top/", "status": "claimed"}]}))
+    for name, env in {"bl-a": "BL_SITE_URL=https://s-bbbbbb.sites.biglobster.top\n",
+                      "bl-wp": "BL_SITE_URL=https://wp.example\nSITE_PLATFORM=wordpress\n",
+                      "bl-own": "BL_SITE_URL=https://www.tienda.example\n",
+                      "bl-shoroban": "BL_SITE_URL=https://shoroban.com\n"}.items():
+        (tmp_path / "profiles" / name).mkdir(parents=True)
+        (tmp_path / "profiles" / name / ".env").write_text(env)
+    urls = [url for _name, url, _where in registry_probes(tmp_path)]
+    assert urls == ["https://s-aaaaaa.sites.biglobster.top/api/setup/status",
+                    "https://s-bbbbbb.sites.biglobster.top/api/setup/status",
+                    "https://www.tienda.example/api/setup/status"]
