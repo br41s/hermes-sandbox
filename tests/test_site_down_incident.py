@@ -12,8 +12,9 @@ from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
+import incidents.site_probes as sp
 import incidents.sweep as sw
-from incidents.sweep import probe_verdict, site_down_incidents
+from incidents.site_probes import probe_verdict, site_down_incidents
 
 NOW = datetime(2026, 10, 9, 12, 0, 0, tzinfo=UTC)
 SITES = (("Alpha", "https://alpha.example/health", "Zeabur alpha"),
@@ -23,7 +24,7 @@ SITES = (("Alpha", "https://alpha.example/health", "Zeabur alpha"),
 @pytest.fixture
 def down_when_500(monkeypatch):
     """Site logic is tested apart from the down/up policy: a 500 or no answer is down."""
-    monkeypatch.setattr(sw, "probe_verdict",
+    monkeypatch.setattr(sp, "probe_verdict",
                         lambda status, seconds, error: None if status == 200 else f"HTTP {status}")
 
 
@@ -72,14 +73,14 @@ def test_outside_the_deployment_no_site_is_probed(monkeypatch):
     def _boom(*a, **k):
         raise AssertionError("network touched outside the deployment")
 
-    monkeypatch.setattr(sw, "_probe_site", _boom)
+    monkeypatch.setattr(sp, "_probe_site", _boom)
     assert site_down_incidents(in_deployment=False, now=NOW) == []
 
 
 def test_every_probe_is_https_and_named_once():
-    names = [name for name, _, _ in sw.SITE_PROBES]
+    names = [name for name, _, _ in sp.SITE_PROBES]
     assert len(names) == len(set(names))
-    assert all(url.startswith("https://") for _, url, _ in sw.SITE_PROBES)
+    assert all(url.startswith("https://") for _, url, _ in sp.SITE_PROBES)
 
 
 @pytest.mark.parametrize("status,error,expected", [

@@ -1445,7 +1445,10 @@ The status code tells the caller whether to retry:
 
 **Every terminal outcome pings the CEO on Telegram** (success, failure, and a
 low-stock warning at ≤2 free instances). A paid order that fails must never be
-silent, and the HTTP response alone doesn't reach a human.
+silent, and the HTTP response alone doesn't reach a human. When Telegram does not deliver
+(an error in `send_message_tool`'s reply, not only an exception), the same text goes by
+e-mail to `OPERATOR_EMAIL` through Website Maintenance's SMTP account (`MAINT_SMTP_*`);
+only both failing leaves the notice in `agent.log` alone (`CEO notice lost`).
 
 Order state is durable at `~/.hermes/bl_rental_orders.json` (mode `0600` — it
 holds panel passwords). A previously *failed* order is allowed to retry from
