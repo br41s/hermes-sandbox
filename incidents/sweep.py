@@ -844,8 +844,11 @@ def laptop_backup_incidents(*, heartbeat: Optional[dict] = None,
 # Nothing else watches them — Ops Sentinel is retired — and FinView's 2026-09-29 outage
 # (a billing budget disabled the GCP project) was found by opening the app. One GET each per
 # sweep, from the Netcup server's IP; redirects are followed, so a root that sends you to
-# /login counts as up when /login does. The bl-site-package fleet is left out: the Website
-# Maintenance agent already checks every deployment.
+# /login counts as up when /login does. Hermes's own panel and the bl-site-package sites are
+# probed too (audit 2026-12-15): Website Maintenance checks a site once a day and reports to
+# the customer, which is not the same as BigLobster hearing within the hour that it is down.
+# The reference instance sits behind its access gate, so it is probed on an /api route the
+# gate leaves open.
 SITE_PROBES = (
     ("FinView API", "https://finview-api-cqxkgvzgrq-ew.a.run.app/api/health",
      "Cloud Run finview-api (europe-west1); FinView docs/deployment.md"),
@@ -857,6 +860,10 @@ SITE_PROBES = (
     ("grow-shop", "https://grow-shop.com/", "Coolify grow-shop"),
     ("experiencianatural", "https://experiencianatural.com/", "Coolify experiencianatural"),
     ("Shambhala Bangkok", "https://shambhalabangkok.vercel.app/", "Vercel project shambhalabangkok"),
+    ("Hermes panel", "https://hermes.biglobster.top/api/status", "Coolify hermes-eu (Traefik, dashboard)"),
+    ("bl-site reference", "https://cliente.biglobster.top/api/setup/status",
+     "Coolify biglobster, app bl-site-package"),
+    ("Shoroban", "https://shoroban.com/", "customer's Plesk host; profile bl-shoroban"),
 )
 # Probed only in UTC hours divisible by this; everything else every sweep. FinView's API
 # scales to zero and lives on Cloud Run's free tier (crons were halved on 2026-10-01 to fit
