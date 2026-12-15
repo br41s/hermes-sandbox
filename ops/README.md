@@ -138,7 +138,8 @@ the Hermes app's Coolify env and in the runner's config only. It never deletes: 
 is reported with its app uuid and left for a look. Hermes decides and registers
 (`hermes_cli/bl_site_ops.py`); the hourly "Pedidos — barrido" job alerts, once each, when the
 runner has not checked in for 30 min, restock failed twice, the pool has been empty over an hour,
-or the cap is reached.
+or the cap is reached. Every pool instance and bl-site profile is also probed hourly for "down"
+(`incidents/site_probes.py` `registry_probes`), and `app_drift` flags one that lags its branch.
 
 Install by hand on the host:
 1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>` and
