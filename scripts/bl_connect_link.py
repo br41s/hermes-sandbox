@@ -7,11 +7,12 @@ the environment, the secret the rental webhook already uses) and send the printe
 
     scripts/bl_connect_link.py --order-id ord_123 --slug bl-tienda \
         --client-name "Tienda Ejemplo" --agents gap-hunter [--runs-per-week 2] [--days 14] \
-        [--lang en] [--manual chat-assistant]
+        [--lang en] [--manual chat-assistant] [--site-launch]
 
 ``--agents shorts`` works too: the page then asks for the customer's Pexels key. ``--manual``
 names agents of the order we activate by hand (the last page says so); ``--lang en`` renders
-the whole flow in English.
+the whole flow in English. ``--site-launch`` is the free website (BigLobster's pack offer): no
+site to type, the Site Launch questionnaire instead, then a blank instance from the pool.
 
 The link is valid for ``--days`` and provisions the order once; after that it shows the
 "done" page. Format: hermes_cli/bl_connect/order_link.py.
@@ -29,14 +30,14 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
 from hermes_cli.bl_connect import flow, order_link, pages
-from scripts.provision_bl_client import WORDPRESS_AGENT_SOURCES
 
 
 def build_link(order_id: str, slug: str, client_name: str, agents: list[str], runs_per_week: int,
-               days: int, email: str | None = None, lang: str = "es", manual: list[str] | None = None) -> str:
-    unknown = flow.unsupported_agents(agents)
+               days: int, email: str | None = None, lang: str = "es", manual: list[str] | None = None,
+               site_launch: bool = False) -> str:
+    unknown = flow.unsupported_agents(agents, "bl-site" if site_launch else None)
     if unknown:
-        raise ValueError(f"{unknown} cannot be set up on the connect page (offered: {sorted(WORDPRESS_AGENT_SOURCES)})")
+        raise ValueError(f"{unknown} cannot be set up on the connect page")
     if lang not in pages.LANGS:
         raise ValueError(f"--lang {lang!r}: use one of {', '.join(pages.LANGS)}")
     payload = {"order_id": order_id, "slug": slug, "client_name": client_name, "agents": agents,
@@ -47,6 +48,8 @@ def build_link(order_id: str, slug: str, client_name: str, agents: list[str], ru
         payload["lang"] = lang
     if manual:
         payload["manual"] = manual
+    if site_launch:
+        payload["site_launch"] = True
     return f"{flow.base_url()}/conectar?{urlencode({'o': order_link.mint(payload)})}"
 
 
@@ -62,12 +65,14 @@ def main() -> int:
     parser.add_argument("--lang", choices=pages.LANGS, default="es", help="Language of every page of the flow")
     parser.add_argument("--manual", default="",
                         help="Comma-separated agents we activate by hand, e.g. chat-assistant")
+    parser.add_argument("--site-launch", action="store_true",
+                        help="The free website: Site Launch questionnaire and a blank pool instance")
     args = parser.parse_args()
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
     try:
         manual = [m.strip() for m in args.manual.split(",") if m.strip()]
         print(build_link(args.order_id, args.slug, args.client_name, agents, args.runs_per_week, args.days,
-                         args.email, args.lang, manual))
+                         args.email, args.lang, manual, args.site_launch))
     except (ValueError, RuntimeError) as exc:
         print(f"Could not build the link: {exc}", file=sys.stderr)
         return 1

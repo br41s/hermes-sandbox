@@ -243,6 +243,11 @@ class RentalOrder(BaseModel):
     pexels_key: Optional[str] = None
     old_site_url: Optional[str] = None
     image_model: Optional[str] = None
+    # Optional, provision()'s defaults when omitted (2 a week, live, Spanish). The connect
+    # page's Site Launch passes what the customer chose; BigLobster's webhook need not.
+    runs_per_week: Optional[int] = None
+    publish_mode: Optional[str] = None
+    customer_lang: Optional[str] = None
 
 
 # Error code -> HTTP status. 4xx means "this order is wrong, a retry with the
@@ -305,6 +310,36 @@ async def post_bl_rental_provision(request: Request):
     except Exception as exc:
         return _error("invalid_order", f"Malformed order payload: {exc}", order_id="")
 
+    outcome = await provision_order(order)
+    if outcome["status"] == "in_progress":
+        return JSONResponse(
+            status_code=409,
+            content={"status": "in_progress", "order_id": order.order_id,
+                     "detail": "This order is already being provisioned."},
+        )
+    if outcome["status"] == "failed":
+        return _error(outcome["code"], outcome["detail"], order.order_id)
+    if outcome.get("replay"):
+        result = dict(outcome["payload"])
+        result["idempotent_replay"] = True
+        return JSONResponse(status_code=200, content=result)
+    return JSONResponse(status_code=200, content=outcome["payload"])
+
+
+async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
+                          payload_extra: Optional[dict] = None,
+                          label: str = "BigLobster rental order",
+                          retry_hint: str = "then BigLobster can replay the webhook") -> dict[str, Any]:
+    """Provision one paid order, once: the webhook's whole decision, shared with the connect
+    page's Site Launch (``hermes_cli/bl_connect``) so both claim, provision, release and alert
+    the same way.
+
+    Returns ``{"status": "in_progress"}``, ``{"status": "failed", "code", "detail"}`` or
+    ``{"status": "provisioned", "payload", "replay"}``. ``record`` is merged into every order
+    record written (``via``), ``payload_extra`` into the stored and returned payload, and
+    ``label`` starts every CEO notice about the order; ``retry_hint`` ends the empty-pool one.
+    """
+    record = record or {}
     async with _state_lock:
         orders = _load_state(ORDERS_FILENAME)
         prior = orders.get(order.order_id)
@@ -318,35 +353,30 @@ async def post_bl_rental_provision(request: Request):
                 # idempotent, so a genuine straggler still can't double up.
                 started = prior.get("started_at", 0)
                 if time.time() - started < STALE_IN_PROGRESS_SECONDS:
-                    return JSONResponse(
-                        status_code=409,
-                        content={"status": "in_progress", "order_id": order.order_id,
-                                 "detail": "This order is already being provisioned."},
-                    )
+                    return {"status": "in_progress"}
                 _log.warning("Order %s was stuck in_progress since %s; retrying", order.order_id, started)
             if prior.get("status") == "provisioned":
-                result = dict(prior["result"])
-                result["idempotent_replay"] = True
-                return JSONResponse(status_code=200, content=result)
+                return {"status": "provisioned", "payload": dict(prior["result"]), "replay": True}
             # A previously failed order is allowed to retry from scratch.
 
         site_url = order.site_url or _claim_instance(order.order_id)
         claimed_from_pool = site_url is not None and order.site_url is None
         if not site_url:
             _notify_ceo(
-                f"⚠️ BigLobster rental order {order.order_id} ({order.client_name}) could not be "
+                f"⚠️ {label} {order.order_id} ({order.client_name}) could not be "
                 "provisioned: the blank bl-site-package instance pool is empty. The buyer has "
                 "paid. Deploy more blank instances and register them in "
-                f"~/.hermes/{INSTANCES_FILENAME}, then BigLobster can replay the webhook."
+                f"~/.hermes/{INSTANCES_FILENAME}, {retry_hint}."
             )
-            return _error("no_instance_available", "No blank site instance is available to claim.", order.order_id)
+            return {"status": "failed", "code": "no_instance_available",
+                    "detail": "No blank site instance is available to claim."}
 
         panel_password = order.panel_password or secrets.token_urlsafe(18)
         orders[order.order_id] = {"status": "in_progress", "started_at": int(time.time()),
-                                  "slug": order.slug, "site_url": site_url}
+                                  "slug": order.slug, "site_url": site_url, **record}
         _save_state(ORDERS_FILENAME, orders)
 
-    code, detail, result = await asyncio.get_event_loop().run_in_executor(
+    code, detail, result = await asyncio.get_running_loop().run_in_executor(
         None, _run_provision, order, site_url, panel_password
     )
 
@@ -354,7 +384,7 @@ async def post_bl_rental_provision(request: Request):
         orders = _load_state(ORDERS_FILENAME)
         if code:
             orders[order.order_id] = {"status": "failed", "code": code, "detail": detail,
-                                      "failed_at": int(time.time()), "slug": order.slug}
+                                      "failed_at": int(time.time()), "slug": order.slug, **record}
             _save_state(ORDERS_FILENAME, orders)
             if claimed_from_pool:
                 _release_instance(site_url)
@@ -368,22 +398,23 @@ async def post_bl_rental_provision(request: Request):
                 "panel_password": panel_password,
                 "jobs": result["jobs"],
                 "site_setup": result.get("site_setup"),
+                **(payload_extra or {}),
             }
             orders[order.order_id] = {"status": "provisioned", "provisioned_at": int(time.time()),
-                                      "result": payload}
+                                      "result": payload, **record}
             _save_state(ORDERS_FILENAME, orders)
 
     if code:
         _notify_ceo(
-            f"⚠️ BigLobster rental order {order.order_id} ({order.client_name}) FAILED to provision.\n"
+            f"⚠️ {label} {order.order_id} ({order.client_name}) FAILED to provision.\n"
             f"Code: {code}\n{detail}\n"
             "The buyer has already paid — this needs a hand."
         )
-        return _error(code, detail, order.order_id)
+        return {"status": "failed", "code": code, "detail": detail}
 
     remaining = _free_instance_count()
     _notify_ceo(
-        f"✅ BigLobster rental order {order.order_id} provisioned for {order.client_name}.\n"
+        f"✅ {label} {order.order_id} provisioned for {order.client_name}.\n"
         f"Profile: {result['profile']} · Site: {site_url} · Agents: {', '.join(order.agents)}\n"
         f"Blank instances left in the pool: {remaining}"
     )
@@ -393,7 +424,7 @@ async def post_bl_rental_provision(request: Request):
             f"to ~/.hermes/{INSTANCES_FILENAME} before the pool runs dry — an empty pool bounces "
             "paid orders."
         )
-    return JSONResponse(status_code=200, content=payload)
+    return {"status": "provisioned", "payload": payload, "replay": False}
 
 
 def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
@@ -404,7 +435,7 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
     application) and must not block the dashboard's event loop.
     """
     from scripts.bl_site_setup import SiteSetupError
-    from scripts.provision_bl_client import KeyValidationError, provision
+    from scripts.provision_bl_client import DEFAULT_RUNS_PER_WEEK, KeyValidationError, provision
 
     try:
         result = provision(
@@ -425,6 +456,9 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
             image_model=order.image_model,
             questionnaire=order.questionnaire,
             pexels_key=order.pexels_key,
+            runs_per_week=order.runs_per_week or DEFAULT_RUNS_PER_WEEK,
+            publish_mode=order.publish_mode or "live",
+            customer_lang=order.customer_lang or "es",
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

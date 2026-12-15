@@ -498,14 +498,32 @@ through the connect page below.
 
 ### The connect page (`/conectar`) — the customer connects their own site
 
-`hermes_cli/bl_connect/`. A paid WordPress order is provisioned by the customer, on
-a page this engine serves, with nothing typed by us:
+`hermes_cli/bl_connect/`. A paid order for a WordPress or bl-site-package site is
+provisioned by the customer, on a page this engine serves, with nothing typed by us:
 
 1. **Their site.** They type its address; detection runs only against public HTTPS
    hosts (every resolved address checked, at most three redirects, re-checked each
    hop). A WordPress gets the button «Autorizar en mi WordPress», which opens
    WordPress's own *authorize application* screen (BigLobster, fixed `app_id`).
+   A bl-site-package site (an existing customer buying an agent online) gets
+   «Autoriza a BigLobster en tu panel»: the customer types their panel password and it
+   is checked live, the agents' own `POST /api/auth/login` through the same public-host
+   transport (`flow.check_bl_site`; 401/403 refused, 429 rate-limited, both retryable
+   within the link's 20 attempts). It never sends `BL_SITE_AUTOMATION_KEY`: that key
+   passes Turnstile on every client site and the host is whatever the customer typed. So
+   a site that answers anything else (Turnstile, an error) cannot be checked: the page
+   says we finish it today and the CEO hears `could not check the panel password`.
    Other platforms are told we cannot connect them yet.
+   **A site that already has a profile never gets a second one** (`flow.profile_for_site`:
+   any profile whose `.env` `BL_SITE_URL` names the same host, `www.` aside; WordPress and
+   bl-site alike). The order is recorded `existing_profile` (with the profile), the CEO
+   gets `🧩 Connect: … already has profile <name>`, and the page says «Ya tienes agentes en
+   esta web; añadimos este en menos de 24 horas laborables». Add the agents to that profile
+   by hand (`hermes -p <name> cron create …` with the agent's prompt from `AGENT_SOURCES`).
+   The same check runs again right before provisioning.
+   An ordered agent the detected platform cannot run (the link is checked against both
+   platforms' agents when it opens, then against the site's own) is reported and the page
+   says we set it up ourselves, before anything is authorized.
 2. **WordPress comes back** to `/conectar/wp` with the Application Password as
    query parameters (that is how WordPress answers; uvicorn logs no request lines
    here and the handler redirects at once). It is accepted only with this
@@ -523,13 +541,15 @@ a page this engine serves, with nothing typed by us:
    The bar then shows five steps, and «Poner en marcha» never provisions Shorts without it.
 4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
    value preselected), an optional FAL key. «Poner en marcha mis agentes» runs the same
-   `provision()` as the CLI, with `--platform wordpress`.
+   `provision()` as the CLI, with `--platform wordpress` or, for a bl-site site, the
+   default platform and the checked panel password (`BL_SITE_PANEL_PASSWORD`).
 
 A paid order provisions once: the page claims it in the webhook's own
 `bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
 opened twice, in two browsers or after it is done, never makes a second profile.
-Success and every failure reach the CEO channel. An ordered agent that WordPress
-cannot run (anything not in `WORDPRESS_AGENT_SOURCES`) is not provisioned and is reported.
+Success and every failure reach the CEO channel. An ordered agent the site's platform
+cannot run (not in `WORDPRESS_AGENT_SOURCES`, or `AGENT_SOURCES` for bl-site) is not
+provisioned and is reported.
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 
@@ -551,6 +571,32 @@ create (`ops/chat-assistant-wordpress.md`). The Off-Site GEO Scout left that set
 2026-12-14: BigLobster puts `geo-scout` in `agents`, and the page sets it up like any other
 ("Off-Site GEO Scout — the customer's weekly e-mail"). A link without either field works
 as before.
+
+**`site_launch: true` — the free website, self-serve.** BigLobster's pack offer (enough
+yearly agents to get the website free, `biglobster/src/offer.js` `isFreeWebsitePack`) sends a
+link with `site_launch: true` and bl-site agent keys in `agents` (`hermes_cli/bl_connect/site_launch.py`).
+The page then has no site step: **the Site Launch questionnaire** comes first
+(`scripts/bl_site_setup.py`'s schema, the same `validate_answers`; company name, sector as a
+select of `SECTORS`, `notify_email` prefilled from the link's `email`, every other field
+optional under «Más datos para tu web»; a logo or old-site address must be a public https
+host, since this server downloads the logo), then OpenRouter, Pexels when Shorts is ordered,
+and the choices step. «Poner en marcha» calls the rental webhook's own
+`bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
+from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
+ordered agents (no first article right away: the pages are written first), the instance is
+released on a failure, and the CEO gets `✅ Connect (Site Launch): order …` with the pool
+count, or the low-stock warning. The last page shows the panel URL and password, and both are
+e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
+the password). Reopening the link shows them again.
+**An empty pool or a failed provision is never silent:** the CEO is pinged as by the webhook,
+the customer reads «Lo terminamos nosotros… en menos de 24 horas laborables», and the order
+record keeps what they gave (`pending`, `connect_order`, `connect_inputs`: the questionnaire,
+their OpenRouter, FAL and Pexels keys; the file is 0600, like the panel passwords it already
+holds). Fix the cause (restock the pool, or whatever the notice names), then in the pod, as the
+hermes user: `scripts/bl_site_launch_retry.py <order_id>`. It provisions the same way, e-mails
+the panel and prints the outcome without the password. A bad FAL key of the customer's own
+leaves them on the last step to fix it. Custom domains stay manual and out of the product.
+`scripts/bl_connect_link.py --site-launch` mints such a link by hand.
 
 `email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
 Website Maintenance sends the daily report and the monthly summary, and the Off-Site GEO
@@ -1027,7 +1073,8 @@ The inventory lives in `~/.hermes/bl_site_instances.json`:
 ]}
 ```
 
-The webhook claims the first `free` entry, marks it `claimed` with the order
+The webhook, and the connect page's Site Launch through the same function
+(`provision_order`), claims the first `free` entry, marks it `claimed` with the order
 id, and releases it again if provisioning fails (so a transient failure cannot
 drain the pool one retry at a time). An empty pool bounces the order with
 `503 no_instance_available` and pings the CEO — the buyer has paid, so this
@@ -1341,6 +1388,7 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `pexels_key` | with `shorts` | The buyer's own Pexels key (BYOK, free at pexels.com/api). Stock B-roll bills to their 200/hour + 20k/month, never BigLobster's. A `shorts` order without one is rejected as `invalid_order`. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
 | `image_model` | no | Pins the FAL image model. |
+| `runs_per_week`, `publish_mode`, `customer_lang` | no | `provision()`'s defaults when omitted (2, `live`, `es`). The connect page's Site Launch sends what the customer chose; BigLobster need not. |
 
 The body has no e-mail field of its own: a maintenance order's report address
 (`MAINT_REPORT_EMAIL`) comes from `questionnaire.notify_email` when there is one; without it

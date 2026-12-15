@@ -7,12 +7,14 @@ webhook, ``BL_RENTAL_WEBHOOK_SECRET``; ``scripts/bl_connect_link.py`` mints one 
     token   = b64url(payload JSON) "." b64url(HMAC-SHA256(secret, "bl-connect.v1." + b64url(payload)))
     payload = {"order_id", "slug", "client_name", "agents": [...], "exp": unix time,
                optional "email", "runs_per_week" (1-7), "lang" ("es" | "en"),
-               "manual": [...]}
+               "manual": [...], "site_launch": true}
 
 ``lang`` is the language every page of the flow renders in (Spanish without it). ``manual``
 lists the order's agents this page does not set up, as BigLobster's SKU without ``agent-`` and
 ``-anual`` (``chat-assistant``): the last page tells the customer we activate those ourselves.
-A link without either field works exactly as before.
+``site_launch`` (the free website of BigLobster's pack offer) replaces the site step with the
+Site Launch questionnaire and provisions a blank pool instance (``site_launch.py``); its
+``agents`` are bl-site agents. A link without these fields works exactly as before.
 
 The prefix in the signed text keeps a connect token from ever verifying as a webhook body,
 or the other way round. The page trusts nothing in the link it cannot check: the agents are
