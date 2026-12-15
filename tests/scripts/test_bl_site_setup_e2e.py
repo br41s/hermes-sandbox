@@ -75,6 +75,12 @@ class _FakeSite(BaseHTTPRequestHandler):
             if self.state.get("configured"):
                 self._json(409, {"error": "already configured"})
                 return
+            # bl-site-package 1.38.0: an instance with RENTAL_AUTOMATION_KEY wants it here.
+            self.state["setup_key_sent"] = self.headers.get("X-Automation-Key")
+            required = self.state.get("required_key")
+            if required and self.headers.get("X-Automation-Key") != required:
+                self._json(403, {"error": "automation key required"})
+                return
             self.state["setup"] = json.loads(raw)
             self.state["configured"] = True
             self._json(200, {"success": True})
@@ -162,3 +168,48 @@ def test_unreachable_instance_is_a_distinct_code():
     with pytest.raises(SiteSetupError) as exc:
         apply_site_template("http://127.0.0.1:1", "pw", ANSWERS, "sk-or-v1-test")
     assert exc.value.code == "site_unreachable"
+
+
+POOL_KEY = "pool-automation-secret"
+
+
+def _pool_file(home, *urls):
+    (home / "bl_site_instances.json").write_text(
+        json.dumps({"instances": [{"site_url": u, "status": "claimed"} for u in urls]}), encoding="utf-8")
+
+
+def test_a_pool_instance_gets_the_automation_key_on_setup(site, tmp_path, monkeypatch):
+    url, state = site
+    state["required_key"] = POOL_KEY
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", POOL_KEY)
+    _pool_file(tmp_path, url + "/")
+
+    report = apply_site_template(url, "panel-pw-123", ANSWERS, "sk-or-v1-test")
+
+    assert report["setup_completed"] is True
+    assert state["setup_key_sent"] == POOL_KEY
+
+
+def test_a_host_outside_the_pool_never_gets_the_key(site, tmp_path, monkeypatch):
+    url, state = site
+    state["required_key"] = POOL_KEY
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", POOL_KEY)
+    _pool_file(tmp_path, "https://s-other.sites.biglobster.top")
+
+    with pytest.raises(SiteSetupError):
+        apply_site_template(url, "panel-pw-123", ANSWERS, "sk-or-v1-test")
+
+    assert state["setup_key_sent"] is None
+
+
+def test_no_pool_file_means_no_key(site, tmp_path, monkeypatch):
+    url, state = site
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", POOL_KEY)
+
+    report = apply_site_template(url, "panel-pw-123", ANSWERS, "sk-or-v1-test")
+
+    assert report["setup_completed"] is True
+    assert state["setup_key_sent"] is None

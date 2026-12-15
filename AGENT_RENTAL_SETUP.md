@@ -1062,7 +1062,17 @@ A paid checkout cannot wait for someone to deploy an instance by hand, so blank
 bl-site-package instances are deployed **ahead of demand** and claimed per
 order.
 
-> **Hosting is decided per customer** (Brais, 2026-11-05): there is no default host.
+> **Default host for self-serve sites** (Brais, 2026-12-15, replacing the 2026-11-05 "no default
+> host"): the Netcup Coolify, project `sites`, at `s-<6 chars>.sites.biglobster.top`; 3 free, at most
+> 10 instances on that server.
+
+**Deploy every blank instance with `RENTAL_AUTOMATION_KEY`** set to the value of Hermes's
+`BL_SITE_AUTOMATION_KEY` (copy it server-side, never print it). Since bl-site-package 1.38.0 an
+unconfigured instance with that variable refuses `/api/setup/complete` without the key, so
+whoever finds the blank URL first (Certificate Transparency logs publish it with its
+certificate) cannot claim it. `scripts/bl_site_setup.py` sends the key on setup only to a URL
+listed in this file, never to one an order or a customer supplied; an instance missing from the
+file, or a pool instance deployed without the variable, is refused by its own setup.
 
 The inventory lives in `~/.hermes/bl_site_instances.json`:
 
