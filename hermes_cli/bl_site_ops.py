@@ -11,8 +11,11 @@ instance only from a report on a task it handed out. The runner never writes Her
 Restock: fewer than ``POOL_TARGET_FREE`` free instances and fewer than ``POOL_CAP`` in all → one
 ``create_instance`` task at a time. Other work for the runner is queued by the code that owns it
 (``queue_task``: the customer-domain step's ``add_domain`` and ``set_turnstile``,
-``bl_connect/domain.py``), handed out before any restock, still one task at a time; its owner reads
-the outcome back with ``task_outcome``. The order sweep (``bl_connect/notices.py``) asks
+``bl_connect/domain.py``; the Chat Assistant's ``create_chat_inbox``, ``bl_connect/chat.py``), handed
+out before any restock, still one task at a time; its owner reads the outcome back with
+``task_outcome``. A report may carry one secret (the chat's Agent Bot token): it is kept apart, in
+``secrets`` of this 0600 file, never in the task, so ``status()`` and ``/estado`` never show it, and its
+owner takes it with ``task_secret`` and drops it with ``drop_task_secret`` once stored elsewhere. The order sweep (``bl_connect/notices.py``) asks
 ``alerts()`` what the CEO must hear, once each: the runner silent for 30 minutes, restock failed
 twice in a row, the pool empty for over an hour, the cap reached with the pool short.
 """
@@ -39,9 +42,16 @@ TASK_TIMEOUT_SECONDS = 1800  # a task handed out and never reported counts as on
 RUNNER_SILENT_SECONDS = 1800
 POOL_EMPTY_ALERT_SECONDS = 3600
 MAX_BODY_BYTES = 8192
-QUEUED_TYPES = ("add_domain", "set_turnstile")
+QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox")
+# What a queued task's report may add to the task, by type, each checked; anything else is dropped.
+_RESULT_FIELDS = {"create_chat_inbox": {
+    "account_id": re.compile(r"^[1-9][0-9]{0,11}$"), "inbox_id": re.compile(r"^[1-9][0-9]{0,11}$"),
+    "website_token": re.compile(r"^[A-Za-z0-9]{10,64}$"),
+    "base_url": re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")}}  # Chatwoot's public origin, for the widget
+_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token"}  # kept in ``secrets``, never in the task
+_SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 FINISHED_KEPT = 50  # finished queued tasks kept for their owner to read
-_NEVER_STORED = ("secret",)  # a queued task's secret waits in the queue, goes to the runner once, then is dropped
+_NEVER_STORED = ("secret", "bot_webhook_url")  # a queued task's secret (the bot URL carries one) waits in the queue, goes to the runner once, then is dropped
 # Only an address of the pool's own shape is registered, whatever the report says (D2).
 POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
 
@@ -94,6 +104,33 @@ def _keep_finished(ops: dict, task: dict) -> None:
     finished[task["id"]] = {k: v for k, v in task.items() if k != "params"}
     for old in sorted(finished, key=lambda i: finished[i].get("done_at", 0))[:-FINISHED_KEPT]:
         finished.pop(old)
+        (ops.get("secrets") or {}).pop(old, None)
+
+
+def _record_result(ops: dict, task: dict, body: dict) -> None:
+    """A queued task's report: its own checked fields on the task, its one secret apart."""
+    ok = body.get("ok") is True
+    for key, pattern in _RESULT_FIELDS.get(task["type"], {}).items():
+        value = str(body.get(key) or "")
+        if ok and pattern.match(value):
+            task[key] = value
+    secret_key = _SECRET_RESULT.get(task["type"])
+    secret = str(body.get(secret_key) or "") if secret_key else ""
+    if ok and secret_key and _SECRET_RE.match(secret):
+        ops.setdefault("secrets", {})[task["id"]] = secret
+    if ok and (any(k not in task for k in _RESULT_FIELDS.get(task["type"], {}))
+               or (secret_key and task["id"] not in ops.get("secrets", {}))):
+        task.update(status="failed", error="the report lacked a field this task returns")
+
+
+def task_secret(ops: dict, task_id: str) -> Optional[str]:
+    """The secret a finished task reported (``create_chat_inbox``'s Agent Bot token), or None."""
+    return (ops.get("secrets") or {}).get(task_id)
+
+
+def drop_task_secret(ops: dict, task_id: str) -> None:
+    """Forget it once its owner stored it where it belongs. The caller holds the lock and saves."""
+    (ops.get("secrets") or {}).pop(task_id, None)
 
 
 def queue_task(ops: dict, task_type: str, params: dict, now: int) -> str:
@@ -162,6 +199,7 @@ async def ops_result(request: Request):
             task.update(status="done" if body.get("ok") is True else "failed", done_at=now,
                         error=None if body.get("ok") is True else str(body.get("error") or "failed")[:300],
                         coolify_uuid=str(body.get("coolify_uuid") or "")[:64], fqdn=[str(d)[:300] for d in fqdn[:10]])
+            _record_result(ops, task, body)
             _keep_finished(ops, task)
             ops["task"] = task
             rental._save_state(OPS_FILENAME, ops)

@@ -23,8 +23,13 @@ Let's Encrypt for the certificate. ``set_turnstile`` gives such an app the keys 
 widget that lists its domain (only when the shared widget is full) and restarts it. Hermes checks
 the result itself (HTTPS on the domain answering as this instance) before it switches anything.
 
+``create_chat_inbox`` (the Chat Assistant, ``hermes_cli/bl_connect/chat.py``) makes the customer's
+Chatwoot account, its Agent Bot and its website inbox (see ``create_chat_inbox``). It holds
+Chatwoot's platform-app token, which reaches every customer account, so that token lives here too.
+
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
-``COOLIFY_TOKEN=``. Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
+``COOLIFY_TOKEN=``, and for the Chat Assistant ``CHATWOOT_URL=`` (the public origin, e.g.
+``https://chat.example.com``) and ``CHATWOOT_PLATFORM_TOKEN=`` (Chatwoot super admin → Platform Apps). Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
 checking in. ``--dry-run`` asks for work and prints it without doing it.
 """
 
@@ -263,6 +268,180 @@ def set_turnstile(token: str, task: dict) -> dict:
         return _failure(exc, uuid)
 
 
+# ── the Chat Assistant: one Chatwoot account per order ─────────────────────
+#
+# Chatwoot v4.17 CE, read in its source (chatwoot/chatwoot@v4.17.0):
+# - The Platform API (``/platform/api/v1``, header ``api_access_token``, app/controllers/platform_controller.rb)
+#   creates accounts, users, account users and lists the accounts this app made
+#   (accounts_controller.rb ``index``: only its own "permissibles").
+# - A platform-app token is refused by the Account API (access_token_auth_helper.rb: only a User or
+#   an AgentBot becomes ``Current.user``). Inboxes are created only there. So the runner makes one
+#   service user of its own through the Platform API, makes it administrator of the customer's
+#   account (account_users, role ``administrator``) and asks the Platform API for that user's token
+#   (``POST /platform/api/v1/users/:id/token``, users/token.json.jbuilder), used for this run only.
+# - As that administrator: the Agent Bot (``POST /api/v1/accounts/:id/agent_bots``; its
+#   ``access_token`` is rendered only to an administrator, _agent_bot.json.jbuilder), the website
+#   inbox (``POST .../inboxes`` with ``channel: {type: web_widget, website_url}``; ``website_token`` in
+#   _inbox.json.jbuilder), the bot on it (``POST .../inboxes/:id/set_agent_bot`` with ``agent_bot``;
+#   without it Chatwoot REMOVES the bot, so it is always sent), and the customer invited as
+#   administrator (``POST .../agents`` with ``agent: {name, email, role}``: Chatwoot e-mails the invite).
+#
+# Every step looks before it creates, keyed on the order id in the account's custom attributes, so
+# a retry finds what an earlier run made. Nothing is ever deleted. The Agent Bot's token goes to
+# Hermes in the report only: never printed, never in an error.
+
+CHAT_SERVICE_EMAIL = "chatwoot-runner@biglobster.top"  # the service user; never a person's address
+CHAT_BOT_NAME = "BigLobster"
+BOT_WEBHOOK_PREFIX = "https://wa.biglobster.top/webhook?secret="
+CHAT_ORDER_RE = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
+ORIGIN_RE = re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")
+
+
+class ChatwootError(RuntimeError):
+    """A Chatwoot call that failed; its text names the call and the status, never a body or a token."""
+
+
+def chatwoot(base: str, method: str, path: str, token: str, body: dict | None = None):
+    request = urllib.request.Request(f"{base}{path}", method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"api_access_token": token, "Accept": "application/json",
+                                              "Content-Type": "application/json"})
+    label = re.sub(r"/[0-9]+", "/:id", path)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            text = response.read().decode()
+    except urllib.error.HTTPError as exc:  # its body may echo what was sent: never forwarded
+        raise ChatwootError(f"Chatwoot {method} {label} answered {exc.code}") from None
+    except (urllib.error.URLError, OSError) as exc:
+        raise ChatwootError(f"Chatwoot {method} {label} unreachable ({type(exc).__name__})") from None
+    try:
+        return json.loads(text) if text else {}
+    except ValueError:
+        raise ChatwootError(f"Chatwoot {method} {label} answered something that is not JSON") from None
+
+
+def _items(answer) -> list:
+    """A Chatwoot list, bare or under ``payload`` / ``data``."""
+    if isinstance(answer, dict):
+        answer = answer.get("payload", answer.get("data", []))
+    return [x for x in answer if isinstance(x, dict)] if isinstance(answer, list) else []
+
+
+def _token_of(value) -> str:
+    """An access token, rendered as a string or as its record (``{"token": …}``)."""
+    return str(value.get("token") or "") if isinstance(value, dict) else str(value or "")
+
+
+def _chat_task(task: dict) -> tuple[dict, str]:
+    """The task's fields, checked; ``({}, why)`` when one is not what Hermes sends."""
+    fields = {k: str(task.get(k) or "").strip() for k in
+              ("order_id", "company_name", "customer_email", "site_url", "bot_webhook_url")}
+    if not CHAT_ORDER_RE.match(fields["order_id"]):
+        return {}, "the task carries no valid order_id"
+    if not fields["company_name"] or len(fields["company_name"]) > 120:
+        return {}, "the task carries no company name"
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", fields["customer_email"]):
+        return {}, "the task carries no valid customer e-mail"
+    parts = urllib.parse.urlsplit(fields["site_url"])
+    if parts.scheme != "https" or not parts.hostname:
+        return {}, "the task's site_url is not https"
+    secret = fields["bot_webhook_url"].removeprefix(BOT_WEBHOOK_PREFIX)
+    if not fields["bot_webhook_url"].startswith(BOT_WEBHOOK_PREFIX) or not re.match(r"^[A-Za-z0-9_-]{32,128}$", secret):
+        return {}, "the task's bot_webhook_url is not the lead bot's"  # its secret is never echoed
+    return fields, ""
+
+
+def _chat_account(base: str, platform: str, task: dict) -> int:
+    """The order's account, found by its ``bl_order_id`` among the accounts this app made, else created."""
+    for account in _items(chatwoot(base, "GET", "/platform/api/v1/accounts", platform)):
+        if str((account.get("custom_attributes") or {}).get("bl_order_id") or "") == task["order_id"]:
+            return int(account["id"])
+    made = chatwoot(base, "POST", "/platform/api/v1/accounts", platform, {
+        "name": task["company_name"], "custom_attributes": {"bl_order_id": task["order_id"], "site_url": task["site_url"]}})
+    log(f"chat {task['order_id']}: account {made['id']} created")
+    return int(made["id"])
+
+
+def _chat_admin_token(base: str, platform: str, account_id: int) -> str:
+    """The runner's service user, administrator of the account, and its access token for this run."""
+    user = chatwoot(base, "POST", "/platform/api/v1/users", platform, {  # an existing user is returned as is
+        "name": "BigLobster", "email": CHAT_SERVICE_EMAIL, "password": secrets.token_urlsafe(24) + "aA1!"})
+    chatwoot(base, "POST", f"/platform/api/v1/accounts/{account_id}/account_users", platform,
+             {"user_id": int(user["id"]), "role": "administrator"})  # find_or_initialize: a retry changes nothing
+    token = _token_of(chatwoot(base, "POST", f"/platform/api/v1/users/{int(user['id'])}/token", platform).get("access_token"))
+    if not token:
+        raise ChatwootError("Chatwoot gave no access token for the service user")
+    return token
+
+
+def _chat_bot(base: str, admin: str, account_id: int, outgoing_url: str) -> tuple[int, str]:
+    """The account's own Agent Bot, pointed at the lead bot; ``(id, access token)``."""
+    path = f"/api/v1/accounts/{account_id}/agent_bots"
+    bot = next((b for b in _items(chatwoot(base, "GET", path, admin))
+                if b.get("account_id") == account_id and b.get("name") == CHAT_BOT_NAME), None)
+    if bot is None:
+        bot = chatwoot(base, "POST", path, admin, {"name": CHAT_BOT_NAME, "outgoing_url": outgoing_url,
+                                                   "description": "Chat Assistant (BigLobster)"})
+    elif bot.get("outgoing_url") != outgoing_url:
+        bot = chatwoot(base, "PATCH", f"{path}/{int(bot['id'])}", admin, {"outgoing_url": outgoing_url})
+    token = _token_of(bot.get("access_token"))
+    if not token:
+        raise ChatwootError("Chatwoot gave no access token for the Agent Bot")
+    return int(bot["id"]), token
+
+
+def _chat_inbox(base: str, admin: str, account_id: int, task: dict, bot_id: int) -> tuple[int, str]:
+    """The website inbox for the site, with the bot on it; ``(id, website token)``."""
+    path = f"/api/v1/accounts/{account_id}/inboxes"
+    inbox = next((i for i in _items(chatwoot(base, "GET", path, admin))
+                  if i.get("channel_type") == "Channel::WebWidget"
+                  and str(i.get("website_url") or "").rstrip("/") == task["site_url"].rstrip("/")), None)
+    if inbox is None:
+        inbox = chatwoot(base, "POST", path, admin, {"name": task["company_name"],
+                                                     "channel": {"type": "web_widget", "website_url": task["site_url"]}})
+    inbox_id = int(inbox["id"])
+    chatwoot(base, "POST", f"{path}/{inbox_id}/set_agent_bot", admin, {"agent_bot": bot_id})
+    website_token = str(inbox.get("website_token") or "")
+    if not re.match(r"^[A-Za-z0-9]{10,64}$", website_token):
+        raise ChatwootError("Chatwoot gave no website token for the inbox")
+    return inbox_id, website_token
+
+
+def _chat_invite(base: str, admin: str, account_id: int, task: dict) -> None:
+    """The customer, administrator of their account; Chatwoot e-mails a new user the invite."""
+    path = f"/api/v1/accounts/{account_id}/agents"
+    email = task["customer_email"].lower()
+    if any(str(a.get("email") or "").lower() == email for a in _items(chatwoot(base, "GET", path, admin))):
+        return
+    chatwoot(base, "POST", path, admin, {"agent": {"name": task["company_name"], "email": email, "role": "administrator"}})
+    log(f"chat {task['order_id']}: customer invited to account {account_id}")
+
+
+def create_chat_inbox(config: dict, task: dict) -> dict:
+    """The customer's Chatwoot account, Agent Bot and website inbox, found or made; the report
+    ``{ok, account_id, inbox_id, website_token, agent_bot_token, base_url}``."""
+    base = config.get("CHATWOOT_URL", "").rstrip("/")
+    platform = config.get("CHATWOOT_PLATFORM_TOKEN", "")
+    if not ORIGIN_RE.match(base) or len(platform) < 10:
+        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    fields, problem = _chat_task(task)
+    if problem:
+        return {"ok": False, "error": problem}
+    account_id = 0
+    try:
+        account_id = _chat_account(base, platform, fields)
+        admin = _chat_admin_token(base, platform, account_id)
+        bot_id, bot_token = _chat_bot(base, admin, account_id, fields["bot_webhook_url"])
+        inbox_id, website_token = _chat_inbox(base, admin, account_id, fields, bot_id)
+        _chat_invite(base, admin, account_id, fields)
+    except (ChatwootError, KeyError, TypeError, ValueError) as exc:
+        where = f" (account {account_id})" if account_id else ""
+        detail = str(exc) if isinstance(exc, ChatwootError) else f"Chatwoot answered an unexpected shape ({type(exc).__name__})"
+        return {"ok": False, "error": detail + where}
+    return {"ok": True, "account_id": account_id, "inbox_id": inbox_id, "website_token": website_token,
+            "agent_bot_token": bot_token, "base_url": base}
+
+
 TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile}
 
 
@@ -285,6 +464,8 @@ def main() -> int:
                 continue
             if task.get("type") == "create_instance":
                 report = create_instance(config["COOLIFY_TOKEN"])
+            elif task.get("type") == "create_chat_inbox":
+                report = create_chat_inbox(config, task)
             elif task.get("type") in TASKS:
                 report = TASKS[task["type"]](config["COOLIFY_TOKEN"], task)
             else:

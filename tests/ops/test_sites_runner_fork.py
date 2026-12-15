@@ -164,3 +164,146 @@ def test_add_domain_refuses_when_the_services_cannot_be_listed(apps, monkeypatch
     monkeypatch.setattr(runner, "coolify", lambda m, path, t, b=None: listed if path == "/applications" else {"error": 1})
     report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es"})
     assert not report["ok"] and "services" in report["error"]
+
+
+# ── create_chat_inbox against a fake Chatwoot that keeps state ───────────────
+
+CW = "https://chat.example.com"
+BOT_URL = "https://wa.biglobster.top/webhook?secret=" + "s" * 43
+CHAT_TASK = {"order_id": "cs_test_1", "company_name": "Tienda", "customer_email": "Ana@Tienda.es",
+             "site_url": "https://tienda.es", "bot_webhook_url": BOT_URL}
+CONFIG = {"CHATWOOT_URL": CW, "CHATWOOT_PLATFORM_TOKEN": "platform-token-123"}
+BOT_TOKEN = "botTokenSecretValue1234"
+
+
+class FakeChatwoot:
+    """Accounts, users, bots, inboxes and agents in memory; refuses the Account API to the platform token."""
+
+    def __init__(self):
+        self.accounts, self.bots, self.inboxes, self.agents, self.calls = [], [], [], [], []
+        self.users, self.admins = {}, set()
+
+    def __call__(self, base, method, path, token, body=None):
+        assert base == CW
+        self.calls.append((method, re.sub(r"/[0-9]+", "/:id", path)))
+        if path.startswith("/platform/"):
+            assert token == CONFIG["CHATWOOT_PLATFORM_TOKEN"]
+            return self.platform(method, path, body)
+        assert token == "admin-token", "the Account API refuses a platform-app token"
+        account = int(path.split("/")[4])
+        assert account in self.admins, "only an administrator of the account"
+        return self.account_api(method, path, account, body)
+
+    def platform(self, method, path, body):
+        if (method, path) == ("GET", "/platform/api/v1/accounts"):
+            return list(self.accounts)
+        if (method, path) == ("POST", "/platform/api/v1/accounts"):
+            self.accounts.append({"id": len(self.accounts) + 1, "name": body["name"],
+                                  "custom_attributes": body["custom_attributes"]})
+            return self.accounts[-1]
+        if (method, path) == ("POST", "/platform/api/v1/users"):
+            return self.users.setdefault(body["email"], {"id": 7, "email": body["email"]})
+        if path.endswith("/account_users"):
+            self.admins.add(int(path.split("/")[5]))
+            return {}
+        if path.endswith("/token"):
+            return {"access_token": "admin-token"}
+        raise AssertionError(path)
+
+    def account_api(self, method, path, account, body):
+        tail = path.split("/", 5)[5]
+        if tail == "agent_bots":
+            if method == "GET":
+                return [b for b in self.bots if b["account_id"] == account] + [{"id": 99, "name": "System", "account_id": None}]
+            self.bots.append({"id": 10 + len(self.bots), "account_id": account, "name": body["name"],
+                              "outgoing_url": body["outgoing_url"], "access_token": {"token": BOT_TOKEN}})
+            return self.bots[-1]
+        if tail.startswith("agent_bots/"):
+            bot = next(b for b in self.bots if b["id"] == int(tail.split("/")[1]))
+            bot.update(body)
+            return bot
+        if tail == "inboxes":
+            if method == "GET":
+                return {"payload": [i for i in self.inboxes if i["account"] == account]}
+            self.inboxes.append({"id": 20 + len(self.inboxes), "account": account, "channel_type": "Channel::WebWidget",
+                                 "website_url": body["channel"]["website_url"], "website_token": "WebTok1234567890",
+                                 "bot": None})
+            return self.inboxes[-1]
+        if tail.endswith("/set_agent_bot"):
+            assert body and body.get("agent_bot"), "without agent_bot Chatwoot removes the bot"
+            next(i for i in self.inboxes if i["id"] == int(tail.split("/")[1]))["bot"] = body["agent_bot"]
+            return {}
+        if tail == "agents":
+            if method == "GET":
+                return list(self.agents)
+            self.agents.append(body["agent"])
+            return body["agent"]
+        raise AssertionError(path)
+
+
+@pytest.fixture
+def cw(monkeypatch):
+    fake = FakeChatwoot()
+    monkeypatch.setattr(runner, "chatwoot", fake)
+    return fake
+
+
+def test_create_chat_inbox_makes_the_account_bot_inbox_and_invite(cw, capsys):
+    report = runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    assert report == {"ok": True, "account_id": 1, "inbox_id": 20, "website_token": "WebTok1234567890",
+                      "agent_bot_token": BOT_TOKEN, "base_url": CW}
+    assert cw.accounts[0]["custom_attributes"]["bl_order_id"] == "cs_test_1"
+    assert cw.bots[0]["outgoing_url"] == BOT_URL and cw.inboxes[0]["bot"] == cw.bots[0]["id"]
+    assert cw.agents == [{"name": "Tienda", "email": "ana@tienda.es", "role": "administrator"}]
+    assert BOT_TOKEN not in capsys.readouterr().out and "s" * 43 not in capsys.readouterr().out
+
+
+def test_create_chat_inbox_again_finds_everything_and_creates_nothing(cw):
+    first = runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    cw.calls.clear()
+    again = runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    assert again == first and len(cw.accounts) == len(cw.bots) == len(cw.inboxes) == len(cw.agents) == 1
+    created = [c for c in cw.calls if c[0] == "POST" and not c[1].endswith(("/users", "/account_users", "/token", "/set_agent_bot"))]
+    assert created == [] and not any(m == "DELETE" for m, _p in cw.calls)
+
+
+def test_a_new_webhook_secret_repoints_the_existing_bot(cw):
+    runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    moved = BOT_URL.replace("s" * 43, "t" * 43)
+    assert runner.create_chat_inbox(CONFIG, {**CHAT_TASK, "bot_webhook_url": moved})["ok"]
+    assert len(cw.bots) == 1 and cw.bots[0]["outgoing_url"] == moved
+
+
+@pytest.mark.parametrize("field, value", [
+    ("bot_webhook_url", "https://evil.example/webhook?secret=" + "s" * 43), ("order_id", "x"),
+    ("site_url", "http://tienda.es"), ("customer_email", "nobody"), ("company_name", "")])
+def test_create_chat_inbox_refuses_a_task_it_does_not_recognise(cw, field, value):
+    report = runner.create_chat_inbox(CONFIG, {**CHAT_TASK, field: value})
+    assert not report["ok"] and cw.calls == [] and "s" * 43 not in report["error"]
+
+
+def test_create_chat_inbox_without_its_config_does_nothing(cw):
+    report = runner.create_chat_inbox({}, dict(CHAT_TASK))
+    assert not report["ok"] and "CHATWOOT_URL" in report["error"] and cw.calls == []
+
+
+def test_a_chatwoot_error_names_the_call_never_a_body_or_a_token(monkeypatch):
+    def refuse(request, timeout):
+        body = io.BytesIO(f'{{"error": "token {BOT_TOKEN} rejected"}}'.encode())
+        raise urllib.error.HTTPError(request.full_url, 422, "Unprocessable", {}, body)
+    monkeypatch.setattr(runner.urllib.request, "urlopen", refuse)
+    report = runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    assert report == {"ok": False, "error": "Chatwoot GET /platform/api/v1/accounts answered 422"}
+
+
+def test_a_failure_after_the_account_names_the_account_for_a_look(cw, monkeypatch):
+    real = cw.account_api
+
+    def no_inboxes(method, path, account, body):
+        if path.endswith("/inboxes") and method == "POST":
+            raise runner.ChatwootError("Chatwoot POST /api/v1/accounts/:id/inboxes answered 500")
+        return real(method, path, account, body)
+    monkeypatch.setattr(cw, "account_api", no_inboxes)
+    report = runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    assert report == {"ok": False, "error": "Chatwoot POST /api/v1/accounts/:id/inboxes answered 500 (account 1)"}
+    assert BOT_TOKEN not in str(report)
