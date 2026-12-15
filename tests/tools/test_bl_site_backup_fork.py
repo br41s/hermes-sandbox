@@ -192,3 +192,10 @@ def test_an_archive_over_the_cap_is_refused(site, tmp_path, monkeypatch, adverti
     assert record["status"] == "failed" and "too large" in record["error"]
     assert not list((tmp_path / "bl-site-backups" / "acme").glob("*.tar.gz"))
     assert not list((tmp_path / "bl-site-backups" / "acme").glob(".*.partial"))
+
+
+def test_a_download_past_the_deadline_is_refused(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup, "DEADLINE_SECONDS", -1)
+    record = backup.daily_backup(site.url, "tok", _home(tmp_path), NOW)
+    assert record["status"] == "failed" and "too slow" in record["error"]
+    assert not list((tmp_path / "bl-site-backups" / "acme").glob("*.tar.gz"))

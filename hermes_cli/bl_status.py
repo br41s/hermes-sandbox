@@ -27,7 +27,7 @@ from hermes_cli import bl_site_ops
 from hermes_cli.bl_connect import notices
 from hermes_cli.bl_connect.routes import _SECURITY_HEADERS
 from hermes_constants import get_hermes_home
-from incidents.site_backups import STALE_HOURS
+from tools.bl_site_backup import STALE_HOURS
 
 router = APIRouter()
 
@@ -90,7 +90,7 @@ def _iso_ts(value: Any) -> float | None:
 
 def _load_sweep(home: Path) -> dict:
     try:
-        data = json.loads((home / "incidents" / "last-sweep.json").read_text(encoding="utf-8"))
+        data = json.loads((home / "incidents" / "last-sweep.json").read_text(encoding="utf-8-sig"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -219,7 +219,7 @@ def _section_backups(now: float, home: Path) -> str:
             size = "—"
             stale = True
         try:
-            data = json.loads((folder / "last.json").read_text(encoding="utf-8"))
+            data = json.loads((folder / "last.json").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             data = None
         attempt = "?"
