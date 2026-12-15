@@ -211,6 +211,47 @@ def registry_automation_key(site_url: str) -> Optional[str]:
     return (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip() or None
 
 
+def add_site_agents(order: dict, session: dict, runs_per_week: int,
+                    fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
+    """``provision_site``'s shape for a site that already has a profile: ``add_agents``.
+
+    The customer proved the site is theirs the usual way (panel password, or WordPress's
+    authorize screen); the profile's credentials, OpenRouter key and publish mode stay. A
+    refusal (``AddRefused``) comes back as its own code, for the page to hand the order to us.
+    """
+    from scripts.provision_bl_client import AddRefused, KeyValidationError, add_agents  # health: allow PLC0415 -- see unsupported_agents
+
+    site = session["site"]
+    try:
+        result = add_agents(
+            profile=site["add_to"], agents=list(order["agents"]), client_name=order["client_name"],
+            wp_user=(session.get("wp") or {}).get("user"), fal_key=fal_key or None,
+            pexels_key=session.get("pexels_key") or None, runs_per_week=runs_per_week,
+            first_article_now=True, report_email=_report_email(order), customer_lang=_customer_lang(order),
+        )
+    except AddRefused as exc:
+        return exc.code, str(exc), None
+    except KeyValidationError as exc:
+        return "invalid_api_key", str(exc), None
+    except ValueError as exc:
+        return "invalid_order", str(exc), None
+    except Exception as exc:  # health: allow BLE001 -- a paid order must end in a page and an alert, never a 500
+        _log.exception("connect: adding agents crashed for order %s", order.get("order_id"))
+        return "internal", f"{type(exc).__name__}: {exc}", None
+    return None, "", result
+
+
+def profile_has_key(profile: str, key: str) -> bool:
+    """Whether ``profile``'s ``.env`` sets ``key`` (a name only; the value is never read out)."""
+    from hermes_cli.profiles import get_profile_dir  # health: allow PLC0415 -- profile code only when a site is checked
+
+    try:
+        lines = (get_profile_dir(profile) / ".env").read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return False
+    return any(line.partition("=")[0].strip() == key and line.partition("=")[2].strip() for line in lines)
+
+
 def check_wordpress(site_url: str, user: str, password: str) -> tuple[list[str], list[str]]:
     """``(problems, publish modes)`` for the approved Application Password.
 

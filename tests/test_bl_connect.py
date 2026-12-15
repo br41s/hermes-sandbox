@@ -835,37 +835,86 @@ def test_profile_for_site_matches_the_host_with_or_without_www(notes, tmp_path):
     assert flow.profile_for_site("https://otra-tienda.example") is None
 
 
+def _stub_add(monkeypatch, calls, outcome=None):
+    def fake(order, session, runs, fal_key):
+        calls.append({"order": order["order_id"], "profile": session["site"]["add_to"], "runs": runs,
+                      "wp": session.get("wp"), "pexels": session.get("pexels_key")})
+        return outcome or (None, "", {"profile": session["site"]["add_to"], "jobs": [{"first_run_job_id": "j1"}],
+                                      "env_keys_added": []})
+    monkeypatch.setattr(flow, "add_site_agents", fake)
+
+
 @pytest.mark.parametrize("platform", ["wordpress", "bl-site"])
-def test_a_site_that_already_has_agents_never_gets_a_second_profile(client, monkeypatch, tmp_path, notes, platform):
-    calls = []
-    _stub_provision(monkeypatch, calls)
-    url = SITE if platform == "wordpress" else BL_SITE
-    if platform == "bl-site":
+def test_a_site_that_already_has_agents_gets_the_new_ones_after_the_same_proof(client, monkeypatch, tmp_path, notes,
+                                                                              platform):
+    provisioned, added = [], []
+    _stub_provision(monkeypatch, provisioned)
+    _stub_add(monkeypatch, added)
+    _existing_profile(tmp_path, SITE if platform == "wordpress" else BL_SITE)
+    if platform == "wordpress":
+        _approve(client)  # WordPress's own authorize screen, as for a new profile
+    else:
         _bl_site(monkeypatch)
-    _existing_profile(tmp_path, url)
-    _open(client, manual=["chat-assistant"])
-    client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": url})
+        _to_panel(client)
+        client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "panel-secreto"})
+    session = _session(client)
+    assert session["step"] == "choices" and session["site"]["add_to"] == "bl-tienda-vieja"  # no OpenRouter step
     page = client.get("/conectar").text
-    assert "Ya tienes agentes en esta web" in page and "menos de 24 horas laborables" in page
-    assert url in page and 'name="panel_password"' not in page and "Autorizar en mi WordPress" not in page
-    assert "Chat Assistant" in page
-    assert any("bl-tienda-vieja" in n and "ord_1" in n for n in notes)
+    assert "Publican igual que los agentes que ya tienes" in page and 'name="publish_mode"' not in page
+    assert "OpenRouter" not in page
+    _finish(client)
+    assert provisioned == [] and [(a["profile"], a["runs"]) for a in added] == [("bl-tienda-vieja", 3)]
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
-    assert order["status"] == "existing_profile" and order["profile"] == "bl-tienda-vieja"
-    assert calls == []
+    assert order["status"] == "provisioned" and order["result"]["added_to_existing"] is True
+    assert order["result"]["profile"] == "bl-tienda-vieja" and order["result"]["publish_mode"] == "live"
+    assert any(n.startswith("➕") and "bl-tienda-vieja" in n for n in notes)
+    assert _session(client)["step"] == "done" and "panel_password" not in _session(client)
+
+
+def test_a_refused_addition_goes_to_us_and_says_so_on_every_visit(client, monkeypatch, tmp_path, notes):
+    added = []
+    _stub_add(monkeypatch, added, ("already_present", "['gap-hunter'] cannot join", None))
+    _existing_profile(tmp_path, SITE)
+    _approve(client)
+    _finish(client)
+    page = client.get("/conectar").text
+    assert "Este agente ya trabaja en" in page and "devolverte el pago" in page
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["status"] == "existing_profile" and order["reason"] == "already_present"
+    assert any("🧩" in n and "refund" in n for n in notes) and "wp" not in _session(client)
     reopened = TestClient(client.app, follow_redirects=False)
     _open(reopened)
-    assert "Ya tienes agentes en esta web" in reopened.get("/conectar").text
+    assert "devolverte el pago" in reopened.get("/conectar").text
 
 
-def test_a_profile_that_appears_before_the_last_step_still_stops_provisioning(client, monkeypatch, tmp_path, notes):
-    calls = []
-    _stub_provision(monkeypatch, calls)
+def test_a_failed_addition_alerts_us_and_never_blames_the_customers_key(client, monkeypatch, tmp_path, notes):
+    _stub_add(monkeypatch, [], ("invalid_api_key", "pin failed", None))
+    _existing_profile(tmp_path, SITE)
+    _approve(client)
+    _finish(client)
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["status"] == "failed" and order["profile"] == "bl-tienda-vieja"
+    assert any("FAILED to add" in n for n in notes) and _session(client)["step"] == "choices"
+
+
+def test_a_profile_that_appears_before_the_last_step_gets_the_agents_not_a_twin(client, monkeypatch, tmp_path, notes):
+    provisioned, added = [], []
+    _stub_provision(monkeypatch, provisioned)
+    _stub_add(monkeypatch, added)
     _to_choices(client)
     _existing_profile(tmp_path, SITE)
     _finish(client)
-    assert calls == [] and _session(client)["step"] == "existing"
-    assert "wp" not in _session(client) and "openrouter_key" not in _session(client)
+    assert provisioned == [] and [a["profile"] for a in added] == ["bl-tienda-vieja"]
+    assert _session(client)["step"] == "done" and "openrouter_key" not in _session(client)
+
+
+def test_a_profile_with_its_own_pexels_key_skips_the_pexels_step(client, monkeypatch, tmp_path, notes):
+    _stub_add(monkeypatch, [])
+    name = _existing_profile(tmp_path, SITE)
+    with (tmp_path / "profiles" / name / ".env").open("a") as env:
+        env.write("PEXELS_API_KEY=px-own\n")
+    _approve(client, {"agents": ["shorts"]})
+    assert _session(client)["step"] == "choices" and "needs_pexels" not in _session(client)
 
 
 def test_a_bl_site_only_agent_opens_the_link_and_is_refused_only_on_wordpress(client, monkeypatch, notes):

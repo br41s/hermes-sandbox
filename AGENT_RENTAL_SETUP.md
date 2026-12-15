@@ -517,13 +517,27 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    answers anything else (Turnstile outside the registry, an error) cannot be checked:
    the page says we finish it today and the CEO hears `could not check the panel password`.
    Other platforms are told we cannot connect them yet.
-   **A site that already has a profile never gets a second one** (`flow.profile_for_site`:
-   any profile whose `.env` `BL_SITE_URL` names the same host, `www.` aside; WordPress and
-   bl-site alike). The order is recorded `existing_profile` (with the profile), the CEO
-   gets `🧩 Connect: … already has profile <name>`, and the page says «Ya tienes agentes en
-   esta web; añadimos este en menos de 24 horas laborables». Add the agents to that profile
-   by hand (`hermes -p <name> cron create …` with the agent's prompt from `AGENT_SOURCES`).
-   The same check runs again right before provisioning.
+   **A site that already has a profile never gets a second one: it gets the new agents**
+   (`flow.profile_for_site`: any profile whose `.env` `BL_SITE_URL` names the same host,
+   `www.` aside; WordPress and bl-site alike). The session is marked `add_to` that profile
+   and the customer proves the site is theirs the usual way (panel password, or WordPress's
+   authorize screen), then skips the OpenRouter step: the profile keeps its key, its site
+   credentials and its publish mode (the settings step says so instead of asking).
+   Finishing calls `scripts/provision_bl_client.add_agents`: new cron jobs only, running
+   jobs untouched (their cached prompts stay valid), and only a key the new agents need and
+   the `.env` lacks is appended (`FAL_KEY`, `PEXELS_API_KEY`, `MAINT_TZ`,
+   `MAINT_REPORT_EMAIL`, `CUSTOMER_*`; a Pexels step is skipped when the profile has its
+   own). The order is recorded `provisioned` with `added_to_existing`, and the CEO gets
+   `➕ Connect: … added … to profile <name>`. The same check runs again right before
+   provisioning, so a profile created meanwhile gets the agents rather than a twin.
+   `add_agents` refuses, and the order comes to us (`existing_profile` with a `reason`,
+   `🧩` to the CEO, «Ya tienes agentes en esta web»), when `add_refusal` says the
+   combination cannot join (`already_present`: the customer paid twice, refund it; the page
+   says so), or on WordPress when the user who authorized is not the profile's own
+   `WP_USERNAME` (`not_owner`: the agents would run on the owner's OpenRouter key). Add
+   such an order by hand (`hermes -p <name> cron create …` with the agent's prompt from
+   `AGENT_SOURCES`). A failure of ours (`internal`, a pinned model the stored key cannot
+   call) is recorded `failed` and the CEO gets `FAILED to add`.
    An ordered agent the detected platform cannot run (the link is checked against both
    platforms' agents when it opens, then against the site's own) is reported and the page
    says we set it up ourselves, before anything is authorized.
