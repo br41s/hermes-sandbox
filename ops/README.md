@@ -212,5 +212,10 @@ on Brais's Mac: Coolify needs root SSH, so `/etc/ssh/sshd_config.d/00-hardening.
   `hermes-webhooks.yaml` (`hook.biglobster.top` to `hermes:8644`), `coolify-webhooks.yaml`
   (`deploy.biglobster.top`, only `/webhooks/`, to Coolify for GitHub pushes) and
   `www-redirects.yaml` (301s for `www.`, since Coolify's own redirect is a 302).
+  The two webhook routers name `tls: certResolver: letsencrypt` (since 2026-12-15; backups in
+  `/root/traefik-backup-20261215/`): Cloudflare runs `biglobster.top` in **Full (strict)**, so a
+  proxied name served with Traefik's default self-signed certificate answers Cloudflare 526.
+  `www-redirects.yaml` keeps a bare `tls: {}` and verifies only because Coolify's apps already
+  hold certificates for those `www.` names. A new hand-written router needs the resolver.
 - **Env values:** Coolify app env, never in a transcript. Secrets are runtime-only where
   possible, because build-time env becomes a Docker ARG.
