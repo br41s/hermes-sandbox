@@ -49,6 +49,9 @@ def configured() -> bool:
 async def _signed_json(request: Request) -> Optional[dict]:
     """The body of a request signed with the runner's secret, or None."""
     secret = os.environ.get(SECRET_ENV_VAR, "").strip()
+    if not secret or not request.headers.get("content-length", "").isdigit() \
+            or int(request.headers["content-length"]) > MAX_BODY_BYTES:
+        return None  # refused before the body is read
     raw = await request.body()
     if not secret or len(raw) > MAX_BODY_BYTES:
         return None

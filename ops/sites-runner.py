@@ -111,7 +111,7 @@ def create_instance(token: str) -> dict:
     """Returns the report for Hermes: ``ok`` with the site, or ``error`` (and the app if created)."""
     name = "s-" + "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
     site = f"https://{name}.{DOMAIN}"
-    uuid = ""
+    uuid = key = ""
     try:
         key = automation_key()
         uuid = coolify("POST", "/applications/private-github-app", token,
@@ -133,7 +133,8 @@ def create_instance(token: str) -> dict:
         return {"ok": False, "coolify_uuid": uuid, "error": f"{site} did not answer setup/status within 15 min"}
     except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         detail = exc.read().decode(errors="replace")[:200] if isinstance(exc, urllib.error.HTTPError) else ""
-        return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
+        error = f"{type(exc).__name__}: {exc} {detail}".strip()
+        return {"ok": False, "coolify_uuid": uuid, "error": error.replace(key, "***") if key else error}
 
 
 def main() -> int:

@@ -58,3 +58,14 @@ def test_no_automation_key_creates_nothing(fake, monkeypatch):
     monkeypatch.setattr(runner, "automation_key", missing)
     report = runner.create_instance("token")
     assert not report["ok"] and report["coolify_uuid"] == "" and fake == []
+
+
+def test_an_error_never_carries_the_automation_key(fake, monkeypatch):
+    def echo_body(method, path, token, body=None):
+        fake.append((method, path, body))
+        if path.endswith("/envs") and body["key"] == "RENTAL_AUTOMATION_KEY":
+            raise ValueError(f"rejected value {body['value']}")
+        return {"uuid": "app123"} if path == "/applications/private-github-app" else {}
+    monkeypatch.setattr(runner, "coolify", echo_body)
+    report = runner.create_instance("token")
+    assert not report["ok"] and "k" * 32 not in report["error"] and "***" in report["error"]
