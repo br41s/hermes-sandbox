@@ -64,6 +64,7 @@ _BLIND_STATUSES = {401, 403, 404}
 
 DEPLOY_DRIFT_GRACE_HOURS = 6  # a same-day merge-then-deploy is not drift
 _BUILD_SHA_FILE = Path("/opt/hermes/.hermes_build_sha")
+_WATCHER_USER_AGENT = "Mozilla/5.0 (compatible; hermes-incident-watcher)"
 
 
 def _fetch_deploy_compare(repo: str, base: str, token: str,
