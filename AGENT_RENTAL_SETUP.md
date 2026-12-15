@@ -663,11 +663,21 @@ for a subdomain, and «nube en gris» when the zone's NS are Cloudflare's. The r
 moment its DNS is right (`dns_ok`, `adding`, `added`, `live`): the page refuses that domain to
 any other order («ya está conectado a otra web»), and a domain only typed, DNS unproven, blocks
 nobody. When two orders reach right DNS for one domain in the same round, the first merged keeps
-it and the other waits with `dns_problem: taken`. From there the order sweep moves it every 10
+it and the other waits with `dns_problem: taken`.
+
+**Ownership TXT, only in the risky case (Brais, 2026-12-15).** Pointing at this server proves
+nothing, since every site here does. So a third row, `TXT _biglobster.<domain>` = `bl-verify=<token>`
+(random per order, kept in the 0600 state file), is required when the domain or `www.` already
+resolves to `62.83.91.62` the moment it is typed, when that lookup fails (fail closed), or when
+another order has typed the same domain (then both records need it). The page shows the row
+with «Tu dominio ya apunta a nuestro servidor; este registro demuestra que es tuyo.», and the
+day-3 and day-10 reminders repeat it. Once set it is never lifted. A customer whose domain still
+points elsewhere sees two records, as before. From there the order sweep moves it every 10
 minutes:
 
 1. **DNS** through public DoH, 1.1.1.1 and 8.8.8.8 alike: every name resolves to this server
-   only, no AAAA, no CAA that leaves Let's Encrypt out. A SERVFAIL or REFUSED decides nothing.
+   only, no AAAA, no CAA that leaves Let's Encrypt out, and, when required, the exact TXT value
+   on both resolvers (`txt_missing` until then). A SERVFAIL or REFUSED decides nothing.
 2. **`add_domain`** for the sites runner (`ops/README.md`): the domain and `www.` (which
    redirects to it) are added to the instance's Coolify app, which restarts. Three failed
    attempts leave the runner alone (`blocked`) until the customer submits the page again.
@@ -693,8 +703,6 @@ its own record, never the other domains or the rest of the order sweep. The CEO 
 stuck domain, once per problem and again only after it clears: DNS right but no HTTPS as the
 site 2 h later, two errors in a row (any step that goes through starts the count again), not
 live 14 days after the request, Turnstile not updated, or live with no e-mail address to tell.
-A known gap until Brais decides on a per-order DNS ownership (TXT) record: a domain that points
-here and that no Coolify app serves yet can be claimed by whichever order gets to it first.
 
 **Site Launch sold on its own** (`agent-website-launch` with no add-on, plan step 9) is the same
 link with `agents: []`: a valid order, provisioned with `site-setup` alone. The page does not

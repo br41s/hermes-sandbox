@@ -10,7 +10,10 @@ subdomain, and a warning to keep them DNS-only («nube gris») when the zone is 
 From there Hermes does the rest, in ``sweep`` (folded into the order sweep, every 10 minutes):
 
 1. **DNS**: the names resolve, through public DoH on 1.1.1.1 and 8.8.8.8 alike, to this server
-   only (no AAAA elsewhere), and no CAA record keeps Let's Encrypt out.
+   only (no AAAA elsewhere), and no CAA record keeps Let's Encrypt out. A domain that already
+   pointed here when it was typed (or whose DNS could not be read then), or that two orders
+   typed, also needs ``TXT _biglobster.<domain>`` = ``bl-verify=<token>``: pointing here proves
+   nothing, since every site on this server does (Brais, 2026-12-15: only in that case).
 2. **Coolify**: an ``add_domain`` task for the host runner (``bl_site_ops.queue_task``): the domain
    and ``www.`` are added to the instance's app and it restarts. The runner holds the Coolify
    token; Hermes never does.
@@ -36,6 +39,7 @@ import http.client
 import json
 import logging
 import re
+import secrets
 import time
 import urllib.error
 import urllib.request
@@ -73,7 +77,8 @@ _WIDGET_FIELDS = ("name", "domains", "mode", "bot_fight_mode", "clearance_level"
                   "region")
 DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$")
 _MAX_FORM_BYTES = 4096
-_A, _NS, _SOA, _AAAA, _CAA = 1, 2, 6, 28, 257
+_A, _NS, _SOA, _TXT, _AAAA, _CAA = 1, 2, 6, 16, 28, 257
+TXT_LABEL, TXT_PREFIX = "_biglobster", "bl-verify="  # the ownership record, only when required
 
 router = APIRouter()
 
@@ -203,9 +208,44 @@ def _caa_blocks(name: str, zone: str) -> bool:
     return False
 
 
+def _txt_strings(data: str) -> str:
+    """One TXT answer's text: its quoted strings joined (a long value comes split), or the raw data."""
+    parts = re.findall(r'"((?:[^"\\]|\\.)*)"', str(data or ""))
+    return "".join(parts) if parts else str(data or "").strip()
+
+
+def points_here(domain: str) -> Optional[bool]:
+    """Whether ``domain`` or ``www.<domain>`` resolves to this server right now, on either
+    resolver; None when DNS could not be read (the caller fails closed and asks for the TXT).
+    A domain that already points here when it is typed may be another customer's site."""
+    unknown = False
+    for name in (domain, f"www.{domain}"):
+        for resolver in RESOLVERS:
+            data = _doh(resolver, name, "A")
+            if data is None:
+                unknown = True
+            elif SERVER_IP in {str(a.get("data", "")) for a in _answers(data, _A)}:
+                return True
+    return None if unknown else False
+
+
+def _txt_proven(record: dict) -> Optional[bool]:
+    """Whether ``_biglobster.<domain>`` holds exactly ``bl-verify=<token>`` on both resolvers;
+    None when a resolver gave no answer."""
+    wanted, name = f"{TXT_PREFIX}{record.get('txt_token')}", f"{TXT_LABEL}.{record['domain']}"
+    for resolver in RESOLVERS:
+        data = _doh(resolver, name, "TXT")
+        if data is None:
+            return None
+        if wanted not in {_txt_strings(a.get("data", "")) for a in _answers(data, _TXT)}:
+            return False
+    return True
+
+
 def check_dns(record: dict) -> Optional[str]:
     """None when every name the site needs resolves to this server on both resolvers, else why:
-    ``unreachable`` (no decision), ``a_missing``, ``a_other``, ``aaaa``, ``www`` or ``caa``."""
+    ``unreachable`` (no decision), ``a_missing``, ``a_other``, ``aaaa``, ``www``, ``txt_missing``
+    (a record that has to prove ownership, ``txt_required``) or ``caa``."""
     names = [record["domain"]] + ([f"www.{record['domain']}"] if record.get("www") else [])
     for resolver in RESOLVERS:
         for i, name in enumerate(names):
@@ -217,16 +257,28 @@ def check_dns(record: dict) -> Optional[str]:
                 return "www" if i else ("a_other" if ips else "a_missing")
             if _answers(aaaa, _AAAA):  # Let's Encrypt would try IPv6 first, and reach someone else
                 return "www" if i else "aaaa"
+    if record.get("txt_required"):
+        proven = _txt_proven(record)
+        if proven is None:
+            return "unreachable"
+        if not proven:
+            return "txt_missing"
     return "caa" if _caa_blocks(record["domain"], record.get("zone") or record["domain"]) else None
 
 
 def records_for(record: dict) -> list[tuple[str, str, str]]:
     """The records the customer creates, ``(type, name, value)``, as their DNS panel asks for them."""
-    if record.get("kind") == "apex":
-        return [("A", "@", SERVER_IP), ("CNAME", "www", record["domain"])]
     zone = record.get("zone") or ""
     label = record["domain"][: -len(zone) - 1] if zone and record["domain"].endswith(f".{zone}") else record["domain"]
-    return [("CNAME", label, record["site_url"].removeprefix("https://"))]
+    if record.get("kind") == "apex":
+        rows = [("A", "@", SERVER_IP), ("CNAME", "www", record["domain"])]
+        txt_name = TXT_LABEL
+    else:
+        rows = [("CNAME", label, record["site_url"].removeprefix("https://"))]
+        txt_name = f"{TXT_LABEL}.{label}"
+    if record.get("txt_required"):
+        rows.append(("TXT", txt_name, f"{TXT_PREFIX}{record['txt_token']}"))
+    return rows
 
 
 # ── the instance behind the order ───────────────────────────────────────────
@@ -298,6 +350,8 @@ _T = {
         "problem_caa": "Un registro CAA de tu dominio no deja a Let's Encrypt emitir el certificado: añade "
                        "letsencrypt.org o bórralo.",
         "problem_taken": "Ese dominio ya está conectado a otra web. Si es tuyo, escríbenos y lo vemos.",
+        "problem_txt_missing": "Todavía no vemos el registro TXT «_biglobster» con el valor exacto que te damos.",
+        "txt_why": "Tu dominio ya apunta a nuestro servidor; este registro demuestra que es tuyo.",
     },
     "en": {
         "title": "Your website on your domain",
@@ -325,6 +379,8 @@ _T = {
         "problem_caa": "A CAA record on your domain does not let Let's Encrypt issue the certificate: add "
                        "letsencrypt.org or delete it.",
         "problem_taken": "That domain is already connected to another website. If it is yours, write to us.",
+        "problem_txt_missing": "We can't see the «_biglobster» TXT record with the exact value we give you yet.",
+        "txt_why": "Your domain already points at our server; this record proves it is yours.",
     },
 }
 _NOTICES = {
@@ -355,6 +411,8 @@ def _records_html(record: dict, t: dict) -> str:
     html = (f'<p>{t["records"]}</p><table style="width:100%;border-collapse:collapse;text-align:left">'
             f'<tr><th>{t["type"]}</th><th>{t["name"]}</th><th>{t["value"]}</th></tr>{rows}</table>'
             f'<p class="muted">{escape(t["remove"].format(name=records[0][1]))}</p>')
+    if record.get("txt_required"):
+        html += f'<p class="notice">{escape(t["txt_why"])}</p>'
     if record.get("cloudflare"):
         html = f'<p class="notice">{escape(t["cloudflare"])}</p>' + html
     return html
@@ -423,6 +481,7 @@ async def domain_submit(request: Request):
     back = f"/conectar/dominio?{urlencode({'o': token})}"
     if found.get("problem"):
         return RedirectResponse(f"{back}&n={found['problem']}", status_code=303, headers=_HEADERS)
+    here = await asyncio.to_thread(points_here, found["domain"])  # True, False, or None (fail closed)
     now = int(time.time())
     async with rental._state_lock:
         site = _order_site(link["order_id"])
@@ -436,17 +495,34 @@ async def domain_submit(request: Request):
         if prior.get("status") in ("adding", "added", "live") and prior.get("domain") != found["domain"]:
             t = _T[lang]
             return _html(pages.error(t["title"], t["locked"].format(domain=prior["domain"]), lang), 409)
+        same = [other for oid, other in records.items() if oid != link["order_id"] and other.get("domain") == found["domain"]]
+        for other in same:  # two orders typed one domain: neither goes on without proving it is theirs
+            _require_txt(other)
         if prior and prior.get("domain") == found["domain"] and prior.get("status") != "blocked":
             prior["cloudflare"] = found["cloudflare"]  # the same domain again: nothing starts over
+            if same:
+                _require_txt(prior)
         else:  # new, changed, or blocked after failed attempts: the customer's resubmit starts over
             name, email = _contact(link["order_id"], site["profile"])
-            records[link["order_id"]] = {
+            record = {
                 **{k: found[k] for k in ("domain", "zone", "kind", "www", "cloudflare")},
                 "profile": site["profile"], "site_url": site["site_url"], "lang": lang, "name": name,
                 "email": email, "requested_at": prior.get("requested_at") or now, "status": "waiting_dns",
                 "reminded": prior.get("reminded") or [], "errors": 0, "attempts": 0, "alerted": {}, "done": {}}
+            if prior.get("domain") == found["domain"] and prior.get("txt_required"):  # never lifted once set
+                record.update(txt_required=True, txt_token=prior["txt_token"])
+            if here is not False or same:  # already points here (or unknown): it may be someone else's site
+                _require_txt(record)
+            records[link["order_id"]] = record
         rental._save_state(DOMAINS_FILENAME, state)
     return RedirectResponse(back, status_code=303, headers=_HEADERS)
+
+
+def _require_txt(record: dict) -> None:
+    """This record proves ownership with ``TXT _biglobster.<domain>`` before it can reach
+    ``dns_ok``; never lifted once set, and a live site is past needing it."""
+    if record.get("status") != "live" and not record.get("txt_required"):
+        record.update(txt_required=True, txt_token=secrets.token_urlsafe(18))
 
 
 # ── the switch: proof, panel, profile, Turnstile, e-mail ─────────────────────

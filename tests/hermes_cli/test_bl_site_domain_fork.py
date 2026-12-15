@@ -29,6 +29,7 @@ RUNNER = "runner-secret-test"
 SITE = "https://s-ab12cd.sites.biglobster.top"
 DAY = 86400
 OTHER_IP = "203.0.113.9"
+REAL_POINTS_HERE = domain.points_here
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ def client(home):
 def dns(monkeypatch):
     """A fake DNS: ``zone`` names with an SOA, ``a``/``aaaa``/``caa``/``ns`` answers, per resolver if needed."""
     world = {"zones": {"tienda.es"}, "a": {"tienda.es": [domain.SERVER_IP], "www.tienda.es": [domain.SERVER_IP]},
-             "aaaa": {}, "caa": {}, "ns": {"tienda.es": ["ns1.registrar.example."]}, "down": False, "by": {}}
+             "aaaa": {}, "caa": {}, "txt": {}, "ns": {"tienda.es": ["ns1.registrar.example."]}, "down": False, "by": {}}
 
     def fake(resolver, name, rtype):
         if world["down"]:
@@ -67,12 +68,16 @@ def dns(monkeypatch):
         if world.get("status") is not None:
             return {"Status": world["status"]}
         here = {**world, **world["by"].get(resolver, {})}
-        code = {"SOA": 6, "A": 1, "AAAA": 28, "CAA": 257, "NS": 2}[rtype]
+        code = {"SOA": 6, "A": 1, "AAAA": 28, "CAA": 257, "NS": 2, "TXT": 16}[rtype]
         values = {"SOA": ["ns1. host. 1 2 3 4 5"] if name in here["zones"] else [],
                   "A": here["a"].get(name, []), "AAAA": here["aaaa"].get(name, []),
-                  "CAA": here["caa"].get(name, []), "NS": here["ns"].get(name, [])}[rtype]
+                  "CAA": here["caa"].get(name, []), "NS": here["ns"].get(name, []),
+                  "TXT": here["txt"].get(name, [])}[rtype]
         return {"Status": 0, "Answer": [{"name": f"{name}.", "type": code, "data": v} for v in values]}
     monkeypatch.setattr(domain, "_doh_get", fake)
+    # A normal customer: their domain points elsewhere when they type it, and DNS turns right later.
+    # The TXT tests below put the real typing-time lookup back.
+    monkeypatch.setattr(domain, "points_here", lambda name: False)
     return world
 
 
@@ -429,15 +434,94 @@ def test_a_domain_another_order_is_connecting_is_refused(client, dns, home):
     assert list(_records()) == ["ord_2"]
 
 
-def test_a_domain_only_typed_by_another_order_blocks_nobody(client, dns, mail, site):
+def _txt(dns, record, value=None):
+    """Publish the record's ownership TXT (or another ``value``), quoted as resolvers answer it."""
+    dns["txt"][f"_biglobster.{record['domain']}"] = [f'"{value or "bl-verify=" + record["txt_token"]}"']
+
+
+def test_two_orders_typing_one_domain_both_have_to_prove_it(client, dns, mail, site):
     _second_order()
     client.post("/conectar/dominio", data={"o": _link("ord_2"), "domain": "tienda.es"})  # a squatter, DNS unproven
-    assert _requested(client).status_code == 303 and set(_records()) == {"ord_1", "ord_2"}
-    _sweep(int(time.time()))  # both see right DNS in the same round: the first one merged keeps it
-    statuses = sorted((r["status"], r.get("dns_problem")) for r in _records().values())
-    assert statuses == [("adding", None), ("waiting_dns", "taken")]
-    queue = rental._load_state(ops.OPS_FILENAME)["queue"]
-    assert [t["type"] for t in queue] == ["add_domain"]
+    assert not _records()["ord_2"].get("txt_required")  # alone, nobody asks it for proof
+    assert _requested(client).status_code == 303
+    first, second = _records()["ord_2"], _records()["ord_1"]
+    assert first["txt_required"] and second["txt_required"] and first["txt_token"] != second["txt_token"]
+    now = int(time.time())
+    _sweep(now)  # DNS is right for both, and neither proved anything
+    assert {(r["status"], r.get("dns_problem")) for r in _records().values()} == {("waiting_dns", "txt_missing")}
+    _txt(dns, second)  # the real owner publishes theirs
+    _sweep(now + 600)
+    assert _records()["ord_1"]["status"] == "adding" and _records()["ord_2"]["status"] == "waiting_dns"
+    assert [t["type"] for t in rental._load_state(ops.OPS_FILENAME)["queue"]] == ["add_domain"]
+
+
+def test_a_domain_already_pointing_here_when_typed_waits_for_its_txt(client, dns, mail, site, monkeypatch):
+    monkeypatch.setattr(domain, "points_here", REAL_POINTS_HERE)  # tienda.es already resolves to us
+    _requested(client)
+    record = _records()["ord_1"]
+    assert record["txt_required"] and len(record["txt_token"]) >= 24
+    page = client.get("/conectar/dominio", params={"o": _link()}).text
+    assert ">TXT<" in page and ">_biglobster<" in page and f"bl-verify={record['txt_token']}" in page
+    assert "Tu dominio ya apunta a nuestro servidor; este registro demuestra que es tuyo." in page
+    now = int(time.time())
+    _sweep(now)
+    assert (_records()["ord_1"]["status"], _records()["ord_1"]["dns_problem"]) == ("waiting_dns", "txt_missing")
+    _txt(dns, record)
+    _sweep(now + 600)
+    assert _records()["ord_1"]["status"] == "adding"
+    _requested(client)  # the same domain again: the requirement is never lifted
+    assert _records()["ord_1"]["txt_required"] and _records()["ord_1"]["txt_token"] == record["txt_token"]
+
+
+def test_a_txt_with_another_value_does_not_pass(client, dns, mail, site, monkeypatch):
+    monkeypatch.setattr(domain, "points_here", REAL_POINTS_HERE)
+    _requested(client)
+    record = _records()["ord_1"]
+    _txt(dns, record, value="bl-verify=" + "x" * 24)
+    assert domain.check_dns(record) == "txt_missing"
+    _txt(dns, record, value=f"bl-verify={record['txt_token']}-and-more")
+    assert domain.check_dns(record) == "txt_missing"
+    dns["by"]["https://8.8.8.8/resolve"] = {"txt": {}}  # one resolver still without it
+    _txt(dns, record)
+    assert domain.check_dns(record) == "txt_missing"
+    dns["by"] = {}
+    dns["txt"][f"_biglobster.{record['domain']}"] = [f'"bl-verify=" "{record["txt_token"]}"']  # split strings
+    assert domain.check_dns(record) is None
+
+
+def test_dns_that_cannot_be_read_when_typed_asks_for_the_txt(client, dns, monkeypatch):
+    monkeypatch.setattr(domain, "points_here", REAL_POINTS_HERE)
+    calls = []
+    real_get = domain._doh_get
+
+    def flaky(resolver, name, rtype):  # the zone reads, the typing-time A lookups fail
+        calls.append(rtype)
+        return {"Status": 2} if rtype == "A" else real_get(resolver, name, rtype)
+    monkeypatch.setattr(domain, "_doh_get", flaky)
+    _requested(client)
+    assert _records()["ord_1"]["txt_required"] and "A" in calls
+
+
+def test_a_normal_customer_never_sees_a_txt_row(client, dns, mail, site, monkeypatch):
+    monkeypatch.setattr(domain, "points_here", REAL_POINTS_HERE)
+    dns["a"] = {"tienda.es": [OTHER_IP], "www.tienda.es": [OTHER_IP]}  # still at their old host when typed
+    _requested(client)
+    record = _records()["ord_1"]
+    assert not record.get("txt_required")
+    page = client.get("/conectar/dominio", params={"o": _link()}).text
+    assert ">TXT<" not in page and "_biglobster" not in page and "demuestra que es tuyo" not in page
+    dns["a"] = {"tienda.es": [domain.SERVER_IP], "www.tienda.es": [domain.SERVER_IP]}  # then they follow the page
+    _sweep(int(time.time()))
+    assert _records()["ord_1"]["status"] == "adding"
+
+
+def test_the_reminder_names_the_missing_txt(client, dns, mail, site, monkeypatch):
+    monkeypatch.setattr(domain, "points_here", REAL_POINTS_HERE)
+    _requested(client)
+    record = _records()["ord_1"]
+    _sweep(record["requested_at"] + 3 * DAY)
+    [(_to, _subject, body)] = mail
+    assert f"bl-verify={record['txt_token']}" in body and "_biglobster" in body and "TXT" in body
 
 
 def test_a_body_larger_than_the_form_is_refused_before_it_is_read(client, dns):

@@ -154,7 +154,8 @@ queued by Hermes and handed out before any restock, still one task at a time:
   or any application inside a Coolify service (`GET /services`), already serves: pointing at this
   server proves nothing, every site here does. A service list it cannot read refuses too.
   Hand-written Traefik files (`hook.biglobster.top`) are not in Coolify's API, so this check
-  cannot see them; the open per-order DNS ownership (TXT) decision would cover them.
+  cannot see them; Hermes covers that before any task is queued: a domain that already points
+  here when it is typed must prove ownership with a TXT record (`AGENT_RENTAL_SETUP.md`).
 - **`set_turnstile`** `{site_url, site_key, secret}`: sets `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`
   on that app (a widget other than the shared one) and restarts it. Coolify's answer is never
   forwarded, since the request carried the secret; Hermes drops the secret once it is handed out.
