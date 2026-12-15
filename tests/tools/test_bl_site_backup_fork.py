@@ -29,6 +29,7 @@ class _SiteState:
         self.send_bytes = None  # None -> whole body
         self.requests = []
         self.url = ""
+        self.location = None  # set with a 30x status
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -39,10 +40,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.headers.get("User-Agent"),
         ))
         self.send_response(st.status)
-        self.send_header(
-            "Content-Length",
-            str(st.length if st.length is not None else len(st.body)),
-        )
+        if st.length != -1:  # -1: no Content-Length, the body runs until close
+            self.send_header(
+                "Content-Length",
+                str(st.length if st.length is not None else len(st.body)),
+            )
+        if st.location:
+            self.send_header("Location", st.location)
         if st.status == 200:
             sha = st.sha if st.sha is not None else hashlib.sha256(st.body).hexdigest()
             self.send_header("X-Backup-Sha256", sha)
@@ -162,10 +166,29 @@ def test_connection_refused_fails_and_never_raises(tmp_path):
     assert record["status"] == "failed"
 
 
-def test_home_outside_profiles_uses_the_default_folder(site, tmp_path):
+def test_home_outside_profiles_is_refused(site, tmp_path):
     home = tmp_path / "opt-data"
     home.mkdir()
-    assert backup.daily_backup(site.url, "tok", home, NOW)["status"] == "ok"
-    target = home / "bl-site-backups" / "default" / "bl-site-backup-2026-12-15.tar.gz"
-    assert target.is_file()
-    assert os.path.realpath(target).startswith(os.path.realpath(tmp_path))
+    record = backup.daily_backup(site.url, "tok", home, NOW)
+    assert record["status"] == "failed" and "not a profile home" in record["error"]
+    assert site.requests == []
+    assert not list(tmp_path.rglob("bl-site-backups"))
+
+
+def test_a_redirect_is_refused_and_the_token_never_follows(site, tmp_path):
+    site.status, site.location = 302, site.url + "/elsewhere"
+    record = backup.daily_backup(site.url, "tok", _home(tmp_path), NOW)
+    assert record["status"] == "failed" and record["error"] == "HTTP 302"
+    assert len(site.requests) == 1  # the Location was never requested
+
+
+@pytest.mark.parametrize("advertised", [True, False])
+def test_an_archive_over_the_cap_is_refused(site, tmp_path, monkeypatch, advertised):
+    monkeypatch.setattr(backup, "MAX_BYTES", 8)
+    monkeypatch.setattr(backup, "CHUNK", 4)
+    if not advertised:
+        site.length = -1  # no size announced: only the streaming check can stop it
+    record = backup.daily_backup(site.url, "tok", _home(tmp_path), NOW)
+    assert record["status"] == "failed" and "too large" in record["error"]
+    assert not list((tmp_path / "bl-site-backups" / "acme").glob("*.tar.gz"))
+    assert not list((tmp_path / "bl-site-backups" / "acme").glob(".*.partial"))

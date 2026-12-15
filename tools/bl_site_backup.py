@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
@@ -33,15 +34,31 @@ LAST_FILE = "last.json"
 PREFIX = "bl-site-backup-"
 # The site builds the whole archive before the first byte (it sends the hash in a header).
 TIMEOUT_SECONDS = 300
+# The whole download, however slowly the site trickles it (TIMEOUT_SECONDS is per read).
+DEADLINE_SECONDS = 1800
+# The site is the customer's: it must not fill the Hermes volume. Shoroban-sized is ~0.1 GB.
+MAX_BYTES = 1 << 30
 CHUNK = 1 << 20
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib copies ``Authorization`` to a redirect's host: refuse every redirect instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect refused: {msg}", headers, fp)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def backups_root(home: Path) -> tuple[Path, str]:
-    """``(<root>/bl-site-backups, profile name)`` for a profile home ``<root>/profiles/<name>``."""
+    """``(<root>/bl-site-backups, profile name)`` for a profile home ``<root>/profiles/<name>``.
+
+    Raises ``ValueError`` for any other home: a site belongs to one named profile."""
     home = Path(os.path.realpath(home))
-    if home.parent.name == "profiles":
-        return home.parent.parent / DIRNAME, home.name
-    return home / DIRNAME, "default"
+    if home.parent.name != "profiles":
+        raise ValueError(f"not a profile home: {home}")
+    return home.parent.parent / DIRNAME, home.name
 
 
 def archives(folder: Path) -> list[Path]:
@@ -63,15 +80,22 @@ def _download(url: str, token: str, dest: Path) -> dict:
     req.add_header("Authorization", f"Bearer {token}")
     digest = hashlib.sha256()
     size = 0
-    with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+    deadline = time.monotonic() + DEADLINE_SECONDS
+    with _OPENER.open(req, timeout=TIMEOUT_SECONDS) as resp:
         expected_sha = (resp.headers.get("X-Backup-Sha256") or "").strip().lower()
         expected_len = resp.headers.get("Content-Length")
+        if expected_len is not None and int(expected_len) > MAX_BYTES:
+            raise ValueError(f"too large: {expected_len} bytes (cap {MAX_BYTES})")
         fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as fh:
             while chunk := resp.read(CHUNK):
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise ValueError(f"too large: over {MAX_BYTES} bytes")
+                if time.monotonic() > deadline:
+                    raise ValueError(f"too slow: not done after {DEADLINE_SECONDS}s")
                 fh.write(chunk)
                 digest.update(chunk)
-                size += len(chunk)
     if expected_len is not None and int(expected_len) != size:
         raise ValueError(f"truncated: {size} of {expected_len} bytes")
     sha = digest.hexdigest()
@@ -86,10 +110,13 @@ def daily_backup(site_url: str, token: str, home: Path, now: Optional[datetime] 
     """Take today's backup unless one exists. Returns the ``last.json`` record. Never raises."""
     now = now or datetime.now(UTC)
     date = now.date().isoformat()
-    root, profile = backups_root(home)
+    record: dict = {"at": now.isoformat(timespec="seconds"), "date": date, "site_url": site_url}
+    try:
+        root, profile = backups_root(home)
+    except ValueError as e:
+        return {**record, "status": "failed", "error": str(e)}
     folder = root / profile
     target = folder / f"{PREFIX}{date}.tar.gz"
-    record: dict = {"at": now.isoformat(timespec="seconds"), "date": date, "site_url": site_url}
     try:
         root.mkdir(mode=0o700, exist_ok=True)
         folder.mkdir(mode=0o700, exist_ok=True)
