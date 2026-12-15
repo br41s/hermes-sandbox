@@ -620,7 +620,9 @@ lists the order's agents the page does not set up, as BigLobster's SKU without `
 and `-anual` (`chat-assistant`, `product-sheet-writer`): the last
 page tells the customer we activate those ourselves within 24 business hours. Chat
 Assistant stays manual on purpose: it needs a Chatwoot inbox and a bot registry entry we
-create (`ops/chat-assistant-wordpress.md`). The Off-Site GEO Scout left that set on
+create (`ops/chat-assistant-wordpress.md`). The entry lives in Hermes
+(`hermes_cli/bl_chat_registry.py` `upsert`) and the bot picks it up within a minute, with no
+restart. The Off-Site GEO Scout left that set on
 2026-12-14: BigLobster puts `geo-scout` in `agents`, and the page sets it up like any other
 ("Off-Site GEO Scout — the customer's weekly e-mail"). A link without either field works
 as before.
