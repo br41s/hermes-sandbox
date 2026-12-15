@@ -157,7 +157,7 @@ async def _action_panel(session: dict, form: dict) -> Optional[str]:
         return None
     if not _count_attempt(session):
         return "too_many"
-    password = (form.get("panel_password") or "")[:200]
+    password = (form.get("panel_password") or "")[:201]  # one past the cap: refused, never truncated
     problem = await asyncio.to_thread(flow.check_bl_site, site["url"], password)
     if problem == "panel_check_failed":
         rental._notify_ceo(f"⚠️ Connect: order {session['order']['order_id']} ({session['order']['client_name']}) "
@@ -295,11 +295,17 @@ async def _claim_order(order_id: str) -> Optional[str]:
         prior = orders.get(order_id) or {}
         if prior.get("status") == "provisioned":
             return "done"
-        if prior.get("status") == "in_progress" and time.time() - prior.get("started_at", 0) < rental.STALE_IN_PROGRESS_SECONDS:
+        if _claimed_now(prior):
             return "in_progress"
         orders[order_id] = {"status": "in_progress", "started_at": int(time.time()), "via": "connect"}
         rental._save_state(rental.ORDERS_FILENAME, orders)
     return None
+
+
+def _claimed_now(record: dict) -> bool:
+    """Whether a provisioning run holds this order (the claim ``_claim_order`` makes), not stale."""
+    return (record.get("status") == "in_progress"
+            and time.time() - record.get("started_at", 0) < rental.STALE_IN_PROGRESS_SECONDS)
 
 
 async def _order_record(order_id: str) -> dict:
@@ -347,26 +353,34 @@ async def _hand_over(session: dict) -> bool:
     """Route the order to us when its site already has a profile: never a second one on it.
 
     An order already provisioned (by this link in another browser) goes to the done page
-    instead, silently: the profile is its own. Otherwise, True when it did: the order is recorded
+    instead, silently: the profile is its own; one being provisioned right now says so and
+    changes nothing. Otherwise, True when it did: the order is recorded
     ``existing_profile`` (a provisioned record is never
     overwritten), the CEO hears which profile, and the page says we add the agents ourselves.
     """
     order, site_url = session["order"], session["site"]["url"]
-    done = await _finished(order["order_id"])
+    record = await _order_record(order["order_id"])
+    done = _done_facts(record)
     if done is not None:  # this order made that profile (another browser finished first): done, no notice
         session.update(step="done", done=done)
         for key in _SECRETS:
             session.pop(key, None)
+        return True
+    if _claimed_now(record):  # another browser is provisioning this order: its profile, not a duplicate
+        session["notice"] = "in_progress"
         return True
     profile = await asyncio.to_thread(flow.profile_for_site, site_url)
     if profile is None:
         return False
     async with rental._state_lock:
         orders = rental._load_state(rental.ORDERS_FILENAME)
-        if (orders.get(order["order_id"]) or {}).get("status") != "provisioned":
-            orders[order["order_id"]] = {"status": "existing_profile", "profile": profile, "site_url": site_url,
-                                         "agents": list(order["agents"]), "at": int(time.time()), "via": "connect"}
-            rental._save_state(rental.ORDERS_FILENAME, orders)
+        current = orders.get(order["order_id"]) or {}
+        if current.get("status") == "provisioned" or _claimed_now(current):
+            session["notice"] = "in_progress"  # the order moved on while the profiles were read
+            return True
+        orders[order["order_id"]] = {"status": "existing_profile", "profile": profile, "site_url": site_url,
+                                     "agents": list(order["agents"]), "at": int(time.time()), "via": "connect"}
+        rental._save_state(rental.ORDERS_FILENAME, orders)
     rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) is for {site_url}, which "
                        f"already has profile {profile}. Nothing was created: add {', '.join(order['agents'])} "
                        "to that profile by hand (promised within 24 business hours).")
