@@ -655,6 +655,7 @@ def test_the_geo_scout_writes_to_the_buyer_in_the_checkouts_language(monkeypatch
 # ── 8. bl-site-package sites, and sites that already have agents ────────────
 
 BL_SITE = "https://web.cliente.example"
+_REAL_CHECK_BL_SITE = flow.check_bl_site
 
 
 def _bl_site(monkeypatch, accepted="panel-secreto"):
@@ -873,3 +874,30 @@ def test_a_second_browser_finishing_after_the_order_provisioned_lands_on_done_si
     assert "Ya tienes agentes" not in second.get("/conectar").text
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert order["status"] == "provisioned"
+
+
+def test_a_second_browser_finishing_while_the_order_is_provisioning_changes_nothing(
+        client, monkeypatch, tmp_path, notes):
+    """The profile a running provision just created is not «another profile» for the site."""
+    calls = []
+    _stub_provision(monkeypatch, calls)
+    _to_choices(client)
+    _existing_profile(tmp_path, SITE, name="bl-tienda")
+    claim = {"status": "in_progress", "started_at": int(time.time()), "via": "connect"}
+    (tmp_path / rental.ORDERS_FILENAME).write_text(json.dumps({"ord_1": claim}))
+    _finish(client)
+    assert calls == [] and not any("🧩" in n for n in notes)
+    assert json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"] == claim
+    assert _session(client)["step"] == "choices"
+    assert "Ya estamos preparando tus agentes" in client.get("/conectar").text
+
+
+def test_an_over_long_panel_password_is_refused_not_truncated(client, monkeypatch):
+    _bl_site(monkeypatch)
+    login = _Login(200, b'{"token": "jwt"}')
+    monkeypatch.setattr(flow, "_open", login)
+    monkeypatch.setattr(flow, "check_bl_site", _REAL_CHECK_BL_SITE)  # _bl_site stubbed it
+    _to_panel(client)
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "x" * 250})
+    assert login.seen == [] and _session(client)["step"] == "site"
+    assert "Tu panel no acepta esa contraseña" in client.get("/conectar").text
