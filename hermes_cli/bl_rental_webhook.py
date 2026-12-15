@@ -226,9 +226,9 @@ def _notify_ceo(text: str) -> None:
             error = "unreadable reply"
         elif result.get("error"):
             error = str(result["error"])[:300]
-    except Exception as exc:
+    except Exception:
         _log.exception("Could not notify the CEO on Telegram")
-        error = type(exc).__name__
+        error = "an exception (traceback in agent.log)"
     if error is None:
         return
     _log.warning("CEO Telegram notice not delivered (%s); sending it by e-mail", error)
@@ -241,7 +241,7 @@ def _notify_ceo(text: str) -> None:
         if not sent["sent"]:
             _log.error("CEO notice lost: Telegram failed (%s) and e-mail failed (%s %s)",
                        error, sent["error"], sent["detail"] or "")
-    except Exception:
+    except (ImportError, OSError, ValueError):  # send() already turns SMTP failures into a result
         _log.exception("CEO notice lost: Telegram failed (%s) and the e-mail fallback raised", error)
 
 
