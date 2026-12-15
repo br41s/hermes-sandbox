@@ -210,6 +210,12 @@ upstream and a watchdog that keeps saying "up to date". Check with
   `if: github.repository != 'br41s/hermes-sandbox'` (never `== 'NousResearch/...'`,
   which upstream's gate tests evaluate as false). Load-sensitive e2e suites starve on
   4 vCPU: the provider catalogs run serially in `tests.yml`.
+* **Dependabot bumps only the fork's own workflows** (owner, 2026-12-15). Every upstream
+  workflow is in `exclude-paths` in `.github/dependabot.yml`: upstream bumps its own pins
+  and the merge brings them in (PR 652 bumped 18 upstream files and broke upstream's
+  pinned-SHA tests). When a merge adds an upstream workflow,
+  `tests/ci/test_dependabot_skips_upstream_workflows_fork.py` fails until it is listed
+  there; a new fork workflow goes in that test's `FORK_WORKFLOWS`.
 * **`js-autofix.yml` stays off here** (owner, 2026-10-24). On the fork it reformatted 282
   files byte-identical to upstream (PR 490, closed), which would turn every later upstream
   change to them into a conflict. Keep its upstream-only guard on both jobs when the merge
