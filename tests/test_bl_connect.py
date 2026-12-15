@@ -760,7 +760,9 @@ class _Login:
     (429, b"", "panel_rate_limited"), (200, b"{}", "panel_check_failed"), (400, b'{"error": "turnstile"}',
                                                                          "panel_check_failed"),
     (0, b"", "panel_check_failed")])
-def test_the_panel_check_signs_in_like_the_agents_without_our_automation_key(monkeypatch, status, body, expected):
+def test_the_panel_check_signs_in_like_the_agents_without_our_automation_key(monkeypatch, tmp_path, status, body,
+                                                                            expected):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))  # an empty registry: BL_SITE is a host the customer typed
     monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "fleet-secret")
     login = _Login(status, body)
     monkeypatch.setattr(flow, "_open", login)
@@ -769,6 +771,35 @@ def test_the_panel_check_signs_in_like_the_agents_without_our_automation_key(mon
     assert (method, url) == ("POST", f"{BL_SITE}/api/auth/login")
     assert json.loads(sent) == {"password": "panel-secreto"}
     assert "fleet-secret" not in json.dumps(headers) and "X-Automation-Key" not in headers
+
+
+
+@pytest.mark.parametrize("registered", ["pool", "profile"])
+def test_a_site_in_our_registry_gets_the_automation_key_on_the_panel_check(monkeypatch, tmp_path, registered):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "fleet-secret")
+    if registered == "pool":
+        (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
+            {"instances": [{"site_url": f"{BL_SITE}/", "status": "claimed"}]}))
+    else:
+        _existing_profile(tmp_path, BL_SITE)
+    login = _Login(200, b'{"token": "jwt"}')
+    monkeypatch.setattr(flow, "_open", login)
+    assert flow.check_bl_site(BL_SITE, "panel-secreto") is None
+    _method, _url, headers, sent = login.seen[0]
+    assert headers["X-Automation-Key"] == "fleet-secret" and json.loads(sent) == {"password": "panel-secreto"}
+
+
+def test_the_key_never_goes_to_another_host_or_when_unset(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
+        {"instances": [{"site_url": "https://s-abc123.sites.biglobster.top", "status": "free"}]}))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "fleet-secret")
+    assert flow.registry_automation_key(BL_SITE) is None
+    assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top.evil.example") is None
+    assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top") == "fleet-secret"
+    monkeypatch.delenv("BL_SITE_AUTOMATION_KEY")
+    assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top") is None
 
 
 def test_an_empty_panel_password_is_refused_unsent(monkeypatch):

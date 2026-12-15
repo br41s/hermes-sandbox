@@ -143,16 +143,20 @@ def check_bl_site(site_url: str, password: str) -> Optional[str]:
     """None when the site's own panel accepts ``password``, else a fixed code.
 
     The same sign-in the agents make (``POST /api/auth/login``, ``tools/bl_site_publish_tool``),
-    through ``_open``: public https hosts only, and a write never follows a redirect. It never
-    sends ``BL_SITE_AUTOMATION_KEY``: that key passes Turnstile on every client site, and the
-    host here is whatever the customer typed. A site that refuses without saying the password
-    is wrong (Turnstile, an error) answers ``panel_check_failed`` and the order comes to us.
+    through ``_open``: public https hosts only, and a write never follows a redirect. It sends
+    ``BL_SITE_AUTOMATION_KEY`` only to a site in our registry (``registry_automation_key``), so a
+    Turnstile-protected site of ours can be checked; the password is checked all the same. A
+    site that refuses without saying the password is wrong (Turnstile on a host outside the
+    registry, an error) answers ``panel_check_failed`` and the order comes to us.
     """
     if not password or len(password) > 200:
         return "panel_login_refused"
     body = json.dumps({"password": password}).encode()
-    status, _headers, data = _open("POST", f"{site_url}/api/auth/login", {
-        "User-Agent": USER_AGENT, "Content-Type": "application/json", "Accept": "application/json"}, body)
+    headers = {"User-Agent": USER_AGENT, "Content-Type": "application/json", "Accept": "application/json"}
+    key = registry_automation_key(site_url)
+    if key:
+        headers["X-Automation-Key"] = key
+    status, _headers, data = _open("POST", f"{site_url}/api/auth/login", headers, body)
     if status in (401, 403):
         return "panel_login_refused"
     if status == 429:
@@ -186,6 +190,25 @@ def profile_for_site(site_url: str) -> Optional[str]:
             if key.strip() == "BL_SITE_URL" and same_site(value.strip().strip("'\""), site_url):
                 return home.name
     return None
+
+
+def registry_automation_key(site_url: str) -> Optional[str]:
+    """``BL_SITE_AUTOMATION_KEY`` when ``site_url`` names a site we run, else None.
+
+    The key passes Turnstile on every client site, so it goes only to a host in our own
+    registry: an instance of the Site Launch pool (``bl_site_instances.json``, any status) or
+    a site a profile already works on (its ``BL_SITE_URL``). Any other host the customer typed
+    gets the plain sign-in. The key skips Turnstile only, never the panel password.
+    """
+    from hermes_cli import bl_rental_webhook as rental  # health: allow PLC0415 -- the webhook loads FastAPI; only when a panel is checked
+    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- idem
+
+    pool = rental._load_state(rental.INSTANCES_FILENAME).get("instances")
+    in_pool = any(isinstance(entry, dict) and same_site(str(entry.get("site_url") or ""), site_url)
+                  for entry in (pool if isinstance(pool, list) else []))
+    if not in_pool and profile_for_site(site_url) is None:
+        return None
+    return (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip() or None
 
 
 def check_wordpress(site_url: str, user: str, password: str) -> tuple[list[str], list[str]]:

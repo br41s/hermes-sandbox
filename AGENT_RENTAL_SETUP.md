@@ -509,10 +509,13 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    «Autoriza a BigLobster en tu panel»: the customer types their panel password and it
    is checked live, the agents' own `POST /api/auth/login` through the same public-host
    transport (`flow.check_bl_site`; 401/403 refused, 429 rate-limited, both retryable
-   within the link's 20 attempts). It never sends `BL_SITE_AUTOMATION_KEY`: that key
-   passes Turnstile on every client site and the host is whatever the customer typed. So
-   a site that answers anything else (Turnstile, an error) cannot be checked: the page
-   says we finish it today and the CEO hears `could not check the panel password`.
+   within the link's 20 attempts). It sends `BL_SITE_AUTOMATION_KEY` only to a site in
+   our registry (`flow.registry_automation_key`): a Site Launch pool instance
+   (`bl_site_instances.json`, any status) or a host a profile's `BL_SITE_URL` already
+   names. That key passes Turnstile on every client site, so any other host the customer
+   typed gets the plain sign-in, and the password is checked either way. A site that
+   answers anything else (Turnstile outside the registry, an error) cannot be checked:
+   the page says we finish it today and the CEO hears `could not check the panel password`.
    Other platforms are told we cannot connect them yet.
    **A site that already has a profile never gets a second one** (`flow.profile_for_site`:
    any profile whose `.env` `BL_SITE_URL` names the same host, `www.` aside; WordPress and
