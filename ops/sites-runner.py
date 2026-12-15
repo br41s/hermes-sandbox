@@ -127,9 +127,8 @@ def create_instance(token: str) -> dict:
         while time.time() < deadline:
             status = site_json(f"{site}/api/setup/status")
             if isinstance(status, dict) and status.get("configured") is False:
-                version = (site_json(f"{site}/api/site/status") or {}).get("version", "")
-                log(f"{name} is up and blank (version {version or '?'})")
-                return {"ok": True, "site_url": site, "coolify_uuid": uuid, "version": str(version)}
+                log(f"{name} is up and blank")
+                return {"ok": True, "site_url": site, "coolify_uuid": uuid}
             time.sleep(20)
         return {"ok": False, "coolify_uuid": uuid, "error": f"{site} did not answer setup/status within 15 min"}
     except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:

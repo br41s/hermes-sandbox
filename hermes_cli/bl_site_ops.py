@@ -115,8 +115,7 @@ async def ops_result(request: Request):
             instances = state.setdefault("instances", [])
             if not any(isinstance(e, dict) and e.get("site_url") == site_url for e in instances):
                 instances.append({"site_url": site_url, "status": "free", "created_at": now,
-                                  "coolify_uuid": str(body.get("coolify_uuid") or ""),
-                                  "version": str(body.get("version") or "")})
+                                  "coolify_uuid": str(body.get("coolify_uuid") or "")})
                 rental._save_state(rental.INSTANCES_FILENAME, state)
             task.update(status="done", site_url=site_url, done_at=now)
             ops["failures"] = 0

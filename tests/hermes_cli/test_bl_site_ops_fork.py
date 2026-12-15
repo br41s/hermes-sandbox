@@ -81,7 +81,7 @@ def test_no_task_at_the_target_or_at_the_cap(client, home):
 def test_a_report_on_the_task_registers_one_free_instance(client, home):
     _pool("claimed")
     [task] = _pending(client).json()["tasks"]
-    report = {"id": task["id"], "ok": True, "site_url": SITE + "/", "coolify_uuid": "abc", "version": "1.38.0"}
+    report = {"id": task["id"], "ok": True, "site_url": SITE + "/", "coolify_uuid": "abc"}
     assert client.post("/api/bl/ops/result", **_signed(report)).json()["status"] == "recorded"
     added = _instances()[-1]
     assert added["site_url"] == SITE and added["status"] == "free" and added["coolify_uuid"] == "abc"

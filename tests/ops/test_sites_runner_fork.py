@@ -28,10 +28,10 @@ def fake(monkeypatch):
 
 
 def test_a_new_instance_follows_the_recipe_and_reports_its_address(fake, monkeypatch):
-    answers = iter([None, {"configured": False}, {"version": "1.38.0"}])
+    answers = iter([None, {"configured": False}])
     monkeypatch.setattr(runner, "site_json", lambda url: next(answers))
     report = runner.create_instance("token")
-    assert report["ok"] and report["coolify_uuid"] == "app123" and report["version"] == "1.38.0"
+    assert report["ok"] and report["coolify_uuid"] == "app123"
     assert re.fullmatch(r"https://s-[a-z0-9]{6}\.sites\.biglobster\.top", report["site_url"])
     methods = [(m, p) for m, p, _ in fake]
     assert methods == [("POST", "/applications/private-github-app"), ("PATCH", "/applications/app123"),
