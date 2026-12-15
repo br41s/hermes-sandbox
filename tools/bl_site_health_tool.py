@@ -50,7 +50,8 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from hermes_cli import config as hermes_config
-from tools import maintenance_mail, maintenance_report
+from hermes_constants import get_hermes_home
+from tools import bl_site_backup, maintenance_mail, maintenance_report
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
 from tools.site_adapters import configured_platform, platform_refusal
 from tools.site_adapters import wordpress as wp_adapter
@@ -1516,6 +1517,8 @@ def _run_check(site_url: str, token: str) -> dict:
     daily_tests = _run_daily_tests(
         site_url, token, daily_config, site_status, page_html, down, history,
     )
+    # One backup a UTC day, the last 3 kept outside the profile home (D13). Never raises.
+    backup = bl_site_backup.daily_backup(site_url, token, Path(get_hermes_home()))
 
     for path in post_routes:
         visit(path)
@@ -1635,6 +1638,7 @@ def _run_check(site_url: str, token: str) -> dict:
         # None when the client never had a previous site (no OLD_SITE_URL).
         "old_site_redirects": old_site_redirects,
         "daily_tests": daily_tests,
+        "backup": backup,
         "daily_tests_30d": _daily_tests_rollup(history),
         "empty_page_fields": empty_page_fields,
         "empty_legal_fields": empty_legal,

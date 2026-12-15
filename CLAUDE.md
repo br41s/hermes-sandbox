@@ -556,7 +556,7 @@ upstream's `_TOOL_MODULES` list: importing a module registers nothing.
 `bl_site_publish` covers blog and page text; `bl_site_product` covers product
 sheets; `bl_site_health` is the maintenance check (read-only on content; once a day it
 sends authenticated test submissions and the client's TEST e-mails, and on every platform
-it e-mails the customer the daily critical points and, on the 1st, the monthly summary,
+it downloads one site backup a UTC day, keeping 3 in `/opt/data/bl-site-backups/<profile>/`, outside every profile home because the archive holds the site's secrets (`tools/bl_site_backup.py`); it e-mails the customer the daily critical points and, on the 1st, the monthly summary,
 worded in code by `tools/maintenance_report.py`, sent on every platform from our Brevo
 account (`MAINT_SMTP_*`, service env only) to the profile's `MAINT_REPORT_EMAIL`; bl-site
 falls back to the site's notify without one; `MAINT_SMTP_PASSWORD` is in `_ALWAYS_STRIP_KEYS`); `bl_site_redirect` covers

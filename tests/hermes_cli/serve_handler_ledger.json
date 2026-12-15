@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 389
+   "undecided": 390
   },
   "rpc": {
    "authority": 121,
@@ -212,6 +212,7 @@
   {"current_path": "hermes_cli.bl_connect.routes:wordpress_return", "decision": "undecided", "handler": "GET /conectar/wp", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_profile_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/@{profile}/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_status:estado", "decision": "undecided", "handler": "GET /estado", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.fork_ext.web:health_check", "decision": "undecided", "handler": "GET /health", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:login_page", "decision": "undecided", "handler": "GET /login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.gateway_connections_reach:oauth_callback; surface: gateway_connections", "decision": "undecided", "handler": "GET /webapp/gateway-connections/oauth/callback", "kind": "http", "ref": ""},

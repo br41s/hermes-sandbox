@@ -62,6 +62,16 @@ site-wide for publishing daily on loosely related topics. To change a live
 client, edit the job's schedule (`hermes -p <slug> cron edit <job_id> --schedule
 "<cron>"`); `pick_stagger_schedule(slug, agent, n)` gives the expression.
 
+**Website Maintenance also backs the site up, once a UTC day (D13).** On a bl-site-package
+site (1.38.2+, `GET /api/site/backup`), `bl_site_health` downloads a tar.gz with a consistent
+`app.db` snapshot and the uploads, checks its SHA-256 and length against the headers, and keeps the
+last 3 in `/opt/data/bl-site-backups/<profile>/` (0700 folder, 0600 files, `last.json` = the last
+attempt). That is outside every profile home on purpose: the archive holds the site's secrets, and
+a tenant's terminal is confined to its own home. A site that gets no backup for 48 h raises one
+incident (`incidents/site_backups.py`): an older site answers 404 (`unsupported`), and a site
+without Website Maintenance has no backup at all. `/estado` lists every site's last copy. Restore
+by hand: bl-site-package `RELEASE.md`, «Copias de seguridad … y cómo restaurar».
+
 **Content Updater needs the client's site on bl-site-package >= 1.8.0.** It is
 the only agent here that rewrites prose that is already published, and what
 makes that defensible is the version history that release added: every write
