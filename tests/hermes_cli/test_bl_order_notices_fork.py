@@ -1,0 +1,168 @@
+"""Paid orders before ``/conectar`` ends: the notice, the hourly sweep, reminders, alert, digest.
+
+Silence has to mean nothing needed a hand. These tests pin it: the shop's notice is checked like
+the page's link and recorded once; the sweep is signed; a customer is reminded at 24 h and 72 h
+and never after the order settled; the CEO hears an order open for 7 days (or with an expired
+link) once, and the 09:00 Madrid digest only on a day with something in it.
+"""
+import asyncio
+import hashlib
+import hmac
+import json
+import time
+from datetime import datetime
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from hermes_cli import bl_rental_webhook as rental
+from hermes_cli.bl_connect import notices, order_link
+
+SECRET = "whsec-test"
+NOON = datetime(2026, 12, 15, 12, 0, tzinfo=notices.DIGEST_TZ).timestamp()
+NINE = datetime(2026, 12, 16, 9, 5, tzinfo=notices.DIGEST_TZ).timestamp()
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv(order_link.SECRET_ENV_VAR, SECRET)
+    return tmp_path
+
+
+@pytest.fixture
+def client(home):
+    app = FastAPI()
+    app.include_router(notices.router)
+    return TestClient(app)
+
+
+@pytest.fixture
+def mail(monkeypatch):
+    sent = []
+
+    def send(to, subject, body):
+        sent.append((to, subject, body))
+        return {"sent": True, "error": None, "detail": None}
+    monkeypatch.setattr("tools.maintenance_mail.send", send)
+    return sent
+
+
+def _token(**overrides):
+    payload = {"order_id": "cs_1", "slug": "bl-tienda-1a2b", "client_name": "Tienda", "agents": ["gap-hunter"],
+               "exp": int(time.time()) + 14 * 86400, "email": "ana@tienda.example", "lang": "es", **overrides}
+    return order_link.mint(payload, SECRET.encode())
+
+
+def _state(home):
+    return json.loads((home / notices.NOTICES_FILENAME).read_text())
+
+
+def _seed(home, received_at, **fields):
+    """A notice as ``record`` writes it, received at ``received_at``."""
+    entry = {"received_at": int(received_at), "token": "tok", "client_name": "Tienda", "email": "ana@tienda.example",
+             "lang": "es", "agents": ["gap-hunter"], "site_launch": False, "exp": int(received_at) + 14 * 86400,
+             "reminded": [], **fields}
+    rental._save_state(notices.NOTICES_FILENAME, {"orders": {"cs_1": entry}})
+
+
+def _orders(**records):
+    rental._save_state(rental.ORDERS_FILENAME, records)
+
+
+def test_the_shops_notice_is_checked_like_the_link_and_recorded_once(client, home):
+    token = _token()
+    assert client.post("/api/bl/order/notify", json={"token": token}).json()["status"] == "recorded"
+    assert client.post("/api/bl/order/notify", json={"token": token}).json()["status"] == "known"
+    entry = _state(home)["orders"]["cs_1"]
+    assert entry["email"] == "ana@tienda.example" and entry["token"] == token and entry["reminded"] == []
+    assert client.post("/api/bl/order/notify", json={"token": token[:-2] + "xx"}).status_code == 401
+    assert client.post("/api/bl/order/notify", json={"token": _token(exp=int(time.time()) - 1)}).status_code == 401
+    assert client.post("/api/bl/order/notify", content=b"not json").status_code == 401
+
+
+def test_without_the_secret_every_notice_is_refused(client, home, monkeypatch):
+    token = _token()
+    monkeypatch.delenv(order_link.SECRET_ENV_VAR)
+    assert client.post("/api/bl/order/notify", json={"token": token}).status_code == 401
+
+
+def _signed(body=b'{"action":"sweep"}', secret=SECRET, stamp=None):
+    stamp = str(stamp or int(time.time()))
+    sig = hmac.new(secret.encode(), stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return {"content": body, "headers": {"X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={sig}"}}
+
+
+def test_the_sweep_answers_only_a_signed_call(client, home, mail):
+    assert client.post("/api/bl/order/sweep", content=b"{}").status_code == 401
+    assert client.post("/api/bl/order/sweep", **_signed(secret="other")).status_code == 401
+    assert client.post("/api/bl/order/sweep", **_signed(stamp=int(time.time()) - 3600)).status_code == 401
+    answer = client.post("/api/bl/order/sweep", **_signed())
+    assert answer.status_code == 200 and answer.json()["alerts"] == []
+
+
+def test_a_visit_to_the_link_stamps_it_and_starts_following_an_unnoticed_order(home):
+    order = order_link.verify(_token())
+    assert asyncio.run(notices.record(order, "tok", opened=True)) is True
+    first = _state(home)["orders"]["cs_1"]["opened_at"]
+    asyncio.run(notices.record(order, "tok", opened=True))
+    assert _state(home)["orders"]["cs_1"]["opened_at"] == first
+
+
+def test_reminders_go_at_24_and_72_hours_once_each(home, mail):
+    _seed(home, NOON)
+    assert asyncio.run(notices.sweep(NOON + 23 * 3600))["reminders_sent"] == 0
+    assert asyncio.run(notices.sweep(NOON + 25 * 3600))["reminders_sent"] == 1
+    assert asyncio.run(notices.sweep(NOON + 26 * 3600))["reminders_sent"] == 0
+    assert asyncio.run(notices.sweep(NOON + 73 * 3600))["reminders_sent"] == 1
+    assert [to for to, _s, _b in mail] == ["ana@tienda.example"] * 2
+    _to, subject, body = mail[0]
+    assert subject == "Tus agentes de BigLobster te esperan" and "/conectar?o=tok" in body and "conectar tu web" in body
+
+
+def test_a_settled_order_or_one_without_an_email_is_never_reminded(home, mail):
+    for status in ("provisioned", "existing_profile", "failed", "in_progress"):
+        _seed(home, NOON)
+        _orders(cs_1={"status": status, "started_at": int(NOON)})
+        assert asyncio.run(notices.sweep(NOON + 25 * 3600)) == {"alerts": [], "digest": None, "reminders_sent": 0}
+    _orders()
+    _seed(home, NOON, email="")
+    assert asyncio.run(notices.sweep(NOON + 25 * 3600))["reminders_sent"] == 0
+    assert mail == []
+
+
+def test_a_reminder_that_does_not_leave_alerts_once(home, monkeypatch):
+    monkeypatch.setattr("tools.maintenance_mail.send",
+                        lambda to, s, b: {"sent": False, "error": "smtp_failed", "detail": "535"})
+    _seed(home, NOON)
+    first = asyncio.run(notices.sweep(NOON + 25 * 3600))["alerts"]
+    assert len(first) == 1 and "did not leave" in first[0] and "535" in first[0]
+    assert asyncio.run(notices.sweep(NOON + 26 * 3600))["alerts"] == []
+
+
+def test_an_order_open_for_seven_days_alerts_once_and_is_no_longer_reminded(home, mail):
+    _seed(home, NOON, reminded=[24, 72], opened_at=int(NOON) + 60)
+    alerts = asyncio.run(notices.sweep(NOON + 7 * 86400 + 60))["alerts"]
+    assert len(alerts) == 1 and "still open after 7 days" in alerts[0] and "opened, not finished" in alerts[0]
+    assert asyncio.run(notices.sweep(NOON + 8 * 86400))["alerts"] == [] and mail == []
+
+
+def test_an_expired_link_alerts_even_before_seven_days(home, mail):
+    _seed(home, NOON, exp=int(NOON) + 3600)
+    alerts = asyncio.run(notices.sweep(NOON + 2 * 3600))["alerts"]
+    assert len(alerts) == 1 and "its link expired" in alerts[0] and "never opened" in alerts[0]
+
+
+def test_the_digest_comes_at_nine_once_and_only_on_a_day_with_orders(home, mail):
+    _seed(home, NINE - 3 * 3600, reminded=[24, 72])
+    _orders(cs_2={"status": "provisioned", "provisioned_at": int(NINE) - 3600,
+                  "result": {"profile": "bl-otra", "site_url": "https://otra.example", "added_to_existing": True}})
+    assert asyncio.run(notices.sweep(NINE - 3600))["digest"] is None  # 08:05
+    digest = asyncio.run(notices.sweep(NINE))["digest"]
+    assert digest.startswith("📋 Orders, last 24 h: 1 paid, 1 live") and "added to existing profile" in digest
+    assert "⏳ Tienda (cs_1, gap-hunter) · link not opened · day 0" in digest
+    assert asyncio.run(notices.sweep(NINE + 600))["digest"] is None  # once a day
+    _seed(home, NINE - 3 * 86400, reminded=[24, 72])
+    _orders()
+    assert asyncio.run(notices.sweep(NINE + 86400))["digest"] is None  # nothing happened that day

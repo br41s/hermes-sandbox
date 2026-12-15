@@ -437,11 +437,12 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
         return {"status": "failed", "code": code, "detail": detail}
 
     remaining = _free_instance_count()
-    _notify_ceo(
-        f"✅ {label} {order.order_id} provisioned for {order.client_name}.\n"
-        f"Profile: {result['profile']} · Site: {site_url} · Agents: {', '.join(order.agents)}\n"
-        f"Blank instances left in the pool: {remaining}"
-    )
+    if record.get("via") != "connect":  # a connect order's success is in the 09:00 digest (bl_connect/notices.py)
+        _notify_ceo(
+            f"✅ {label} {order.order_id} provisioned for {order.client_name}.\n"
+            f"Profile: {result['profile']} · Site: {site_url} · Agents: {', '.join(order.agents)}\n"
+            f"Blank instances left in the pool: {remaining}"
+        )
     if remaining <= 2:
         _notify_ceo(
             f"⚠️ Only {remaining} blank bl-site-package instance(s) left. Deploy more and add them "

@@ -517,13 +517,27 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    answers anything else (Turnstile outside the registry, an error) cannot be checked:
    the page says we finish it today and the CEO hears `could not check the panel password`.
    Other platforms are told we cannot connect them yet.
-   **A site that already has a profile never gets a second one** (`flow.profile_for_site`:
-   any profile whose `.env` `BL_SITE_URL` names the same host, `www.` aside; WordPress and
-   bl-site alike). The order is recorded `existing_profile` (with the profile), the CEO
-   gets `🧩 Connect: … already has profile <name>`, and the page says «Ya tienes agentes en
-   esta web; añadimos este en menos de 24 horas laborables». Add the agents to that profile
-   by hand (`hermes -p <name> cron create …` with the agent's prompt from `AGENT_SOURCES`).
-   The same check runs again right before provisioning.
+   **A site that already has a profile never gets a second one: it gets the new agents**
+   (`flow.profile_for_site`: any profile whose `.env` `BL_SITE_URL` names the same host,
+   `www.` aside; WordPress and bl-site alike). The session is marked `add_to` that profile
+   and the customer proves the site is theirs the usual way (panel password, or WordPress's
+   authorize screen), then skips the OpenRouter step: the profile keeps its key, its site
+   credentials and its publish mode (the settings step says so instead of asking).
+   Finishing calls `scripts/provision_bl_client.add_agents`: new cron jobs only, running
+   jobs untouched (their cached prompts stay valid), and only a key the new agents need and
+   the `.env` lacks is appended (`FAL_KEY`, `PEXELS_API_KEY`, `MAINT_TZ`,
+   `MAINT_REPORT_EMAIL`, `CUSTOMER_*`; a Pexels step is skipped when the profile has its
+   own). The order is recorded `provisioned` with `added_to_existing`, and the CEO sees it
+   in the next 09:00 digest (below). The same check runs again right before
+   provisioning, so a profile created meanwhile gets the agents rather than a twin.
+   `add_agents` refuses, and the order comes to us (`existing_profile` with a `reason`,
+   `🧩` to the CEO, «Ya tienes agentes en esta web»), when `add_refusal` says the
+   combination cannot join (`already_present`: the customer paid twice, refund it; the page
+   says so), or on WordPress when the user who authorized is not the profile's own
+   `WP_USERNAME` (`not_owner`: the agents would run on the owner's OpenRouter key). Add
+   such an order by hand (`hermes -p <name> cron create …` with the agent's prompt from
+   `AGENT_SOURCES`). A failure of ours (`internal`, a pinned model the stored key cannot
+   call) is recorded `failed` and the CEO gets `FAILED to add`.
    An ordered agent the detected platform cannot run (the link is checked against both
    platforms' agents when it opens, then against the site's own) is reported and the page
    says we set it up ourselves, before anything is authorized.
@@ -556,6 +570,28 @@ provisioned and is reported.
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 
+**Paid but not finished: notices, reminders, digest** (`hermes_cli/bl_connect/notices.py`).
+BigLobster posts the order's connect token to `POST /api/bl/order/notify` (`{"token": …}`)
+when the customer pays; the token is its own authentication (the same `order_link.verify` as
+the page) and posting it twice records the order once, in `bl_order_notices.json` (0600). The
+first visit to the link records it too, so an order whose notice never arrived is still
+followed from then on. The no-agent job **"Pedidos — barrido"** (default store, hourly at :05,
+`scripts/bl_order_sweep.py` through the boot-seeded `$HERMES_HOME/scripts/bl_order_sweep.sh`)
+calls `POST /api/bl/order/sweep` on the dashboard, signed like the rental webhook. The
+dashboard e-mails the customer a reminder at 24 h and at 72 h (Website Maintenance's SMTP
+path; a script never sees that password), Spanish or English from the link's `lang`, with
+the link and the date it expires. An order that is `provisioned`, `existing_profile`,
+`failed` or `in_progress` gets nothing. The CEO hears, once each: an order still open after 7
+days or whose link expired (write to the customer or refund), and a reminder that did not
+leave. At 09:00 Madrid comes the digest of the last 24 h (paid, live, handed to us, failed,
+still waiting with whether the link was opened), and nothing on a day with no orders. A
+connect order's success (`✅`, including Site Launch and agents added to an existing
+profile) is now only in that digest; failures, refusals (`🧩`) and the pool's "≤2 free"
+warning stay immediate, and so does the rental webhook's own `✅`. Register the job once
+after the deploy that ships it:
+
+    hermes cron create "5 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram --name "Pedidos — barrido"
+
 **The link** is `https://hermes.biglobster.top/conectar?o=<token>`, signed with the
 webhook's secret (`BL_RENTAL_WEBHOOK_SECRET`) and a domain prefix so a token and a
 webhook body can never stand in for each other:
@@ -587,8 +623,8 @@ and the choices step. «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
 from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
 ordered agents (no first article right away: the pages are written first), the instance is
-released on a failure, and the CEO gets `✅ Connect (Site Launch): order …` with the pool
-count, or the low-stock warning. The last page shows the panel URL and password, and both are
+released on a failure, and the order shows up in the CEO's 09:00 digest; the low-stock
+warning is still immediate. The last page shows the panel URL and password, and both are
 e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
 the password). Reopening the link shows them again.
 **An empty pool or a failed provision is never silent:** the CEO is pinged as by the webhook,

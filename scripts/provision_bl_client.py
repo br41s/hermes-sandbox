@@ -109,11 +109,12 @@ os.environ.setdefault("HERMES_HOME", os.path.join(os.path.expanduser("~"), ".her
 
 from hermes_cli.profiles import (  # profile-create: ok — a rental gets no bundled skills or default plugins
     create_profile,
+    get_profile_dir,
     normalize_profile_name,
     profile_exists,
     validate_profile_name,
 )
-from cron.jobs import compute_next_run, create_job, update_job
+from cron.jobs import compute_next_run, create_job, list_jobs, update_job
 from hermes_time import now as hermes_now
 from scripts.bl_site_setup import apply_site_template, validate_answers
 from tools.maintenance_mail import valid_address
@@ -984,6 +985,44 @@ def _check_publish_mode(publish_mode: str) -> None:
         )
 
 
+def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[str], sources: dict, *,
+                 deliver: str, runs_per_week: int, maint_ready_hour: int, maint_tz: str,
+                 first_article_now: bool) -> list[dict]:
+    """One cron job per agent in the rental's own store; the report of each, as ``provision`` returns."""
+    created_jobs = []
+    with _profile_store(profile_dir):
+        for agent_key in agents:
+            source, display_name, schedule_kind, toolsets = sources[agent_key]
+            first_now = first_article_now and schedule_kind != "once" and agent_key in ARTICLE_AGENTS
+            schedule, job_timezone = _job_schedule(
+                canon, agent_key, schedule_kind, runs_per_week, maint_ready_hour, maint_tz, first_now)
+            job_model = _job_model(agent_key)
+            job_kwargs = dict(
+                prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
+                deliver=deliver,
+                prompt_source=source,
+                enabled_toolsets=list(toolsets) if toolsets else None,
+                **({"timezone": job_timezone} if job_timezone else {}),
+                **job_model,
+            )
+            job = create_job(schedule=schedule, name=f"{display_name} — {client_name}", **job_kwargs)
+            created = {
+                "job_id": job["id"],
+                "name": job["name"],
+                "schedule": schedule,
+                "source": source,
+            }
+            if first_now:
+                created["first_run_job_id"] = _start_first_article(job, runs_per_week, job_kwargs)["id"]
+            if job_timezone:
+                created["timezone"] = job_timezone
+            # Only the pin itself is reported; the provider is create_job's.
+            job_model.pop("provider", None)
+            created.update(job_model)
+            created_jobs.append(created)
+    return created_jobs
+
+
 def provision(
     slug: str,
     client_name: str,
@@ -1145,37 +1184,9 @@ def provision(
     # now: the onboarding job fires in minutes, well before the next boot.
     _sync_rental_env_now(env_path, os.environ)
 
-    created_jobs = []
-    with _profile_store(profile_dir):
-        for agent_key in agents:
-            source, display_name, schedule_kind, toolsets = sources[agent_key]
-            first_now = first_article_now and schedule_kind != "once" and agent_key in ARTICLE_AGENTS
-            schedule, job_timezone = _job_schedule(
-                canon, agent_key, schedule_kind, runs_per_week, maint_ready_hour, maint_tz, first_now)
-            job_model = _job_model(agent_key)
-            job_kwargs = dict(
-                prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
-                deliver=deliver,
-                prompt_source=source,
-                enabled_toolsets=list(toolsets) if toolsets else None,
-                **({"timezone": job_timezone} if job_timezone else {}),
-                **job_model,
-            )
-            job = create_job(schedule=schedule, name=f"{display_name} — {client_name}", **job_kwargs)
-            created = {
-                "job_id": job["id"],
-                "name": job["name"],
-                "schedule": schedule,
-                "source": source,
-            }
-            if first_now:
-                created["first_run_job_id"] = _start_first_article(job, runs_per_week, job_kwargs)["id"]
-            if job_timezone:
-                created["timezone"] = job_timezone
-            # Only the pin itself is reported; the provider is create_job's.
-            job_model.pop("provider", None)
-            created.update(job_model)
-            created_jobs.append(created)
+    created_jobs = _create_jobs(profile_dir, canon, client_name, agents, sources, deliver=deliver,
+                                runs_per_week=runs_per_week, maint_ready_hour=maint_ready_hour,
+                                maint_tz=maint_tz, first_article_now=first_article_now)
 
     return {
         "profile": canon,
@@ -1192,6 +1203,130 @@ def provision(
                                      if AGENTS_EMAILING_CUSTOMER & set(agents) else None),
         "jobs": created_jobs,
     }
+
+
+class AddRefused(ValueError):
+    """``add_agents`` will not add these agents; ``code`` says why, for the customer's page."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def add_refusal(present: set[str], new: list[str], platform: str) -> str | None:
+    """Why ``new`` cannot join a profile already running ``present``, as a code, or None.
+
+    ``present`` and ``new`` are agent keys (``AGENT_SOURCES``); ``platform`` is the site's.
+    A code sends the order to us instead (the page says we write today, the CEO is told why):
+    ``already_present`` means the customer paid twice for one agent; any other code is a
+    combination we finish by hand.
+    """
+    ordered = set(new)
+    if len(ordered) != len(new) or ordered & present:  # the same agent twice: one job, one refund
+        return "already_present"
+    if "site-setup" in ordered:  # Site Launch fills a blank instance; this site is already live
+        return "site_setup_on_live_site"
+    if set(MUTUALLY_EXCLUSIVE_AGENTS) <= present | ordered:  # both fill the pages: they would race
+        return "exclusive_agents"
+    if AGENTS_REQUIRING_OLD_SITE & ordered:  # needs the old site's URL, which this path never asks
+        return "needs_old_site"
+    return None
+
+
+def _read_env(env_path: Path) -> dict[str, str]:
+    values = {}
+    for line in env_path.read_text(encoding="utf-8-sig").splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() and not key.lstrip().startswith("#"):
+            values[key.strip()] = value.strip().strip("'\"")
+    return values
+
+
+def _present_agents(profile_dir: Path, sources: dict) -> set[str]:
+    """The agents a profile already runs: its jobs' ``prompt_source``, paused jobs included."""
+    by_source = {spec[0]: key for key, spec in sources.items()}
+    with _profile_store(profile_dir):
+        jobs = list_jobs(include_disabled=True)
+    return {by_source[job["prompt_source"]] for job in jobs if job.get("prompt_source") in by_source}
+
+
+def add_agents(
+    profile: str,
+    agents: list[str],
+    client_name: str,
+    wp_user: str | None = None,
+    skip_key_check: bool = False,
+    fal_key: str | None = None,
+    pexels_key: str | None = None,
+    runs_per_week: int = DEFAULT_RUNS_PER_WEEK,
+    maint_tz: str = DEFAULT_MAINT_TZ,
+    maint_ready_hour: int = DEFAULT_MAINT_READY_HOUR,
+    first_article_now: bool = False,
+    report_email: str | None = None,
+    customer_lang: str = "es",
+) -> dict:
+    """Add agents to a rental that already runs on the site: new cron jobs only.
+
+    The profile keeps its ``.env``: its site credentials, OpenRouter key and publish mode are the
+    ones its running agents use. A key the new agents need and the file lacks is appended
+    (``FAL_KEY``, ``PEXELS_API_KEY``, ``MAINT_TZ``, ``MAINT_REPORT_EMAIL``, ``CUSTOMER_*``);
+    one it has is never replaced. Running jobs are not touched, so their cached prompts stay
+    valid. On WordPress, ``wp_user`` (the user who just authorized BigLobster) must be the
+    profile's own ``WP_USERNAME``: another account on that WordPress cannot put agents on the
+    owner's OpenRouter key. The caller holds the order's claim, so one order adds once.
+    """
+    canon = normalize_profile_name(profile)
+    profile_dir = get_profile_dir(canon)
+    env_path = profile_dir / ".env"
+    env = _read_env(env_path) if env_path.is_file() else {}
+    site_url = env.get("BL_SITE_URL", "")
+    if not site_url:
+        raise AddRefused("no_profile", f"Profile '{canon}' has no BL_SITE_URL: it is not a rental")
+    platform = "wordpress" if env.get("SITE_PLATFORM") == "wordpress" else DEFAULT_PLATFORM
+    if platform == "wordpress" and wp_user != env.get("WP_USERNAME"):
+        raise AddRefused("not_owner", f"WordPress user {wp_user!r} is not the one profile '{canon}' signs in as")
+    sources = _agent_sources(platform)
+    unknown = [a for a in agents if a not in sources]
+    if unknown or not agents:
+        raise ValueError(f"Unknown agent(s) {unknown} for a {platform} site, or none ordered")
+    reason = add_refusal(_present_agents(profile_dir, sources), list(agents), platform)
+    if reason:
+        raise AddRefused(reason, f"{agents} cannot join profile '{canon}': {reason}")
+    pexels_key = None if env.get("PEXELS_API_KEY") else pexels_key
+    if AGENTS_REQUIRING_PEXELS & set(agents) and not (pexels_key or env.get("PEXELS_API_KEY")):
+        raise ValueError(f"{sorted(AGENTS_REQUIRING_PEXELS & set(agents))} need(s) a Pexels key")
+    if "maintenance" in agents:
+        pick_maintenance_schedule(canon, maint_ready_hour)
+    fal_key = None if env.get("FAL_KEY") else fal_key
+    if not skip_key_check:
+        _validate_agent_pins(env.get("OPENROUTER_API_KEY", ""), agents)
+        if fal_key:
+            _validate_fal_key(fal_key)
+        if pexels_key:
+            _validate_pexels_key(pexels_key)
+        _check_catalogue(platform, site_url, env.get("WP_USERNAME"), env.get("WP_APP_PASSWORD"), agents)
+
+    emailing = AGENTS_EMAILING_CUSTOMER & set(agents)
+    wanted = {
+        "FAL_KEY": fal_key,
+        "PEXELS_API_KEY": pexels_key,
+        "MAINT_TZ": maint_tz if emailing else None,
+        "MAINT_REPORT_EMAIL": _report_email(report_email, None) if emailing else None,
+        "CUSTOMER_NAME": _one_line(client_name) if "geo-scout" in agents else None,
+        "CUSTOMER_LANG": (_one_line(customer_lang) or "es") if "geo-scout" in agents else None,
+    }
+    added = "".join(f"{key}={value}\n" for key, value in wanted.items() if value and not env.get(key))
+    if added:
+        current = env_path.read_text(encoding="utf-8-sig")
+        env_path.write_text(current + ("" if current.endswith("\n") else "\n") + added, encoding="utf-8")
+        os.chmod(env_path, 0o600)
+
+    jobs = _create_jobs(profile_dir, canon, client_name, list(agents), sources, deliver="local",
+                        runs_per_week=runs_per_week, maint_ready_hour=maint_ready_hour,
+                        maint_tz=env.get("MAINT_TZ") or maint_tz, first_article_now=first_article_now)
+    return {"profile": canon, "added_to_existing": True, "platform": platform, "site_url": site_url,
+            "env_keys_added": [key for key, value in wanted.items() if value and not env.get(key)],
+            "jobs": jobs}
 
 
 def main() -> int:

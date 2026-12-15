@@ -161,6 +161,9 @@ _T = {
         "existing_title": "Ya tienes agentes en esta web",
         "existing_text": ("Tus agentes ya trabajan en {url}. Añadimos este a los que ya tienes en menos de 24 horas "
                           "laborables; no tienes que hacer nada más. Te escribimos cuando esté en marcha."),
+        "existing_dup_text": ("Este agente ya trabaja en {url}, así que no lo duplicamos. Te escribimos hoy para "
+                              "devolverte el pago; no tienes que hacer nada."),
+        "mode_inherited": "Publican igual que los agentes que ya tienes en esta web.",
         "other_platform": ("Tu web es {platform}. De momento conectamos webs WordPress; "
                            "escríbenos y te contamos cuándo llega la tuya o qué alternativa tienes."),
         "hello": "Hola, {name}. En {count} pasos tus agentes quedan trabajando en tu web.",
@@ -273,6 +276,9 @@ _T = {
         "existing_title": "You already have agents on this site",
         "existing_text": ("Your agents are already working on {url}. We'll add this one to them within 24 business "
                           "hours; there's nothing else you need to do. We'll write to you when it's running."),
+        "existing_dup_text": ("This agent is already working on {url}, so we won't add it twice. We'll write to you "
+                              "today to refund the payment; there's nothing you need to do."),
+        "mode_inherited": "They publish the same way as the agents you already have on this site.",
         "other_platform": ("Your site runs on {platform}. For now we connect WordPress sites; "
                            "write to us and we'll tell you when yours is coming or what alternative you have."),
         "hello": "Hi, {name}. In {count} steps your agents will be working on your site.",
@@ -425,7 +431,13 @@ def needs_pexels(session: dict) -> bool:
 def _step_ids(session: dict) -> tuple[str, ...]:
     middle = ("pexels",) if needs_pexels(session) else ()
     first = ("questionnaire",) if session.get("site_launch") else ("site", "authorize")
-    return (*first, "openrouter", *middle, "choices")
+    key = () if _adding(session) else ("openrouter",)  # a site's profile already has its OpenRouter key
+    return (*first, *key, *middle, "choices")
+
+
+def _adding(session: dict) -> bool:
+    """Whether this order adds agents to the profile its site already has (``add_to``)."""
+    return bool((session.get("site") or {}).get("add_to"))
 
 
 def _step_no(session: dict, step: str) -> int:
@@ -619,7 +631,10 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
     )
     if not live:
         mode_html += f'<p class="muted">{t["draft_only"]}</p>'
-    connected = t["pexels_connected"] if needs_pexels(session) else t["openrouter_connected"]
+    if _adding(session):  # the profile's publish mode is its running agents' too
+        mode_html = f'<p class="muted">{t["mode_inherited"]}</p>'
+    connected = (t["pexels_connected"] if needs_pexels(session)
+                 else t[_connected_key(session)] if _adding(session) else t["openrouter_connected"])
     body = (
         f'<p class="notice ok">{connected}</p><div class="card">'
         f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
@@ -730,8 +745,9 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
 def _existing_step(session: dict, notice: Optional[str]) -> str:
     """The site already has a profile: we add the order's agents to it ourselves."""
     lang = _lang(session)
-    url = (session.get("existing") or {}).get("site_url", "")
-    body = f'<div class="card"><p>{escape(text(lang, "existing_text").format(url=url))}</p>{_manual(session)}</div>'
+    existing = session.get("existing") or {}
+    url, key = existing.get("site_url", ""), "existing_dup_text" if existing.get("reason") == "already_present" else "existing_text"
+    body = f'<div class="card"><p>{escape(text(lang, key).format(url=url))}</p>{_manual(session)}</div>'
     return _page(text(lang, "existing_title"), body, notice=notice, session=session)
 
 

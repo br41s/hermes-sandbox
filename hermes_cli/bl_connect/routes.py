@@ -32,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, order_link, pages, sessions, site_launch
+from hermes_cli.bl_connect import flow, notices, order_link, pages, sessions, site_launch
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -90,6 +90,7 @@ async def connect_page(request: Request, o: Optional[str] = None):
         if unsupported:  # say so before the customer does any step, not after the last one
             _report_unsupported(order, unsupported, platform)
             return _html(pages.unsupported_agents(unsupported, pages.lang_of(order)))
+        await notices.record(order, o, opened=True)  # followed even when the shop's notice never came
         session_id, session = sessions.start(order)
         if launch:  # the free website: no site to type, the Site Launch questionnaire instead
             session.update(site_launch=True, step="questionnaire")
@@ -135,7 +136,7 @@ async def _action_site(session: dict, form: dict) -> Optional[str]:
     session["site"] = {"typed": typed, "url": found["site_url"], "platform": found["platform"]}
     if found["problem"] or found["platform"] not in flow.CONNECTABLE:
         return found["problem"]
-    if await _resume(session) or await _hand_over(session):
+    if await _resume(session) or await _existing_profile(session):
         return None
     unsupported = flow.unsupported_agents(session["order"]["agents"], found["platform"])
     if unsupported:  # say so before the customer authorizes anything
@@ -165,10 +166,19 @@ async def _action_panel(session: dict, form: dict) -> Optional[str]:
                            "/api/auth/login: Turnstile or an error). The customer has paid: activate it by hand.")
     if problem:
         return problem
-    verifier, challenge = flow.pkce_pair()
-    session.update(step="openrouter", panel_password=password, publish_modes=list(PUBLISH_MODES),
-                   pkce_verifier=verifier, openrouter_link=flow.openrouter_link(challenge))
+    session.update(panel_password=password, publish_modes=list(PUBLISH_MODES))
+    _after_site_proof(session)
     return None
+
+
+def _after_site_proof(session: dict) -> None:
+    """The step after the customer proved the site is theirs: OpenRouter, or for a site whose
+    profile is getting more agents (``add_to``), straight past it: that profile has its key."""
+    if session["site"].get("add_to"):
+        session["step"] = "pexels" if pages.needs_pexels(session) else "choices"
+        return
+    verifier, challenge = flow.pkce_pair()
+    session.update(step="openrouter", pkce_verifier=verifier, openrouter_link=flow.openrouter_link(challenge))
 
 
 async def _action_questionnaire(session: dict, form: dict) -> Optional[str]:
@@ -264,10 +274,9 @@ async def _accept_wordpress(session: dict, user: str, password: str) -> Optional
     problems, modes = await asyncio.to_thread(flow.check_wordpress, session["site"]["url"], user[:120], password[:200])
     if problems:
         return problems[0]
-    verifier, challenge = flow.pkce_pair()
-    session.update(step="openrouter", wp={"user": user[:120], "password": password[:200]}, publish_modes=modes,
-                   pkce_verifier=verifier, openrouter_link=flow.openrouter_link(challenge))
+    session.update(wp={"user": user[:120], "password": password[:200]}, publish_modes=modes)
     session["site"].pop("state", None)  # one approval per state
+    _after_site_proof(session)
     return None
 
 
@@ -341,7 +350,8 @@ async def _resume(session: dict) -> bool:
         session.update(step="done", done=done)
         return True
     if record.get("status") == "existing_profile":
-        session.update(step="existing", existing={"site_url": record.get("site_url", "")})
+        session.update(step="existing", existing={"site_url": record.get("site_url", ""),
+                                                  "reason": record.get("reason", "")})
         return True
     if record.get("pending"):  # a Site Launch we finish by hand
         session["step"] = "pending"
@@ -349,17 +359,16 @@ async def _resume(session: dict) -> bool:
     return False
 
 
-async def _hand_over(session: dict) -> bool:
-    """Route the order to us when its site already has a profile: never a second one on it.
+async def _existing_profile(session: dict) -> bool:
+    """Check the order against what its site already has; True when the page moved on.
 
-    An order already provisioned (by this link in another browser) goes to the done page
-    instead, silently: the profile is its own; one being provisioned right now says so and
-    changes nothing. Otherwise, True when it did: the order is recorded
-    ``existing_profile`` (a provisioned record is never
-    overwritten), the CEO hears which profile, and the page says we add the agents ourselves.
+    An order already provisioned (by this link in another browser) goes to the done page,
+    silently: the profile is its own; one being provisioned right now says so and changes
+    nothing. A site that already has a profile never gets a second one: the session is marked
+    ``add_to`` that profile and goes on, and finishing adds the new agents to it
+    (``flow.add_site_agents``), once the customer has proved the site is theirs.
     """
-    order, site_url = session["order"], session["site"]["url"]
-    record = await _order_record(order["order_id"])
+    record = await _order_record(session["order"]["order_id"])
     done = _done_facts(record)
     if done is not None:  # this order made that profile (another browser finished first): done, no notice
         session.update(step="done", done=done)
@@ -369,25 +378,37 @@ async def _hand_over(session: dict) -> bool:
     if _claimed_now(record):  # another browser is provisioning this order: its profile, not a duplicate
         session["notice"] = "in_progress"
         return True
-    profile = await asyncio.to_thread(flow.profile_for_site, site_url)
-    if profile is None:
-        return False
-    async with rental._state_lock:
-        orders = rental._load_state(rental.ORDERS_FILENAME)
-        current = orders.get(order["order_id"]) or {}
-        if current.get("status") == "provisioned" or _claimed_now(current):
-            session["notice"] = "in_progress"  # the order moved on while the profiles were read
-            return True
-        orders[order["order_id"]] = {"status": "existing_profile", "profile": profile, "site_url": site_url,
-                                     "agents": list(order["agents"]), "at": int(time.time()), "via": "connect"}
-        rental._save_state(rental.ORDERS_FILENAME, orders)
-    rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) is for {site_url}, which "
-                       f"already has profile {profile}. Nothing was created: add {', '.join(order['agents'])} "
-                       "to that profile by hand (promised within 24 business hours).")
+    profile = await asyncio.to_thread(flow.profile_for_site, session["site"]["url"])
+    if profile is not None and session["site"].get("add_to") != profile:
+        session["site"]["add_to"] = profile
+        if pages.needs_pexels(session) and await asyncio.to_thread(flow.profile_has_key, profile, "PEXELS_API_KEY"):
+            session.pop("needs_pexels", None)  # the profile's own key serves the new agent too
+    return False
+
+
+# Why an order for a site that already has agents comes to us, as the CEO reads it.
+_HAND_OVER_REASONS = {
+    "already_present": "the site already runs {agents}: the customer paid twice, refund it",
+    "not_owner": "the WordPress user who authorized is not the profile's own: check who they are",
+}
+
+
+async def _hand_over(session: dict, profile: str, reason: str, detail: str) -> None:
+    """Send the order to us: ``add_agents`` refused it. The caller holds the order's claim.
+
+    The order is recorded ``existing_profile`` (with the profile and why), the CEO hears it,
+    and the page says we write today (``already_present``: that they already have it).
+    """
+    order, site_url = session["order"], session["site"]["url"]
+    await _record_order(order["order_id"], {
+        "status": "existing_profile", "profile": profile, "site_url": site_url, "reason": reason,
+        "agents": list(order["agents"]), "at": int(time.time()), "via": "connect"})
+    why = _HAND_OVER_REASONS.get(reason, "a combination we finish by hand ({detail})")
+    rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) for {site_url} (profile "
+                       f"{profile}) was not added: " + why.format(agents=", ".join(order["agents"]), detail=detail))
     for key in (*_SECRETS, "pkce_verifier"):
         session.pop(key, None)
-    session.update(step="existing", existing={"site_url": site_url})
-    return True
+    session.update(step="existing", existing={"site_url": site_url, "reason": reason})
 
 
 def _first_article(jobs: Optional[list]) -> bool:
@@ -452,7 +473,7 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
     if unsupported:  # only if the offer shrank after the link was opened
         _report_unsupported(order, unsupported, platform)
         return "failed"
-    if await _hand_over(session):  # a profile for this site appeared since the site step
+    if await _existing_profile(session):  # the order moved on since the site step
         return None
     claimed = await _claim_order(order["order_id"])
     if claimed == "done":
@@ -460,6 +481,8 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
         return None
     if claimed:
         return "in_progress"
+    if session["site"].get("add_to"):
+        return await _add_agents(session, runs, fal_key)
     label = PLATFORM_LABELS.get(platform, platform)
     code, detail, result = await asyncio.to_thread(flow.provision_site, order, session, mode, runs, fal_key)
     if code:
@@ -473,10 +496,40 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
         "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
         "result": {"order_id": order["order_id"], "profile": result["profile"],
                    **done, "jobs": result["jobs"]}})
-    done["first_article"] = _first_article(result["jobs"])
-    rental._notify_ceo(f"✅ Connect: order {order['order_id']} provisioned for {order['client_name']} on {label} "
-                       f"{done['site_url']} ({mode}, {runs}/week). Profile: {result['profile']}")
+    done["first_article"] = _first_article(result["jobs"])  # success is in the 09:00 digest (notices.py)
     # The secrets now live in the profile's .env only.
+    for key in _SECRETS:
+        session.pop(key, None)
+    session.update(step="done", done=done)
+    return None
+
+
+# ``add_agents`` failures that are ours to look at, not a reason to hand the order over.
+_ADD_FAILURES = ("invalid_api_key", "invalid_order", "internal", "no_profile")
+
+
+async def _add_agents(session: dict, runs: int, fal_key: Optional[str]) -> Optional[str]:
+    """Finish an order for a site whose profile gets the new agents. The order is claimed."""
+    order, site, profile = session["order"], session["site"], session["site"]["add_to"]
+    code, detail, result = await asyncio.to_thread(flow.add_site_agents, order, session, runs, fal_key)
+    if code and code not in _ADD_FAILURES:
+        await _hand_over(session, profile, code, detail)
+        return None
+    if code:
+        await _record_order(order["order_id"], {"status": "failed", "code": code, "detail": detail, "profile": profile,
+                                                "failed_at": int(time.time()), "slug": order["slug"], "via": "connect"})
+        rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}) FAILED to add "
+                           f"{', '.join(order['agents'])} to profile {profile} ({site['url']}).\nCode: {code}\n{detail}")
+        return "failed"  # the stored key is ours to look at, never the customer's to fix here
+    assert result is not None  # add_site_agents returns a result whenever it returns no code
+    draft = await asyncio.to_thread(flow.profile_has_key, profile, "SITE_PUBLISH_MODE")
+    done = {"site_url": site["url"], "publish_mode": "draft" if draft else "live", "runs_per_week": runs,
+            "platform": site.get("platform")}
+    await _record_order(order["order_id"], {
+        "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
+        "result": {"order_id": order["order_id"], "profile": profile, "added_to_existing": True,
+                   **done, "jobs": result["jobs"]}})
+    done["first_article"] = _first_article(result["jobs"])  # success is in the 09:00 digest (notices.py)
     for key in _SECRETS:
         session.pop(key, None)
     session.update(step="done", done=done)
