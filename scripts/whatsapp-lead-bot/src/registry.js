@@ -55,14 +55,28 @@
  * receptionist and goes into every prompt for this account. A missing file
  * stops the service at startup (`src/business.js`).
  *
- * MVP storage: a single JSON blob, loaded once at startup. No hot-reload,
- * no database -- restart the service to pick up a new/changed customer
- * entry. This matches the project's "no new infra unless it earns it"
- * default: at pilot scale (a handful of customers) a flat file is not a
- * bottleneck, and it keeps the bot service from needing its own database
- * on top of Chatwoot's.
+ * Two registries, merged into the one requests read:
  *
- * Three sources, checked in order:
+ * - The LOCAL registry (below), loaded once at startup: BigLobster's own
+ *   account (the only one with `telegram`) and any hand-made entry. A change
+ *   here is still a restart.
+ * - HERMES's registry: every customer the connect flow provisioned
+ *   (hermes_cli/bl_chat_registry.py, Contract 1 of
+ *   tasks/site-launch-step8-chat-design.md). With HERMES_REGISTRY_URL and
+ *   BL_CHAT_REGISTRY_SECRET set, it is fetched at start and every
+ *   REGISTRY_REFRESH_SECONDS (default 60), signed with
+ *   `X-BL-Chat-Signature: t=<unix s>,v1=<hex HMAC-SHA256 of "<t>.GET.<path>">`.
+ *   A new customer needs no restart.
+ *
+ * The local registry wins for any account id it holds. Hermes's entries carry
+ * no chatwootAccountId (the account id is their key), so the merge fills it in
+ * from the key: the knowledge cache is keyed on it. A Hermes entry naming a
+ * businessRules file missing from the image is left out. On any fetch error,
+ * or a body that does not parse, the last good merged registry stays and only
+ * the error class is logged: never an entry, never a key. Requests never wait
+ * on a refresh; they read whatever registry is current.
+ *
+ * Local sources, checked in order:
  *
  * 1. REGISTRY_JSON_BASE64 -- the registry content as base64-encoded JSON.
  *    This is the one that actually works on Zeabur: its `variable env`
@@ -73,26 +87,39 @@
  * 2. REGISTRY_JSON -- raw JSON string. Kept for environments that don't
  *    have that quote-stripping problem (e.g. a plain shell export).
  * 3. REGISTRY_PATH -- a file on disk, for local dev convenience.
- *
- * Revisit with a real store once onboarding a customer needs to happen
- * without a deploy.
  */
 
 import { readFileSync } from "node:fs";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { loadBusinessRules } from "./business.js";
 
 // A voice secret identifies the customer, so it must be long enough to be a
 // secret and not a label. Anything shorter is ignored as if unconfigured.
 const MIN_VOICE_SECRET = 32;
+// Hermes refuses a shorter BL_CHAT_REGISTRY_SECRET, so the bot does not try.
+const MIN_REGISTRY_SECRET = 32;
+const DEFAULT_REFRESH_SECONDS = 60;
+const MIN_REFRESH_SECONDS = 10;
+const FETCH_TIMEOUT_MS = 10_000;
 
-let registry = null;
+let localRegistry = null; // REGISTRY_JSON_BASE64 / REGISTRY_JSON / file
+let hermesEntries = {}; // last good entries from Hermes, chatwootAccountId filled in
+let hermesVersion = null;
+let lastFailure = null; // error class of the last failed fetch; null once one succeeds
+let lastOkAt = null;
+let registry = null; // the merged view every request reads
+let refreshTimer = null;
+let refreshing = false;
 
-export function loadRegistry(path = process.env.REGISTRY_PATH || "./registry.json") {
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readLocalRegistry(path) {
   const base64Json = process.env.REGISTRY_JSON_BASE64;
   if (base64Json) {
     try {
-      registry = JSON.parse(Buffer.from(base64Json, "base64").toString("utf8"));
-      return registry;
+      return JSON.parse(Buffer.from(base64Json, "base64").toString("utf8"));
     } catch (err) {
       throw new Error(`Failed to parse REGISTRY_JSON_BASE64: ${err.message}`);
     }
@@ -100,19 +127,140 @@ export function loadRegistry(path = process.env.REGISTRY_PATH || "./registry.jso
   const inlineJson = process.env.REGISTRY_JSON;
   if (inlineJson) {
     try {
-      registry = JSON.parse(inlineJson);
-      return registry;
+      return JSON.parse(inlineJson);
     } catch (err) {
       throw new Error(`Failed to parse REGISTRY_JSON: ${err.message}`);
     }
   }
   try {
-    const raw = readFileSync(path, "utf8");
-    registry = JSON.parse(raw);
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch (err) {
     throw new Error(`Failed to load registry from ${path}: ${err.message}`);
   }
+}
+
+// Hermes's entries first, then the local ones over them: local wins per account id.
+export function mergeRegistries(local, hermes) {
+  return { ...hermes, ...local };
+}
+
+export function loadRegistry(path = process.env.REGISTRY_PATH || "./registry.json") {
+  localRegistry = readLocalRegistry(path);
+  registry = mergeRegistries(localRegistry, hermesEntries);
   return registry;
+}
+
+// Hermes's body checked against Contract 1, or null. An entry naming a
+// businessRules file this image lacks is left out and its id returned in
+// `skipped`, so one bad entry cannot fail a visitor's message later.
+function parseHermesBody(body) {
+  if (!isPlainObject(body) || typeof body.version !== "string" || !isPlainObject(body.entries)) return null;
+  const entries = {};
+  const skipped = [];
+  for (const [id, entry] of Object.entries(body.entries)) {
+    if (!/^[1-9][0-9]{0,11}$/.test(id) || !isPlainObject(entry)) return null;
+    if (entry.businessRules) {
+      try {
+        loadBusinessRules(entry.businessRules);
+      } catch {
+        skipped.push(id);
+        continue;
+      }
+    }
+    entries[id] = { ...entry, chatwootAccountId: Number(id) };
+  }
+  return { version: body.version, entries, skipped };
+}
+
+function errorClass(err) {
+  if (err && err.httpStatus) return `HTTP ${err.httpStatus}`;
+  return (err && err.name) || "Error";
+}
+
+function failure(name) {
+  return Object.assign(new Error(name), { name });
+}
+
+// One fetch from Hermes. Never throws: on any failure the last good registry
+// stays. Logs only counts, a version prefix, account ids and error classes --
+// never an entry, a key, the secret or a message that could quote them.
+export async function refreshHermesRegistry({ env = process.env, fetchImpl = fetch, now = Date.now, log = console } = {}) {
+  const url = env.HERMES_REGISTRY_URL;
+  const secret = env.BL_CHAT_REGISTRY_SECRET || "";
+  if (!url || !secret) return "off";
+  try {
+    if (registry === null) loadRegistry();
+    if (secret.length < MIN_REGISTRY_SECRET) throw failure("SecretTooShort");
+    const t = Math.floor(now() / 1000);
+    const path = new URL(url).pathname;
+    const v1 = createHmac("sha256", secret).update(`${t}.GET.${path}`).digest("hex");
+    const res = await fetchImpl(url, {
+      method: "GET",
+      headers: { "X-BL-Chat-Signature": `t=${t},v1=${v1}`, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) throw Object.assign(new Error("bad status"), { httpStatus: res.status });
+    const parsed = parseHermesBody(await res.json());
+    if (!parsed) throw failure("InvalidRegistryBody");
+    lastOkAt = new Date(now()).toISOString();
+    if (lastFailure) log.log("registry: hermes fetch recovered");
+    lastFailure = null;
+    if (parsed.version !== hermesVersion) {
+      for (const id of parsed.skipped) log.warn(`registry: hermes entry ${id} skipped: its businessRules file is not in this image`);
+      hermesEntries = parsed.entries;
+      hermesVersion = parsed.version;
+      registry = mergeRegistries(localRegistry, hermesEntries);
+      log.log(`registry: ${Object.keys(hermesEntries).length} hermes entries (version ${hermesVersion.slice(0, 8)})`);
+    }
+    return "ok";
+  } catch (err) {
+    const cls = errorClass(err);
+    // Once per change of failure, not once a minute for as long as it lasts.
+    if (cls !== lastFailure) log.error(`registry: hermes fetch failed (${cls}); keeping the last good registry`);
+    lastFailure = cls;
+    return "failed";
+  }
+}
+
+export function refreshSeconds(env = process.env) {
+  const n = Number(env.REGISTRY_REFRESH_SECONDS);
+  return Number.isFinite(n) && n >= MIN_REFRESH_SECONDS ? n : DEFAULT_REFRESH_SECONDS;
+}
+
+// Background refresh. One fetch at a time; requests never wait for it.
+export function startRegistryRefresher(env = process.env, log = console) {
+  const url = Boolean(env.HERMES_REGISTRY_URL);
+  const secret = Boolean(env.BL_CHAT_REGISTRY_SECRET);
+  if (url !== secret) log.warn("registry: set both HERMES_REGISTRY_URL and BL_CHAT_REGISTRY_SECRET; hermes registry off");
+  if (!url || !secret || refreshTimer) return;
+  refreshTimer = setInterval(() => {
+    if (refreshing) return;
+    refreshing = true;
+    refreshHermesRegistry({ env, log }).finally(() => {
+      refreshing = false;
+    });
+  }, refreshSeconds(env) * 1000);
+  refreshTimer.unref();
+}
+
+// For /health: no entry content, no keys.
+export function hermesRegistryState(env = process.env) {
+  return {
+    configured: Boolean(env.HERMES_REGISTRY_URL && env.BL_CHAT_REGISTRY_SECRET),
+    entries: Object.keys(hermesEntries).length,
+    version: hermesVersion ? hermesVersion.slice(0, 8) : null,
+    lastOkAt,
+    lastFailure,
+  };
+}
+
+export function _resetHermesRegistryForTests() {
+  hermesEntries = {};
+  hermesVersion = null;
+  lastFailure = null;
+  lastOkAt = null;
+  registry = localRegistry ? mergeRegistries(localRegistry, {}) : null;
 }
 
 export function getRegistryEntry(chatwootAccountId) {
