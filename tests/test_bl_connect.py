@@ -1084,3 +1084,19 @@ def test_the_hand_made_link_can_be_a_site_launch(notes):
     assert order_link.verify(parse_qs(urlparse(link).query)["o"][0])["site_launch"] is True
     with pytest.raises(ValueError):
         build_link("o1", "bl-x", "X", ["chat-assistant"], 2, 7, site_launch=True)
+
+
+def test_a_site_launch_token_matches_biglobsters_byte_for_byte():
+    """The same vector is pinned in biglobster scripts/connect-link.test.mjs (a free-website pack)."""
+    payload = {"order_id": "cs_test_pack9Z", "slug": "bl-ana-garcia-7c1d", "client_name": "Ana García · Ñ",
+               "agents": ["gap-hunter", "seo", "maintenance"], "exp": 1767225600, "email": "ana@tienda.es",
+               "lang": "es", "manual": ["chat-assistant"], "site_launch": True}
+    assert order_link.mint(payload, b"test-secret-not-real") == (
+        "eyJvcmRlcl9pZCI6ImNzX3Rlc3RfcGFjazlaIiwic2x1ZyI6ImJsLWFuYS1nYXJjaWEtN2MxZCIsImNsaWVudF9uYW1lIjoiQW5hIEdhcmPDrWEgwrcgw5EiLCJhZ2VudHMiOlsiZ2FwLWh1bnRlciIsInNlbyIsIm1haW50ZW5hbmNlIl0sImV4cCI6MTc2NzIyNTYwMCwiZW1haWwiOiJhbmFAdGllbmRhLmVzIiwibGFuZyI6ImVzIiwibWFudWFsIjpbImNoYXQtYXNzaXN0YW50Il0sInNpdGVfbGF1bmNoIjp0cnVlfQ"
+        ".5CV_AhufMkPm4Cqi-Y2AmS4NAFlYE96fw2wqugbIaQA")
+
+
+def test_biglobsters_site_launch_agents_all_run_on_a_fresh_bl_site():
+    """biglobster src/connect-link.js SITE_LAUNCH_AGENT_BY_SKU sends these keys."""
+    assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance", "content-updater", "infographic",
+                                    "geo-scout"], "bl-site") == []
