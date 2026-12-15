@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
-from hermes_cli.bl_connect import domain, order_link
+from hermes_cli.bl_connect import chat, domain, order_link
 from hermes_cli.bl_connect.flow import base_url
 
 _log = logging.getLogger(__name__)
@@ -211,6 +211,12 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
     except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
         _log.exception("customer-domain sweep failed")
         alerts.append(f"⚠️ The customer-domain step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
+    try:  # the Chat Assistant's set-up, likewise
+        alerts += await chat.sweep(now)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("chat set-up sweep failed")
+        alerts.append(f"⚠️ The Chat Assistant set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
                       "the rest of the order sweep ran. Details in agent.log.")
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds

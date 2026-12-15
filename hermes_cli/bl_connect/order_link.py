@@ -11,7 +11,8 @@ webhook, ``BL_RENTAL_WEBHOOK_SECRET``; ``scripts/bl_connect_link.py`` mints one 
 
 ``lang`` is the language every page of the flow renders in (Spanish without it). ``manual``
 lists the order's agents this page does not set up, as BigLobster's SKU without ``agent-`` and
-``-anual`` (``chat-assistant``): the last page tells the customer we activate those ourselves.
+``-anual`` (``product-sheet-writer``): the last page tells the customer we activate those ourselves.
+``chat-assistant`` is the exception: in ``agents`` or in ``manual``, this page sets it up (``chat.py``).
 ``site_launch`` (the free website of BigLobster's pack offer) replaces the site step with the
 Site Launch questionnaire and provisions a blank pool instance (``site_launch.py``); its
 ``agents`` are bl-site agents. A link without these fields works exactly as before.

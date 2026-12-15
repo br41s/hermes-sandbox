@@ -458,11 +458,11 @@ def _done_page(client, monkeypatch, **order):
 
 
 def test_the_last_page_names_the_agents_we_activate_ourselves(client, monkeypatch):
-    page = _done_page(client, monkeypatch, manual=["chat-assistant"])
-    assert "Chat Assistant lo activamos nosotros: te escribimos en menos de 24 horas laborables" in page
+    page = _done_page(client, monkeypatch, manual=["product-sheet-writer"])
+    assert "Product Sheet Writer lo activamos nosotros: te escribimos en menos de 24 horas laborables" in page
     reopened = TestClient(client.app, follow_redirects=False)
-    _open(reopened, manual=["chat-assistant"])  # the link opened again after it did its job
-    assert "Chat Assistant lo activamos nosotros" in reopened.get("/conectar").text
+    _open(reopened, manual=["product-sheet-writer"])  # the link opened again after it did its job
+    assert "Product Sheet Writer lo activamos nosotros" in reopened.get("/conectar").text
 
 
 def test_several_manual_agents_read_as_one_sentence_and_junk_is_dropped():
@@ -586,7 +586,7 @@ def test_the_connect_page_passes_the_pexels_key_to_the_provisioner(monkeypatch):
 
 def test_an_english_link_renders_every_step_in_english(client, monkeypatch):
     monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
-    order = {**SHORTS, "lang": "en", "manual": ["chat-assistant"]}
+    order = {**SHORTS, "lang": "en", "manual": ["product-sheet-writer"]}
     _open(client, **order)
     first = client.get("/conectar").text
     assert '<html lang="en">' in first and "Connect your site" in first and "In five steps" in first
@@ -602,7 +602,7 @@ def test_an_english_link_renders_every_step_in_english(client, monkeypatch):
     _finish(client)
     done = client.get("/conectar").text
     assert "All set!" in done and "From then on, they will write 3 a week." in done
-    assert "We set up Chat Assistant ourselves" in done
+    assert "We set up Product Sheet Writer ourselves" in done
     for page in (first, choices, done):
         assert "<html lang=\"es\">" not in page and "Tu web" not in page and "Último paso" not in page
 
@@ -1143,7 +1143,7 @@ def test_an_english_site_launch_is_english_throughout(client, launch):
 
 def test_a_site_launch_link_takes_bl_site_agents_and_refuses_unknown_ones(client, launch, notes):
     assert "Cuéntanos sobre tu empresa" in _open_launch(client, agents=["translation-reviewer", "seo"])
-    response = client.get("/conectar", params={"o": _token(site_launch=True, agents=["chat-assistant"])})
+    response = client.get("/conectar", params={"o": _token(site_launch=True, agents=["made-up-agent"])})
     assert response.status_code == 200 and "Este pedido lo activamos nosotros" in response.text
 
 
@@ -1246,6 +1246,6 @@ def test_a_site_launch_sold_alone_is_a_valid_order_with_nothing_to_choose(client
 
 
 def test_a_site_launch_with_agents_still_names_the_ones_we_activate_by_hand(client, launch):
-    _open_launch(client, agents=["seo"], manual=["website-launch", "chat-assistant"])
-    assert pages.manual_names(_session(client)["order"]) == ["Chat Assistant"]
+    _open_launch(client, agents=["seo"], manual=["website-launch", "product-sheet-writer"])
+    assert pages.manual_names(_session(client)["order"]) == ["Product Sheet Writer"]
     assert pages.manual_names({"manual": ["website-launch"]}) == ["Site Launch"]  # not a Site Launch link

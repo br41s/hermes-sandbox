@@ -573,22 +573,26 @@ def set_site_url(record: dict, panel_password: str) -> Optional[str]:
 
 
 def set_profile_url(record: dict) -> None:
-    """The profile's ``BL_SITE_URL``: every agent writes to the new address from its next run.
+    """The profile's ``BL_SITE_URL``: every agent writes to the new address from its next run."""
+    write_profile_env(record["profile"], "BL_SITE_URL", f"https://{record['domain']}")
+
+
+def write_profile_env(profile: str, key: str, value: str) -> None:
+    """Set ``key`` in a profile's ``.env`` (the customer-domain step, the Chat Assistant's token).
 
     Not ``config.save_env_value``: it returns silently when the write is refused, and it
     publishes the value into this process's ``os.environ``, which every profile shares (a
     profile's ``.env`` never reaches ``os.environ``). Same lock and atomic replace, no publish,
-    and the file is read back: ``ValueError`` unless it now holds the new address.
+    and the file is read back: ``ValueError`` unless it now holds the new value.
     """
-    from hermes_cli import config  # health: allow PLC0415 -- Hermes config only when a domain moves
+    from hermes_cli import config  # health: allow PLC0415 -- Hermes config only when a profile changes
     from hermes_cli.profiles import get_profile_dir  # health: allow PLC0415 -- idem
 
-    url, key = f"https://{record['domain']}", "BL_SITE_URL"
     config.require_env_writable(key, "set")
-    env_path = get_profile_dir(record["profile"]) / ".env"
+    env_path = get_profile_dir(profile) / ".env"
     with config._env_write_lock(env_path):
         lines = config._read_env_lines(env_path) if env_path.exists() else []
-        line = f"{key}={config._quote_env_value(url)}\n"
+        line = f"{key}={config._quote_env_value(value)}\n"
         index = next((i for i, text in enumerate(lines) if config._env_line_defines_key(text, key)), None)
         if index is None:
             if lines and not lines[-1].endswith("\n"):
@@ -597,8 +601,8 @@ def set_profile_url(record: dict) -> None:
         else:
             lines[index] = line
         config._write_env_lines(env_path, lines, preserve_mode=env_path.exists())
-    if _profile_env(record["profile"]).get(key) != url:
-        raise ValueError(f"{key} in profile {record['profile']} is still not {url} after the write")
+    if _profile_env(profile).get(key) != value:
+        raise ValueError(f"{key} in profile {profile} is still not the new value after the write")
 
 
 class CloudflareError(RuntimeError):
