@@ -111,7 +111,7 @@ def create_instance(token: str) -> dict:
     """Returns the report for Hermes: ``ok`` with the site, or ``error`` (and the app if created)."""
     name = "s-" + "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
     site = f"https://{name}.{DOMAIN}"
-    uuid = key = ""
+    uuid = ""
     try:
         key = automation_key()
         uuid = coolify("POST", "/applications/private-github-app", token,
@@ -120,8 +120,12 @@ def create_instance(token: str) -> dict:
         coolify("PATCH", f"/applications/{uuid}", token, {"is_auto_deploy_enabled": False})
         coolify("POST", f"/applications/{uuid}/storages", token,
                 {"type": "persistent", "name": f"{uuid}-bl-site-data", "mount_path": "/app/data"})
-        for env_key, value in (("TRUST_PROXY_HOPS", "1"), ("RENTAL_AUTOMATION_KEY", key)):
-            coolify("POST", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
+        coolify("POST", f"/applications/{uuid}/envs", token, {"key": "TRUST_PROXY_HOPS", "value": "1", "is_preview": False})
+        try:  # the one call that carries the key: its error is never forwarded, so no fragment can leak
+            coolify("POST", f"/applications/{uuid}/envs", token,
+                    {"key": "RENTAL_AUTOMATION_KEY", "value": key, "is_preview": False})
+        except (urllib.error.URLError, OSError, ValueError):
+            return {"ok": False, "coolify_uuid": uuid, "error": "Coolify refused RENTAL_AUTOMATION_KEY (detail withheld)"}
         coolify("GET", f"/deploy?uuid={uuid}&force=false", token)
         deadline = time.time() + READY_TIMEOUT
         while time.time() < deadline:
@@ -133,8 +137,7 @@ def create_instance(token: str) -> dict:
         return {"ok": False, "coolify_uuid": uuid, "error": f"{site} did not answer setup/status within 15 min"}
     except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         detail = exc.read().decode(errors="replace")[:200] if isinstance(exc, urllib.error.HTTPError) else ""
-        error = f"{type(exc).__name__}: {exc} {detail}".strip()
-        return {"ok": False, "coolify_uuid": uuid, "error": error.replace(key, "***") if key else error}
+        return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
 
 
 def main() -> int:

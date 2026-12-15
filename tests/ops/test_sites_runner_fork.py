@@ -68,4 +68,5 @@ def test_an_error_never_carries_the_automation_key(fake, monkeypatch):
         return {"uuid": "app123"} if path == "/applications/private-github-app" else {}
     monkeypatch.setattr(runner, "coolify", echo_body)
     report = runner.create_instance("token")
-    assert not report["ok"] and "k" * 32 not in report["error"] and "***" in report["error"]
+    assert not report["ok"] and report["error"] == "Coolify refused RENTAL_AUTOMATION_KEY (detail withheld)"
+    assert report["coolify_uuid"] == "app123"
