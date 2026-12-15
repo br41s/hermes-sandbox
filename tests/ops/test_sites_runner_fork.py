@@ -38,7 +38,7 @@ def test_a_new_instance_follows_the_recipe_and_reports_its_address(fake, monkeyp
     assert methods == [("POST", "/applications/private-github-app"), ("PATCH", "/applications/app123"),
                        ("POST", "/applications/app123/storages"), ("POST", "/applications/app123/envs"),
                        ("POST", "/applications/app123/envs"), ("POST", "/applications/app123/envs"),
-                       ("POST", "/applications/app123/envs"), ("GET", "/deploy?uuid=app123&force=false")]
+                       ("POST", "/applications/app123/envs"), ("POST", "/deploy?uuid=app123&force=false")]
     app = fake[0][2]
     assert app["git_repository"] == "br41s/bl-site-package" and app["domains"] == report["site_url"]
     assert fake[1][2] == {"is_auto_deploy_enabled": False} and fake[2][2]["mount_path"] == "/app/data"

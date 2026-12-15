@@ -138,7 +138,7 @@ def create_instance(token: str) -> dict:
                 coolify("POST", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
             except (urllib.error.URLError, OSError, ValueError):
                 return {"ok": False, "coolify_uuid": uuid, "error": f"Coolify refused {env_key} (detail withheld)"}
-        coolify("GET", f"/deploy?uuid={uuid}&force=false", token)
+        coolify("POST", f"/deploy?uuid={uuid}&force=false", token, {})  # GET only answers "changed to POST"
         deadline = time.time() + READY_TIMEOUT
         while time.time() < deadline:
             status = site_json(f"{site}/api/setup/status")
