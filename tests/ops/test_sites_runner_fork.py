@@ -307,3 +307,23 @@ def test_a_failure_after_the_account_names_the_account_for_a_look(cw, monkeypatc
     report = runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
     assert report == {"ok": False, "error": "Chatwoot POST /api/v1/accounts/:id/inboxes answered 500 (account 1)"}
     assert BOT_TOKEN not in str(report)
+
+
+def test_hermes_and_chatwoot_calls_send_a_user_agent_cloudflare_accepts(monkeypatch):
+    """Both hosts sit behind Cloudflare, which answers Python's default User-Agent with 403 (1010)."""
+    seen = []
+
+    class Answer(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def capture(request, timeout):
+        seen.append(request.get_header("User-agent"))
+        return Answer(b"[]")
+    monkeypatch.setattr(runner.urllib.request, "urlopen", capture)
+    runner.chatwoot("https://chat.example", "GET", "/platform/api/v1/accounts", "t")
+    runner.hermes("/api/bl/ops/pending", {}, "s")
+    assert seen == [runner.USER_AGENT] * 2 and not runner.USER_AGENT.startswith("Python")

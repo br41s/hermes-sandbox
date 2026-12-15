@@ -52,6 +52,8 @@ import urllib.request
 CONFIG = "/etc/bl-sites-runner.env"
 LOCK = "/run/bl-sites-runner.lock"
 HERMES_URL = "https://hermes.biglobster.top"
+# Hermes and Chatwoot sit behind Cloudflare, which refuses Python's default User-Agent (error 1010).
+USER_AGENT = "bl-sites-runner/1 (+https://biglobster.top)"
 COOLIFY_API = "http://localhost:8000/api/v1"
 HERMES_APP = "nqonduf6dnveg889xjvoubbw"  # its container holds BL_SITE_AUTOMATION_KEY
 APP = {  # the pool's Coolify placement (D1, D2): project "sites" on this server
@@ -98,7 +100,8 @@ def hermes(path: str, body: dict, secret: str) -> dict:
     stamp = str(int(time.time()))
     sig = hmac.new(secret.encode(), stamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
     request = urllib.request.Request(f"{HERMES_URL}{path}", data=raw, method="POST", headers={
-        "Content-Type": "application/json", "X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={sig}"})
+        "Content-Type": "application/json", "X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={sig}",
+        "User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.loads(response.read().decode())
 
@@ -305,7 +308,7 @@ def chatwoot(base: str, method: str, path: str, token: str, body: dict | None = 
     request = urllib.request.Request(f"{base}{path}", method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
                                      headers={"api_access_token": token, "Accept": "application/json",
-                                              "Content-Type": "application/json"})
+                                              "Content-Type": "application/json", "User-Agent": USER_AGENT})
     label = re.sub(r"/[0-9]+", "/:id", path)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
