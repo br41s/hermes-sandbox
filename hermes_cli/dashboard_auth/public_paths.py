@@ -70,4 +70,9 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # when unset or short). That, not this allowlist, is the boundary.
     "/api/bl/knowledge",
     "/api/bl/knowledge/search",
+    # fork: the lead bot's per-customer registry (hermes_cli/bl_chat_registry.py), read by the bot,
+    # which has no dashboard login. NOT cookie-gated: GET only, each request carries an HMAC over
+    # "<t>.GET.<path>" keyed on BL_CHAT_REGISTRY_SECRET with a 300 s window (hmac.compare_digest);
+    # unset or shorter than 32, every request is refused. That, not this allowlist, is the boundary.
+    "/api/bl/chat/registry",
 })
