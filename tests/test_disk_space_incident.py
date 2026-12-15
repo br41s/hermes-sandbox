@@ -7,6 +7,7 @@ tests pin the watcher's earlier threshold and its once-a-day brief.
 
 Hermetic: injected usage and clock; the real disk is never read.
 """
+import json
 import shutil
 from datetime import datetime, timedelta, timezone, UTC
 
@@ -57,3 +58,30 @@ def test_sweep_delivers_the_disk_brief(tmp_path):
                     state_path=tmp_path / "state.json", dry_run=True,
                     ledger_path=tmp_path / "ledger.jsonl", modes_path=tmp_path / "modes.json")
     assert "Hermes volume 95% full" in text
+
+
+def _run_sweep(tmp_path, brief, dry_run=False):
+    return sw.sweep(now=NOW, jobs=[], langfuse=[], blocked=[], checkout_drift=[],
+                    deploy_drift=[], app_drift=[], judge_liveness=[], dependency_alerts=[],
+                    unclean_exits=[], laptop_backup=[], site_down=[], volume_backup=[],
+                    openrouter_budget=[], disk_space=brief, phone_health=[],
+                    state_path=tmp_path / "state.json", dry_run=dry_run,
+                    ledger_path=tmp_path / "ledger.jsonl", modes_path=tmp_path / "modes.json")
+
+
+def test_every_sweep_writes_all_incidents_to_last_sweep(tmp_path):
+    brief = disk_space_incidents(usage=(100 * GB, 5 * GB), now=NOW)
+    last_sweep = tmp_path / "last-sweep.json"
+
+    _run_sweep(tmp_path, brief)
+    first = json.loads(last_sweep.read_text(encoding="utf-8"))
+    assert [i["id"] for i in first["incidents"]] == [brief[0].id]
+
+    _run_sweep(tmp_path, brief)
+    second = json.loads(last_sweep.read_text(encoding="utf-8"))
+    assert [i["id"] for i in second["incidents"]] == [brief[0].id]
+
+    dry = tmp_path / "dry"
+    dry.mkdir()
+    _run_sweep(dry, brief, dry_run=True)
+    assert not (dry / "last-sweep.json").exists()

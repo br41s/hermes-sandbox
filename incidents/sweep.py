@@ -89,6 +89,7 @@ from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               _parse_iso)
 from incidents.disk_space import (DISK_ALERT_PERCENT, DISK_MIN_FREE_GB,
                                   disk_space_incidents)
+from incidents.last_sweep import write_last_sweep
 from incidents.phone_health import phone_health_incidents
 from incidents.site_probes import site_down_incidents
 
@@ -1906,6 +1907,9 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + list(lf) + list(bc) + list(cd) + list(dd) + list(ad) + list(jl)
                  + list(ue) + list(lb) + list(sd) + list(vb) + list(ob) + list(ds)
                  + list(ph))
+    if not dry_run:
+        write_last_sweep(state_path.parent / "last-sweep.json", now,
+                          incidents + da_blind, len(da_raw) + len(da_blind))
     new = [i for i in incidents if i.id not in seen] + da_new
 
     incident_text = ""

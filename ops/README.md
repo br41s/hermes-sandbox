@@ -151,6 +151,15 @@ Install by hand on the host:
    plus `*/5 * * * * root /usr/bin/python3 /root/sites-runner.py >> /var/log/bl-sites-runner.log 2>&1`.
 4. Check with `python3 /root/sites-runner.py --dry-run`: it asks for work and prints it.
 
+## Owner status page (`/estado`)
+
+`https://hermes.biglobster.top/estado` is the owner's read-only HTML status page (no JavaScript, no
+network calls; it only reads local files under `HERMES_HOME`). It shows the incidents from the last
+hourly watcher sweep (`incidents/last-sweep.json`, written by `incidents/sweep.py`), the Site Launch
+pool and its host runner (`hermes_cli/bl_site_ops.py`), and paid orders still waiting for the
+customer (`hermes_cli/bl_connect/notices.py`). It sits behind the panel's Nous login and must never
+be added to the dashboard-auth public-path allowlist. Code: `hermes_cli/bl_status.py`.
+
 ## Server access
 
 `ssh netcup-nue` (`62.83.91.62`, Debian 13) logs in as root with the key `~/.ssh/netcup-nue`
