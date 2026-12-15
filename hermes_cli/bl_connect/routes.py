@@ -189,7 +189,7 @@ async def _action_restart(session: dict, _form: dict) -> Optional[str]:
         return None
     for key in ("site", "wp", "panel_password", "pkce_verifier", "openrouter_link", "publish_modes"):
         session.pop(key, None)
-    session["step"] = "site"
+    session["step"] = "questionnaire" if session.get("site_launch") else "site"
     return None
 
 

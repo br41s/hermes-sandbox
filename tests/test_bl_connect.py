@@ -1128,3 +1128,13 @@ def test_an_over_long_panel_password_is_refused_not_truncated(client, monkeypatc
     client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "x" * 250})
     assert login.seen == [] and _session(client)["step"] == "site"
     assert "Tu panel no acepta esa contraseña" in client.get("/conectar").text
+
+
+def test_a_restart_in_a_site_launch_goes_back_to_the_questionnaire_not_a_site(client, launch):
+    _open_launch(client)
+    _answer(client)
+    client.post("/conectar", data={"csrf": _session(client)["csrf"], "action": "restart"})  # a forged form
+    session = _session(client)
+    assert session["step"] == "questionnaire" and "pkce_verifier" not in session
+    page = client.get("/conectar").text
+    assert 'name="url"' not in page and "Tienda Ejemplo SL" in page
