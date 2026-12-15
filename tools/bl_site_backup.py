@@ -88,7 +88,8 @@ def _download(url: str, token: str, dest: Path) -> dict:
             raise ValueError(f"too large: {expected_len} bytes (cap {MAX_BYTES})")
         fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as fh:
-            while chunk := resp.read(CHUNK):
+            # read1: one socket read at most, so a byte-at-a-time trickle still meets the checks.
+            while chunk := resp.read1(CHUNK):
                 size += len(chunk)
                 if size > MAX_BYTES:
                     raise ValueError(f"too large: over {MAX_BYTES} bytes")
