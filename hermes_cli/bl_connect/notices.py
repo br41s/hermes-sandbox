@@ -27,6 +27,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
+from hermes_cli import bl_site_ops
 from hermes_cli.bl_connect import order_link
 from hermes_cli.bl_connect.flow import base_url
 
@@ -187,6 +188,7 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
         hours = [h for h in REMINDER_HOURS if age >= h * 3600 and h not in notice.get("reminded", [])]
         if hours and notice.get("email"):
             due.append((order_id, notice, hours))
+    alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same hourly job
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds
         result = await asyncio.to_thread(_send_reminder, notice)

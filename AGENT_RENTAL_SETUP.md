@@ -62,6 +62,16 @@ site-wide for publishing daily on loosely related topics. To change a live
 client, edit the job's schedule (`hermes -p <slug> cron edit <job_id> --schedule
 "<cron>"`); `pick_stagger_schedule(slug, agent, n)` gives the expression.
 
+**Website Maintenance also backs the site up, once a UTC day (D13).** On a bl-site-package
+site (1.38.2+, `GET /api/site/backup`), `bl_site_health` downloads a tar.gz with a consistent
+`app.db` snapshot and the uploads, checks its SHA-256 and length against the headers, and keeps the
+last 3 in `/opt/data/bl-site-backups/<profile>/` (0700 folder, 0600 files, `last.json` = the last
+attempt). That is outside every profile home on purpose: the archive holds the site's secrets, and
+a tenant's terminal is confined to its own home. A site that gets no backup for 48 h raises one
+incident (`incidents/site_backups.py`): an older site answers 404 (`unsupported`), and a site
+without Website Maintenance has no backup at all. `/estado` lists every site's last copy. Restore
+by hand: bl-site-package `RELEASE.md`, «Copias de seguridad … y cómo restaurar».
+
 **Content Updater needs the client's site on bl-site-package >= 1.8.0.** It is
 the only agent here that rewrites prose that is already published, and what
 makes that defensible is the version history that release added: every write
@@ -1127,12 +1137,24 @@ The webhook, and the connect page's Site Launch through the same function
 id, and releases it again if provisioning fails (so a transient failure cannot
 drain the pool one retry at a time). An empty pool bounces the order with
 `503 no_instance_available` and pings the CEO — the buyer has paid, so this
-must never be silent. The CEO also gets a low-stock warning at ≤2 free.
+must never be silent.
 
-This is the honest shape of the remaining human work: keeping the pool
-stocked. It is **not per-order and not per-customer** — it's restocking
-inventory, the same category as a SaaS adding capacity — which is why it
-doesn't reintroduce the "human negotiates scope per sale" problem. Custom
+**Restock is automatic once the sites runner is installed** (`ops/README.md` "Sites runner"):
+below 3 free and under 10 in all, Hermes hands the root-only host runner one `create_instance`
+task (`hermes_cli/bl_site_ops.py`), and registers the new instance as `free` only from the
+runner's signed report on that task, at an `s-<6>.sites.biglobster.top` address. Hermes never
+holds the Coolify token. The CEO then hears problems only, once each, from the hourly
+"Pedidos — barrido" job: runner silent 30 min, restock failed twice, pool empty over an hour,
+cap reached (upgrade the server or rent one for customers, D5).
+
+**Every pool instance boots with Turnstile on** (panel login and contact form): one shared widget,
+hostnames `sites.biglobster.top` (covers every `s-<6>` instance) and `cliente.biglobster.top` (the
+reference), because Cloudflare's free plan allows 20 widgets per account and 10 hostnames per
+widget. The runner sets its keys as env vars, which win over the panel, so a customer cannot switch
+it off. Agents are not locked out: bl-site skips Turnstile for a request with the automation key, and
+maintenance test submissions skip it too. A customer's own domain must be added to the widget's
+hostnames when it is connected, or the widget refuses on that domain. Until `BL_OPS_RUNNER_SECRET` is
+set on the Hermes app, the old low-stock warning at ≤2 free stays on and restock is by hand. Custom
 domain setup (the buyer pointing their own DNS at the instance) also stays
 manual and remains **outside** the SKU: the product delivers a working site on
 its own URL.

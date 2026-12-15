@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 385
+   "undecided": 388
   },
   "rpc": {
    "authority": 121,
@@ -211,6 +211,7 @@
   {"current_path": "hermes_cli.bl_connect.routes:wordpress_return", "decision": "undecided", "handler": "GET /conectar/wp", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_profile_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/@{profile}/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_status:estado", "decision": "undecided", "handler": "GET /estado", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.fork_ext.web:health_check", "decision": "undecided", "handler": "GET /health", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:login_page", "decision": "undecided", "handler": "GET /login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.gateway_connections_reach:oauth_callback; surface: gateway_connections", "decision": "undecided", "handler": "GET /webapp/gateway-connections/oauth/callback", "kind": "http", "ref": ""},
@@ -232,6 +233,8 @@
   {"current_path": "hermes_cli.web_routers.audio:tts_lease", "decision": "undecided", "handler": "POST /api/audio/tts-lease", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.audio:create_voice_live_session", "decision": "undecided", "handler": "POST /api/audio/voice-live/session", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:api_auth_ws_ticket", "decision": "undecided", "handler": "POST /api/auth/ws-ticket", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_site_ops:ops_pending", "decision": "undecided", "handler": "POST /api/bl/ops/pending", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_site_ops:ops_result", "decision": "undecided", "handler": "POST /api/bl/ops/result", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.notices:order_notify", "decision": "undecided", "handler": "POST /api/bl/order/notify", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.notices:order_sweep", "decision": "undecided", "handler": "POST /api/bl/order/sweep", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_rental_webhook:post_bl_rental_provision", "decision": "undecided", "handler": "POST /api/bl/rental/provision", "kind": "http", "ref": ""},

@@ -33,6 +33,8 @@ from pydantic import BaseModel
 from hermes_cli.bl_connect import router as _bl_connect_router
 from hermes_cli.bl_knowledge import router as _bl_knowledge_router
 from hermes_cli.bl_rental_webhook import router as _bl_rental_router
+from hermes_cli.bl_site_ops import router as _bl_site_ops_router
+from hermes_cli.bl_status import router as _bl_status_router
 
 # Same logger the routes used while they lived in web_server.py, so log
 # filtering and routing are unchanged (upstream's web_routers do the same).
@@ -43,6 +45,13 @@ router = APIRouter()
 # Payment-confirmed rental provisioning (BigLobster Stripe side → Hermes).
 # Carries its own HMAC auth; see hermes_cli/bl_rental_webhook.py.
 router.include_router(_bl_rental_router)
+
+# Pool restock: the root-only host runner asks for work and reports back, signed with its own
+# secret; Hermes never holds the Coolify token. See hermes_cli/bl_site_ops.py.
+router.include_router(_bl_site_ops_router)
+
+# The owner status page (/estado): read-only, behind the dashboard login. See hermes_cli/bl_status.py.
+router.include_router(_bl_status_router)
 
 # The self-serve connect page for rentals on the customer's own site (/conectar).
 # Public, behind a signed order link; see hermes_cli/bl_connect/routes.py.

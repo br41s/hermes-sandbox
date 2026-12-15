@@ -443,7 +443,7 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
             f"Profile: {result['profile']} · Site: {site_url} · Agents: {', '.join(order.agents)}\n"
             f"Blank instances left in the pool: {remaining}"
         )
-    if remaining <= 2:
+    if remaining <= 2 and not os.environ.get("BL_OPS_RUNNER_SECRET", "").strip():  # else the runner restocks
         _notify_ceo(
             f"⚠️ Only {remaining} blank bl-site-package instance(s) left. Deploy more and add them "
             f"to ~/.hermes/{INSTANCES_FILENAME} before the pool runs dry — an empty pool bounces "

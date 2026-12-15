@@ -69,6 +69,11 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # back. If either grows an unauthenticated write, remove its entry with it.
     "/api/bl/order/notify",
     "/api/bl/order/sweep",
+    # Pool restock by the host runner (fork-specific; hermes_cli/bl_site_ops.py). Both need an HMAC
+    # keyed on BL_OPS_RUNNER_SECRET and refuse while it is unset; a result is accepted only for the
+    # task Hermes handed out, at a pool-shaped address. Neither returns a secret.
+    "/api/bl/ops/pending",
+    "/api/bl/ops/result",
     # The Chat Assistant's knowledge for non-bl-site customers (fork-specific; hermes_cli/bl_knowledge),
     # read by the lead bot, which has no dashboard login. Read-only. It fails closed:
     # KnowledgeService.authenticate refuses every request unless ``client`` names an existing profile

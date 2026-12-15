@@ -78,7 +78,49 @@ def probe_verdict(status: Optional[int], seconds: float, error: str) -> Optional
     return None
 
 
-def site_down_incidents(*, probes=SITE_PROBES, probe=None,
+def _host(url: str) -> str:
+    from urllib.parse import urlparse
+    return (urlparse(url).hostname or "").lower().removeprefix("www.")
+
+
+def registry_probes(home=None) -> tuple:
+    """The bl-site sites ``SITE_PROBES`` does not name, which change as customers come: every
+    Site Launch pool instance (free or claimed) and every bl-site profile. Probed on
+    ``/api/setup/status``, which a bl-site answers without a login; WordPress profiles are left to
+    Website Maintenance. Whether one runs behind its branch is ``app_drift``'s question."""
+    import json
+    import os
+    from pathlib import Path
+
+    home = Path(home or os.environ.get("HERMES_HOME") or "/opt/data")
+    seen = {_host(url) for _name, url, _where in SITE_PROBES}
+    out = []
+
+    def add(url: str, where: str) -> None:
+        host = _host(url)
+        if host and host not in seen:
+            seen.add(host)
+            out.append((f"bl-site {host}", f"{url.rstrip('/')}/api/setup/status", where))
+
+    try:
+        pool = json.loads((home / "bl_site_instances.json").read_text()).get("instances") or []
+    except (OSError, ValueError, AttributeError):
+        pool = []
+    for entry in pool:
+        if isinstance(entry, dict) and entry.get("site_url"):
+            add(entry["site_url"], f"Coolify project sites, pool instance ({entry.get('status')})")
+    for env in sorted(home.glob("profiles/*/.env")):
+        try:
+            pairs = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line)
+        except OSError:
+            continue
+        url = pairs.get("BL_SITE_URL", "").strip()
+        if url and pairs.get("SITE_PLATFORM", "").strip().lower() != "wordpress":
+            add(url, f"profile {env.parent.name}")
+    return tuple(out)
+
+
+def site_down_incidents(*, probes=None, probe=None,
                         in_deployment: Optional[bool] = None,
                         now: Optional[datetime] = None,
                         sleep=None) -> list[Incident]:
@@ -89,7 +131,8 @@ def site_down_incidents(*, probes=SITE_PROBES, probe=None,
     look ``SITE_RETRY_SECONDS`` later and only two failures in a row are a brief: one
     dropped connection is not an outage. The id carries the UTC day, so a site that
     stays down is one brief a day, not one an hour.
-    A site listed in ``SITE_EVERY_HOURS`` is skipped outside its hours.
+    A site listed in ``SITE_EVERY_HOURS`` is skipped outside its hours. ``probes`` defaults to
+    the fixed list plus :func:`registry_probes`.
 
     Outside the deployment (laptop, CI) return [] without touching the network.
     """
@@ -125,6 +168,8 @@ def site_down_incidents(*, probes=SITE_PROBES, probe=None,
             error=again,
         )
 
+    if probes is None:
+        probes = SITE_PROBES + registry_probes()
     due = [s for s in probes if now.hour % SITE_EVERY_HOURS.get(s[0], 1) == 0]
     if not due:
         return []
