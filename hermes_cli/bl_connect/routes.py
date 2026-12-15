@@ -32,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, notices, order_link, pages, sessions, site_launch
+from hermes_cli.bl_connect import domain, flow, notices, order_link, pages, sessions, site_launch
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -108,6 +108,10 @@ async def connect_page(request: Request, o: Optional[str] = None):
     notice = session.pop("notice", None)
     if notice:  # left by a redirect: shown once, then forgotten
         await _save(session_id, session)
+    done = session.get("done") or {}
+    if session.get("step") == "done" and done.get("site_launch"):  # the website's own domain, next (domain.py)
+        session = {**session, "done": {**done, "domain_link": domain.link_for(
+            session["order"]["order_id"], pages.lang_of(session["order"]))}}
     return _html(pages.render(session, notice))
 
 

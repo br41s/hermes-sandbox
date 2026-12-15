@@ -47,9 +47,14 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     "/conectar",
     "/conectar/wp",
     "/conectar/openrouter",
+    # fork: the customer's own domain for a Site Launch website (hermes_cli/bl_connect/domain.py).
+    # NOT cookie-gated: every request carries the order's signed domain token (HMAC keyed on
+    # BL_RENTAL_WEBHOOK_SECRET under its own prefix, so a connect link is not one; refused while it
+    # is unset). It only records the domain the customer typed; the sweep, not this page, acts on it.
+    "/conectar/dominio",
     # fork: what happens to a paid order before /conectar ends (hermes_cli/bl_connect/notices.py).
     # NOT cookie-gated: the notice carries the order's own signed connect token (verified like the
-    # page's link), the hourly sweep an HMAC over "<timestamp>.<raw body>" keyed on
+    # page's link), the sweep an HMAC over "<timestamp>.<raw body>" keyed on
     # BL_RENTAL_WEBHOOK_SECRET. Those, not this allowlist, are the boundary; unset, both refuse.
     "/api/bl/order/notify",
     "/api/bl/order/sweep",

@@ -138,10 +138,25 @@ waits until `/api/setup/status` answers `configured: false`, and reports
 (`POST .../api/bl/ops/result`). Both calls are signed with `BL_OPS_RUNNER_SECRET`, which lives in
 the Hermes app's Coolify env and in the runner's config only. It never deletes: a failed instance
 is reported with its app uuid and left for a look. Hermes decides and registers
-(`hermes_cli/bl_site_ops.py`); the hourly "Pedidos — barrido" job alerts, once each, when the
+(`hermes_cli/bl_site_ops.py`); the "Pedidos — barrido" job (every 10 minutes) alerts, once each, when the
 runner has not checked in for 30 min, restock failed twice, the pool has been empty over an hour,
 or the cap is reached. Every pool instance and bl-site profile is also probed hourly for "down"
 (`incidents/site_probes.py` `registry_probes`), and `app_drift` flags one that lags its branch.
+
+It also does the customer-domain step's work (`AGENT_RENTAL_SETUP.md` "The customer's own domain"),
+queued by Hermes and handed out before any restock, still one task at a time:
+
+- **`add_domain`** `{site_url, domain, www}`: finds the one Coolify app whose domains include that
+  pool address (anything else, or two apps, is refused untouched), adds `https://<domain>` and,
+  with `www`, `https://www.<domain>` plus `redirect: non-www`, keeps every domain it had, then
+  restarts with `POST /applications/<uuid>/restart`, on every call, so a retry also restarts. It
+  reports the app's domains. A `biglobster.top` name is refused.
+- **`set_turnstile`** `{site_url, site_key, secret}`: sets `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`
+  on that app (a widget other than the shared one) and restarts it. Coolify's answer is never
+  forwarded, since the request carried the secret; Hermes drops the secret once it is handed out.
+
+Both only add or set, never delete. Updating the runner means copying `ops/sites-runner.py` to
+`/root/` again (step 2 below); the cron entry stays.
 
 Install by hand on the host:
 1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>` and

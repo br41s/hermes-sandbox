@@ -9,7 +9,10 @@ The runner asks what to do (``POST /api/bl/ops/pending``), does it, and reports 
 instance only from a report on a task it handed out. The runner never writes Hermes's files.
 
 Restock: fewer than ``POOL_TARGET_FREE`` free instances and fewer than ``POOL_CAP`` in all → one
-``create_instance`` task at a time. The hourly order sweep (``bl_connect/notices.py``) asks
+``create_instance`` task at a time. Other work for the runner is queued by the code that owns it
+(``queue_task``: the customer-domain step's ``add_domain`` and ``set_turnstile``,
+``bl_connect/domain.py``), handed out before any restock, still one task at a time; its owner reads
+the outcome back with ``task_outcome``. The order sweep (``bl_connect/notices.py``) asks
 ``alerts()`` what the CEO must hear, once each: the runner silent for 30 minutes, restock failed
 twice in a row, the pool empty for over an hour, the cap reached with the pool short.
 """
@@ -36,6 +39,9 @@ TASK_TIMEOUT_SECONDS = 1800  # a task handed out and never reported counts as on
 RUNNER_SILENT_SECONDS = 1800
 POOL_EMPTY_ALERT_SECONDS = 3600
 MAX_BODY_BYTES = 8192
+QUEUED_TYPES = ("add_domain", "set_turnstile")
+FINISHED_KEPT = 50  # finished queued tasks kept for their owner to read
+_NEVER_STORED = ("secret",)  # a queued task's secret waits in the queue, goes to the runner once, then is dropped
 # Only an address of the pool's own shape is registered, whatever the report says (D2).
 POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
 
@@ -75,8 +81,40 @@ def _expire(ops: dict, now: int) -> None:
     """A task handed out and never reported becomes a failure, so restock can try again."""
     task = ops.get("task")
     if task and task.get("status") == "running" and now - task.get("handed_at", now) > TASK_TIMEOUT_SECONDS:
-        task.update(status="failed", error="no report within 30 minutes")
-        ops["failures"] = ops.get("failures", 0) + 1
+        task.update(status="failed", error="no report within 30 minutes", done_at=now)
+        if task.get("type") in QUEUED_TYPES:
+            _keep_finished(ops, task)
+        else:
+            ops["failures"] = ops.get("failures", 0) + 1
+            ops["restock_error"] = task["error"]
+
+
+def _keep_finished(ops: dict, task: dict) -> None:
+    finished = ops.setdefault("finished", {})
+    finished[task["id"]] = {k: v for k, v in task.items() if k != "params"}
+    for old in sorted(finished, key=lambda i: finished[i].get("done_at", 0))[:-FINISHED_KEPT]:
+        finished.pop(old)
+
+
+def queue_task(ops: dict, task_type: str, params: dict, now: int) -> str:
+    """Queue one runner task behind the running one; its id. The caller holds ``rental._state_lock``,
+    loaded ``ops`` from ``OPS_FILENAME`` and saves it."""
+    if task_type not in QUEUED_TYPES:
+        raise ValueError(f"not a queued task type: {task_type}")
+    task_id = f"{task_type}-{now}-{secrets.token_hex(3)}"
+    ops.setdefault("queue", []).append({"id": task_id, "type": task_type, "params": params, "queued_at": now})
+    return task_id
+
+
+def task_outcome(ops: dict, task_id: str) -> Optional[dict]:
+    """``{"status": "queued" | "running" | "done" | "failed", ...}`` for a queued task; None when
+    this file no longer knows it (lost, or long finished): its owner queues it again."""
+    if any(t.get("id") == task_id for t in ops.get("queue") or []):
+        return {"status": "queued"}
+    task = ops.get("task") or {}
+    if task.get("id") == task_id:
+        return {k: v for k, v in task.items() if k != "params"}
+    return (ops.get("finished") or {}).get(task_id)
 
 
 @router.post("/api/bl/ops/pending")
@@ -91,7 +129,14 @@ async def ops_pending(request: Request):
         free, total = _pool_counts()
         task = ops.get("task") or {}
         tasks = []
-        if task.get("status") != "running" and free < POOL_TARGET_FREE and total < POOL_CAP:
+        queue = ops.get("queue") or []
+        if task.get("status") != "running" and queue:  # a customer waits on these: before restock
+            nxt = queue.pop(0)
+            params = nxt.get("params") or {}
+            ops["task"] = {"id": nxt["id"], "type": nxt["type"], "status": "running", "handed_at": now,
+                           "params": {k: v for k, v in params.items() if k not in _NEVER_STORED}}
+            tasks.append({**params, "id": nxt["id"], "type": nxt["type"]})
+        elif task.get("status") != "running" and free < POOL_TARGET_FREE and total < POOL_CAP:
             task = ops["task"] = {"id": f"create-{now}-{secrets.token_hex(3)}", "type": "create_instance",
                                   "status": "running", "handed_at": now}
             tasks.append({"id": task["id"], "type": task["type"]})
@@ -112,6 +157,15 @@ async def ops_result(request: Request):
         if task.get("status") != "running" or body.get("id") != task.get("id"):
             rental._save_state(OPS_FILENAME, ops)
             return JSONResponse(status_code=409, content={"status": "unknown_task"})  # late, replayed or stale
+        if task.get("type") in QUEUED_TYPES:  # its owner reads the outcome (task_outcome)
+            fqdn = body["fqdn"] if isinstance(body.get("fqdn"), list) else []
+            task.update(status="done" if body.get("ok") is True else "failed", done_at=now,
+                        error=None if body.get("ok") is True else str(body.get("error") or "failed")[:300],
+                        coolify_uuid=str(body.get("coolify_uuid") or "")[:64], fqdn=[str(d)[:300] for d in fqdn[:10]])
+            _keep_finished(ops, task)
+            ops["task"] = task
+            rental._save_state(OPS_FILENAME, ops)
+            return {"status": "recorded"}
         site_url = str(body.get("site_url") or "").rstrip("/")
         if body.get("ok") and POOL_URL_RE.match(site_url):
             state = rental._load_state(rental.INSTANCES_FILENAME)
@@ -126,6 +180,7 @@ async def ops_result(request: Request):
             error = str(body.get("error") or "")[:300] or f"not a pool address: {site_url!r}"
             task.update(status="failed", error=error, coolify_uuid=str(body.get("coolify_uuid") or ""), done_at=now)
             ops["failures"] = ops.get("failures", 0) + 1
+            ops["restock_error"], ops["restock_uuid"] = error, task["coolify_uuid"]
         ops["task"] = task
         rental._save_state(OPS_FILENAME, ops)
     return {"status": "recorded"}
@@ -152,10 +207,11 @@ async def alerts(now: int) -> list[str]:
         once("runner_alerted", not seen or now - seen > RUNNER_SILENT_SECONDS,
              "⚠️ Sites runner: no check-in for 30 minutes, so the pool is not restocked. On the "
              "host: tail /var/log/bl-sites-runner.log and check root's crontab.")
-        task = ops.get("task") or {}
+        last = ops.get("task") or {}  # a state file from before queued tasks kept the error there
         once("failure_alerted", ops.get("failures", 0) >= 2,
-             f"⚠️ Pool restock failed {ops.get('failures', 0)} times in a row. Last: {task.get('error')} "
-             f"(Coolify app {task.get('coolify_uuid') or '-'}).")
+             f"⚠️ Pool restock failed {ops.get('failures', 0)} times in a row. Last: "
+             f"{ops.get('restock_error') or last.get('error')} "
+             f"(Coolify app {ops.get('restock_uuid') or last.get('coolify_uuid') or '-'}).")
         if free == 0:
             ops.setdefault("empty_since", now)
         else:
@@ -174,4 +230,5 @@ def status() -> dict[str, Any]:
     free, total = _pool_counts()
     ops = rental._load_state(OPS_FILENAME)
     return {"free": free, "total": total, "runner_seen_at": ops.get("runner_seen_at"),
-            "task": ops.get("task"), "failures": ops.get("failures", 0)}
+            "task": {k: v for k, v in (ops.get("task") or {}).items() if k != "params"} or None,
+            "queued": len(ops.get("queue") or []), "failures": ops.get("failures", 0)}

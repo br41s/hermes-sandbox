@@ -4,7 +4,9 @@ Coolify and the new site are faked: the test pins the calls (app from the GitHub
 off, /app/data, the two env vars, deploy) and the report Hermes receives in each outcome.
 """
 import importlib.util
+import io
 import re
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -74,3 +76,66 @@ def test_an_error_never_carries_the_automation_key(fake, monkeypatch):
     report = runner.create_instance("token")
     assert not report["ok"] and report["error"] == "Coolify refused TURNSTILE_SECRET_KEY (detail withheld)"
     assert report["coolify_uuid"] == "app123"
+
+
+POOL = "https://s-ab12cd.sites.biglobster.top"
+
+
+@pytest.fixture
+def apps(monkeypatch):
+    calls, listed = [], [{"uuid": "app1", "fqdn": POOL}, {"uuid": "hermes", "fqdn": "https://hermes.biglobster.top"}]
+
+    def coolify(method, path, token, body=None):
+        calls.append((method, path, body))
+        return listed if path == "/applications" else {}
+    monkeypatch.setattr(runner, "coolify", coolify)
+    return calls, listed
+
+
+def test_add_domain_only_adds_redirects_www_and_restarts_with_post(apps):
+    calls, _listed = apps
+    report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es", "www": True})
+    assert report == {"ok": True, "coolify_uuid": "app1", "fqdn": [POOL, "https://tienda.es", "https://www.tienda.es"]}
+    assert calls[1] == ("PATCH", "/applications/app1", {"domains": f"{POOL},https://tienda.es,https://www.tienda.es",
+                                                         "redirect": "non-www"})
+    assert calls[2] == ("POST", "/applications/app1/restart", {})
+    assert not any(m == "DELETE" for m, _p, _b in calls)
+
+
+def test_add_domain_again_changes_nothing_but_still_restarts(apps):
+    calls, listed = apps
+    listed[0]["fqdn"] = f"{POOL},https://web.tienda.es"
+    report = runner.add_domain("token", {"site_url": POOL, "domain": "web.tienda.es", "www": False})
+    assert report["ok"] and [m for m, _p, _b in calls] == ["GET", "POST"]
+
+
+@pytest.mark.parametrize("task", [
+    {"site_url": "https://hermes.biglobster.top", "domain": "tienda.es"},
+    {"site_url": POOL, "domain": "hermes.biglobster.top"},
+    {"site_url": POOL, "domain": "not a domain"}])
+def test_add_domain_reaches_only_a_pool_app_and_a_customer_domain(apps, task):
+    calls, _listed = apps
+    assert not runner.add_domain("token", task)["ok"]
+    assert all(m == "GET" for m, _p, _b in calls)
+
+
+def test_a_site_served_by_two_apps_is_touched_by_neither(apps):
+    calls, listed = apps
+    listed.append({"uuid": "app2", "fqdn": POOL})
+    report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es"})
+    assert not report["ok"] and "found 2" in report["error"] and [m for m, _p, _b in calls] == ["GET"]
+
+
+def test_set_turnstile_withholds_coolifys_answer_since_it_carried_the_secret(apps, monkeypatch):
+    calls, _listed = apps
+    secret = "0x4AAAAAAsecret-" + "s" * 20
+
+    def refuse(method, path, token, body=None):
+        calls.append((method, path, body))
+        if path == "/applications":
+            return [{"uuid": "app1", "fqdn": POOL}]
+        raise urllib.error.HTTPError(path, 422, f"bad value {secret}", None, io.BytesIO(secret.encode()))
+    monkeypatch.setattr(runner, "coolify", refuse)
+    report = runner.set_turnstile("token", {"site_url": POOL, "site_key": "0x4AAAAAAnew0001", "secret": secret})
+    assert not report["ok"] and secret not in str(report) and "withheld" in report["error"]
+    assert not runner.set_turnstile("token", {"site_url": POOL, "site_key": "nope", "secret": secret})["ok"]

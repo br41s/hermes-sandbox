@@ -13,7 +13,8 @@ last page and e-mailed to the questionnaire's ``notify_email`` (``tools/maintena
 An empty pool or a failed provision keeps what the customer gave in the order record (0600,
 beside the panel passwords the webhook already keeps there), tells them we finish within 24
 business hours, and ``scripts/bl_site_launch_retry.py <order_id>`` finishes it once the cause
-is fixed. A custom domain stays manual, outside the product (AGENT_RENTAL_SETUP.md).
+is fixed. The customer's own domain is the next step, from the link on the done page and in
+the panel e-mail (``domain.py``).
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow
+from hermes_cli.bl_connect import domain, flow
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
@@ -150,6 +151,7 @@ _EMAIL = {
            "Contraseña: {password}\n\n"
            "Guarda este correo en un lugar seguro. En unos minutos tu agente escribe los textos de las "
            "páginas a partir de tus respuestas{then}.\n\n"
+           "{domain}"
            "Un saludo,\nBigLobster\n"),
     "en": ("Your BigLobster website is ready",
            "Hi {name},\n\n"
@@ -159,10 +161,14 @@ _EMAIL = {
            "Password: {password}\n\n"
            "Keep this e-mail somewhere safe. In a few minutes your agent writes the text of the pages "
            "from your answers{then}.\n\n"
+           "{domain}"
            "Best regards,\nBigLobster\n"),
 }
 # What follows the page texts in that e-mail: nothing for a website sold on its own.
 _THEN = {"es": ", y después tus agentes empiezan a publicar", "en": ", and then your agents start publishing"}
+# The link to put the website on the customer's own domain (domain.py).
+_DOMAIN = {"es": "¿Quieres tu web en tu propio dominio (tuempresa.es)? Conéctalo aquí:\n{link}\n\n",
+           "en": "Want your website on your own domain (yourcompany.com)? Connect it here:\n{link}\n\n"}
 
 
 def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optional[str]:
@@ -173,7 +179,8 @@ def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optiona
     to = questionnaire.get("notify_email")
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=payload["panel_password"], then="" if alone(order) else _THEN[lang]))
+        password=payload["panel_password"], then="" if alone(order) else _THEN[lang],
+        domain=_DOMAIN[lang].format(link=link) if (link := domain.link_for(order["order_id"], lang)) else ""))
     if result["sent"]:
         return result["to"]
     rental._notify_ceo(f"⚠️ {LABEL} {order['order_id']} ({order['client_name']}): the e-mail with the panel "

@@ -575,7 +575,7 @@ BigLobster posts the order's connect token to `POST /api/bl/order/notify` (`{"to
 when the customer pays; the token is its own authentication (the same `order_link.verify` as
 the page) and posting it twice records the order once, in `bl_order_notices.json` (0600). The
 first visit to the link records it too, so an order whose notice never arrived is still
-followed from then on. The no-agent job **"Pedidos — barrido"** (default store, hourly at :05,
+followed from then on. The no-agent job **"Pedidos — barrido"** (default store, every 10 minutes,
 `scripts/bl_order_sweep.py` through the boot-seeded `$HERMES_HOME/scripts/bl_order_sweep.sh`)
 calls `POST /api/bl/order/sweep` on the dashboard, signed like the rental webhook. The
 dashboard e-mails the customer a reminder at 24 h and at 72 h (Website Maintenance's SMTP
@@ -590,7 +590,11 @@ profile) is now only in that digest; failures, refusals (`🧩`) and the pool's 
 warning stay immediate, and so does the rental webhook's own `✅`. Register the job once
 after the deploy that ships it:
 
-    hermes cron create "5 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram --name "Pedidos — barrido"
+    hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram --name "Pedidos — barrido"
+
+It ran hourly until the customer-domain step (below) folded its DNS checks into it; the live job
+(`95111db7b93c`) moves with `hermes cron edit 95111db7b93c --schedule "*/10 * * * *"`. Reminders,
+the digest and the alerts are guarded by their own state, so the faster cadence repeats none.
 
 **The link** is `https://hermes.biglobster.top/conectar?o=<token>`, signed with the
 webhook's secret (`BL_RENTAL_WEBHOOK_SECRET`) and a domain prefix so a token and a
@@ -634,8 +638,40 @@ their OpenRouter, FAL and Pexels keys; the file is 0600, like the panel password
 holds). Fix the cause (restock the pool, or whatever the notice names), then in the pod, as the
 hermes user: `scripts/bl_site_launch_retry.py <order_id>`. It provisions the same way, e-mails
 the panel and prints the outcome without the password. A bad FAL key of the customer's own
-leaves them on the last step to fix it. Custom domains stay manual and out of the product.
+leaves them on the last step to fix it.
 `scripts/bl_connect_link.py --site-launch` mints such a link by hand.
+
+**The customer's own domain** (plan §3c, step 7; `hermes_cli/bl_connect/domain.py`). The done page
+and the panel e-mail carry a second signed link, `/conectar/dominio?o=<token>`: the order id,
+`lang` and a year of validity, signed with the same secret under its own prefix (`bl-domain.v1.`,
+`order_link.mint_domain`), so it is never a connect link and a connect link is never one. It only
+opens for a `provisioned` Site Launch order still at its pool address. The customer types a
+domain; the page shows the records to create, ready to copy: `A @ → 62.83.91.62` and
+`CNAME www → <domain>` for a domain of their own, one `CNAME <label> → s-xxxxxx.sites.biglobster.top`
+for a subdomain, and «nube en gris» when the zone's NS are Cloudflare's. The request lands in
+`bl_site_domains.json` (0600, the rental webhook's lock). From there the order sweep moves it
+every 10 minutes:
+
+1. **DNS** through public DoH, 1.1.1.1 and 8.8.8.8 alike: every name resolves to this server
+   only, no AAAA, no CAA that leaves Let's Encrypt out.
+2. **`add_domain`** for the sites runner (`ops/README.md`): the domain and `www.` (which
+   redirects to it) are added to the instance's Coolify app, which restarts. Three failed
+   attempts leave the runner alone (`blocked`) until the customer submits the page again.
+3. **Proof**: `https://<domain>/api/setup/status` answers with the same company as the pool
+   address, certificate checked. Nothing is switched before that.
+4. **Switch**: `site_url` through the panel (the profile's panel password and
+   `X-Automation-Key`, sent to the pool address), the profile's `BL_SITE_URL`, an e-mail to the
+   customer «tu web ya está en tu dominio» (the pool address keeps working), and the hostname on
+   a Turnstile widget: the shared one while it has room (10 hostnames), else the next widget we
+   create, whose keys a `set_turnstile` task gives the site's Coolify env. The file records
+   which widget each domain uses (`turnstile_widget`) and the widgets we created (`widgets`).
+   That needs `CLOUDFLARE_TURNSTILE_API_TOKEN` (Account → Turnstile → Edit) and
+   `CLOUDFLARE_ACCOUNT_ID` in the Hermes service env; without them everything else still
+   happens and the CEO hears «Turnstile not updated for <domain>» once.
+
+The customer is reminded on day 3 and day 10 while DNS is still wrong. The CEO hears only a
+stuck domain, once per problem and again only after it clears: DNS right but no HTTPS as the
+site 2 h later, two errors in a row, not live 14 days after the request, Turnstile not updated.
 
 **Site Launch sold on its own** (`agent-website-launch` with no add-on, plan step 9) is the same
 link with `agents: []`: a valid order, provisioned with `site-setup` alone. The page does not
@@ -1141,8 +1177,8 @@ must never be silent.
 below 3 free and under 10 in all, Hermes hands the root-only host runner one `create_instance`
 task (`hermes_cli/bl_site_ops.py`), and registers the new instance as `free` only from the
 runner's signed report on that task, at an `s-<6>.sites.biglobster.top` address. Hermes never
-holds the Coolify token. The CEO then hears problems only, once each, from the hourly
-"Pedidos — barrido" job: runner silent 30 min, restock failed twice, pool empty over an hour,
+holds the Coolify token. The CEO then hears problems only, once each, from the
+"Pedidos — barrido" job (every 10 minutes): runner silent 30 min, restock failed twice, pool empty over an hour,
 cap reached (upgrade the server or rent one for customers, D5).
 
 **Every pool instance boots with Turnstile on** (panel login and contact form): one shared widget,

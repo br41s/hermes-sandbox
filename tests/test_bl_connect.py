@@ -1237,6 +1237,10 @@ def test_a_site_launch_sold_alone_is_a_valid_order_with_nothing_to_choose(client
     assert "activamos" not in done and "Escribirán" not in done  # no «Site Launch lo activamos nosotros»
     [mail] = launch["mails"]
     assert "tus agentes" not in mail["body"] and "a partir de tus respuestas.\n" in mail["body"]
+    # the next step, the customer's own domain (domain.py): a link of its own, on the page and in the e-mail
+    assert "/conectar/dominio?o=" in done and "/conectar/dominio?o=" in mail["body"]
+    token = mail["body"].split("/conectar/dominio?o=")[1].split()[0]
+    assert order_link.verify_domain(token)["order_id"] == run["order"].order_id and order_link.verify(token) is None
     assert site_launch.alone({"site_launch": True, "agents": []})
     assert not site_launch.alone({"site_launch": True, "agents": ["seo"]})
 

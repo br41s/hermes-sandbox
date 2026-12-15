@@ -5,8 +5,10 @@ BigLobster posts the order's signed connect token when the customer pays
 opened and abandoned. The token is its own authentication: the same HMAC the page checks, keyed
 on ``BL_RENTAL_WEBHOOK_SECRET``; posting it twice records the order once.
 
-An hourly no-agent cron job (``scripts/bl_order_sweep.py``) calls ``POST /api/bl/order/sweep``,
-signed like the rental webhook. The work runs here, in the dashboard, because it e-mails: the
+A no-agent cron job every 10 minutes (``scripts/bl_order_sweep.py``) calls
+``POST /api/bl/order/sweep``, signed like the rental webhook. Nothing here depends on the cadence
+(reminders, alerts and the digest are each marked once in the state file); the customer-domain
+step (``domain.sweep``) rides the same call because it wants a DNS check every 10 minutes. The work runs here, in the dashboard, because it e-mails: the
 customer gets a reminder at 24 h and at 72 h (``tools/maintenance_mail.py``, whose password no
 script ever sees). The answer is what the CEO must hear: an order still open after 7 days or
 whose link expired (once each), and at 09:00 Madrid the day's digest, skipped when the day was
@@ -28,7 +30,7 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
-from hermes_cli.bl_connect import order_link
+from hermes_cli.bl_connect import domain, order_link
 from hermes_cli.bl_connect.flow import base_url
 
 NOTICES_FILENAME = "bl_order_notices.json"
@@ -200,7 +202,8 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
         hours = [h for h in REMINDER_HOURS if age >= h * 3600 and h not in notice.get("reminded", [])]
         if hours and notice.get("email"):
             due.append((order_id, notice, hours))
-    alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same hourly job
+    alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same job
+    alerts += await domain.sweep(now)  # and the customer-domain step, which wants it every 10 minutes
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds
         result = await asyncio.to_thread(_send_reminder, notice)

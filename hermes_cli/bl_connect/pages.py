@@ -139,6 +139,7 @@ _T = {
         "launch_emailed": "Guarda esta contraseña: también te la hemos enviado a {to}.",
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
+        "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y del resto nos ocupamos nosotros.",
         "pending_title": "Lo terminamos nosotros",
         "pending_text": ("Tu pedido está pagado y no tienes que hacer nada más: terminamos de preparar tu web y te "
                          "escribimos en menos de 24 horas laborables con ella lista."),
@@ -257,6 +258,7 @@ _T = {
         "launch_emailed": "Keep this password: we've also sent it to {to}.",
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
+        "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and take care of the rest.",
         "pending_title": "We'll finish it for you",
         "pending_text": ("Your order is paid and there's nothing else you need to do: we'll finish preparing your "
                          "website and write to you within 24 business hours with it ready."),
@@ -737,7 +739,8 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
         f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
-        f"{agents}{_manual(session)}"
+        + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
+        + f"{agents}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Root-only host runner: creates the blank bl-site-package instances Hermes asks for.
+"""Root-only host runner: creates the blank bl-site-package instances Hermes asks for, and puts a
+customer's own domain on one.
 
 Why it exists: a Coolify token can delete every app on the server, Hermes included, and anything
 in Hermes's service env can be read by a default-profile agent with a terminal. So the token lives
@@ -15,6 +16,13 @@ Turnstile widget's keys (the secrets read from the Hermes container, never from 
 ``/api/setup/status`` with ``configured: false``. A failure is reported with the app's uuid and the
 app is left in place for a look: this script never deletes anything.
 
+``add_domain`` (the customer-domain step, ``hermes_cli/bl_connect/domain.py``) finds the one app that
+serves the task's pool address, adds the customer's domain (and ``www.``, redirected to it) to that
+app's domains without removing any, and restarts it so Traefik picks the new names up and asks
+Let's Encrypt for the certificate. ``set_turnstile`` gives such an app the keys of the Turnstile
+widget that lists its domain (only when the shared widget is full) and restarts it. Hermes checks
+the result itself (HTTPS on the domain answering as this instance) before it switches anything.
+
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
 ``COOLIFY_TOKEN=``. Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
 checking in. ``--dry-run`` asks for work and prints it without doing it.
@@ -26,6 +34,7 @@ import fcntl
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import string
 import subprocess
@@ -47,6 +56,10 @@ APP = {  # the pool's Coolify placement (D1, D2): project "sites" on this server
     "description": "Site Launch pool instance",
 }
 DOMAIN = "sites.biglobster.top"
+POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
+# A customer's domain as Hermes normalised it: lower-case ASCII (IDNA), no scheme, no port.
+CUSTOMER_DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$")
+SITE_KEY_RE = re.compile(r"^0x[0-9A-Za-z_-]{10,40}$")
 READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
 # The shared Turnstile widget (hostnames sites.biglobster.top and cliente.biglobster.top, Brais
 # 2026-12-15): its site key is public by design; its secret is read from the Hermes container.
@@ -152,6 +165,82 @@ def create_instance(token: str) -> dict:
         return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
 
 
+def fqdns(app: dict) -> list[str]:
+    return [d.strip().rstrip("/") for d in str(app.get("fqdn") or "").split(",") if d.strip()]
+
+
+def pool_app(token: str, site_url: str) -> dict:
+    """The one Coolify app that serves ``site_url``, a pool address; raises for anything else.
+
+    Hermes names the site, never an app: a task can only reach an app that already serves an
+    ``s-xxxxxx`` pool address, so it can never touch Hermes's own app or another project's.
+    """
+    if not POOL_URL_RE.match(str(site_url or "")):
+        raise RuntimeError(f"not a pool address: {site_url!r}")
+    apps = coolify("GET", "/applications", token)
+    found = [app for app in apps if isinstance(app, dict) and site_url in fqdns(app)] if isinstance(apps, list) else []
+    if len(found) != 1:
+        raise RuntimeError(f"expected one Coolify app serving {site_url}, found {len(found)}")
+    return found[0]
+
+
+def _failure(exc: Exception, uuid: str) -> dict:
+    detail = exc.read().decode(errors="replace")[:200] if isinstance(exc, urllib.error.HTTPError) else ""
+    return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
+
+
+def add_domain(token: str, task: dict) -> dict:
+    """Add the customer's domain (and ``www.`` when asked, redirected to it) and restart the app.
+
+    Only adds: the pool address and every domain the app already has stay. Restarts every time,
+    so a retry after a restart that failed still serves the new names. The report carries the
+    app's domains as they are now.
+    """
+    domain, www = str(task.get("domain") or ""), task.get("www") is True
+    if not CUSTOMER_DOMAIN_RE.match(domain) or domain == "biglobster.top" or domain.endswith(".biglobster.top"):
+        return {"ok": False, "error": f"not a customer domain: {domain!r}"}
+    uuid = ""
+    try:
+        app = pool_app(token, str(task.get("site_url") or ""))
+        uuid = str(app["uuid"])
+        current = fqdns(app)
+        wanted = [f"https://{domain}"] + ([f"https://www.{domain}"] if www else [])
+        missing = [name for name in wanted if name not in current]
+        if missing:
+            change = {"domains": ",".join(current + missing)}
+            if www:
+                change["redirect"] = "non-www"  # www.<domain> answers with a redirect to <domain>
+            coolify("PATCH", f"/applications/{uuid}", token, change)
+            log(f"{uuid}: added {', '.join(missing)}")
+        coolify("POST", f"/applications/{uuid}/restart", token, {})  # GET only answers "changed to POST"
+        return {"ok": True, "coolify_uuid": uuid, "fqdn": current + missing}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError) as exc:
+        return _failure(exc, uuid)
+
+
+def set_turnstile(token: str, task: dict) -> dict:
+    """Give the app the keys of the Turnstile widget its domain is listed on, then restart it."""
+    site_key, secret = str(task.get("site_key") or ""), str(task.get("secret") or "")
+    if not SITE_KEY_RE.match(site_key) or len(secret) < 20:
+        return {"ok": False, "error": "the task carries no valid widget keys"}
+    uuid = ""
+    try:
+        uuid = str(pool_app(token, str(task.get("site_url") or ""))["uuid"])
+        for env_key, value in (("TURNSTILE_SITE_KEY", site_key), ("TURNSTILE_SECRET_KEY", secret)):
+            try:  # carries a secret: its error is never forwarded
+                coolify("PATCH", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})
+            except (urllib.error.URLError, OSError, ValueError):
+                return {"ok": False, "coolify_uuid": uuid, "error": f"Coolify refused {env_key} (detail withheld)"}
+        coolify("POST", f"/applications/{uuid}/restart", token, {})
+        log(f"{uuid}: Turnstile widget {site_key}")
+        return {"ok": True, "coolify_uuid": uuid}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError) as exc:
+        return _failure(exc, uuid)
+
+
+TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile}
+
+
 def main() -> int:
     dry = "--dry-run" in sys.argv
     with open(LOCK, "w", encoding="utf-8") as lock:
@@ -167,12 +256,14 @@ def main() -> int:
             return 1
         for task in tasks:
             if dry:
-                log(f"dry run: would do {task}")
+                log(f"dry run: would do {task.get('type')} {task.get('id')}")  # a task may carry a secret
                 continue
-            if task.get("type") != "create_instance":
-                report = {"ok": False, "error": f"unknown task type {task.get('type')!r}"}
-            else:
+            if task.get("type") == "create_instance":
                 report = create_instance(config["COOLIFY_TOKEN"])
+            elif task.get("type") in TASKS:
+                report = TASKS[task["type"]](config["COOLIFY_TOKEN"], task)
+            else:
+                report = {"ok": False, "error": f"unknown task type {task.get('type')!r}"}
             log(f"task {task.get('id')}: {'ok' if report['ok'] else report['error']}")
             try:
                 hermes("/api/bl/ops/result", {"id": task.get("id"), **report}, config["BL_OPS_RUNNER_SECRET"])
