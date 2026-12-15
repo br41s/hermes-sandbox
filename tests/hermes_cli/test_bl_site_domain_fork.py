@@ -401,3 +401,19 @@ def test_a_full_shared_widget_means_a_new_widget_whose_keys_reach_the_site_and_n
     assert task["secret"] not in (home / domain.DOMAINS_FILENAME).read_text()
     _sweep(now + 1200)
     assert _records()["ord_1"]["done"].get("turnstile")
+
+
+def test_a_domain_another_order_claimed_is_refused(client, dns, home):
+    state = rental._load_state(rental.ORDERS_FILENAME)
+    state["ord_2"] = {"status": "provisioned", "result": {"site_launch": True, "profile": "bl-otra",
+                                                          "site_url": "https://s-zz99yy.sites.biglobster.top"}}
+    rental._save_state(rental.ORDERS_FILENAME, state)
+    assert client.post("/conectar/dominio", data={"o": _link("ord_2"), "domain": "tienda.es"}).status_code == 303
+    answer = _requested(client)  # ord_1 types the same domain: it points here too, as every site here does
+    assert parse_qs(urlparse(answer.headers["location"]).query)["n"] == ["taken"]
+    assert list(_records()) == ["ord_2"]
+
+
+def test_a_body_larger_than_the_form_is_refused_before_it_is_read(client, dns):
+    big = client.post("/conectar/dominio", data={"o": _link(), "domain": "tienda.es", "pad": "x" * 5000})
+    assert big.status_code == 413 and _records() == {}

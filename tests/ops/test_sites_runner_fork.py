@@ -139,3 +139,11 @@ def test_set_turnstile_withholds_coolifys_answer_since_it_carried_the_secret(app
     report = runner.set_turnstile("token", {"site_url": POOL, "site_key": "0x4AAAAAAnew0001", "secret": secret})
     assert not report["ok"] and secret not in str(report) and "withheld" in report["error"]
     assert not runner.set_turnstile("token", {"site_url": POOL, "site_key": "nope", "secret": secret})["ok"]
+
+
+def test_add_domain_refuses_a_domain_another_app_serves(apps):
+    calls, listed = apps
+    listed.append({"uuid": "other", "fqdn": "https://s-zz99yy.sites.biglobster.top,https://www.tienda.es"})
+    report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es", "www": True})
+    assert not report["ok"] and "www.tienda.es is another app's" in report["error"]
+    assert [m for m, _p, _b in calls] == ["GET"]

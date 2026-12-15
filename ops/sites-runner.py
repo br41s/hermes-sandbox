@@ -41,6 +41,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 CONFIG = "/etc/bl-sites-runner.env"
@@ -169,8 +170,9 @@ def fqdns(app: dict) -> list[str]:
     return [d.strip().rstrip("/") for d in str(app.get("fqdn") or "").split(",") if d.strip()]
 
 
-def pool_app(token: str, site_url: str) -> dict:
-    """The one Coolify app that serves ``site_url``, a pool address; raises for anything else.
+def pool_app(token: str, site_url: str) -> tuple[dict, list[dict]]:
+    """The one Coolify app that serves ``site_url``, a pool address, and every other app; raises
+    for anything else.
 
     Hermes names the site, never an app: a task can only reach an app that already serves an
     ``s-xxxxxx`` pool address, so it can never touch Hermes's own app or another project's.
@@ -181,7 +183,7 @@ def pool_app(token: str, site_url: str) -> dict:
     found = [app for app in apps if isinstance(app, dict) and site_url in fqdns(app)] if isinstance(apps, list) else []
     if len(found) != 1:
         raise RuntimeError(f"expected one Coolify app serving {site_url}, found {len(found)}")
-    return found[0]
+    return found[0], [app for app in apps if isinstance(app, dict) and app is not found[0]]
 
 
 def _failure(exc: Exception, uuid: str) -> dict:
@@ -201,10 +203,14 @@ def add_domain(token: str, task: dict) -> dict:
         return {"ok": False, "error": f"not a customer domain: {domain!r}"}
     uuid = ""
     try:
-        app = pool_app(token, str(task.get("site_url") or ""))
+        app, others = pool_app(token, str(task.get("site_url") or ""))
         uuid = str(app["uuid"])
         current = fqdns(app)
         wanted = [f"https://{domain}"] + ([f"https://www.{domain}"] if www else [])
+        hosts = {name.removeprefix("https://") for name in wanted}
+        served = {urllib.parse.urlsplit(d).hostname for other in others for d in fqdns(other)}
+        if hosts & served:  # pointing at this server proves nothing: every site here does
+            return {"ok": False, "coolify_uuid": uuid, "error": f"{', '.join(sorted(hosts & served))} is another app's"}
         missing = [name for name in wanted if name not in current]
         if missing:
             change = {"domains": ",".join(current + missing)}
@@ -225,7 +231,7 @@ def set_turnstile(token: str, task: dict) -> dict:
         return {"ok": False, "error": "the task carries no valid widget keys"}
     uuid = ""
     try:
-        uuid = str(pool_app(token, str(task.get("site_url") or ""))["uuid"])
+        uuid = str(pool_app(token, str(task.get("site_url") or ""))[0]["uuid"])
         for env_key, value in (("TURNSTILE_SITE_KEY", site_key), ("TURNSTILE_SECRET_KEY", secret)):
             try:  # carries a secret: its error is never forwarded
                 coolify("PATCH", f"/applications/{uuid}/envs", token, {"key": env_key, "value": value, "is_preview": False})

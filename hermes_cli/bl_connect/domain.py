@@ -314,10 +314,12 @@ _T = {
 _NOTICES = {
     "es": {"invalid": "Eso no parece un dominio. Escríbelo así: tuempresa.es",
            "dns_unreachable": "No hemos podido consultar el DNS ahora mismo. Inténtalo de nuevo en un minuto.",
-           "not_registered": "No encontramos ese dominio. ¿Está bien escrito y ya es tuyo?"},
+           "not_registered": "No encontramos ese dominio. ¿Está bien escrito y ya es tuyo?",
+           "taken": "Ese dominio ya está conectado a otra web. Si es tuyo, escríbenos y lo vemos."},
     "en": {"invalid": "That doesn't look like a domain. Type it like this: yourcompany.com",
            "dns_unreachable": "We couldn't look up DNS right now. Try again in a minute.",
-           "not_registered": "We can't find that domain. Is it spelled right, and is it already yours?"},
+           "not_registered": "We can't find that domain. Is it spelled right, and is it already yours?",
+           "taken": "That domain is already connected to another website. If it is yours, write to us."},
 }
 _HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
             "X-Content-Type-Options": "nosniff",
@@ -387,6 +389,9 @@ async def domain_page(o: Optional[str] = None, n: Optional[str] = None):
 
 @router.post("/conectar/dominio")
 async def domain_submit(request: Request):
+    length = request.headers.get("content-length", "")
+    if not length.isdigit() or int(length) > _MAX_FORM_BYTES:  # refused before the body is read
+        return _html(pages.fixed_error("expired", "es"), 413)
     raw = await request.body()
     form = {k: v[0] for k, v in parse_qs(raw[:_MAX_FORM_BYTES].decode("utf-8", "replace")).items()}
     token = form.get("o", "")
@@ -410,6 +415,8 @@ async def domain_submit(request: Request):
         state = rental._load_state(DOMAINS_FILENAME)
         records = state.setdefault("domains", {})
         prior = records.get(link["order_id"]) or {}
+        if any(other.get("domain") == found["domain"] for oid, other in records.items() if oid != link["order_id"]):
+            return RedirectResponse(f"{back}&n=taken", status_code=303, headers=_HEADERS)  # one domain, one site
         if prior.get("status") in ("adding", "added", "live") and prior.get("domain") != found["domain"]:
             t = _T[lang]
             return _html(pages.error(t["title"], t["locked"].format(domain=prior["domain"]), lang), 409)

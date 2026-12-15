@@ -659,7 +659,8 @@ opens for a `provisioned` Site Launch order still at its pool address. The custo
 domain; the page shows the records to create, ready to copy: `A @ → 62.83.91.62` and
 `CNAME www → <domain>` for a domain of their own, one `CNAME <label> → s-xxxxxx.sites.biglobster.top`
 for a subdomain, and «nube en gris» when the zone's NS are Cloudflare's. The request lands in
-`bl_site_domains.json` (0600, the rental webhook's lock). From there the order sweep moves it
+`bl_site_domains.json` (0600, the rental webhook's lock); a domain another order already claimed
+is refused («ya está conectado a otra web»). From there the order sweep moves it
 every 10 minutes:
 
 1. **DNS** through public DoH, 1.1.1.1 and 8.8.8.8 alike: every name resolves to this server
