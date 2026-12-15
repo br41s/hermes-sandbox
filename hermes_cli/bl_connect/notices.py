@@ -84,7 +84,7 @@ async def order_notify(request: Request):
     except (ValueError, UnicodeDecodeError, AttributeError):
         token = None
     order = order_link.verify(token) if isinstance(token, str) else None
-    if order is None:  # unsigned, tampered, expired, or no secret configured: never say which
+    if order is None or not isinstance(token, str):  # unsigned, tampered, expired, or no secret configured: never say which
         return JSONResponse(status_code=401, content={"status": "refused"})
     new = await record(order, token)
     return {"status": "recorded" if new else "known", "order_id": order["order_id"]}
@@ -124,7 +124,7 @@ _STEP = {"es": ("conectar tu web", "contarnos cómo quieres tu web"),
 def _send_reminder(notice: dict) -> dict:
     from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a reminder is due
 
-    lang = notice.get("lang") if notice.get("lang") in _REMINDER else "es"
+    lang = "en" if notice.get("lang") == "en" else "es"
     subject, body = _REMINDER[lang]
     until = datetime.fromtimestamp(notice["exp"], DIGEST_TZ).strftime("%d/%m/%Y")
     text = body.format(name=notice.get("client_name") or "", step=_STEP[lang][bool(notice.get("site_launch"))],
