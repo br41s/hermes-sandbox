@@ -166,3 +166,11 @@ def test_the_digest_comes_at_nine_once_and_only_on_a_day_with_orders(home, mail)
     _seed(home, NINE - 3 * 86400, reminded=[24, 72])
     _orders()
     assert asyncio.run(notices.sweep(NINE + 86400))["digest"] is None  # nothing happened that day
+
+
+def test_a_site_launch_sold_alone_is_reminded_of_its_website_not_of_agents(home, mail):
+    _seed(home, NOON - 25 * 3600, site_launch=True, agents=[])
+    asyncio.run(notices.sweep(NOON))
+    [(_to, subject, body)] = mail
+    assert subject == "Tu web de BigLobster te espera" and "agentes" not in body
+    assert "contarnos cómo quieres tu web" in body

@@ -52,6 +52,12 @@ def is_site_launch(order: Optional[dict]) -> bool:
     return isinstance(order, dict) and order.get("site_launch") is True
 
 
+def alone(order: dict) -> bool:
+    """A Site Launch sold on its own (BigLobster's ``agent-website-launch`` with no add-on): the
+    website and ``site-setup``, no other agent. A valid order like any other (plan step 9)."""
+    return is_site_launch(order) and not [a for a in order.get("agents") or [] if a != SITE_SETUP]
+
+
 def agents_for(order: dict) -> list[str]:
     """What ``provision()`` gets: ``site-setup`` first, then the ordered agents."""
     return [SITE_SETUP, *[a for a in order["agents"] if a != SITE_SETUP]]
@@ -143,7 +149,7 @@ _EMAIL = {
            "Panel: {panel}\n"
            "Contraseña: {password}\n\n"
            "Guarda este correo en un lugar seguro. En unos minutos tu agente escribe los textos de las "
-           "páginas a partir de tus respuestas, y después tus agentes empiezan a publicar.\n\n"
+           "páginas a partir de tus respuestas{then}.\n\n"
            "Un saludo,\nBigLobster\n"),
     "en": ("Your BigLobster website is ready",
            "Hi {name},\n\n"
@@ -152,19 +158,22 @@ _EMAIL = {
            "Panel: {panel}\n"
            "Password: {password}\n\n"
            "Keep this e-mail somewhere safe. In a few minutes your agent writes the text of the pages "
-           "from your answers, and then your agents start publishing.\n\n"
+           "from your answers{then}.\n\n"
            "Best regards,\nBigLobster\n"),
 }
+# What follows the page texts in that e-mail: nothing for a website sold on its own.
+_THEN = {"es": ", y después tus agentes empiezan a publicar", "en": ", and then your agents start publishing"}
 
 
 def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optional[str]:
     """E-mail the panel to ``notify_email``; the masked address when it left, else None (and the
     CEO hears it, so someone sends the password by hand)."""
-    subject, body = _EMAIL["en" if order.get("lang") == "en" else "es"]
+    lang = "en" if order.get("lang") == "en" else "es"
+    subject, body = _EMAIL[lang]
     to = questionnaire.get("notify_email")
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=payload["panel_password"]))
+        password=payload["panel_password"], then="" if alone(order) else _THEN[lang]))
     if result["sent"]:
         return result["to"]
     rental._notify_ceo(f"⚠️ {LABEL} {order['order_id']} ({order['client_name']}): the e-mail with the panel "

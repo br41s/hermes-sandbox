@@ -637,6 +637,14 @@ the panel and prints the outcome without the password. A bad FAL key of the cust
 leaves them on the last step to fix it. Custom domains stay manual and out of the product.
 `scripts/bl_connect_link.py --site-launch` mints such a link by hand.
 
+**Site Launch sold on its own** (`agent-website-launch` with no add-on, plan step 9) is the same
+link with `agents: []`: a valid order, provisioned with `site-setup` alone. The page does not
+talk of agents, its last step is one «Poner en marcha mi web» button (no publish mode, pace or
+FAL key: no article is written), and `website-launch` in the link's `manual` is ignored on a
+`site_launch` link (this page sets the website up, so it never says «Site Launch lo activamos
+nosotros»). The panel e-mail and the 24 h / 72 h reminders speak of the website only
+(`site_launch.alone`).
+
 `email`, when it is one plain address, becomes the profile's `MAINT_REPORT_EMAIL`: where
 Website Maintenance sends the daily report and the monthly summary, and the Off-Site GEO
 Scout its weekly brief. A malformed one is left

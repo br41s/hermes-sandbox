@@ -120,13 +120,25 @@ _REMINDER = {
 }
 _STEP = {"es": ("conectar tu web", "contarnos cómo quieres tu web"),
          "en": ("connecting your site", "telling us how you want your website")}
+# A Site Launch sold on its own has no agents to wait: the reminder speaks of the website.
+_REMINDER_ALONE = {
+    "es": ("Tu web de BigLobster te espera",
+           "Hola, {name}:\n\nTu pedido está pagado, pero tu web aún no está en marcha: falta {step}. Son unos "
+           "minutos desde este enlace:\n\n{link}\n\nEl enlace vale hasta el {until}. Si algo no te funciona, "
+           "responde a este correo y lo hacemos contigo.\n\nBigLobster"),
+    "en": ("Your BigLobster website is waiting",
+           "Hi {name},\n\nYour order is paid, but your website is not up yet: {step} is still to do. It "
+           "takes a few minutes from this link:\n\n{link}\n\nThe link works until {until}. If anything does "
+           "not work for you, reply to this e-mail and we'll do it with you.\n\nBigLobster"),
+}
 
 
 def _send_reminder(notice: dict) -> dict:
     from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a reminder is due
 
     lang = "en" if notice.get("lang") == "en" else "es"
-    subject, body = _REMINDER[lang]
+    alone = notice.get("site_launch") and not [a for a in notice.get("agents") or [] if a != "site-setup"]
+    subject, body = (_REMINDER_ALONE if alone else _REMINDER)[lang]
     until = datetime.fromtimestamp(notice["exp"], DIGEST_TZ).strftime("%d/%m/%Y")
     text = body.format(name=notice.get("client_name") or "", step=_STEP[lang][bool(notice.get("site_launch"))],
                        link=f"{base_url()}/conectar?o={notice['token']}", until=until)

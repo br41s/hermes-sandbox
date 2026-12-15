@@ -120,6 +120,9 @@ _T = {
         "steps_label": "Pasos",
         "step_questionnaire": "Tu web",
         "hello_launch": "Hola, {name}. En {count} pasos tu web y tus agentes quedan en marcha.",
+        "hello_launch_alone": "Hola, {name}. En {count} pasos tu web queda en marcha.",
+        "alone_text": "Con esto montamos tu web. Tarda unos minutos.",
+        "finish_alone": "Poner en marcha mi web",
         "count_3": "tres",
         "questionnaire_title": "Cuéntanos sobre tu empresa",
         "questionnaire_intro": ("<p>Con estos datos montamos tu web: inicio, quiénes somos, servicios, contacto y blog. "
@@ -235,6 +238,9 @@ _T = {
         "steps_label": "Steps",
         "step_questionnaire": "Your site",
         "hello_launch": "Hi, {name}. In {count} steps your website and your agents will be up and running.",
+        "hello_launch_alone": "Hi, {name}. In {count} steps your website will be up and running.",
+        "alone_text": "That's all we need to build your website. It takes a few minutes.",
+        "finish_alone": "Start my website",
         "count_3": "three",
         "questionnaire_title": "Tell us about your company",
         "questionnaire_intro": ("<p>We build your website from these details: home, about us, services, contact and "
@@ -435,6 +441,15 @@ def _step_ids(session: dict) -> tuple[str, ...]:
     return (*first, *key, *middle, "choices")
 
 
+def site_alone(session: dict) -> bool:
+    """A Site Launch sold on its own: the free website and no agent beside ``site-setup``.
+
+    Its last step has nothing to choose (no article is written), and no page talks of agents.
+    """
+    agents = (session.get("order") or {}).get("agents") or []
+    return bool(session.get("site_launch")) and not [a for a in agents if a != "site-setup"]
+
+
 def _adding(session: dict) -> bool:
     """Whether this order adds agents to the profile its site already has (``add_to``)."""
     return bool((session.get("site") or {}).get("add_to"))
@@ -570,7 +585,7 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         for key in OPTIONAL_FIELDS)
     count = t["count_4"] if needs_pexels(session) else t["count_3"]
     body = (
-        f"<p>{t['hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
+        f"<p>{t['hello_launch_alone' if site_alone(session) else 'hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
         f'<div class="card">{t["questionnaire_intro"]}<form method="post" action="/conectar">{_csrf(session)}'
         '<input type="hidden" name="action" value="questionnaire">'
         + _field(fields, "company_name", answers.get("company_name", ""), required=True)
@@ -620,6 +635,13 @@ def _run_options(t: dict, runs: int) -> str:
 
 def _choices_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
+    if site_alone(session):  # no agent writes articles: nothing to choose, one button
+        body = (
+            f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card"><p>{t["alone_text"]}</p>'
+            f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
+            f'<button class="button" type="submit">{t["finish_alone"]}</button></form></div>'
+        )
+        return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
     runs = int(session["order"].get("runs_per_week") or 2)
     modes = session.get("publish_modes") or ["live", "draft"]
     live = "live" in modes
@@ -676,6 +698,8 @@ def manual_names(order: dict) -> list[str]:
         return []
     names = []
     for key in keys[:10]:
+        if key == "website-launch" and order.get("site_launch") is True:
+            continue  # this page sets the website up itself: it is not one we activate by hand
         if isinstance(key, str) and 0 < len(key) <= 60:
             name = MANUAL_AGENT_NAMES.get(key) or " ".join(w.capitalize() for w in key.split("-") if w)
             if name and name not in names:
@@ -704,6 +728,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
     done = session.get("done") or {}
     pace = _pace(int(done.get("runs_per_week") or 0), False, lang)
     mode = t["mode_draft_bl"] if done.get("publish_mode") == "draft" else t["mode_live"]
+    agents = "" if site_alone(session) else f"{pace}<p>{escape(mode)}</p>"
     kept = t["launch_emailed"].format(to=done["emailed_to"]) if done.get("emailed_to") else t["launch_keep"]
     body = (
         f'<div class="card"><p>{t["launch_working"].format(url=escape(done.get("site_url", "")))}</p>'
@@ -712,7 +737,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
         f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
-        f"{pace}<p>{escape(mode)}</p>{_manual(session)}"
+        f"{agents}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)

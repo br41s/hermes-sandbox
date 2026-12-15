@@ -1218,3 +1218,30 @@ def test_a_restart_in_a_site_launch_goes_back_to_the_questionnaire_not_a_site(cl
     assert session["step"] == "questionnaire" and "pkce_verifier" not in session
     page = client.get("/conectar").text
     assert 'name="url"' not in page and "Tienda Ejemplo SL" in page
+
+
+def test_a_site_launch_sold_alone_is_a_valid_order_with_nothing_to_choose(client, launch):
+    """BigLobster's ``agent-website-launch`` with no add-on: no agents, ``website-launch`` in manual."""
+    page = _open_launch(client, agents=[], manual=["website-launch"])
+    assert "En tres pasos tu web queda en marcha." in page and "tus agentes" not in page
+    _answer(client)
+    client.get("/conectar/openrouter", params={"code": "good"})
+    choices = client.get("/conectar").text
+    assert "Poner en marcha mi web" in choices and 'name="runs_per_week"' not in choices
+    assert 'name="publish_mode"' not in choices and 'name="fal_key"' not in choices
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "finish"})
+    [run] = launch["runs"]
+    assert run["order"].agents == ["site-setup"]
+    done = client.get("/conectar").text
+    assert "¡Tu web está lista!" in done and run["password"] in done
+    assert "activamos" not in done and "Escribirán" not in done  # no «Site Launch lo activamos nosotros»
+    [mail] = launch["mails"]
+    assert "tus agentes" not in mail["body"] and "a partir de tus respuestas.\n" in mail["body"]
+    assert site_launch.alone({"site_launch": True, "agents": []})
+    assert not site_launch.alone({"site_launch": True, "agents": ["seo"]})
+
+
+def test_a_site_launch_with_agents_still_names_the_ones_we_activate_by_hand(client, launch):
+    _open_launch(client, agents=["seo"], manual=["website-launch", "chat-assistant"])
+    assert pages.manual_names(_session(client)["order"]) == ["Chat Assistant"]
+    assert pages.manual_names({"manual": ["website-launch"]}) == ["Site Launch"]  # not a Site Launch link
