@@ -62,6 +62,13 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     "/conectar",
     "/conectar/wp",
     "/conectar/openrouter",
+    # What happens to a paid order before /conectar ends (fork-specific; hermes_cli/bl_connect/notices.py).
+    # The notice records an order only for a connect token that order_link.verify accepts (HMAC keyed
+    # on BL_RENTAL_WEBHOOK_SECRET, refused while unset); the sweep sends customer reminders and needs
+    # the rental webhook's HMAC over "<timestamp>.<raw body>" with a 300 s window. Neither reads secrets
+    # back. If either grows an unauthenticated write, remove its entry with it.
+    "/api/bl/order/notify",
+    "/api/bl/order/sweep",
     # The Chat Assistant's knowledge for non-bl-site customers (fork-specific; hermes_cli/bl_knowledge),
     # read by the lead bot, which has no dashboard login. Read-only. It fails closed:
     # KnowledgeService.authenticate refuses every request unless ``client`` names an existing profile

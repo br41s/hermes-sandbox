@@ -47,6 +47,12 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     "/conectar",
     "/conectar/wp",
     "/conectar/openrouter",
+    # fork: what happens to a paid order before /conectar ends (hermes_cli/bl_connect/notices.py).
+    # NOT cookie-gated: the notice carries the order's own signed connect token (verified like the
+    # page's link), the hourly sweep an HMAC over "<timestamp>.<raw body>" keyed on
+    # BL_RENTAL_WEBHOOK_SECRET. Those, not this allowlist, are the boundary; unset, both refuse.
+    "/api/bl/order/notify",
+    "/api/bl/order/sweep",
     # fork: the Chat Assistant's knowledge for non-bl-site customers (hermes_cli/bl_knowledge), read by
     # the lead bot, which has no dashboard login. NOT cookie-gated: each request carries the client's
     # own Bearer token (CHAT_KNOWLEDGE_TOKEN in that profile's .env, compared in constant time, refused

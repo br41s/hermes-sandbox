@@ -257,7 +257,7 @@ def test_finishing_provisions_once_and_forgets_the_secrets(client, monkeypatch, 
     assert order["status"] == "provisioned" and order["via"] == "connect"
     assert order["result"]["platform"] == "wordpress"
     assert "3 veces por semana" in client.get("/conectar").text
-    assert any("provisioned" in n for n in notes)
+    assert not any("provisioned" in n for n in notes)  # a success waits for the 09:00 digest
 
 
 def test_a_provisioned_order_is_never_provisioned_again(client, monkeypatch, notes):
@@ -723,7 +723,7 @@ def test_a_bl_site_order_provisions_on_bl_site_and_forgets_the_password(client, 
     assert session["step"] == "done" and not {"panel_password", "openrouter_key"} & set(session)
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert order["status"] == "provisioned" and order["result"]["platform"] == "bl-site"
-    assert any(n.startswith("✅ Connect") and "bl-site" in n for n in notes)
+    assert not any(n.startswith("✅") for n in notes)  # a success waits for the 09:00 digest
     done = client.get("/conectar").text
     assert "borrador en tu panel" in done and "contraseña de tu panel" in done and "WordPress" not in done
     assert "WordPress" not in _open_done(client)
@@ -867,7 +867,7 @@ def test_a_site_that_already_has_agents_gets_the_new_ones_after_the_same_proof(c
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert order["status"] == "provisioned" and order["result"]["added_to_existing"] is True
     assert order["result"]["profile"] == "bl-tienda-vieja" and order["result"]["publish_mode"] == "live"
-    assert any(n.startswith("➕") and "bl-tienda-vieja" in n for n in notes)
+    assert not any(n.startswith(("✅", "➕")) for n in notes)  # a success waits for the 09:00 digest
     assert _session(client)["step"] == "done" and "panel_password" not in _session(client)
 
 
@@ -1057,7 +1057,7 @@ def test_a_site_launch_provisions_a_pool_instance_through_the_webhooks_path(clie
     record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert record["status"] == "provisioned" and record["via"] == "connect" and record["site_launch"] is True
     assert record["result"]["panel_url"] == f"{POOL_SITE}/panel"
-    assert any(n.startswith("✅ Connect (Site Launch): order ord_1") for n in notes)
+    assert not any(n.startswith("✅") for n in notes)  # a success waits for the 09:00 digest
     [mail] = launch["mails"]
     assert mail["to"] == "dueno@tienda.example" and run["password"] in mail["body"] and POOL_SITE in mail["body"]
     session = _session(client)

@@ -32,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import flow, order_link, pages, sessions, site_launch
+from hermes_cli.bl_connect import flow, notices, order_link, pages, sessions, site_launch
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -90,6 +90,7 @@ async def connect_page(request: Request, o: Optional[str] = None):
         if unsupported:  # say so before the customer does any step, not after the last one
             _report_unsupported(order, unsupported, platform)
             return _html(pages.unsupported_agents(unsupported, pages.lang_of(order)))
+        await notices.record(order, o, opened=True)  # followed even when the shop's notice never came
         session_id, session = sessions.start(order)
         if launch:  # the free website: no site to type, the Site Launch questionnaire instead
             session.update(site_launch=True, step="questionnaire")
@@ -495,9 +496,7 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
         "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
         "result": {"order_id": order["order_id"], "profile": result["profile"],
                    **done, "jobs": result["jobs"]}})
-    done["first_article"] = _first_article(result["jobs"])
-    rental._notify_ceo(f"✅ Connect: order {order['order_id']} provisioned for {order['client_name']} on {label} "
-                       f"{done['site_url']} ({mode}, {runs}/week). Profile: {result['profile']}")
+    done["first_article"] = _first_article(result["jobs"])  # success is in the 09:00 digest (notices.py)
     # The secrets now live in the profile's .env only.
     for key in _SECRETS:
         session.pop(key, None)
@@ -530,10 +529,7 @@ async def _add_agents(session: dict, runs: int, fal_key: Optional[str]) -> Optio
         "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
         "result": {"order_id": order["order_id"], "profile": profile, "added_to_existing": True,
                    **done, "jobs": result["jobs"]}})
-    done["first_article"] = _first_article(result["jobs"])
-    added = ", ".join(result.get("env_keys_added") or []) or "none"
-    rental._notify_ceo(f"➕ Connect: order {order['order_id']} added {', '.join(order['agents'])} to profile "
-                       f"{profile} for {order['client_name']} ({site['url']}, {runs}/week). Keys added: {added}")
+    done["first_article"] = _first_article(result["jobs"])  # success is in the 09:00 digest (notices.py)
     for key in _SECRETS:
         session.pop(key, None)
     session.update(step="done", done=done)
