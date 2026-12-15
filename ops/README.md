@@ -156,7 +156,7 @@ Install by hand on the host:
 `https://hermes.biglobster.top/estado` is the owner's read-only HTML status page (no JavaScript, no
 network calls; it only reads local files under `HERMES_HOME`). It shows the incidents from the last
 hourly watcher sweep (`incidents/last-sweep.json`, written by `incidents/sweep.py`), the Site Launch
-pool and its host runner (`hermes_cli/bl_site_ops.py`), and paid orders still waiting for the
+pool and its host runner (`hermes_cli/bl_site_ops.py`), each site's last backup (`/opt/data/bl-site-backups/`), and paid orders still waiting for the
 customer (`hermes_cli/bl_connect/notices.py`). It sits behind the panel's Nous login and must never
 be added to the dashboard-auth public-path allowlist. Code: `hermes_cli/bl_status.py`.
 

@@ -203,6 +203,24 @@ def daily_config(**overrides):
 
 
 @pytest.fixture(autouse=True)
+def backup_calls(monkeypatch):
+    """No test reaches the network for the daily backup (tests/tools/test_bl_site_backup_fork.py)."""
+    calls = []
+
+    def fake(site_url, token, home):
+        calls.append(site_url)
+        return {"status": "ok", "file": "bl-site-backup-2026-06-01.tar.gz"}
+
+    monkeypatch.setattr(health.bl_site_backup, "daily_backup", fake)
+    return calls
+
+
+def test_run_check_takes_the_daily_backup(monkeypatch, backup_calls):
+    assert run(monkeypatch)["backup"]["status"] == "ok"
+    assert backup_calls == [SITE]
+
+
+@pytest.fixture(autouse=True)
 def daily_test_config(monkeypatch):
     """Pin the daily-test config and the local clock for every test."""
     monkeypatch.setattr(health, "_local_now",

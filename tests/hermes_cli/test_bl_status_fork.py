@@ -7,6 +7,7 @@ escapes, and treats stale sweeps and paid orders correctly.
 """
 import html
 import json
+import os
 from datetime import UTC, datetime
 
 import pytest
@@ -83,6 +84,45 @@ def test_runner_secret_unset_says_unconfigured(home, monkeypatch):
     monkeypatch.delenv(bl_site_ops.SECRET_ENV_VAR, raising=False)
     page = bl_status.render(NOW, home)
     assert "Runner sin configurar" in page
+
+
+def _backups_section(page):
+    start = page.index("<h2>Copias de seguridad</h2>")
+    end = page.index("<h2>Pedidos pagados sin terminar</h2>")
+    return page[start:end]
+
+
+def _write_archive(home, profile, mtime):
+    folder = home / "bl-site-backups" / profile
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / "bl-site-backup-2026-12-15.tar.gz"
+    archive.write_bytes(b"x" * 1024)
+    os.utime(archive, (mtime, mtime))
+    return folder
+
+
+def test_no_backups_says_so(home):
+    page = bl_status.render(NOW, home)
+    assert "Todavía no hay copias" in page
+
+
+def test_a_fresh_backup_and_ok_last_attempt_are_shown_without_bad_row(home):
+    folder = _write_archive(home, "acme", NOW - 3600)
+    (folder / "last.json").write_text(json.dumps({"status": "ok"}), encoding="utf-8")
+
+    section = _backups_section(bl_status.render(NOW, home))
+    assert "acme" in section
+    assert "ok" in section
+    assert '<tr class="bad">' not in section
+
+
+def test_a_three_day_old_backup_is_marked_bad(home):
+    folder = _write_archive(home, "acme", NOW - 3 * 86400)
+    (folder / "last.json").write_text(json.dumps({"status": "ok"}), encoding="utf-8")
+
+    section = _backups_section(bl_status.render(NOW, home))
+    assert "acme" in section
+    assert '<tr class="bad">' in section
 
 
 def test_route_serves_html_with_no_store(home):

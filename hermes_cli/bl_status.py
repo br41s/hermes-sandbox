@@ -27,6 +27,7 @@ from hermes_cli import bl_site_ops
 from hermes_cli.bl_connect import notices
 from hermes_cli.bl_connect.routes import _SECURITY_HEADERS
 from hermes_constants import get_hermes_home
+from incidents.site_backups import STALE_HOURS
 
 router = APIRouter()
 
@@ -49,6 +50,7 @@ h2{font-size:1.15rem;margin:2rem 0 .5rem}
 pre{white-space:pre-wrap;word-break:break-word;background:#f6f3ee;padding:.6rem;border-radius:6px;font-size:.85rem}
 table{border-collapse:collapse;width:100%;background:#fff;margin:.5rem 0}
 th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #e4ded5;font-size:.9rem}
+tr.bad td{background:#fdeaea}
 code{font-size:.9em}
 li{margin:.35rem 0}
 footer{margin-top:2rem}
@@ -190,6 +192,49 @@ def _section_pool(now: float) -> str:
     return "".join(parts)
 
 
+def _section_backups(now: float, home: Path) -> str:
+    root = home / "bl-site-backups"
+    folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    parts = ["<h2>Copias de seguridad</h2>"]
+    if not folders:
+        parts.append(
+            '<p class="box muted">Todavía no hay copias (las hace Website Maintenance, '
+            "una al día).</p>"
+        )
+        return "".join(parts)
+    head = ("<tr><th>Perfil</th><th>Última copia</th><th>Tamaño</th>"
+            "<th>Último intento</th></tr>")
+    rows = []
+    for folder in folders:
+        newest = max(folder.glob("bl-site-backup-*.tar.gz"), key=lambda p: p.name,
+                     default=None)
+        if newest is not None:
+            stat_result = newest.stat()
+            mtime = stat_result.st_mtime
+            last_copy = f"{_time(mtime)} ({_age(now - mtime)})"
+            size = f"{stat_result.st_size / (1024 * 1024):.1f} MB"
+            stale = now - mtime > STALE_HOURS * 3600
+        else:
+            last_copy = "ninguna"
+            size = "—"
+            stale = True
+        try:
+            data = json.loads((folder / "last.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+        attempt = "?"
+        if isinstance(data, dict) and data.get("status"):
+            attempt = str(data["status"])
+            if data.get("error"):
+                attempt += f" ({data['error']})"
+        row_cls = ' class="bad"' if stale else ""
+        cells = (f"<td>{_e(folder.name)}</td><td>{_e(last_copy)}</td>"
+                 f"<td>{_e(size)}</td><td>{_e(attempt)}</td>")
+        rows.append(f"<tr{row_cls}>{cells}</tr>")
+    parts.append(f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>")
+    return "".join(parts)
+
+
 def _section_orders(now: float) -> str:
     notices_state = rental._load_state(notices.NOTICES_FILENAME)
     records = notices_state.get("orders", {})
@@ -241,6 +286,7 @@ def render(now: float, home: Path) -> str:
     body = (
         _section_incidents(now, home)
         + _section_pool(now)
+        + _section_backups(now, home)
         + _section_orders(now)
     )
     return (

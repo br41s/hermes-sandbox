@@ -91,6 +91,7 @@ from incidents.disk_space import (DISK_ALERT_PERCENT, DISK_MIN_FREE_GB,
                                   disk_space_incidents)
 from incidents.last_sweep import write_last_sweep
 from incidents.phone_health import phone_health_incidents
+from incidents.site_backups import site_backup_incidents
 from incidents.site_probes import site_down_incidents
 
 HEARTBEAT_HOURS = 24
@@ -1841,6 +1842,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
           openrouter_budget: Optional[list[Incident]] = None,
           disk_space: Optional[list[Incident]] = None,
           phone_health: Optional[list[Incident]] = None,
+          site_backup: Optional[list[Incident]] = None,
           state_path: Optional[Path] = None,
           dry_run: bool = False, ledger_path: Optional[Path] = None,
           modes_path: Optional[Path] = None) -> str:
@@ -1871,6 +1873,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
           else openrouter_budget_incidents(now=now))
     ds = disk_space if disk_space is not None else disk_space_incidents(now=now)
     ph = phone_health if phone_health is not None else phone_health_incidents(now=now)
+    sb = site_backup if site_backup is not None else site_backup_incidents(now=now)
 
     # Dependency advisories are handled apart from the other signals because
     # they need two things none of the others do: a baseline (the standing
@@ -1906,7 +1909,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + runaway_incidents(now=now)
                  + list(lf) + list(bc) + list(cd) + list(dd) + list(ad) + list(jl)
                  + list(ue) + list(lb) + list(sd) + list(vb) + list(ob) + list(ds)
-                 + list(ph))
+                 + list(ph) + list(sb))
     if not dry_run:
         write_last_sweep(state_path.parent / "last-sweep.json", now,
                           incidents + da_blind, len(da_raw) + len(da_blind))
