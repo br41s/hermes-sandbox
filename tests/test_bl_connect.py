@@ -850,3 +850,26 @@ def test_an_english_bl_site_link_is_english_throughout(client, monkeypatch):
     _bl_site(monkeypatch)
     page = _to_panel(client, {"lang": "en"})
     assert "Authorize BigLobster in your panel" in page and "Your panel password" in page
+
+
+def test_a_second_browser_finishing_after_the_order_provisioned_lands_on_done_silently(
+        client, monkeypatch, tmp_path, notes):
+    """The profile the first browser created is the order's own: never «ya tienes agentes», never 🧩."""
+    calls = []
+
+    def fake(order, session, mode, runs, fal_key):
+        calls.append(order["order_id"])
+        _existing_profile(tmp_path, SITE, name=order["slug"])  # what the real provisioner leaves behind
+        return None, "", {"profile": order["slug"], "jobs": []}
+    monkeypatch.setattr(flow, "provision_site", fake)
+    second = TestClient(client.app, follow_redirects=False)
+    _to_choices(client)
+    _to_choices(second)
+    _finish(client)
+    _finish(second)
+    assert calls == ["ord_1"] and _session(second)["step"] == "done"
+    assert "wp" not in _session(second) and "openrouter_key" not in _session(second)
+    assert not any("🧩" in n for n in notes)
+    assert "Ya tienes agentes" not in second.get("/conectar").text
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["status"] == "provisioned"

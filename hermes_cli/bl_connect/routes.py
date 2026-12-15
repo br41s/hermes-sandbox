@@ -322,10 +322,18 @@ async def _resume(session: dict) -> bool:
 async def _hand_over(session: dict) -> bool:
     """Route the order to us when its site already has a profile: never a second one on it.
 
-    True when it did: the order is recorded ``existing_profile`` (a provisioned record is never
+    An order already provisioned (by this link in another browser) goes to the done page
+    instead, silently: the profile is its own. Otherwise, True when it did: the order is recorded
+    ``existing_profile`` (a provisioned record is never
     overwritten), the CEO hears which profile, and the page says we add the agents ourselves.
     """
     order, site_url = session["order"], session["site"]["url"]
+    done = await _finished(order["order_id"])
+    if done is not None:  # this order made that profile (another browser finished first): done, no notice
+        session.update(step="done", done=done)
+        for key in _SECRETS:
+            session.pop(key, None)
+        return True
     profile = await asyncio.to_thread(flow.profile_for_site, site_url)
     if profile is None:
         return False
@@ -338,8 +346,7 @@ async def _hand_over(session: dict) -> bool:
     rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) is for {site_url}, which "
                        f"already has profile {profile}. Nothing was created: add {', '.join(order['agents'])} "
                        "to that profile by hand (promised within 24 business hours).")
-    for key in ("panel_password", "wp", "openrouter_key", "openrouter_link", "pkce_verifier", "publish_modes",
-                "pexels_key"):
+    for key in (*_SECRETS, "pkce_verifier"):
         session.pop(key, None)
     session.update(step="existing", existing={"site_url": site_url})
     return True
@@ -358,6 +365,8 @@ async def _record_order(order_id: str, entry: dict[str, Any]) -> None:
 
 
 PLATFORM_LABELS = {"wordpress": "WordPress", "bl-site": "bl-site"}
+# What the session holds between steps that the profile's .env holds afterwards.
+_SECRETS = ("wp", "panel_password", "openrouter_key", "openrouter_link", "publish_modes", "pexels_key")
 
 
 def _report_unsupported(order: dict, unsupported: list[str], platform: Optional[str] = None) -> None:
@@ -398,7 +407,7 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
     rental._notify_ceo(f"✅ Connect: order {order['order_id']} provisioned for {order['client_name']} on {label} "
                        f"{done['site_url']} ({mode}, {runs}/week). Profile: {result['profile']}")
     # The secrets now live in the profile's .env only.
-    for key in ("wp", "panel_password", "openrouter_key", "openrouter_link", "publish_modes", "pexels_key"):
+    for key in _SECRETS:
         session.pop(key, None)
     session.update(step="done", done=done)
     return None
