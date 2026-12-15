@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 from datetime import datetime
@@ -32,6 +33,8 @@ from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
 from hermes_cli.bl_connect import domain, order_link
 from hermes_cli.bl_connect.flow import base_url
+
+_log = logging.getLogger(__name__)
 
 NOTICES_FILENAME = "bl_order_notices.json"
 REMINDER_HOURS = (24, 72)
@@ -203,7 +206,12 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
         if hours and notice.get("email"):
             due.append((order_id, notice, hours))
     alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same job
-    alerts += await domain.sweep(now)  # and the customer-domain step, which wants it every 10 minutes
+    try:  # and the customer-domain step, which wants it every 10 minutes; it never costs the rest
+        alerts += await domain.sweep(now)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("customer-domain sweep failed")
+        alerts.append(f"⚠️ The customer-domain step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds
         result = await asyncio.to_thread(_send_reminder, notice)

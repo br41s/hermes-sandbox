@@ -150,8 +150,11 @@ queued by Hermes and handed out before any restock, still one task at a time:
   pool address (anything else, or two apps, is refused untouched), adds `https://<domain>` and,
   with `www`, `https://www.<domain>` plus `redirect: non-www`, keeps every domain it had, then
   restarts with `POST /applications/<uuid>/restart`, on every call, so a retry also restarts. It
-  reports the app's domains. A `biglobster.top` name is refused, and so is a name any other app
-  already serves: pointing at this server proves nothing, every site here does.
+  reports the app's domains. A `biglobster.top` name is refused, and so is a name any other app,
+  or any application inside a Coolify service (`GET /services`), already serves: pointing at this
+  server proves nothing, every site here does. A service list it cannot read refuses too.
+  Hand-written Traefik files (`hook.biglobster.top`) are not in Coolify's API, so this check
+  cannot see them; the open per-order DNS ownership (TXT) decision would cover them.
 - **`set_turnstile`** `{site_url, site_key, secret}`: sets `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`
   on that app (a widget other than the shared one) and restarts it. Coolify's answer is never
   forwarded, since the request carried the secret; Hermes drops the secret once it is handed out.

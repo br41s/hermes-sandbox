@@ -84,10 +84,13 @@ POOL = "https://s-ab12cd.sites.biglobster.top"
 @pytest.fixture
 def apps(monkeypatch):
     calls, listed = [], [{"uuid": "app1", "fqdn": POOL}, {"uuid": "hermes", "fqdn": "https://hermes.biglobster.top"}]
+    services = [{"uuid": "svc1", "applications": [{"fqdn": "https://n8n.example.org"}]}, {"uuid": "svc2"}]
 
     def coolify(method, path, token, body=None):
         calls.append((method, path, body))
-        return listed if path == "/applications" else {}
+        if path == "/services/svc2":
+            return {"uuid": "svc2", "applications": [{"fqdn": "https://umami.example.org"}]}
+        return {"/applications": listed, "/services": services}.get(path, {})
     monkeypatch.setattr(runner, "coolify", coolify)
     return calls, listed
 
@@ -96,9 +99,9 @@ def test_add_domain_only_adds_redirects_www_and_restarts_with_post(apps):
     calls, _listed = apps
     report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es", "www": True})
     assert report == {"ok": True, "coolify_uuid": "app1", "fqdn": [POOL, "https://tienda.es", "https://www.tienda.es"]}
-    assert calls[1] == ("PATCH", "/applications/app1", {"domains": f"{POOL},https://tienda.es,https://www.tienda.es",
+    assert calls[3] == ("PATCH", "/applications/app1", {"domains": f"{POOL},https://tienda.es,https://www.tienda.es",
                                                          "redirect": "non-www"})
-    assert calls[2] == ("POST", "/applications/app1/restart", {})
+    assert calls[4] == ("POST", "/applications/app1/restart", {})
     assert not any(m == "DELETE" for m, _p, _b in calls)
 
 
@@ -106,7 +109,7 @@ def test_add_domain_again_changes_nothing_but_still_restarts(apps):
     calls, listed = apps
     listed[0]["fqdn"] = f"{POOL},https://web.tienda.es"
     report = runner.add_domain("token", {"site_url": POOL, "domain": "web.tienda.es", "www": False})
-    assert report["ok"] and [m for m, _p, _b in calls] == ["GET", "POST"]
+    assert report["ok"] and [m for m, _p, _b in calls] == ["GET", "GET", "GET", "POST"]
 
 
 @pytest.mark.parametrize("task", [
@@ -146,4 +149,18 @@ def test_add_domain_refuses_a_domain_another_app_serves(apps):
     listed.append({"uuid": "other", "fqdn": "https://s-zz99yy.sites.biglobster.top,https://www.tienda.es"})
     report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es", "www": True})
     assert not report["ok"] and "www.tienda.es is another app's" in report["error"]
-    assert [m for m, _p, _b in calls] == ["GET"]
+    assert all(m == "GET" for m, _p, _b in calls)
+
+
+@pytest.mark.parametrize("domain", ["n8n.example.org", "umami.example.org"])
+def test_add_domain_refuses_a_domain_a_coolify_service_serves(apps, domain):
+    calls, _listed = apps
+    report = runner.add_domain("token", {"site_url": POOL, "domain": domain})
+    assert not report["ok"] and "another app's" in report["error"] and all(m == "GET" for m, _p, _b in calls)
+
+
+def test_add_domain_refuses_when_the_services_cannot_be_listed(apps, monkeypatch):
+    _calls, listed = apps
+    monkeypatch.setattr(runner, "coolify", lambda m, path, t, b=None: listed if path == "/applications" else {"error": 1})
+    report = runner.add_domain("token", {"site_url": POOL, "domain": "tienda.es"})
+    assert not report["ok"] and "services" in report["error"]

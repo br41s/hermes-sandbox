@@ -659,30 +659,42 @@ opens for a `provisioned` Site Launch order still at its pool address. The custo
 domain; the page shows the records to create, ready to copy: `A @ → 62.83.91.62` and
 `CNAME www → <domain>` for a domain of their own, one `CNAME <label> → s-xxxxxx.sites.biglobster.top`
 for a subdomain, and «nube en gris» when the zone's NS are Cloudflare's. The request lands in
-`bl_site_domains.json` (0600, the rental webhook's lock); a domain another order already claimed
-is refused («ya está conectado a otra web»). From there the order sweep moves it
-every 10 minutes:
+`bl_site_domains.json` (0600, the rental webhook's lock). An order holds its domain from the
+moment its DNS is right (`dns_ok`, `adding`, `added`, `live`): the page refuses that domain to
+any other order («ya está conectado a otra web»), and a domain only typed, DNS unproven, blocks
+nobody. When two orders reach right DNS for one domain in the same round, the first merged keeps
+it and the other waits with `dns_problem: taken`. From there the order sweep moves it every 10
+minutes:
 
 1. **DNS** through public DoH, 1.1.1.1 and 8.8.8.8 alike: every name resolves to this server
-   only, no AAAA, no CAA that leaves Let's Encrypt out.
+   only, no AAAA, no CAA that leaves Let's Encrypt out. A SERVFAIL or REFUSED decides nothing.
 2. **`add_domain`** for the sites runner (`ops/README.md`): the domain and `www.` (which
    redirects to it) are added to the instance's Coolify app, which restarts. Three failed
    attempts leave the runner alone (`blocked`) until the customer submits the page again.
 3. **Proof**: `https://<domain>/api/setup/status` answers with the same company as the pool
-   address, certificate checked. Nothing is switched before that.
+   address, certificate checked, no redirect followed. Nothing is switched before that.
 4. **Switch**: `site_url` through the panel (the profile's panel password and
-   `X-Automation-Key`, sent to the pool address), the profile's `BL_SITE_URL`, an e-mail to the
-   customer «tu web ya está en tu dominio» (the pool address keeps working), and the hostname on
-   a Turnstile widget: the shared one while it has room (10 hostnames), else the next widget we
-   create, whose keys a `set_turnstile` task gives the site's Coolify env. The file records
-   which widget each domain uses (`turnstile_widget`) and the widgets we created (`widgets`).
+   `X-Automation-Key`, sent to the pool address), then the profile's `BL_SITE_URL`, written to
+   the profile's `.env` only (never this process's `os.environ`) and read back.
+5. **Turnstile, then the e-mail**, one domain at a time: the hostname goes on a Turnstile
+   widget, the shared one while it has room (10 hostnames), else the next widget we create,
+   whose keys a `set_turnstile` task gives the site's Coolify env. A placement counts only once
+   the widget, read back, lists it. The file records which widget each domain uses
+   (`turnstile_widget`) and the widgets we created (`widgets`, saved the moment one is created).
    That needs `CLOUDFLARE_TURNSTILE_API_TOKEN` (Account → Turnstile → Edit) and
-   `CLOUDFLARE_ACCOUNT_ID` in the Hermes service env; without them everything else still
-   happens and the CEO hears «Turnstile not updated for <domain>» once.
+   `CLOUDFLARE_ACCOUNT_ID` in the Hermes service env. With them, the customer's e-mail «tu web
+   ya está en tu dominio» (the pool address keeps working) waits until Turnstile is done, since
+   the contact form and panel login would refuse visitors before. Without them the e-mail goes
+   out at once and the CEO hears «Turnstile not updated for <domain>» once.
 
-The customer is reminded on day 3 and day 10 while DNS is still wrong. The CEO hears only a
+The customer is reminded on day 3 and day 10 while DNS is still wrong; a reminder is marked sent
+before it goes out, so a failed round never sends it twice. A domain whose step raises fails on
+its own record, never the other domains or the rest of the order sweep. The CEO hears only a
 stuck domain, once per problem and again only after it clears: DNS right but no HTTPS as the
-site 2 h later, two errors in a row, not live 14 days after the request, Turnstile not updated.
+site 2 h later, two errors in a row (any step that goes through starts the count again), not
+live 14 days after the request, Turnstile not updated, or live with no e-mail address to tell.
+A known gap until Brais decides on a per-order DNS ownership (TXT) record: a domain that points
+here and that no Coolify app serves yet can be claimed by whichever order gets to it first.
 
 **Site Launch sold on its own** (`agent-website-launch` with no add-on, plan step 9) is the same
 link with `agents: []`: a valid order, provisioned with `site-setup` alone. The page does not

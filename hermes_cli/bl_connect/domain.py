@@ -31,6 +31,8 @@ State: ``bl_site_domains.json`` under HERMES_HOME, 0600, through the rental webh
 from __future__ import annotations
 
 import asyncio
+import copy
+import http.client
 import json
 import logging
 import re
@@ -93,7 +95,10 @@ def normalize(typed: str) -> Optional[str]:
     text = re.sub(r"^[a-z][a-z0-9+.-]*://", "", str(typed or "").strip().lower())
     text = re.split(r"[/?#:]", text, maxsplit=1)[0].rstrip(".")
     try:
-        text = text.encode("idna").decode("ascii")
+        encoded = text.encode("idna").decode("ascii")
+        if encoded.encode("ascii").decode("idna") != text:  # IDNA2003 maps some letters (ß → ss): not what they typed
+            return None
+        text = encoded
     except UnicodeError:
         return None
     if not DOMAIN_RE.match(text) or text == "biglobster.top" or text.endswith(".biglobster.top"):
@@ -104,14 +109,23 @@ def normalize(typed: str) -> Optional[str]:
 # ── DNS over HTTPS ──────────────────────────────────────────────────────────
 
 def _doh(resolver: str, name: str, rtype: str) -> Optional[dict]:
+    """One resolver's answer, or None when it gave none: unreachable, malformed, or SERVFAIL /
+    REFUSED, which say nothing about the records (no decision, never "missing")."""
+    data = _doh_get(resolver, name, rtype)
+    if not isinstance(data, dict) or not isinstance(data.get("Status"), int) or data["Status"] in (2, 5):
+        return None
+    return data
+
+
+def _doh_get(resolver: str, name: str, rtype: str) -> Optional[dict]:
     request = urllib.request.Request(f"{resolver}?{urlencode({'name': name, 'type': rtype})}",
                                      headers={"Accept": "application/dns-json", "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=8) as response:
             data = json.loads(response.read(65536).decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and isinstance(data.get("Status"), int) else None
+    return data if isinstance(data, dict) else None
 
 
 def _answers(data: Optional[dict], code: int) -> list[dict]:
@@ -283,6 +297,7 @@ _T = {
         "problem_www": "Falta el registro de www, o apunta a otro sitio.",
         "problem_caa": "Un registro CAA de tu dominio no deja a Let's Encrypt emitir el certificado: añade "
                        "letsencrypt.org o bórralo.",
+        "problem_taken": "Ese dominio ya está conectado a otra web. Si es tuyo, escríbenos y lo vemos.",
     },
     "en": {
         "title": "Your website on your domain",
@@ -309,6 +324,7 @@ _T = {
         "problem_www": "The www record is missing, or points somewhere else.",
         "problem_caa": "A CAA record on your domain does not let Let's Encrypt issue the certificate: add "
                        "letsencrypt.org or delete it.",
+        "problem_taken": "That domain is already connected to another website. If it is yours, write to us.",
     },
 }
 _NOTICES = {
@@ -415,7 +431,7 @@ async def domain_submit(request: Request):
         state = rental._load_state(DOMAINS_FILENAME)
         records = state.setdefault("domains", {})
         prior = records.get(link["order_id"]) or {}
-        if any(other.get("domain") == found["domain"] for oid, other in records.items() if oid != link["order_id"]):
+        if _claimed_elsewhere(records, link["order_id"], found["domain"]):
             return RedirectResponse(f"{back}&n=taken", status_code=303, headers=_HEADERS)  # one domain, one site
         if prior.get("status") in ("adding", "added", "live") and prior.get("domain") != found["domain"]:
             t = _T[lang]
@@ -435,15 +451,17 @@ async def domain_submit(request: Request):
 
 # ── the switch: proof, panel, profile, Turnstile, e-mail ─────────────────────
 
-def _json_call(method: str, url: str, body: Optional[dict] = None, headers: Optional[dict] = None) -> tuple[int, Any]:
+def _json_call(method: str, url: str, body: Optional[dict] = None, headers: Optional[dict] = None,
+               redirects: int = public_net.MAX_REDIRECTS) -> tuple[int, Any]:
     head = {"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})}
     data = None
     if body is not None:
         head["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
     try:
-        status, _h, raw = public_net.request(method, url, head, data, timeout=15, max_bytes=65536)
-    except (urllib.error.URLError, OSError, ValueError, public_net.BlockedAddress):
+        status, _h, raw = public_net.request(method, url, head, data, timeout=15, max_bytes=65536,
+                                             max_redirects=redirects)
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, public_net.BlockedAddress):
         return 0, None
     try:
         return status, json.loads(raw.decode("utf-8")) if raw else None
@@ -452,9 +470,10 @@ def _json_call(method: str, url: str, body: Optional[dict] = None, headers: Opti
 
 
 def serves_this_instance(record: dict) -> bool:
-    """HTTPS on the domain, certificate checked, answers as the very instance at the pool address."""
-    _s, here = _json_call("GET", f"https://{record['domain']}/api/setup/status")
-    _s, there = _json_call("GET", f"{record['site_url']}/api/setup/status")
+    """HTTPS on the domain, certificate checked, answers as the very instance at the pool address.
+    No redirect is followed: a domain that redirects to the pool address is not serving the site."""
+    _s, here = _json_call("GET", f"https://{record['domain']}/api/setup/status", redirects=0)
+    _s, there = _json_call("GET", f"{record['site_url']}/api/setup/status", redirects=0)
     return (isinstance(here, dict) and isinstance(there, dict) and here.get("configured") is True
             and bool(here.get("company_name")) and here.get("company_name") == there.get("company_name"))
 
@@ -478,11 +497,32 @@ def set_site_url(record: dict, panel_password: str) -> Optional[str]:
 
 
 def set_profile_url(record: dict) -> None:
-    """The profile's ``BL_SITE_URL``: every agent writes to the new address from its next run."""
-    from hermes_cli.config import save_env_value  # health: allow PLC0415 -- idem
+    """The profile's ``BL_SITE_URL``: every agent writes to the new address from its next run.
+
+    Not ``config.save_env_value``: it returns silently when the write is refused, and it
+    publishes the value into this process's ``os.environ``, which every profile shares (a
+    profile's ``.env`` never reaches ``os.environ``). Same lock and atomic replace, no publish,
+    and the file is read back: ``ValueError`` unless it now holds the new address.
+    """
+    from hermes_cli import config  # health: allow PLC0415 -- Hermes config only when a domain moves
     from hermes_cli.profiles import get_profile_dir  # health: allow PLC0415 -- idem
 
-    save_env_value("BL_SITE_URL", f"https://{record['domain']}", env_path=get_profile_dir(record["profile"]) / ".env")
+    url, key = f"https://{record['domain']}", "BL_SITE_URL"
+    config.require_env_writable(key, "set")
+    env_path = get_profile_dir(record["profile"]) / ".env"
+    with config._env_write_lock(env_path):
+        lines = config._read_env_lines(env_path) if env_path.exists() else []
+        line = f"{key}={config._quote_env_value(url)}\n"
+        index = next((i for i, text in enumerate(lines) if config._env_line_defines_key(text, key)), None)
+        if index is None:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines.append(line)
+        else:
+            lines[index] = line
+        config._write_env_lines(env_path, lines, preserve_mode=env_path.exists())
+    if _profile_env(record["profile"]).get(key) != url:
+        raise ValueError(f"{key} in profile {record['profile']} is still not {url} after the write")
 
 
 class CloudflareError(RuntimeError):
@@ -516,7 +556,7 @@ def _cf(method: str, path: str, body: Optional[dict] = None) -> dict:
         except (ValueError, UnicodeDecodeError, AttributeError):
             errors = None
         raise CloudflareError(f"Cloudflare answered {exc.code} {errors or ''}".strip()[:300]) from None
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         raise CloudflareError(f"Cloudflare unreachable: {type(exc).__name__}") from None
     if not isinstance(data, dict) or not data.get("success") or not isinstance(data.get("result"), dict):
         errors = data.get("errors") if isinstance(data, dict) else None
@@ -537,11 +577,15 @@ def place_in_widget(domain: str, ours: list[str]) -> tuple[str, Optional[str]]:
         if len(listed) < WIDGET_HOSTNAMES:
             _cf("PUT", f"/{sitekey}", {**{k: widget[k] for k in _WIDGET_FIELDS if k in widget},
                                        "domains": [*listed, domain]})
+            if domain not in [str(d).lower() for d in _cf("GET", f"/{sitekey}").get("domains") or []]:
+                raise CloudflareError(f"{domain} is not listed on widget {sitekey} after the update")
             return sitekey, secret
     created = _cf("POST", "", {"name": f"BigLobster sites {len(ours) + 2}", "mode": "managed",
                                "domains": [POOL_HOSTNAME, domain]})
     if not created.get("sitekey") or not created.get("secret"):
         raise CloudflareError("Cloudflare created a widget without keys")
+    if domain not in [str(d).lower() for d in created.get("domains") or []]:
+        raise CloudflareError(f"Cloudflare created widget {created['sitekey']} without {domain}")
     return created["sitekey"], created["secret"]
 
 
@@ -584,13 +628,27 @@ def _reminder(order_id: str, record: dict) -> dict:
 
 # ── the sweep ───────────────────────────────────────────────────────────────
 
+CLAIMING = ("dns_ok", "adding", "added", "live")  # an order holds its domain from right DNS on, not before
+_sweep_lock = asyncio.Lock()  # one sweep at a time: an overlap would place widgets and send mail twice
+
+
+def _claimed_elsewhere(records: dict, order_id: str, domain: str) -> bool:
+    return any(oid != order_id and other.get("domain") == domain and other.get("status") in CLAIMING
+               for oid, other in records.items())
+
+
 def _failed(rec: dict, error: str) -> None:
     rec["errors"] = rec.get("errors", 0) + 1
     rec["last_error"] = error[:300]
 
 
-def _dns_step(order_id: str, rec: dict, now: int) -> None:
-    """``waiting_dns`` → ``dns_ok`` once DNS is right; reminders on the due days meanwhile."""
+def _ok(rec: dict) -> None:
+    """A step that went through: errors count again from zero ("in a row")."""
+    rec.update(errors=0, last_error=None)
+
+
+def _dns_step(order_id: str, rec: dict, now: int, remind: bool) -> None:
+    """``waiting_dns`` → ``dns_ok`` once DNS is right; the reminder reserved for this round meanwhile."""
     problem = check_dns(rec)
     if problem is None:
         rec.update(status="dns_ok", dns_ok_at=now, dns_problem=None)
@@ -598,13 +656,10 @@ def _dns_step(order_id: str, rec: dict, now: int) -> None:
     if problem == "unreachable":  # no decision this round
         return
     rec["dns_problem"] = problem
-    age = now - rec.get("requested_at", now)
-    due = [d for d in REMINDER_DAYS if age >= d * 86400 and d not in rec.get("reminded", [])]
-    if due and rec.get("email"):
+    if remind:  # marked sent in the state file before this round started: never twice
         sent = _reminder(order_id, rec)
         if not sent.get("sent"):
             _failed(rec, f"reminder e-mail: {sent.get('error')} {sent.get('detail') or ''}".strip())
-        rec["reminded"] = sorted(set(rec.get("reminded", [])) | set(due))  # marked anyway: no retry every round
 
 
 def _runner_step(rec: dict, outcome: Optional[dict], queue: list, now: int) -> None:
@@ -616,7 +671,8 @@ def _runner_step(rec: dict, outcome: Optional[dict], queue: list, now: int) -> N
     elif rec.get("status") == "adding":
         state = (outcome or {}).get("status")
         if state == "done":
-            rec.update(status="added", added_at=now, errors=0, last_error=None)
+            rec.update(status="added", added_at=now)
+            _ok(rec)
         elif state not in ("queued", "running"):  # failed, or the task was lost
             _failed(rec, f"add_domain: {(outcome or {}).get('error') or 'the task was lost'}")
             rec["status"] = "blocked" if rec.get("attempts", 0) >= MAX_ADD_ATTEMPTS else "dns_ok"
@@ -632,16 +688,17 @@ def _switch_step(rec: dict, panel_password: str, now: int) -> None:
         error = set_site_url(rec, panel_password)
         if error:
             _failed(rec, error)
-        else:
-            done["site_url"] = now
-    if done.get("site_url") and not done.get("profile"):
+            return
+        done["site_url"] = now
+    if not done.get("profile"):
         try:
             set_profile_url(rec)
-            done["profile"] = now
         except (OSError, ValueError) as exc:
             _failed(rec, f"BL_SITE_URL in profile {rec['profile']}: {exc}")
-    if done.get("profile"):
-        rec.update(status="live", live_at=now, errors=0, last_error=None)
+            return
+        done["profile"] = now
+    rec.update(status="live", live_at=now)
+    _ok(rec)
 
 
 def _turnstile_step(rec: dict, outcome: Optional[dict], widgets: list[str], queue: list, now: int) -> Optional[str]:
@@ -651,6 +708,7 @@ def _turnstile_step(rec: dict, outcome: Optional[dict], widgets: list[str], queu
         state = (outcome or {}).get("status")
         if state == "done":
             done["turnstile"] = now
+            _ok(rec)
         elif state not in ("queued", "running"):
             _failed(rec, f"set_turnstile: {(outcome or {}).get('error') or 'the task was lost'}")
             rec["turnstile_task"] = None  # placed again next round
@@ -663,6 +721,7 @@ def _turnstile_step(rec: dict, outcome: Optional[dict], widgets: list[str], queu
     rec["turnstile_widget"] = sitekey  # which widget this site uses
     if sitekey == SHARED_WIDGET:
         done["turnstile"] = now
+        _ok(rec)
     elif secret:
         queue.append(("set_turnstile", {"site_url": rec["site_url"], "site_key": sitekey, "secret": secret}))
     else:
@@ -670,26 +729,45 @@ def _turnstile_step(rec: dict, outcome: Optional[dict], widgets: list[str], queu
     return sitekey if sitekey not in (SHARED_WIDGET, *widgets) else None
 
 
-def _work(order_id: str, record: dict, outcome: Optional[dict], widgets: list[str], panel_password: str,
-          now: int) -> dict:
-    """One domain's step this round, on a copy of its record; blocking (DNS, HTTPS, SMTP, Cloudflare).
+def _work(order_id: str, record: dict, outcome: Optional[dict], panel_password: str, now: int) -> dict:
+    """DNS, the runner, the proof and the switch for one domain, on a copy; blocking. Domains run
+    side by side; Turnstile and the e-mail come after, one at a time (``_finish``).
 
-    Returns ``{"record": the record after, "queue": [(type, params)], "widget": a new site key or None}``.
-    ``outcome`` is the runner's answer on the record's pending task, if it has one.
+    Returns ``{"record": the record after, "queue": [(type, params)]}``. ``outcome`` is the
+    runner's answer on the record's pending task, if it has one.
     """
-    rec = {**record, "done": dict(record.get("done") or {})}
+    rec = copy.deepcopy(record)
+    remind = bool(rec.pop("remind", False))
     queue: list[tuple[str, dict]] = []
-    new_widget = None
     if rec.get("status") == "waiting_dns":
-        _dns_step(order_id, rec, now)
+        _dns_step(order_id, rec, now, remind)
     _runner_step(rec, outcome, queue, now)
     if rec.get("status") == "added":
         _switch_step(rec, panel_password, now)
-    if rec.get("status") == "live" and not rec["done"].get("turnstile") and turnstile_configured():
+    return {"record": rec, "queue": queue}
+
+
+def _finish(rec: dict, outcome: Optional[dict], widgets: list[str], now: int) -> dict:
+    """A live domain's Turnstile, then the e-mail; one domain at a time, since widgets are shared.
+
+    The news waits for Turnstile when it can be done (credentials set): the new domain's contact
+    form and panel login would refuse visitors before. Without credentials it goes out at once,
+    and the CEO hears that Turnstile was not updated.
+    """
+    rec = copy.deepcopy(rec)
+    done, queue, new_widget = rec["done"], [], None
+    if rec.get("status") != "live":
+        return {"record": rec, "queue": queue, "widget": None}
+    configured = turnstile_configured()
+    if configured and not done.get("turnstile"):
         new_widget = _turnstile_step(rec, outcome, widgets, queue, now)
-    if rec.get("status") == "live" and not rec["done"].get("emailed") and rec.get("email"):  # Turnstile does not hold the news
+    if done.get("emailed") or (configured and not done.get("turnstile")):
+        return {"record": rec, "queue": queue, "widget": new_widget}
+    done["emailed"] = now  # once, sent or not: a failure is the CEO's to hear, not a retry every round
+    if not rec.get("email"):
+        rec["no_email"] = True
+    else:
         sent = _mail(rec, _LIVE_MAIL, old=str(rec["site_url"]))
-        rec["done"]["emailed"] = now  # once, sent or not: a failure is the CEO's to hear, not a retry every round
         if not sent.get("sent"):
             _failed(rec, f"«tu web ya está en tu dominio» e-mail: {sent.get('error')} {sent.get('detail') or ''}".strip())
     return {"record": rec, "queue": queue, "widget": new_widget}
@@ -708,7 +786,8 @@ def _alerts(order_id: str, rec: dict, now: int) -> list[str]:
             alerted.pop(flag, None)
 
     live = rec.get("status") == "live"
-    once("no_cert", rec.get("status") in ("adding", "added", "blocked") and now - rec.get("dns_ok_at", now) > NO_CERT_SECONDS,
+    once("no_cert", rec.get("status") in ("dns_ok", "adding", "added", "blocked")
+         and now - rec.get("dns_ok_at", now) > NO_CERT_SECONDS,
          f"⚠️ Domain {who}: DNS has been right for over 2 h and HTTPS still does not answer as the site "
          "(certificate or Coolify). Check the app's domains in Coolify and Traefik's log on the host.")
     once("errors", rec.get("errors", 0) >= ERRORS_TO_ALERT,
@@ -722,44 +801,89 @@ def _alerts(order_id: str, rec: dict, now: int) -> list[str]:
          f"⚠️ Turnstile not updated for {rec['domain']}: {CF_TOKEN_ENV} / {CF_ACCOUNT_ENV} are not set, so "
          "Turnstile on that domain refuses its visitors (contact form, panel login). Set both in the service "
          "env; the next sweep adds the domain to a widget.")
+    once("no_email", bool(rec.get("no_email")),
+         f"⚠️ Domain {who} is live, but the order has no e-mail address: tell the customer yourself.")
     return out
+
+
+def _finished(record: dict) -> bool:
+    return record.get("status") == "live" and {"turnstile", "emailed"} <= set(record.get("done") or {})
+
+
+def _reserve_reminder(record: dict, now: int) -> None:
+    """Mark a due reminder sent before it is sent: a sweep that dies after SMTP never repeats it."""
+    if record.get("status") != "waiting_dns" or not record.get("email"):
+        return
+    age = now - record.get("requested_at", now)
+    due = [d for d in REMINDER_DAYS if age >= d * 86400 and d not in record.get("reminded", [])]
+    if due:
+        record["reminded"] = sorted(set(record.get("reminded", [])) | set(due))
+        record["remind"] = True
 
 
 async def sweep(now: Optional[float] = None) -> list[str]:
     """Move every unfinished domain one step; the CEO's alerts. The order sweep calls it."""
-    now = int(now if now is not None else time.time())
+    async with _sweep_lock:
+        return await _sweep(int(now if now is not None else time.time()))
+
+
+async def _sweep(now: int) -> list[str]:
     async with rental._state_lock:
         state = rental._load_state(DOMAINS_FILENAME)
         ops = rental._load_state(bl_site_ops.OPS_FILENAME)
         widgets = [str(w) for w in state.get("widgets") or []]
         todo = []
         for order_id, record in (state.get("domains") or {}).items():
-            if record.get("status") == "live" and {"turnstile", "emailed"} <= set(record.get("done") or {}):
+            if _finished(record):
                 continue
+            _reserve_reminder(record, now)
             task_id = record.get("turnstile_task") or (record.get("task_id") if record.get("status") == "adding" else None)
             site = _order_site(order_id) or {}
-            todo.append((order_id, record, bl_site_ops.task_outcome(ops, task_id) if task_id else None,
+            todo.append((order_id, copy.deepcopy(record), bl_site_ops.task_outcome(ops, task_id) if task_id else None,
                          site.get("panel_password", "")))
-    results = await asyncio.gather(*(asyncio.to_thread(_work, oid, rec, outcome, widgets, password, now)
-                                     for oid, rec, outcome, password in todo))
+        if todo:
+            rental._save_state(DOMAINS_FILENAME, state)
+    results = await asyncio.gather(*(asyncio.to_thread(_work, oid, rec, outcome, password, now)
+                                     for oid, rec, outcome, password in todo), return_exceptions=True)
+    finished = []
+    for (order_id, before, outcome, _password), result in zip(todo, results):
+        new_widget: Optional[str] = None
+        try:
+            if isinstance(result, BaseException):
+                raise result
+            last = await asyncio.to_thread(_finish, result["record"], outcome, widgets, now)
+            rec, queue, new_widget = last["record"], result["queue"] + last["queue"], last["widget"]
+        except Exception as exc:  # health: allow BLE001 -- one domain's failure is that domain's; logged with its traceback
+            _log.exception("customer-domain step failed for order %s", order_id)
+            rec, queue = copy.deepcopy(before), []
+            rec.pop("remind", None)  # it may have gone out before the failure: the day stays marked
+            _failed(rec, f"the sweep failed on this domain: {type(exc).__name__}: {exc}")
+        if new_widget:  # recorded at once: a later failure must not create another
+            widgets.append(new_widget)
+            async with rental._state_lock:
+                fresh = rental._load_state(DOMAINS_FILENAME)
+                if new_widget not in fresh.setdefault("widgets", []):
+                    fresh["widgets"].append(new_widget)
+                rental._save_state(DOMAINS_FILENAME, fresh)
+        finished.append((order_id, before, rec, queue))
     alerts = []
     async with rental._state_lock:  # merged into a fresh read: the customer may have resubmitted meanwhile
         state = rental._load_state(DOMAINS_FILENAME)
         ops = rental._load_state(bl_site_ops.OPS_FILENAME)
         records = state.setdefault("domains", {})
-        for (order_id, before, _outcome, _password), result in zip(todo, results):
+        for order_id, before, rec, queue in finished:
             current = records.get(order_id) or {}
             if (current.get("domain"), current.get("status")) != (before.get("domain"), before.get("status")):
                 continue  # resubmitted while this round worked: the next round starts from the new record
-            rec = result["record"]
-            for task_type, params in result["queue"]:
+            if any(t == "add_domain" for t, _p in queue) and _claimed_elsewhere(records, order_id, rec["domain"]):
+                rec.update(status="waiting_dns", dns_problem="taken", attempts=max(rec.get("attempts", 1) - 1, 0))
+                queue = [(t, params) for t, params in queue if t != "add_domain"]  # first order to right DNS keeps it
+            for task_type, params in queue:
                 rec["task_id" if task_type == "add_domain" else "turnstile_task"] = \
                     bl_site_ops.queue_task(ops, task_type, params, now)
-            if result["widget"] and result["widget"] not in state.setdefault("widgets", []):
-                state["widgets"].append(result["widget"])
             alerts += _alerts(order_id, rec, now)
             records[order_id] = rec
-        if todo:
+        if finished:
             rental._save_state(bl_site_ops.OPS_FILENAME, ops)
             rental._save_state(DOMAINS_FILENAME, state)
     return alerts

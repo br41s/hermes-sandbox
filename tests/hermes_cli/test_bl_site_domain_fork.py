@@ -9,8 +9,11 @@ answers, SMTP and Cloudflare are faked; the state files and the ops routes are r
 import asyncio
 import hashlib
 import hmac
+import http.client
 import json
+import os
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -61,13 +64,15 @@ def dns(monkeypatch):
     def fake(resolver, name, rtype):
         if world["down"]:
             return None
+        if world.get("status") is not None:
+            return {"Status": world["status"]}
         here = {**world, **world["by"].get(resolver, {})}
         code = {"SOA": 6, "A": 1, "AAAA": 28, "CAA": 257, "NS": 2}[rtype]
         values = {"SOA": ["ns1. host. 1 2 3 4 5"] if name in here["zones"] else [],
                   "A": here["a"].get(name, []), "AAAA": here["aaaa"].get(name, []),
                   "CAA": here["caa"].get(name, []), "NS": here["ns"].get(name, [])}[rtype]
         return {"Status": 0, "Answer": [{"name": f"{name}.", "type": code, "data": v} for v in values]}
-    monkeypatch.setattr(domain, "_doh", fake)
+    monkeypatch.setattr(domain, "_doh_get", fake)
     return world
 
 
@@ -139,7 +144,7 @@ def test_without_the_secret_there_is_no_link_and_no_page(client, monkeypatch):
 
 @pytest.mark.parametrize("typed,expected", [
     ("https://www.Tienda.es/contacto", "www.tienda.es"), ("tienda.es.", "tienda.es"),
-    ("tiénda.es", "xn--tinda-csa.es"), ("s-ab12cd.sites.biglobster.top", None), ("biglobster.top", None),
+    ("tiénda.es", "xn--tinda-csa.es"), ("straße.de", None), ("s-ab12cd.sites.biglobster.top", None), ("biglobster.top", None),
     ("tienda", None), ("tienda .es", None), ("", None)])
 def test_what_the_customer_types_becomes_a_public_domain_or_nothing(typed, expected):
     assert domain.normalize(typed) == expected
@@ -358,8 +363,8 @@ def cloudflare(monkeypatch):
 
 def test_the_shared_widget_gets_the_domain_with_its_whole_list_kept(home, cloudflare):
     assert domain.place_in_widget("tienda.es", []) == (domain.SHARED_WIDGET, None)
-    [(get, _p, _b), (put, path, body)] = cloudflare["calls"]
-    assert (get, put, path) == ("GET", "PUT", f"/{domain.SHARED_WIDGET}")
+    [(get, _p, _b), (put, path, body), (check, _p2, _b2)] = cloudflare["calls"]
+    assert (get, put, path, check) == ("GET", "PUT", f"/{domain.SHARED_WIDGET}", "GET")
     assert body["domains"] == [domain.POOL_HOSTNAME, "cliente.biglobster.top", "tienda.es"] and body["mode"] == "managed"
     assert domain.place_in_widget("tienda.es", []) == (domain.SHARED_WIDGET, None)  # already listed: no PUT
     assert [m for m, _p, _b in cloudflare["calls"]].count("PUT") == 1
@@ -394,26 +399,200 @@ def test_a_full_shared_widget_means_a_new_widget_whose_keys_reach_the_site_and_n
     new = record["turnstile_widget"]
     assert new != domain.SHARED_WIDGET and rental._load_state(domain.DOMAINS_FILENAME)["widgets"] == [new]
     assert cloudflare["widgets"][new]["domains"] == [domain.POOL_HOSTNAME, "tienda.es"]
-    assert not record["done"].get("turnstile") and record["status"] == "live" and len(mail) == 1
+    assert not record["done"].get("turnstile") and record["status"] == "live" and mail == []  # waits for Turnstile
     task = _runner_does(client)
     assert task["type"] == "set_turnstile" and task["site_key"] == new and task["secret"].startswith("0x4AAAAAAsecret")
     assert task["secret"] not in (home / ops.OPS_FILENAME).read_text()
     assert task["secret"] not in (home / domain.DOMAINS_FILENAME).read_text()
     _sweep(now + 1200)
-    assert _records()["ord_1"]["done"].get("turnstile")
+    assert _records()["ord_1"]["done"].get("turnstile") and len(mail) == 1
 
 
-def test_a_domain_another_order_claimed_is_refused(client, dns, home):
+def _second_order():
+    profile = Path(os.environ["HERMES_HOME"]) / "profiles" / "bl-otra"
+    profile.mkdir(parents=True)
+    (profile / ".env").write_text("MAINT_REPORT_EMAIL=luis@otra.es\n")
     state = rental._load_state(rental.ORDERS_FILENAME)
     state["ord_2"] = {"status": "provisioned", "result": {"site_launch": True, "profile": "bl-otra",
                                                           "site_url": "https://s-zz99yy.sites.biglobster.top"}}
     rental._save_state(rental.ORDERS_FILENAME, state)
+
+
+def test_a_domain_another_order_is_connecting_is_refused(client, dns, home):
+    _second_order()
     assert client.post("/conectar/dominio", data={"o": _link("ord_2"), "domain": "tienda.es"}).status_code == 303
+    state = rental._load_state(domain.DOMAINS_FILENAME)
+    state["domains"]["ord_2"]["status"] = "live"
+    rental._save_state(domain.DOMAINS_FILENAME, state)
     answer = _requested(client)  # ord_1 types the same domain: it points here too, as every site here does
     assert parse_qs(urlparse(answer.headers["location"]).query)["n"] == ["taken"]
     assert list(_records()) == ["ord_2"]
 
 
+def test_a_domain_only_typed_by_another_order_blocks_nobody(client, dns, mail, site):
+    _second_order()
+    client.post("/conectar/dominio", data={"o": _link("ord_2"), "domain": "tienda.es"})  # a squatter, DNS unproven
+    assert _requested(client).status_code == 303 and set(_records()) == {"ord_1", "ord_2"}
+    _sweep(int(time.time()))  # both see right DNS in the same round: the first one merged keeps it
+    statuses = sorted((r["status"], r.get("dns_problem")) for r in _records().values())
+    assert statuses == [("adding", None), ("waiting_dns", "taken")]
+    queue = rental._load_state(ops.OPS_FILENAME)["queue"]
+    assert [t["type"] for t in queue] == ["add_domain"]
+
+
 def test_a_body_larger_than_the_form_is_refused_before_it_is_read(client, dns):
     big = client.post("/conectar/dominio", data={"o": _link(), "domain": "tienda.es", "pad": "x" * 5000})
     assert big.status_code == 413 and _records() == {}
+
+
+# ── the corrective round: failures stay with their domain ────────────────────
+
+def test_one_domain_that_raises_costs_neither_the_others_nor_the_order_sweep(client, dns, mail, site, monkeypatch):
+    _second_order()
+    dns["zones"].add("otra.es")
+    dns["a"].update({"otra.es": [domain.SERVER_IP], "www.otra.es": [domain.SERVER_IP]})
+    _requested(client)
+    client.post("/conectar/dominio", data={"o": _link("ord_2"), "domain": "otra.es"})
+    real = domain.check_dns
+
+    def check(record):
+        if record["domain"] == "tienda.es":
+            raise http.client.IncompleteRead(b"")
+        return real(record)
+    monkeypatch.setattr(domain, "check_dns", check)
+    now = int(time.time())
+    assert _sweep(now) == []
+    assert _records()["ord_2"]["status"] == "adding"
+    broken = _records()["ord_1"]
+    assert broken["status"] == "waiting_dns" and broken["errors"] == 1 and "IncompleteRead" in broken["last_error"]
+    [alert] = _sweep(now + 600)
+    assert "tienda.es" in alert and "2 errors in a row" in alert
+
+    from hermes_cli.bl_connect import notices
+
+    async def explode(now):
+        raise RuntimeError("domains file unreadable")
+    monkeypatch.setattr(domain, "sweep", explode)
+    answer = asyncio.run(notices.sweep(now + 1200))
+    assert any("customer-domain step failed" in a for a in answer["alerts"]) and "reminders_sent" in answer
+
+
+def test_doh_servfail_is_no_answer_not_a_missing_record(dns):
+    dns["status"] = 2
+    assert domain.check_dns(_apex()) == "unreachable"
+    assert domain.inspect("tienda.es") == {"problem": "dns_unreachable"}
+
+
+def test_the_profile_url_is_written_without_touching_the_shared_environment(client, dns, mail, site, home, monkeypatch):
+    monkeypatch.setenv("BL_SITE_URL", "https://biglobster.top")  # the launch profile's own value
+    before = dict(os.environ)
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    _sweep(now + 600)
+    assert _records()["ord_1"]["status"] == "live" and dict(os.environ) == before
+    text = (home / "profiles" / "bl-tienda" / ".env").read_text()
+    assert text.count("BL_SITE_URL=") == 1 and "MAINT_REPORT_EMAIL=ana@tienda.es" in text
+
+
+def test_a_refused_profile_write_never_goes_live(client, dns, mail, site, monkeypatch):
+    from hermes_cli import config
+    monkeypatch.setattr(config, "env_write_refusal", lambda key, action: f"Cannot {action} {key}: managed")
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    _sweep(now + 600)
+    record = _records()["ord_1"]
+    assert record["status"] == "added" and "managed" in record["last_error"] and mail == []
+    assert record["done"].get("site_url") and not record["done"].get("profile")
+
+
+def test_two_domains_going_live_together_both_stay_on_the_shared_widget(client, dns, mail, site, cloudflare):
+    _second_order()
+    dns["zones"].add("otra.es")
+    dns["a"].update({"otra.es": [domain.SERVER_IP], "www.otra.es": [domain.SERVER_IP]})
+    _requested(client)
+    client.post("/conectar/dominio", data={"o": _link("ord_2"), "domain": "otra.es"})
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    _runner_does(client)
+    _sweep(now + 600)
+    listed = cloudflare["widgets"][domain.SHARED_WIDGET]["domains"]
+    assert "tienda.es" in listed and "otra.es" in listed
+    assert all(r["done"].get("turnstile") for r in _records().values()) and len(mail) == 2
+
+
+def test_a_turnstile_failure_holds_the_e_mail_when_turnstile_can_be_done(client, dns, mail, site, cloudflare, monkeypatch):
+    def refuse(domain_, ours):
+        raise domain.CloudflareError("Cloudflare answered 403")
+    monkeypatch.setattr(domain, "place_in_widget", refuse)
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    _sweep(now + 600)
+    assert _records()["ord_1"]["status"] == "live" and mail == []
+
+
+def test_a_new_widget_is_recorded_even_when_the_round_fails_after_it(client, dns, mail, site, cloudflare, monkeypatch):
+    cloudflare["widgets"][domain.SHARED_WIDGET]["domains"] = [f"d{i}.es" for i in range(domain.WIDGET_HOSTNAMES)]
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    monkeypatch.setattr(domain.bl_site_ops, "queue_task", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        _sweep(now + 600)
+    assert len(rental._load_state(domain.DOMAINS_FILENAME)["widgets"]) == 1
+
+
+def test_the_https_proof_follows_no_redirect(monkeypatch):
+    from tools.site_adapters import public_net
+    hops = []
+
+    def hop(method, url, headers, body, timeout, max_bytes):
+        hops.append(url)
+        if url.startswith("https://tienda.es"):
+            return 301, {}, b"", f"{SITE}/api/setup/status"
+        return 200, {}, json.dumps({"configured": True, "company_name": "Tienda"}).encode(), None
+    monkeypatch.setattr(public_net, "_hop", hop)
+    monkeypatch.setattr(public_net, "block_reason", lambda url, allow_local=False: None)
+    assert domain.serves_this_instance({"domain": "tienda.es", "site_url": SITE}) is False
+    assert hops == ["https://tienda.es/api/setup/status", f"{SITE}/api/setup/status"]
+
+
+def test_a_live_domain_without_an_e_mail_address_is_heard_of_once_and_leaves_the_sweep(client, dns, mail, site, home):
+    (home / "profiles" / "bl-tienda" / ".env").write_text(f"BL_SITE_URL={SITE}\n")
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    alerts = _sweep(now + 600)
+    assert any("no e-mail address" in a for a in alerts) and mail == []
+    assert not any("no e-mail address" in a for a in _sweep(now + 1200))
+
+
+def test_no_certificate_is_heard_once_even_while_the_runner_retries():
+    rec = {"domain": "tienda.es", "status": "dns_ok", "dns_ok_at": 0, "requested_at": 0, "done": {}}
+    assert any("HTTPS still does not answer" in a for a in domain._alerts("ord_1", rec, domain.NO_CERT_SECONDS + 1))
+    rec["status"] = "adding"
+    assert domain._alerts("ord_1", rec, domain.NO_CERT_SECONDS + 600) == []
+
+
+def test_a_reminder_is_marked_before_it_is_sent_so_a_crash_never_repeats_it(client, dns, monkeypatch):
+    dns["a"]["tienda.es"] = [OTHER_IP]
+    _requested(client)
+    start = _records()["ord_1"]["requested_at"]
+    sent = []
+    from tools import maintenance_mail
+
+    def send_then_crash(to, subject, body, **kw):
+        sent.append(subject)
+        raise RuntimeError("SMTP connection dropped after DATA")
+    monkeypatch.setattr(maintenance_mail, "send", send_then_crash)
+    _sweep(start + 3 * DAY)
+    _sweep(start + 3 * DAY + 600)
+    assert len(sent) == 1 and _records()["ord_1"]["reminded"] == [3]

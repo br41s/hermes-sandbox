@@ -186,6 +186,25 @@ def pool_app(token: str, site_url: str) -> tuple[dict, list[dict]]:
     return found[0], [app for app in apps if isinstance(app, dict) and app is not found[0]]
 
 
+def taken_hosts(token: str, others: list[dict]) -> set:
+    """Every host another Coolify app, or an application inside a Coolify service, already serves.
+
+    Hand-written Traefik files (``hook.biglobster.top``) are not in Coolify's API, so they are not
+    seen here: a per-order DNS ownership record would cover them, and that is still to decide.
+    A service list that cannot be read refuses, never counts as empty.
+    """
+    names = [d for other in others for d in fqdns(other)]
+    services = coolify("GET", "/services", token)
+    if not isinstance(services, list):
+        raise RuntimeError("Coolify did not list its services")
+    for service in services:
+        if isinstance(service, dict) and "applications" not in service and service.get("uuid"):
+            service = coolify("GET", f"/services/{service['uuid']}", token)
+        for sub in (service.get("applications") or []) if isinstance(service, dict) else []:
+            names += fqdns(sub) if isinstance(sub, dict) else []
+    return {urllib.parse.urlsplit(d).hostname for d in names}
+
+
 def _failure(exc: Exception, uuid: str) -> dict:
     detail = exc.read().decode(errors="replace")[:200] if isinstance(exc, urllib.error.HTTPError) else ""
     return {"ok": False, "coolify_uuid": uuid, "error": f"{type(exc).__name__}: {exc} {detail}".strip()}
@@ -208,7 +227,7 @@ def add_domain(token: str, task: dict) -> dict:
         current = fqdns(app)
         wanted = [f"https://{domain}"] + ([f"https://www.{domain}"] if www else [])
         hosts = {name.removeprefix("https://") for name in wanted}
-        served = {urllib.parse.urlsplit(d).hostname for other in others for d in fqdns(other)}
+        served = taken_hosts(token, others)
         if hosts & served:  # pointing at this server proves nothing: every site here does
             return {"ok": False, "coolify_uuid": uuid, "error": f"{', '.join(sorted(hosts & served))} is another app's"}
         missing = [name for name in wanted if name not in current]
