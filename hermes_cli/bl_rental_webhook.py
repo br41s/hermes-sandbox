@@ -207,18 +207,42 @@ def _free_instance_count() -> int:
 # ---------------------------------------------------------------------------
 
 def _notify_ceo(text: str) -> None:
-    """Best-effort Telegram ping to the configured home channel.
+    """Telegram ping to the home channel; an e-mail to ``OPERATOR_EMAIL`` when it does not go out.
 
     A paid order that fails must never fail *silently* — the buyer has been
-    charged on the BigLobster side. Delivery problems here are logged and
-    swallowed: the HTTP response is the authoritative signal to BigLobster.
+    charged on the BigLobster side. ``send_message_tool`` reports a failed delivery in
+    its JSON reply rather than raising, so the reply is read: anything but a delivery
+    (an ``error`` key, an unreadable reply, an exception) sends the same text by e-mail
+    through Website Maintenance's SMTP account (``tools/maintenance_mail.py``). Nothing
+    here raises: the HTTP response is the authoritative signal to BigLobster.
     """
+    error = None
     try:
-        from gateway.outbound.send import send_message_tool
+        from gateway.outbound.send import send_message_tool  # health: allow PLC0415 -- gateway code only when a notice is sent
 
-        send_message_tool({"action": "send", "target": "telegram", "message": text})
+        reply = send_message_tool({"action": "send", "target": "telegram", "message": text})
+        result = json.loads(reply) if isinstance(reply, str) else reply
+        if not isinstance(result, dict):
+            error = "unreadable reply"
+        elif result.get("error"):
+            error = str(result["error"])[:300]
+    except Exception as exc:
+        _log.exception("Could not notify the CEO on Telegram")
+        error = type(exc).__name__
+    if error is None:
+        return
+    _log.warning("CEO Telegram notice not delivered (%s); sending it by e-mail", error)
+    try:
+        from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only on the fallback path
+
+        subject = "Aviso de Hermes: " + (text.strip().splitlines() or [""])[0][:120]
+        body = f"{text}\n\n(Este aviso no salió por Telegram: {error})"
+        sent = maintenance_mail.send(maintenance_mail.settings()["operator"], subject, body)
+        if not sent["sent"]:
+            _log.error("CEO notice lost: Telegram failed (%s) and e-mail failed (%s %s)",
+                       error, sent["error"], sent["detail"] or "")
     except Exception:
-        _log.exception("Could not notify the CEO about a rental provisioning event")
+        _log.exception("CEO notice lost: Telegram failed (%s) and the e-mail fallback raised", error)
 
 
 # ---------------------------------------------------------------------------
