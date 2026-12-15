@@ -41,6 +41,11 @@ FORK_WORKFLOWS = frozenset(
 def _excluded() -> set[str]:
     # The test env has no PyYAML; the block is a plain list under the github-actions entry.
     text = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+    # One ecosystem entry and one list, so `directory` and `exclude-paths` below are that entry's.
+    assert text.count("package-ecosystem:") == 1, (
+        "a second ecosystem entry: parse per entry"
+    )
+    assert text.count("exclude-paths:") == 1, "more than one exclude-paths list"
     block = re.search(
         r'^    exclude-paths:\n((?:      - "[^"]+"\n)+)', text, re.MULTILINE
     )
