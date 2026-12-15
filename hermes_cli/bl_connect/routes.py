@@ -522,6 +522,7 @@ async def _add_agents(session: dict, runs: int, fal_key: Optional[str]) -> Optio
         rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}) FAILED to add "
                            f"{', '.join(order['agents'])} to profile {profile} ({site['url']}).\nCode: {code}\n{detail}")
         return "failed"  # the stored key is ours to look at, never the customer's to fix here
+    assert result is not None  # add_site_agents returns a result whenever it returns no code
     draft = await asyncio.to_thread(flow.profile_has_key, profile, "SITE_PUBLISH_MODE")
     done = {"site_url": site["url"], "publish_mode": "draft" if draft else "live", "runs_per_week": runs,
             "platform": site.get("platform")}
