@@ -110,6 +110,12 @@ failures by **filename** against the same suites on `origin/main`, never by raw 
 Open a PR titled `Upstream merge: <tag>` against `main`. The body covers:
 - the tags covered, and the commit and conflicted-file counts;
 - **anything you are unsure of, first**;
+- **What's new for us** (owner's rule, 2026-12-15): from upstream's release notes for every
+  tag covered, the new tools, plugin hooks and `register_*` APIs, commands, panel,
+  Telegram/gateway, cron, memory/skills and provider features we could start using, one
+  line each with its config key or command, then the defaults that changed under us.
+  Mark the ones that touch something we run (a profile, a plugin, a cron job). Only
+  what the notes state; say so when a tag has none;
 - each conflict and how it was resolved: union, ours, theirs, or re-anchored;
 - gate results, naming any new failing test files;
 - the patch count before and after (section 0b), and what the merge freed or added;
@@ -127,4 +133,5 @@ safely, open the PR as a **draft** with the exact open question at the top.
 
 ## 4. Report
 
-Finish with 3–5 lines: the tag, the PR link, the CI state, and what the owner must decide.
+Finish with 3–5 lines: the tag, the PR link, the CI state, and what the owner must decide,
+plus the three most useful items from "What's new for us".
