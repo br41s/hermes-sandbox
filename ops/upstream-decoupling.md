@@ -81,6 +81,19 @@ porting it, and reproduce it there first.
     credential. The contract's docstring allows a public route that returns 401/403 itself, but the
     GET branch demanded 200, so a public GET that carries its own token (a signed link, a bearer
     header) fails it. Accept 200/401/403 for GETs; the secret-leak check is unchanged."*
+13. `tests/agent/prompt_cache_lifecycle/test_warmer_races.py`
+    `test_a_reset_never_lands_between_the_epoch_check_and_the_add`: flaky on our 4-vCPU runners since
+    the v1.0.3 merge (3 of ~15 full CI runs, always `assert paused.wait(5)`). Its `worker_trace` and
+    `reset_trace` returned themselves for every frame, so `sys.settrace` line-traced the whole OpenAI
+    SDK round trip; locally that made the worker 3x slower to reach the pause (0.67 s vs 0.23 s), and a
+    loaded shared runner overran 5 s. The file's two other traced tests return `None` and never flake.
+    Fork patch since 2026-12-15: each trace returns itself only for the frame it watches; the same
+    events reach it, and with the lock removed the test still fails. Draft PR text: *"test(prompt-cache):
+    trace only the watched frames in the reset/add race test. worker_trace and reset_trace returned
+    themselves for every frame, line-tracing the whole SDK round trip, which overruns the 5 s waits on
+    a loaded small runner. Return the trace only for _add_to_session_totals, session_totals_lock and
+    reset_session_state; the same call/line/return events arrive, and the test still fails without
+    the shared lock."*
 
 **Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
