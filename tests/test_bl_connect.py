@@ -234,7 +234,7 @@ def _stub_provision(monkeypatch, calls, outcome=None):
         calls.append({"order": order["order_id"], "mode": mode, "runs": runs, "fal": fal_key,
                       "wp": session["wp"], "key": session["openrouter_key"]})
         return outcome or (None, "", {"profile": order["slug"], "jobs": [{"name": "bl-tienda-gap-hunter"}]})
-    monkeypatch.setattr(flow, "provision_wordpress", fake)
+    monkeypatch.setattr(flow, "provision_site", fake)
 
 
 def _finish(client, **form):
@@ -292,7 +292,7 @@ def test_an_agent_dropped_after_the_link_opened_is_still_never_provisioned(clien
     calls = []
     _stub_provision(monkeypatch, calls)
     _to_choices(client)
-    monkeypatch.setattr(flow, "unsupported_agents", lambda agents: ["gap-hunter"])
+    monkeypatch.setattr(flow, "unsupported_agents", lambda agents, platform=None: ["gap-hunter"])
     _finish(client)
     assert calls == [] and "te escribimos hoy mismo" in client.get("/conectar").text
 
@@ -391,7 +391,7 @@ def test_the_settings_step_recommends_one_or_two_articles_a_week():
 def test_the_done_page_says_the_first_article_starts_in_five_minutes(client, monkeypatch, notes):
     calls = []
     jobs = [{"name": "Content Gap Hunter — Tienda", "job_id": "a", "first_run_job_id": "b"}]
-    monkeypatch.setattr(flow, "provision_wordpress", lambda order, session, mode, runs, fal: (
+    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs, fal: (
         calls.append(runs) or (None, "", {"profile": order["slug"], "jobs": jobs})))
     _to_choices(client)
     _finish(client)
@@ -415,7 +415,7 @@ def test_the_connect_page_asks_for_the_first_article_now(monkeypatch):
     monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["gap-hunter"]}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
-    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1, None)[0] is None
     assert seen["first_article_now"] is True and seen["runs_per_week"] == 1
 
 
@@ -429,7 +429,7 @@ def test_the_buyers_email_becomes_the_maintenance_report_address(monkeypatch, em
     monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["maintenance"], "email": email}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
-    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1, None)[0] is None
     assert seen["report_email"] == expected
 
 
@@ -507,7 +507,7 @@ def test_an_order_with_shorts_asks_for_pexels_between_openrouter_and_the_setting
 def test_the_pexels_key_reaches_provisioning_and_is_then_forgotten(client, monkeypatch):
     monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
     seen = []
-    monkeypatch.setattr(flow, "provision_wordpress", lambda order, session, mode, runs, fal: (
+    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs, fal: (
         seen.append(session.get("pexels_key")) or (None, "", {"profile": order["slug"], "jobs": []})))
     _to_choices(client, SHORTS)
     _pexels(client, "k" * 56)
@@ -573,10 +573,10 @@ def test_the_connect_page_passes_the_pexels_key_to_the_provisioner(monkeypatch):
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["shorts"]}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"},
                "pexels_key": "P" * 56}
-    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1, None)[0] is None
     assert seen["pexels_key"] == "P" * 56 and seen["agents"] == ["shorts"]
     del session["pexels_key"]
-    flow.provision_wordpress({**order, "agents": ["gap-hunter"]}, session, "live", 1, None)
+    flow.provision_site({**order, "agents": ["gap-hunter"]}, session, "live", 1, None)
     assert seen["pexels_key"] is None
 
 
@@ -595,7 +595,7 @@ def test_an_english_link_renders_every_step_in_english(client, monkeypatch):
     _pexels(client, "k" * 56)
     choices = client.get("/conectar").text
     assert "Last step" in choices and "2 times a week (recommended)" in choices and "Pexels is connected." in choices
-    monkeypatch.setattr(flow, "provision_wordpress", lambda *a: (None, "", {"profile": "p", "jobs": [
+    monkeypatch.setattr(flow, "provision_site", lambda *a: (None, "", {"profile": "p", "jobs": [
         {"first_run_job_id": "b"}]}))
     _finish(client)
     done = client.get("/conectar").text
@@ -647,6 +647,206 @@ def test_the_geo_scout_writes_to_the_buyer_in_the_checkouts_language(monkeypatch
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["geo-scout"],
              "email": "dueno@x.example", "lang": lang}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
-    assert flow.provision_wordpress(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1, None)[0] is None
     assert seen["customer_lang"] == expected and seen["report_email"] == "dueno@x.example"
     assert "geo-scout" not in flow.unsupported_agents(["geo-scout"])
+
+
+# ── 8. bl-site-package sites, and sites that already have agents ────────────
+
+BL_SITE = "https://web.cliente.example"
+
+
+def _bl_site(monkeypatch, accepted="panel-secreto"):
+    monkeypatch.setattr(flow, "detect_site", lambda typed: {
+        "platform": "bl-site", "site_url": BL_SITE, "authorize": None, "problem": None})
+    checked = []
+
+    def check(url, password):
+        checked.append((url, password))
+        return None if password == accepted else "panel_login_refused"
+    monkeypatch.setattr(flow, "check_bl_site", check)
+    return checked
+
+
+def _stub_bl_provision(monkeypatch, calls):
+    def fake(order, session, mode, runs, fal_key):
+        calls.append({"platform": session["site"]["platform"], "password": session.get("panel_password"),
+                      "key": session["openrouter_key"], "mode": mode})
+        return None, "", {"profile": order["slug"], "jobs": [{"first_run_job_id": "j1"}]}
+    monkeypatch.setattr(flow, "provision_site", fake)
+
+
+def _to_panel(client, order=None):
+    _open(client, **(order or {}))
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "web.cliente.example"})
+    return client.get("/conectar").text
+
+
+def test_a_bl_site_is_asked_for_its_panel_password_not_told_to_write_to_us(client, monkeypatch):
+    _bl_site(monkeypatch)
+    page = _to_panel(client)
+    assert "Autoriza a BigLobster en tu panel" in page and 'name="panel_password"' in page
+    assert 'type="password"' in page and "De momento conectamos webs WordPress" not in page
+    assert "Autorizar en mi WordPress" not in page
+
+
+def test_a_wrong_panel_password_stays_on_the_step_and_a_right_one_moves_on(client, monkeypatch):
+    checked = _bl_site(monkeypatch)
+    _to_panel(client)
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "mala"})
+    page = client.get("/conectar").text
+    assert "Tu panel no acepta esa contraseña" in page and _session(client)["step"] == "site"
+    assert "panel_password" not in _session(client)
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "panel-secreto"})
+    assert checked == [(BL_SITE, "mala"), (BL_SITE, "panel-secreto")]
+    session = _session(client)
+    assert session["step"] == "openrouter" and session["panel_password"] == "panel-secreto"
+    assert "Tu web está conectada." in client.get("/conectar").text
+
+
+def test_a_bl_site_order_provisions_on_bl_site_and_forgets_the_password(client, monkeypatch, tmp_path, notes):
+    _bl_site(monkeypatch)
+    calls = []
+    _stub_bl_provision(monkeypatch, calls)
+    _to_panel(client)
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "panel-secreto"})
+    client.get("/conectar/openrouter", params={"code": "good"})
+    choices = client.get("/conectar").text
+    assert "desde tu panel (Blog)" in choices and "WordPress" not in choices
+    _finish(client)
+    assert calls == [{"platform": "bl-site", "password": "panel-secreto", "key": "sk-or-v1-test", "mode": "draft"}]
+    session = _session(client)
+    assert session["step"] == "done" and not {"panel_password", "openrouter_key"} & set(session)
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["status"] == "provisioned" and order["result"]["platform"] == "bl-site"
+    assert any(n.startswith("✅ Connect") and "bl-site" in n for n in notes)
+    done = client.get("/conectar").text
+    assert "borrador en tu panel" in done and "contraseña de tu panel" in done and "WordPress" not in done
+    assert "WordPress" not in _open_done(client)
+
+
+def test_a_panel_we_cannot_check_reaches_us_and_the_customer_is_told(client, monkeypatch, notes):
+    _bl_site(monkeypatch)
+    monkeypatch.setattr(flow, "check_bl_site", lambda url, pw: "panel_check_failed")
+    _to_panel(client)
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "x"})
+    assert "te escribimos hoy mismo" in client.get("/conectar").text
+    assert any("could not check the panel password" in n and BL_SITE in n for n in notes)
+
+
+def test_panel_passwords_count_against_the_links_attempts(client, monkeypatch):
+    _bl_site(monkeypatch)
+    _to_panel(client)
+    for _ in range(routes.MAX_SITE_ATTEMPTS):
+        client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "mala"})
+    assert "Demasiados intentos" in client.get("/conectar").text
+
+
+class _Login:
+    def __init__(self, status, body=b""):
+        self.status, self.body, self.seen = status, body, []
+
+    def __call__(self, method, url, headers, body):
+        self.seen.append((method, url, headers, body))
+        return self.status, {}, self.body
+
+
+@pytest.mark.parametrize(("status", "body", "expected"), [
+    (200, b'{"token": "jwt"}', None), (401, b"", "panel_login_refused"), (403, b"", "panel_login_refused"),
+    (429, b"", "panel_rate_limited"), (200, b"{}", "panel_check_failed"), (400, b'{"error": "turnstile"}',
+                                                                         "panel_check_failed"),
+    (0, b"", "panel_check_failed")])
+def test_the_panel_check_signs_in_like_the_agents_without_our_automation_key(monkeypatch, status, body, expected):
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "fleet-secret")
+    login = _Login(status, body)
+    monkeypatch.setattr(flow, "_open", login)
+    assert flow.check_bl_site(BL_SITE, "panel-secreto") == expected
+    method, url, headers, sent = login.seen[0]
+    assert (method, url) == ("POST", f"{BL_SITE}/api/auth/login")
+    assert json.loads(sent) == {"password": "panel-secreto"}
+    assert "fleet-secret" not in json.dumps(headers) and "X-Automation-Key" not in headers
+
+
+def test_an_empty_panel_password_is_refused_unsent(monkeypatch):
+    login = _Login(200, b'{"token": "jwt"}')
+    monkeypatch.setattr(flow, "_open", login)
+    assert flow.check_bl_site(BL_SITE, "") == "panel_login_refused" and login.seen == []
+
+
+def test_provisioning_a_bl_site_passes_the_panel_password_and_no_wordpress_login(monkeypatch):
+    import scripts.provision_bl_client as mod
+
+    seen = {}
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
+    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["gap-hunter"], "email": "a@b.example"}
+    session = {"site": {"url": BL_SITE, "platform": "bl-site"}, "openrouter_key": "k", "panel_password": "pw"}
+    assert flow.provision_site(order, session, "live", 2, None)[0] is None
+    assert seen["platform"] == "bl-site" and seen["panel_password"] == "pw" and seen["site_url"] == BL_SITE
+    assert seen["wp_user"] is None and seen["wp_app_password"] is None and seen["first_article_now"] is True and seen["report_email"] == "a@b.example"
+
+
+def _existing_profile(tmp_path, url, name="bl-tienda-vieja"):
+    home = tmp_path / "profiles" / name
+    home.mkdir(parents=True)
+    (home / ".env").write_text(f"BL_SITE_URL={url}\nOPENROUTER_API_KEY=sk-or-x\n")
+    return name
+
+
+def test_profile_for_site_matches_the_host_with_or_without_www(notes, tmp_path):
+    _existing_profile(tmp_path, "https://www.tienda.example")
+    (tmp_path / "profiles" / "otra").mkdir()
+    assert flow.profile_for_site(SITE) == "bl-tienda-vieja"
+    assert flow.profile_for_site("https://tienda.example/blog") == "bl-tienda-vieja"
+    assert flow.profile_for_site("https://otra-tienda.example") is None
+
+
+@pytest.mark.parametrize("platform", ["wordpress", "bl-site"])
+def test_a_site_that_already_has_agents_never_gets_a_second_profile(client, monkeypatch, tmp_path, notes, platform):
+    calls = []
+    _stub_provision(monkeypatch, calls)
+    url = SITE if platform == "wordpress" else BL_SITE
+    if platform == "bl-site":
+        _bl_site(monkeypatch)
+    _existing_profile(tmp_path, url)
+    _open(client, manual=["chat-assistant"])
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": url})
+    page = client.get("/conectar").text
+    assert "Ya tienes agentes en esta web" in page and "menos de 24 horas laborables" in page
+    assert url in page and 'name="panel_password"' not in page and "Autorizar en mi WordPress" not in page
+    assert "Chat Assistant" in page
+    assert any("bl-tienda-vieja" in n and "ord_1" in n for n in notes)
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["status"] == "existing_profile" and order["profile"] == "bl-tienda-vieja"
+    assert calls == []
+    reopened = TestClient(client.app, follow_redirects=False)
+    _open(reopened)
+    assert "Ya tienes agentes en esta web" in reopened.get("/conectar").text
+
+
+def test_a_profile_that_appears_before_the_last_step_still_stops_provisioning(client, monkeypatch, tmp_path, notes):
+    calls = []
+    _stub_provision(monkeypatch, calls)
+    _to_choices(client)
+    _existing_profile(tmp_path, SITE)
+    _finish(client)
+    assert calls == [] and _session(client)["step"] == "existing"
+    assert "wp" not in _session(client) and "openrouter_key" not in _session(client)
+
+
+def test_a_bl_site_only_agent_opens_the_link_and_is_refused_only_on_wordpress(client, monkeypatch, notes):
+    order = {"agents": ["translation-reviewer"]}
+    _open(client, **order)
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "tienda.example"})
+    page = client.get("/conectar").text
+    assert "Este pedido lo activamos nosotros" in page and "translation-reviewer" in page
+    assert any("WordPress site cannot run" in n for n in notes)
+    second = TestClient(client.app, follow_redirects=False)
+    _bl_site(monkeypatch)
+    assert 'name="panel_password"' in _to_panel(second, order)
+
+
+def test_an_english_bl_site_link_is_english_throughout(client, monkeypatch):
+    _bl_site(monkeypatch)
+    page = _to_panel(client, {"lang": "en"})
+    assert "Authorize BigLobster in your panel" in page and "Your panel password" in page

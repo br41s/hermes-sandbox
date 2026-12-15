@@ -498,14 +498,32 @@ through the connect page below.
 
 ### The connect page (`/conectar`) — the customer connects their own site
 
-`hermes_cli/bl_connect/`. A paid WordPress order is provisioned by the customer, on
-a page this engine serves, with nothing typed by us:
+`hermes_cli/bl_connect/`. A paid order for a WordPress or bl-site-package site is
+provisioned by the customer, on a page this engine serves, with nothing typed by us:
 
 1. **Their site.** They type its address; detection runs only against public HTTPS
    hosts (every resolved address checked, at most three redirects, re-checked each
    hop). A WordPress gets the button «Autorizar en mi WordPress», which opens
    WordPress's own *authorize application* screen (BigLobster, fixed `app_id`).
+   A bl-site-package site (an existing customer buying an agent online) gets
+   «Autoriza a BigLobster en tu panel»: the customer types their panel password and it
+   is checked live, the agents' own `POST /api/auth/login` through the same public-host
+   transport (`flow.check_bl_site`; 401/403 refused, 429 rate-limited, both retryable
+   within the link's 20 attempts). It never sends `BL_SITE_AUTOMATION_KEY`: that key
+   passes Turnstile on every client site and the host is whatever the customer typed. So
+   a site that answers anything else (Turnstile, an error) cannot be checked: the page
+   says we finish it today and the CEO hears `could not check the panel password`.
    Other platforms are told we cannot connect them yet.
+   **A site that already has a profile never gets a second one** (`flow.profile_for_site`:
+   any profile whose `.env` `BL_SITE_URL` names the same host, `www.` aside; WordPress and
+   bl-site alike). The order is recorded `existing_profile` (with the profile), the CEO
+   gets `🧩 Connect: … already has profile <name>`, and the page says «Ya tienes agentes en
+   esta web; añadimos este en menos de 24 horas laborables». Add the agents to that profile
+   by hand (`hermes -p <name> cron create …` with the agent's prompt from `AGENT_SOURCES`).
+   The same check runs again right before provisioning.
+   An ordered agent the detected platform cannot run (the link is checked against both
+   platforms' agents when it opens, then against the site's own) is reported and the page
+   says we set it up ourselves, before anything is authorized.
 2. **WordPress comes back** to `/conectar/wp` with the Application Password as
    query parameters (that is how WordPress answers; uvicorn logs no request lines
    here and the handler redirects at once). It is accepted only with this
@@ -523,13 +541,15 @@ a page this engine serves, with nothing typed by us:
    The bar then shows five steps, and «Poner en marcha» never provisions Shorts without it.
 4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
    value preselected), an optional FAL key. «Poner en marcha mis agentes» runs the same
-   `provision()` as the CLI, with `--platform wordpress`.
+   `provision()` as the CLI, with `--platform wordpress` or, for a bl-site site, the
+   default platform and the checked panel password (`BL_SITE_PANEL_PASSWORD`).
 
 A paid order provisions once: the page claims it in the webhook's own
 `bl_rental_orders.json` under the webhook's lock (`via: "connect"`), so the link
 opened twice, in two browsers or after it is done, never makes a second profile.
-Success and every failure reach the CEO channel. An ordered agent that WordPress
-cannot run (anything not in `WORDPRESS_AGENT_SOURCES`) is not provisioned and is reported.
+Success and every failure reach the CEO channel. An ordered agent the site's platform
+cannot run (not in `WORDPRESS_AGENT_SOURCES`, or `AGENT_SOURCES` for bl-site) is not
+provisioned and is reported.
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 

@@ -137,6 +137,57 @@ def same_site(a: str, b: str) -> bool:
     return bool(host(a)) and host(a) == host(b)
 
 
+# ── step 1b: a bl-site-package site (its panel password) ────────────────────
+
+def check_bl_site(site_url: str, password: str) -> Optional[str]:
+    """None when the site's own panel accepts ``password``, else a fixed code.
+
+    The same sign-in the agents make (``POST /api/auth/login``, ``tools/bl_site_publish_tool``),
+    through ``_open``: public https hosts only, and a write never follows a redirect. It never
+    sends ``BL_SITE_AUTOMATION_KEY``: that key passes Turnstile on every client site, and the
+    host here is whatever the customer typed. A site that refuses without saying the password
+    is wrong (Turnstile, an error) answers ``panel_check_failed`` and the order comes to us.
+    """
+    if not password or len(password) > 200:
+        return "panel_login_refused"
+    body = json.dumps({"password": password}).encode()
+    status, _headers, data = _open("POST", f"{site_url}/api/auth/login", {
+        "User-Agent": USER_AGENT, "Content-Type": "application/json", "Accept": "application/json"}, body)
+    if status in (401, 403):
+        return "panel_login_refused"
+    if status == 429:
+        return "panel_rate_limited"
+    token = (_json((status, data.decode("utf-8", errors="replace"))) or {}).get("token") if status == 200 else None
+    if not token:
+        _log.info("connect: bl-site panel check answered %s", status)
+        return "panel_check_failed"
+    return None
+
+
+def profile_for_site(site_url: str) -> Optional[str]:
+    """The existing profile whose ``BL_SITE_URL`` names the same host as ``site_url``, or None.
+
+    Every rental, WordPress or bl-site, keeps its site there. A customer who already has
+    agents on a site and buys another must not get a second profile on it (two sets of jobs
+    and two ledgers writing one blog): the page hands that order to us instead.
+    """
+    from hermes_cli.profiles import _get_profiles_root  # health: allow PLC0415 -- profile code only when a site is checked, as the provisioner
+
+    root = _get_profiles_root()
+    if not site_url or not root.is_dir():
+        return None
+    for home in sorted(root.iterdir()):
+        try:
+            lines = (home / ".env").read_text(encoding="utf-8-sig").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            key, _, value = line.partition("=")
+            if key.strip() == "BL_SITE_URL" and same_site(value.strip().strip("'\""), site_url):
+                return home.name
+    return None
+
+
 def check_wordpress(site_url: str, user: str, password: str) -> tuple[list[str], list[str]]:
     """``(problems, publish modes)`` for the approved Application Password.
 
@@ -191,12 +242,19 @@ def redeem_openrouter_code(code: str, verifier: str) -> Optional[str]:
 
 # ── step 3: provisioning ────────────────────────────────────────────────────
 
-def unsupported_agents(agents: list[str]) -> list[str]:
-    """The ordered agents this page cannot set up on a WordPress site (yet): those WordPress
-    cannot run, which would only fail after the customer had approved everything."""
-    from scripts.provision_bl_client import WORDPRESS_AGENT_SOURCES  # health: allow PLC0415 -- the provisioner loads cron and profile code; only when a link is used, as in the rental webhook
+# The platforms this page provisions on, by ``detect``'s name.
+CONNECTABLE = ("wordpress", "bl-site")
 
-    return [a for a in agents if a not in WORDPRESS_AGENT_SOURCES]
+
+def unsupported_agents(agents: list[str], platform: Optional[str] = None) -> list[str]:
+    """The ordered agents this page cannot set up: on ``platform`` when it is known, else on
+    any platform it connects (the link is checked before the site is). They would only fail
+    after the customer had approved everything."""
+    from scripts.provision_bl_client import AGENT_SOURCES, WORDPRESS_AGENT_SOURCES  # health: allow PLC0415 -- the provisioner loads cron and profile code; only when a link is used, as in the rental webhook
+
+    by_platform = {"wordpress": WORDPRESS_AGENT_SOURCES, "bl-site": AGENT_SOURCES}
+    known = by_platform[platform] if platform in by_platform else {**AGENT_SOURCES, **WORDPRESS_AGENT_SOURCES}
+    return [a for a in agents if a not in known]
 
 
 def needs_pexels(agents: list[str]) -> bool:
@@ -249,22 +307,29 @@ def _customer_lang(order: dict) -> str:
     return "en" if order.get("lang") == "en" else "es"
 
 
-def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_week: int,
-                        fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
+def provision_site(order: dict, session: dict, publish_mode: str, runs_per_week: int,
+                   fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
     """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``.
 
-    The Pexels key, when the order needed one, is the one the Pexels step checked; the
-    provisioner writes it to the profile's ``.env`` as ``PEXELS_API_KEY``.
+    The site the customer connected: WordPress with the approved Application Password, or
+    bl-site-package with the panel password the page checked (``site["platform"]``). The
+    Pexels key, when the order needed one, is the one the Pexels step checked; the provisioner
+    writes it to the profile's ``.env`` as ``PEXELS_API_KEY``.
     """
     from scripts.provision_bl_client import KeyValidationError, provision  # health: allow PLC0415 -- see unsupported_agents
 
+    site = session["site"]
+    bl_site = site.get("platform") == "bl-site"
+    wp = {} if bl_site else session["wp"]
     try:
         result = provision(
-            slug=order["slug"], client_name=order["client_name"], site_url=session["site"]["url"],
-            panel_password="", openrouter_key=session["openrouter_key"], agents=list(order["agents"]),
+            slug=order["slug"], client_name=order["client_name"], site_url=site["url"],
+            platform="bl-site" if bl_site else "wordpress",
+            panel_password=session["panel_password"] if bl_site else "",
+            wp_user=wp.get("user"), wp_app_password=wp.get("password"),
+            openrouter_key=session["openrouter_key"], agents=list(order["agents"]),
             deliver="local", fal_key=fal_key or None, runs_per_week=runs_per_week,
-            publish_mode=publish_mode, platform="wordpress", pexels_key=session.get("pexels_key") or None,
-            wp_user=session["wp"]["user"], wp_app_password=session["wp"]["password"],
+            publish_mode=publish_mode, pexels_key=session.get("pexels_key") or None,
             first_article_now=True,
             # The buyer's e-mail from the signed link: Website Maintenance's daily and monthly
             # reports and the GEO Scout's weekly brief go there (MAINT_REPORT_EMAIL). Not an
@@ -282,3 +347,4 @@ def provision_wordpress(order: dict, session: dict, publish_mode: str, runs_per_
         _log.exception("connect: provisioning crashed for order %s", order.get("order_id"))
         return "internal", f"{type(exc).__name__}: {exc}", None
     return None, "", result
+

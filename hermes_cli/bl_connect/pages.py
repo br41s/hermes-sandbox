@@ -52,6 +52,10 @@ MESSAGES = {
     "failed": "No hemos podido terminar la puesta en marcha. Ya nos ha llegado el aviso y te escribimos hoy mismo.",
     "pexels_invalid": "Pexels no acepta esa clave. Cópiala entera desde pexels.com/api y vuelve a intentarlo.",
     "pexels_limited": "Esa clave de Pexels ha llegado a su límite de uso por ahora. Prueba dentro de una hora o usa otra.",
+    "panel_login_refused": "Tu panel no acepta esa contraseña. Escríbela tal como la usas para entrar en tu panel y vuelve a probar.",
+    "panel_rate_limited": "Tu panel ha bloqueado los intentos durante unos minutos. Espera un poco y vuelve a probar.",
+    "panel_check_failed": ("No hemos podido comprobar la contraseña en tu panel. Ya nos ha llegado el aviso: "
+                           "te escribimos hoy mismo para terminarlo contigo."),
 }
 
 MESSAGES_EN = {
@@ -79,9 +83,16 @@ MESSAGES_EN = {
     "failed": "We couldn't finish the setup. We've been notified and will write to you today.",
     "pexels_invalid": "Pexels doesn't accept that key. Copy the whole key from pexels.com/api and try again.",
     "pexels_limited": "That Pexels key has reached its usage limit for now. Try again in an hour or use another one.",
+    "panel_login_refused": "Your panel doesn't accept that password. Type it exactly as you use it to sign in to your panel and try again.",
+    "panel_rate_limited": "Your panel has blocked sign-in attempts for a few minutes. Wait a little and try again.",
+    "panel_check_failed": ("We couldn't check the password on your panel. We've been notified and will write to you "
+                           "today to finish it with you."),
 }
 
 _MESSAGES = {"es": MESSAGES, "en": MESSAGES_EN}
+
+# The platforms the page provisions on (``flow.CONNECTABLE``): no «we can't connect it» notice.
+CONNECTABLE = ("wordpress", "bl-site")
 
 PLATFORM_NAMES = {"shopify": "Shopify", "wix": "Wix", "squarespace": "Squarespace", "webflow": "Webflow",
                   "ghost": "Ghost", "bl-site": "BigLobster"}
@@ -110,6 +121,17 @@ _T = {
             "<p class=\"muted\">Entra con un usuario que pueda publicar entradas (Autor, Editor o Administrador).</p>"
             '<a class="button" href="{link}" rel="noreferrer">Autorizar en mi WordPress</a>'),
         "change_site": "No es esta web, cambiarla",
+        "panel_title": "Autoriza a BigLobster en tu panel",
+        "panel_body": (
+            '<div class="card"><p>Tu web <strong>{url}</strong> es una web BigLobster.</p>'
+            "<p>Escribe la contraseña con la que entras en su panel. La comprobamos ahora mismo con tu web y "
+            "solo la usan tus agentes para publicar. Si algún día la cambias, escríbenos para actualizarla.</p>"),
+        "panel_label": "Contraseña de tu panel",
+        "panel_button": "Autorizar",
+        "bl_connected": "Tu web está conectada.",
+        "existing_title": "Ya tienes agentes en esta web",
+        "existing_text": ("Tus agentes ya trabajan en {url}. Añadimos este a los que ya tienes en menos de 24 horas "
+                          "laborables; no tienes que hacer nada más. Te escribimos cuando esté en marcha."),
         "other_platform": ("Tu web es {platform}. De momento conectamos webs WordPress; "
                            "escríbenos y te contamos cuándo llega la tuya o qué alternativa tienes."),
         "hello": "Hola, {name}. En {count} pasos tus agentes quedan trabajando en tu web.",
@@ -138,6 +160,7 @@ _T = {
         "daily_hint": " (a diario)", "recommended": " (recomendado)",
         "live_option": "<span><strong>Publicar directamente.</strong> Cada artículo sale en tu blog en cuanto está listo.</span>",
         "draft_option": "<span><strong>Dejarlos como borrador.</strong> Los revisas y publicas tú desde WordPress (Entradas).</span>",
+        "draft_option_bl": "<span><strong>Dejarlos como borrador.</strong> Los revisas y publicas tú desde tu panel (Blog).</span>",
         "draft_only": "El usuario que has conectado no puede publicar, así que quedarán como borrador.",
         "mode_legend": "¿Cómo se publican los artículos?",
         "runs_label": "¿Cada cuánto escriben?",
@@ -156,17 +179,20 @@ _T = {
             '<p class="muted">Los agentes solo escriben sobre lo que tu web cuenta de tu negocio: sus páginas, '
             "productos y artículos. Si tu web todavía no tiene contenido propio, esperarán a que lo tenga.</p>"),
         "mode_draft": "Los artículos quedarán como borrador en WordPress para que los revises.",
+        "mode_draft_bl": "Los artículos quedarán como borrador en tu panel para que los revises.",
         "mode_live": "Los artículos se publicarán directamente en tu blog.",
         "working_on": "Tus agentes ya están trabajando en <strong>{url}</strong>.",
         "revoke": ("Puedes retirar el acceso cuando quieras: en WordPress, Usuarios → Perfil → Contraseñas de "
                    "aplicación; en OpenRouter, Settings → Keys. Si lo haces, escríbenos para dar de baja el servicio."),
+        "revoke_bl": ("Puedes retirar el acceso cuando quieras: en OpenRouter, Settings → Keys. Si cambias la "
+                      "contraseña de tu panel, tus agentes dejarán de poder publicar: escríbenos y la actualizamos."),
         "manual_one": "{names} lo activamos nosotros: te escribimos en menos de 24 horas laborables para ponerlo en marcha.",
         "manual_many": "{names} los activamos nosotros: te escribimos en menos de 24 horas laborables para ponerlos en marcha.",
         "and": "y",
         "done_title": "¡Listo!",
         "unsupported_title": "Este pedido lo activamos nosotros",
         "unsupported_text": (
-            "Tu pedido incluye agentes que todavía no se pueden conectar solos a una web WordPress "
+            "Tu pedido incluye agentes que todavía no se pueden conectar solos a tu web "
             "({agents}). Ya nos ha llegado el aviso: te escribimos hoy mismo para ponerlos en marcha contigo."),
         "expired_title": "Este enlace ya no sirve",
         "expired_text": "Abre de nuevo el enlace del correo de tu pedido. Si ha caducado, escríbenos y te mandamos otro.",
@@ -186,6 +212,17 @@ _T = {
             "<p class=\"muted\">Sign in with a user who can publish posts (Author, Editor or Administrator).</p>"
             '<a class="button" href="{link}" rel="noreferrer">Authorize in my WordPress</a>'),
         "change_site": "Not this site? Change it",
+        "panel_title": "Authorize BigLobster in your panel",
+        "panel_body": (
+            '<div class="card"><p>Your site <strong>{url}</strong> is a BigLobster site.</p>'
+            "<p>Type the password you use to sign in to its panel. We check it with your site right now and "
+            "only your agents use it, to publish. If you ever change it, write to us so we can update it.</p>"),
+        "panel_label": "Your panel password",
+        "panel_button": "Authorize",
+        "bl_connected": "Your site is connected.",
+        "existing_title": "You already have agents on this site",
+        "existing_text": ("Your agents are already working on {url}. We'll add this one to them within 24 business "
+                          "hours; there's nothing else you need to do. We'll write to you when it's running."),
         "other_platform": ("Your site runs on {platform}. For now we connect WordPress sites; "
                            "write to us and we'll tell you when yours is coming or what alternative you have."),
         "hello": "Hi, {name}. In {count} steps your agents will be working on your site.",
@@ -214,6 +251,7 @@ _T = {
         "daily_hint": " (daily)", "recommended": " (recommended)",
         "live_option": "<span><strong>Publish directly.</strong> Each article goes live on your blog as soon as it's ready.</span>",
         "draft_option": "<span><strong>Leave them as drafts.</strong> You review and publish them yourself in WordPress (Posts).</span>",
+        "draft_option_bl": "<span><strong>Leave them as drafts.</strong> You review and publish them yourself in your panel (Blog).</span>",
         "draft_only": "The user you connected can't publish, so they will stay as drafts.",
         "mode_legend": "How are the articles published?",
         "runs_label": "How often do they write?",
@@ -232,17 +270,20 @@ _T = {
             '<p class="muted">The agents only write about what your site says about your business: its pages, '
             "products and articles. If your site has no content of its own yet, they will wait until it does.</p>"),
         "mode_draft": "The articles will stay as drafts in WordPress for you to review.",
+        "mode_draft_bl": "The articles will stay as drafts in your panel for you to review.",
         "mode_live": "The articles will be published directly on your blog.",
         "working_on": "Your agents are now working on <strong>{url}</strong>.",
         "revoke": ("You can withdraw the access whenever you like: in WordPress, Users → Profile → Application "
                    "Passwords; in OpenRouter, Settings → Keys. If you do, write to us to cancel the service."),
+        "revoke_bl": ("You can withdraw the access whenever you like: in OpenRouter, Settings → Keys. If you change "
+                      "your panel password, your agents can no longer publish: write to us and we'll update it."),
         "manual_one": "We set up {names} ourselves: we'll write to you within 24 business hours to get it running.",
         "manual_many": "We set up {names} ourselves: we'll write to you within 24 business hours to get them running.",
         "and": "and",
         "done_title": "All set!",
         "unsupported_title": "We set up this order ourselves",
         "unsupported_text": (
-            "Your order includes agents that can't yet connect to a WordPress site by themselves "
+            "Your order includes agents that can't yet connect to your site by themselves "
             "({agents}). We've been notified and will write to you today to set them up with you."),
         "expired_title": "This link no longer works",
         "expired_text": "Open the link in your order e-mail again. If it has expired, write to us and we'll send you a new one.",
@@ -274,6 +315,11 @@ input[type=text],input[type=url],select{width:100%;box-sizing:border-box;padding
 .ok{background:#ecf7ee;border-left-color:#2f7d43}
 small,.muted{color:#6b645c}
 """
+
+
+def _bl_site(session: dict) -> bool:
+    """Whether the customer's site is a bl-site-package site (its panel password, not WordPress)."""
+    return ((session.get("site") or {}).get("platform") or (session.get("done") or {}).get("platform")) == "bl-site"
 
 
 def needs_pexels(session: dict) -> bool:
@@ -340,7 +386,9 @@ def _site_step(session: dict, notice: Optional[str]) -> str:
             f'<p><button class="link" type="submit">{t["change_site"]}</button></p></form></div>'
         )
         return _page(t["authorize_title"], body, step=_step_no(session, "authorize"), notice=notice, session=session)
-    unsupported = PLATFORM_NAMES.get(site.get("platform") or "")
+    if site.get("panel"):
+        return _panel_step(session, notice)
+    unsupported = None if site.get("platform") in CONNECTABLE else PLATFORM_NAMES.get(site.get("platform") or "")
     extra = ""
     if unsupported:
         extra = f'<p class="notice">{t["other_platform"].format(platform=escape(unsupported))}</p>'
@@ -357,10 +405,26 @@ def _site_step(session: dict, notice: Optional[str]) -> str:
     return _page(t["site_title"], body, step=_step_no(session, "site"), notice=notice, session=session)
 
 
+def _panel_step(session: dict, notice: Optional[str]) -> str:
+    """bl-site-package: the panel password, checked against the site before anything is made."""
+    t = _T[_lang(session)]
+    site = session["site"]
+    body = (
+        t["panel_body"].format(url=escape(site["url"]))
+        + f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="panel">'
+        f'<label for="panel">{t["panel_label"]}</label>'
+        '<input id="panel" name="panel_password" type="password" autocomplete="current-password" required>'
+        f'<button class="button" type="submit">{t["panel_button"]}</button></form>'
+        f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="restart">'
+        f'<p><button class="link" type="submit">{t["change_site"]}</button></p></form></div>'
+    )
+    return _page(t["panel_title"], body, step=_step_no(session, "authorize"), notice=notice, session=session)
+
+
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
     body = (
-        f'<p class="notice ok">{t["wp_connected"]}</p><div class="card">{t["openrouter_body"]}'
+        f'<p class="notice ok">{t["bl_connected" if _bl_site(session) else "wp_connected"]}</p><div class="card">{t["openrouter_body"]}'
         f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
@@ -399,7 +463,7 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         f'<label class="choice"><input type="radio" name="publish_mode" value="live"{" checked" if live else ""}{"" if live else " disabled"}>'
         f'{t["live_option"]}</label>'
         f'<label class="choice"><input type="radio" name="publish_mode" value="draft"{"" if live else " checked"}>'
-        f'{t["draft_option"]}</label>'
+        f'{t["draft_option_bl" if _bl_site(session) else "draft_option"]}</label>'
     )
     if not live:
         mode_html += f'<p class="muted">{t["draft_only"]}</p>'
@@ -471,17 +535,32 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
     t = _T[lang]
     done = session.get("done") or {}
     pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
-    mode = t["mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"]
+    bl_site = _bl_site(session)
+    mode = (t["mode_draft_bl" if bl_site else "mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"])
     body = (
         f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
         f"{pace}<p>{escape(mode)}</p>{_manual(session)}"
-        f'<p class="muted">{t["revoke"]}</p></div>'
+        f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>'
     )
     return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
 
 
+def _existing_step(session: dict, notice: Optional[str]) -> str:
+    """The site already has a profile: we add the order's agents to it ourselves."""
+    lang = _lang(session)
+    url = (session.get("existing") or {}).get("site_url", "")
+    body = f'<div class="card"><p>{escape(text(lang, "existing_text").format(url=url))}</p>{_manual(session)}</div>'
+    return _page(text(lang, "existing_title"), body, notice=notice, session=session)
+
+
+def _unsupported_step(session: dict, notice: Optional[str]) -> str:
+    """The site's platform cannot run an agent of the order: we set it up ourselves."""
+    return unsupported_agents(list(session.get("unsupported") or []), _lang(session))
+
+
 _STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step, "pexels": _pexels_step,
-               "choices": _choices_step, "done": _done_step}
+               "choices": _choices_step, "done": _done_step, "existing": _existing_step,
+               "unsupported": _unsupported_step}
 
 
 def unsupported_agents(agents: list[str], lang: str = "es") -> str:
