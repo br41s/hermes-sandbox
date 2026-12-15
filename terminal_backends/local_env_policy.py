@@ -770,6 +770,8 @@ _ALWAYS_STRIP_KEYS: frozenset[str] = frozenset({
     "MAINT_SMTP_PASSWORD",
     # fork: BigLobster's chat-and-calls OpenRouter key; voz/learning/analizar_semana.py reads it from /opt/data/.env
     "VOZ_OPENROUTER_API_KEY",
+    # fork: the lead bot registry's HMAC key (hermes_cli/bl_chat_registry.py, read in-process); service env only
+    "BL_CHAT_REGISTRY_SECRET",
     # OSC 7577 Program Resume token authenticates pane resume records; children must not inherit it.
     "OSC7577_TOKEN",
     # Dashboard auth: the basic-auth password and session-signing secret, the OIDC client

@@ -87,6 +87,12 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # Bearer matches it (hmac.compare_digest on SHA-256 digests). The token, not this list, is the boundary.
     "/api/bl/knowledge",
     "/api/bl/knowledge/search",
+    # The lead bot's per-customer registry (fork-specific; hermes_cli/bl_chat_registry.py). Read-only
+    # GET. It fails closed: every request needs X-BL-Chat-Signature, an HMAC-SHA256 over
+    # "<t>.GET./api/bl/chat/registry" keyed on BL_CHAT_REGISTRY_SECRET (>= 32 chars, else refused),
+    # |now - t| <= 300 s, compared with hmac.compare_digest. It returns customer keys, so the HMAC,
+    # not this list, is the boundary; if it ever accepts a write, remove its entry with it.
+    "/api/bl/chat/registry",
 })
 
 # Substrings that must NEVER appear in any public path. These mark write /

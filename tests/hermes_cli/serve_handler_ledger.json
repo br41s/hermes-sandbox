@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 390
+   "undecided": 391
   },
   "rpc": {
    "authority": 121,
@@ -57,6 +57,7 @@
   {"current_path": "hermes_cli.web_routers.audio:get_voice_live_status", "decision": "undecided", "handler": "GET /api/audio/voice-live/status", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:api_auth_me", "decision": "undecided", "handler": "GET /api/auth/me", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:api_auth_providers", "decision": "undecided", "handler": "GET /api/auth/providers", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_chat_registry:chat_registry", "decision": "undecided", "handler": "GET /api/bl/chat/registry", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_knowledge.routes:get_knowledge", "decision": "undecided", "handler": "GET /api/bl/knowledge", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_knowledge.routes:search_knowledge", "decision": "undecided", "handler": "GET /api/bl/knowledge/search", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.chat_workspaces:get_chat_workspaces", "decision": "undecided", "handler": "GET /api/chat/workspaces", "kind": "http", "ref": ""},
