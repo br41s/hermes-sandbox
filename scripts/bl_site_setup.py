@@ -133,15 +133,48 @@ def _http_json(
     body: dict | None = None,
     token: str | None = None,
     timeout: int = 20,
+    headers: dict | None = None,
 ) -> dict:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    for name, value in (headers or {}).items():
+        req.add_header(name, value)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8")
     return json.loads(raw) if raw.strip() else {}
+
+
+# hermes_cli/bl_rental_webhook.py INSTANCES_FILENAME: the blank instances we deployed ourselves.
+POOL_FILENAME = "bl_site_instances.json"
+
+
+def _pool_automation_key(site_url: str) -> str | None:
+    """``BL_SITE_AUTOMATION_KEY`` when ``site_url`` is one of our pool instances, else None.
+
+    A pool instance is deployed with ``RENTAL_AUTOMATION_KEY`` and refuses
+    ``/api/setup/complete`` without it (bl-site-package 1.38.0), so nobody who finds the blank
+    site first can claim it. The key passes Turnstile on every client site, so it goes only to a
+    host listed in our own pool file, never to a URL an order or a customer supplied.
+    """
+    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- Hermes code only when a site is set up
+    from hermes_constants import get_hermes_home  # health: allow PLC0415 -- idem
+
+    try:
+        state = json.loads((get_hermes_home() / POOL_FILENAME).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    entries = state.get("instances") if isinstance(state, dict) else None
+    listed = {
+        str(entry.get("site_url") or "").rstrip("/").lower()
+        for entry in (entries if isinstance(entries, list) else [])
+        if isinstance(entry, dict)
+    }
+    if site_url.rstrip("/").lower() not in listed:
+        return None
+    return (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip() or None
 
 
 def _sniff_logo(data: bytes) -> tuple[str, str]:
@@ -306,6 +339,7 @@ def apply_site_template(
         )
 
     if not status.get("configured"):
+        automation_key = _pool_automation_key(site_url)
         try:
             _http_json(
                 "POST",
@@ -316,6 +350,7 @@ def apply_site_template(
                     "panelPassword": panel_password,
                     "openrouterApiKey": openrouter_key,
                 },
+                headers={"X-Automation-Key": automation_key} if automation_key else None,
             )
             report["setup_completed"] = True
         except urllib.error.HTTPError as exc:
