@@ -617,12 +617,15 @@ webhook body can never stand in for each other:
 `lang` ("es" default, "en") is the language of every page, step, notice and error of the
 flow, `<html lang>` included; BigLobster sets it from the checkout's language. `manual`
 lists the order's agents the page does not set up, as BigLobster's SKU without `agent-`
-and `-anual` (`chat-assistant`, `product-sheet-writer`): the last
-page tells the customer we activate those ourselves within 24 business hours. Chat
-Assistant stays manual on purpose: it needs a Chatwoot inbox and a bot registry entry we
-create (`ops/chat-assistant-wordpress.md`). The entry lives in Hermes
-(`hermes_cli/bl_chat_registry.py` `upsert`) and the bot picks it up within a minute, with no
-restart. The Off-Site GEO Scout left that set on
+and `-anual` (`product-sheet-writer`): the last
+page tells the customer we activate those ourselves within 24 business hours. The Chat
+Assistant left that set with Site Launch step 8: in `agents` or in `manual`, the page sets it
+up (`hermes_cli/bl_connect/chat.py`): a Chatwoot account and inbox through the sites runner,
+the bot's registry entry in Hermes (`hermes_cli/bl_chat_registry.py`, picked up within a
+minute, no restart), and the widget (bl-site through its panel from 1.39.0; WordPress by the
+snippet on the done page and by e-mail). A profile with no OpenRouter key is asked for one;
+the chat alone for a site with no profile is handed to us. Details and the manual fallback:
+`ops/chat-assistant-wordpress.md`. The Off-Site GEO Scout left that set on
 2026-12-14: BigLobster puts `geo-scout` in `agents`, and the page sets it up like any other
 ("Off-Site GEO Scout — the customer's weekly e-mail"). A link without either field works
 as before.
@@ -724,7 +727,7 @@ confirmation e-mail), mint one by hand in the container:
 
     scripts/bl_connect_link.py --order-id ord_123 --slug bl-tienda \
         --client-name "Tienda Ejemplo" --agents gap-hunter --runs-per-week 2 --days 14 \
-        [--lang en] [--manual chat-assistant]
+        [--lang en] [--manual product-sheet-writer]
 
 `BL_CONNECT_BASE_URL` overrides the origin the page sends WordPress and OpenRouter
 back to (default `https://hermes.biglobster.top`; never taken from the request).

@@ -32,10 +32,36 @@ visitor ─► Chatwoot ─► lead bot ──GET knowledgeUrl (Bearer)──►
 - A new platform (Shopify, …) is one module in `tools/site_adapters/knowledge/` and one row in
   its `sources.py`. bl-site needs no row: its site serves the payload itself.
 
-## Per customer: what to configure
+## Per customer: automatic from the connect page
 
-The customer is already a WordPress rental profile (`SITE_PLATFORM=wordpress`, `BL_SITE_URL`,
-`WP_USERNAME`, `WP_APP_PASSWORD`, from the connect page). Then:
+Since Site Launch step 8, an order whose connect link names `chat-assistant` (in `agents` or in
+`manual`) sets itself up, on WordPress and on bl-site (`hermes_cli/bl_connect/chat.py`). Once the
+order's profile exists, the order sweep ("Pedidos — barrido", every 10 minutes; the connect page
+starts it at once):
+
+1. queues `create_chat_inbox` for the sites runner (`ops/README.md` "Sites runner"): the customer's
+   Chatwoot account, the Agent Bot pointed at the lead bot with a webhook secret of its own, the
+   website inbox, and the customer invited as administrator (Chatwoot e-mails the invite);
+2. writes the bot's registry entry (step 2 below) with the profile's OpenRouter key (the page asks
+   for one when the profile has none), and on WordPress `CHAT_KNOWLEDGE_TOKEN` in the profile's
+   `.env` with `knowledgeUrl` / `knowledgeToken`;
+3. installs the widget. **bl-site**: through the site's panel API (`POST /api/site/texts`, from
+   bl-site-package 1.39.0; an older site waits, retried every round, and the CEO hears it once).
+   **WordPress**: the done page and one e-mail give the customer the snippet and the WPCode steps
+   below, with reminders on day 3 and day 10 while the home page lacks it;
+4. marks it live once the site's home page carries the inbox's website token.
+
+State per order: `bl_chat_setup.json` (0600). Three failed runner tasks leave the order `blocked`
+(the CEO hears it); after the fix, `scripts/bl_chat_retry.py <order_id>` in the pod as `hermes`.
+Any step failing twice in a row alerts once; a chat not live 14 days after the order alerts once.
+An order of the Chat Assistant alone, for a site with no profile yet, is handed to us (CEO notice):
+create the profile, then follow the manual steps.
+
+## Per customer: by hand (fallback)
+
+For a customer outside the connect page, or one the automatic path handed over. The customer is
+already a WordPress rental profile (`SITE_PLATFORM=wordpress`, `BL_SITE_URL`, `WP_USERNAME`,
+`WP_APP_PASSWORD`, from the connect page). Then:
 
 1. **Profile `.env`** (`/opt/data/profiles/<profile>/.env`): add
    `CHAT_KNOWLEDGE_TOKEN=<64 random hex>` (`openssl rand -hex 32`; at least 32 characters, or
@@ -103,6 +129,4 @@ back: exclude `sdk.js` from its JS optimisation.
 
 ## Follow-ups (out of scope here)
 
-- Offer Chat Assistant on the WordPress connect page (`hermes_cli/bl_connect`), so the token and
-  the registry entry are created at provisioning instead of by hand.
 - Other platforms: one module per platform under `tools/site_adapters/knowledge/`.

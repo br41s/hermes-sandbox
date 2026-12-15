@@ -160,12 +160,28 @@ queued by Hermes and handed out before any restock, still one task at a time:
   on that app (a widget other than the shared one) and restarts it. Coolify's answer is never
   forwarded, since the request carried the secret; Hermes drops the secret once it is handed out.
 
-Both only add or set, never delete. Updating the runner means copying `ops/sites-runner.py` to
+- **`create_chat_inbox`** `{order_id, company_name, customer_email, site_url, bot_webhook_url}`: the
+  Chat Assistant's Chatwoot side (`hermes_cli/bl_connect/chat.py`). Chatwoot CE refuses a
+  platform-app token on its account API, so the runner creates, through the Platform API, one
+  service user of its own (`chatwoot-runner@biglobster.top`, shown as "BigLobster" in each
+  customer's agent list), makes it administrator of the customer's account and takes its token
+  for that run only. Then the account (found again by the custom attribute `bl_order_id`), the
+  Agent Bot "BigLobster" pointed at `bot_webhook_url`, the website inbox for `site_url` with that
+  bot, and the customer invited as administrator. A retry finds what an earlier run made. It
+  reports `{account_id, inbox_id, website_token, base_url, agent_bot_token}`; Hermes keeps the bot
+  token apart from the task (`bl_ops_state.json` `secrets`, 0600, never on `/estado`) until the
+  bot's registry holds it. The log and the error text name the Chatwoot call and its status, never
+  a body or a token.
+
+All three only add or set, never delete. Updating the runner means copying `ops/sites-runner.py` to
 `/root/` again (step 2 below); the cron entry stays.
 
 Install by hand on the host:
-1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>` and
-   `COOLIFY_TOKEN=<a Coolify API token>`.
+1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>`,
+   `COOLIFY_TOKEN=<a Coolify API token>`, and for the Chat Assistant `CHATWOOT_URL=<Chatwoot's
+   public origin, https>` and `CHATWOOT_PLATFORM_TOKEN=<a Platform App's token>` (Chatwoot super
+   admin → Platform Apps → New). Without the two Chatwoot lines every `create_chat_inbox` fails
+   with a message naming them, and the order sweep retries and alerts.
 2. Copy `ops/sites-runner.py` to `/root/`, `chmod 700`.
 3. `/etc/cron.d/bl-sites-runner` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes`
    plus `*/5 * * * * root /usr/bin/python3 /root/sites-runner.py >> /var/log/bl-sites-runner.log 2>&1`.
