@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import time
 from typing import Any, Optional
@@ -139,9 +140,9 @@ async def remove(account_id: Any) -> None:
 # ---------------------------------------------------------------------------
 
 def _secret() -> Optional[str]:
-    from hermes_cli.config import get_env_value
-
-    secret = (get_env_value(SECRET_ENV_VAR) or "").strip()
+    # The service's own secret, from the web process's env like BL_OPS_RUNNER_SECRET: a request
+    # from the bot runs in no profile's secret scope, and under multiplex get_env_value refuses that.
+    secret = os.environ.get(SECRET_ENV_VAR, "").strip()
     return secret if len(secret) >= MIN_SECRET_LENGTH else None
 
 

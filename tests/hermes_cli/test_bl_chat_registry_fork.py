@@ -102,6 +102,17 @@ def test_unset_or_short_secret_refuses_even_a_matching_signature(client, home, m
     assert client.get(PATH, headers=_sig(secret="k" * 32)).status_code == 200
 
 
+
+def test_the_secret_is_read_outside_any_profile_scope(client, home, monkeypatch):
+    """Under multiplex, get_env_value refuses a read with no profile secret scope, and a request
+    from the bot has none: the route reads the service env (production 500, 2026-12-15)."""
+    def unscoped(*_a, **_k):
+        raise RuntimeError("get_env_value called with no profile secret scope")
+
+    monkeypatch.setattr("hermes_cli.config.get_env_value", unscoped)
+    assert client.get(PATH, headers=_sig()).status_code == 200
+    assert client.get(PATH).status_code == 401
+
 def test_version_changes_when_an_entry_changes(client, home):
     _upsert(7)
     first = client.get(PATH, headers=_sig()).json()["version"]
