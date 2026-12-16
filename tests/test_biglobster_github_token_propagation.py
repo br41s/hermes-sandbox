@@ -465,3 +465,78 @@ def _satellite_scope_of(home: Path, profile: str) -> dict:
     from agent.secret_scope import build_profile_secret_scope
 
     return dict(build_profile_secret_scope(home / "profiles" / profile))
+
+
+# --- BigLobster's PAT never reaches a rented tenant (2026-12-16) ---------------
+
+
+def test_github_token_syncs_to_our_profiles_but_is_stripped_from_tenants(tmp_path) -> None:
+    """The CEO PAT stays on BigLobster's own profiles and leaves every rental.
+
+    Seen 2026-12-15: bl-shoroban, bl-prueba-wp and bl-cliente all held both keys,
+    readable by their Landlock-confined terminal. A tenant .env written by an
+    earlier boot is backfilled (stripped), not just protected from the next write.
+    """
+    home = _home_with(tmp_path, {
+        "bl-client": ("BL_SITE_URL=https://client.example\n"
+                      "OPENROUTER_API_KEY=sk-or-CLIENT\n"
+                      "GITHUB_TOKEN=github_pat_OLD\nGH_TOKEN=github_pat_OLD\n"),
+        "biglobster": "A=1\n",
+    })
+    environ = {"GITHUB_TOKEN": "github_pat_CEO", "GH_TOKEN": "github_pat_CEO"}
+    br.sync_envs(home, environ)
+    br.sync_envs(home, environ)  # idempotent across boots
+
+    rental = (home / "profiles" / "bl-client" / ".env").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN" not in rental and "GH_TOKEN" not in rental
+    assert "github_pat_" not in rental
+    assert "OPENROUTER_API_KEY=sk-or-CLIENT" in rental  # the client's own key survives
+    ours = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN=github_pat_CEO" in ours and "GH_TOKEN=github_pat_CEO" in ours
+
+
+def test_delegate_secret_and_gsc_key_sync_to_our_profiles_but_are_stripped_from_tenants(tmp_path) -> None:
+    """Neither BigLobster's /api/delegate secret nor its Search Console key reaches a rental.
+
+    HERMES_CALLBACK_SECRET lets its holder run any prompt as any profile, default
+    included; GSC_SERVICE_ACCOUNT_B64 is read only by the biglobster profile's gsc
+    MCP server. Found in every tenant .env on 2026-12-16; old copies are stripped.
+    """
+    home = _home_with(tmp_path, {
+        "bl-client": ("BL_SITE_URL=https://client.example\n"
+                      "HERMES_CALLBACK_SECRET=OLD-DELEGATE\nGSC_SERVICE_ACCOUNT_B64=OLD-GSC\n"),
+        "biglobster": "A=1\n",
+    })
+    environ = {"HERMES_CALLBACK_SECRET": "DELEGATE", "GSC_SERVICE_ACCOUNT_B64": "GSC",
+               "HERMES_CALLBACK_URL": "https://biglobster.top/api/hermes-callback"}
+    br.sync_envs(home, environ)
+    br.sync_envs(home, environ)  # idempotent across boots
+
+    rental = (home / "profiles" / "bl-client" / ".env").read_text(encoding="utf-8")
+    assert "HERMES_CALLBACK_SECRET" not in rental and "GSC_SERVICE_ACCOUNT_B64" not in rental
+    assert "DELEGATE" not in rental and "GSC" not in rental
+    ours = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
+    assert "HERMES_CALLBACK_SECRET=DELEGATE" in ours and "GSC_SERVICE_ACCOUNT_B64=GSC" in ours
+
+
+def test_a_registered_tenant_that_dropped_its_marker_still_gets_nothing(tmp_path) -> None:
+    """A tenant can rewrite its own .env; the sandbox registry, outside every home,
+    keeps it a tenant, so the next boot neither injects our keys nor overwrites its own."""
+    home = _home_with(tmp_path, {
+        "bl-client": "OPENROUTER_API_KEY=sk-or-CLIENT\nGITHUB_TOKEN=github_pat_OLD\n",
+        "biglobster": "A=1\n",
+    })
+    (home / "tenant_profiles").write_text("bl-client\n", encoding="utf-8")
+    br.sync_envs(home, {"GITHUB_TOKEN": "github_pat_CEO", "OPENROUTER_API_KEY": "sk-or-BIGLOBSTER"})
+
+    rental = (home / "profiles" / "bl-client" / ".env").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN" not in rental
+    assert "OPENROUTER_API_KEY=sk-or-CLIENT" in rental and "sk-or-BIGLOBSTER" not in rental
+    assert "GITHUB_TOKEN=github_pat_CEO" in (
+        home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
+
+
+def test_the_tenant_registry_name_matches_the_sandbox() -> None:
+    from hermes_cli.fork_ext import env_pins, tenant_sandbox
+
+    assert env_pins.TENANT_REGISTRY == tenant_sandbox.TENANT_REGISTRY

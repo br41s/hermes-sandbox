@@ -85,8 +85,23 @@ CRON_TUNING_PREFIX = "HERMES_CRON_"
 # (§2 forces web.search_backend: ddgs), never billed to BigLobster's Exa account.
 # gap-hunter and product-articles (both daily SKUs) call web_search, so this was a
 # live, recurring leak, not a theoretical one (issue #174).
+#
+# GITHUB_TOKEN / GH_TOKEN are BigLobster's CEO PAT. Rentals never use GitHub (they
+# write to client sites over HTTP), and a rental's agent reads untrusted web pages:
+# its Landlock-confined terminal can still read its own profile home, .env included,
+# so a prompt-injected agent could exfiltrate the PAT (seen on bl-shoroban,
+# bl-prueba-wp and bl-cliente, 2026-12-15). Withheld, full stop, like EXA above.
+#
+# HERMES_CALLBACK_SECRET is the x-hermes-secret gate on the public /api/delegate
+# (fork_ext/web.py): its holder runs any prompt in any profile it names, default
+# included, and gets the answer posted to a webhook of its choosing. Only the web
+# server reads it, from its own process env; no profile-scoped code does.
+# GSC_SERVICE_ACCOUNT_B64 is BigLobster's Search Console key, read only by the gsc
+# MCP server boot registers on the biglobster profile. Rentals have no GSC.
 TENANT_EXCLUDE = ("OPENROUTER_API_KEY", "PEXELS_API_KEY", "EXA_API_KEY", "HUGGINGFACE_API_KEY",
-                  "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY")
+                  "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
+                  "GITHUB_TOKEN", "GH_TOKEN",
+                  "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
 
 # Rentals trace into their OWN Langfuse project (decided 2026-09-29,
 # ops/multiplex-stage3-plan.md "Rental Langfuse"): a key in a client profile's reach
@@ -157,6 +172,11 @@ def _resolve(home: Path, environ: Mapping[str, str], var: str) -> str:
     return value
 
 
+# The sandbox's sticky tenant list (tenant_sandbox.TENANT_REGISTRY; not imported, to keep
+# this module light — a test holds the two names equal).
+TENANT_REGISTRY = "tenant_profiles"
+
+
 def is_rented_tenant(env_path: Path) -> bool:
     """True for a bl-site-package rental — a profile that pays its own way.
 
@@ -164,7 +184,17 @@ def is_rented_tenant(env_path: Path) -> bool:
     chosen by whoever runs provision_bl_client.py and a client named without
     that prefix would silently fall back to being billed to us. BL_SITE_URL is
     written by the provisioner for every rental and by nothing else.
+
+    A tenant can rewrite its own .env, so a profile listed in the sandbox's registry
+    (``<root>/tenant_profiles``, outside every profile home) is a tenant whatever its
+    .env says: otherwise dropping the line would get it every key TENANT_EXCLUDE
+    withholds at the next boot.
     """
+    if env_path.parent.parent.name == "profiles":
+        registry = env_path.parent.parent.parent / TENANT_REGISTRY
+        if registry.exists() and env_path.parent.name in {
+                line.strip() for line in registry.read_text(encoding="utf-8-sig").splitlines()}:
+            return True
     if not env_path.exists():
         return False
     return bool(re.search(r"^BL_SITE_URL=", env_path.read_text(encoding="utf-8-sig"),
