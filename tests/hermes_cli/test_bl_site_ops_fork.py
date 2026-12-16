@@ -344,3 +344,26 @@ def test_the_sweep_is_silent_while_unconfigured(release, monkeypatch):
     snapshot(OLD)
     monkeypatch.delenv(ops.SECRET_ENV_VAR)
     assert _sweep() == [] and _queued() == []
+
+
+def test_one_instance_is_redeployed_at_a_time_so_the_rest_stay_claimable(client, release):
+    _setup, snapshot = release
+    _pool("free", "free")
+    snapshot(OLD, OLD)
+    _sweep()
+    assert len(_queued()) == 1
+    assert [e["status"] for e in _instances()] == ["updating", "free"]
+    _sweep()
+    assert len(_queued()) == 1  # the second waits
+    [task] = _pending(client).json()["tasks"]
+    client.post("/api/bl/ops/result", **_signed({"id": task["id"], "ok": True, "coolify_uuid": "app1"}))
+    _sweep()  # the first comes back; the second goes
+    assert [e["status"] for e in _instances()] == ["free", "updating"]
+    assert _queued()[0]["params"]["site_url"] == "https://s-000001.sites.biglobster.top"
+
+
+def test_a_snapshot_stamped_in_the_future_is_not_trusted(release):
+    _setup, snapshot = release
+    _pool("free")
+    snapshot(OLD, generated=time.time() + 7200)
+    assert _sweep() == [] and _queued() == []

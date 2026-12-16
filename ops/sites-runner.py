@@ -26,8 +26,8 @@ the result itself (HTTPS on the domain answering as this instance) before it swi
 ``redeploy_app`` (``hermes_cli/bl_site_ops.py`` ``redeploy_sweep``) redeploys a FREE pool instance
 once a bl-site-package release passed on the reference: it checks that ``main`` still carries the
 version Hermes named, deploys, waits for Coolify's deployment to finish and for the site to answer
-blank again. It refuses any app that serves more than its pool address: a customer's site, and the
-reference itself, follow the release by hand.
+blank again. It refuses any app that serves more than its pool address, or that does not answer
+blank before the deploy: a customer's site, and the reference itself, follow the release by hand.
 
 ``create_chat_inbox`` (the Chat Assistant, ``hermes_cli/bl_connect/chat.py``) makes the customer's
 Chatwoot account, its Agent Bot and its website inbox (see ``create_chat_inbox``). It holds
@@ -299,6 +299,10 @@ def redeploy_app(token: str, task: dict) -> dict:
         if fqdns(app) != [site]:  # a free instance serves its pool address and nothing else
             return {"ok": False, "untouched": True, "coolify_uuid": uuid,
                     "error": f"{site} serves more than its pool address, so it is a customer's site"}
+        before = site_json(f"{site}/api/setup/status")  # a customer still on their pool address is set up
+        if not isinstance(before, dict) or before.get("configured") is not False:
+            return {"ok": False, "untouched": True, "coolify_uuid": uuid,
+                    "error": f"{site} does not answer as a blank site, so it is not redeployed"}
         main = site_json(RELEASED_PACKAGE_JSON)
         if not isinstance(main, dict) or main.get("version") != version:
             return {"ok": False, "untouched": True, "coolify_uuid": uuid,

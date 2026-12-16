@@ -176,7 +176,8 @@ queued by Hermes and handed out before any restock, still one task at a time:
 - **`redeploy_app`** `{site_url, version}`: brings a FREE pool instance to a bl-site-package release
   that passed on the reference (Hermes's `redeploy_sweep`, below). The same `pool_app` check, and it
   also refuses an app that serves anything besides its pool address (a customer's site, or the
-  reference `s-he6wun` with `cliente.biglobster.top`). It re-reads `main`'s `package.json` and
+  reference `s-he6wun` with `cliente.biglobster.top`) and one whose `/api/setup/status` does not
+  answer `configured: false` (a customer still on their pool address). It re-reads `main`'s `package.json` and
   refuses unless it is still `version` (a release merged meanwhile has not passed yet), then
   `POST /deploy?uuid=…`, polls `GET /deployments/<uuid>` until `finished` (15 min at most) and waits
   for `/api/setup/status` to answer `configured: false`. Coolify's deploy may start the new container
@@ -193,7 +194,8 @@ None of them deletes anything. Updating the runner means copying `ops/sites-runn
 reference app `s-he6wun` (`https://cliente.biglobster.top`) has its last deployment `finished` on a
 commit whose `package.json` is `main`'s version, and its public `/api/setup/status` answers
 `configured: true`. Then each `free` instance whose own last finished commit carries an older
-version gets one `redeploy_app` task, once per version, and is marked `updating` in
+version gets one `redeploy_app` task, once per version and one instance at a time (the rest stay
+claimable), and is marked `updating` in
 `bl_site_instances.json` so no order claims it mid-rebuild (it counts as free for restock). Done →
 `free` again; refused untouched → `free` on its old version, alerted, retried at the next release;
 any other failure or no report in 30 min → `broken`, alerted, and restock replaces it. `claimed`

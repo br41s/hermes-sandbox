@@ -1234,7 +1234,7 @@ cap reached (upgrade the server or rent one for customers, D5).
 auto-deploy is off, so an instance kept the version it was built on, and a customer who claimed one
 on 1.38.1 could not get the chat widget (1.39.0). Once the reference (`https://cliente.biglobster.top`,
 Coolify app `s-he6wun`) runs `main`'s version and answers set up, the same sweep queues one
-`redeploy_app` per outdated `free` instance, once per version (`bl_site_ops.redeploy_sweep`, the
+`redeploy_app` per outdated `free` instance, once per version and one at a time (`bl_site_ops.redeploy_sweep`, the
 runner's `redeploy_app`, `ops/README.md` "Sites runner"). While it rebuilds an instance is
 `updating`: never claimed, counted as free for restock. A failed redeploy takes it out of the pool
 (`broken`) and restock replaces it. `claimed` instances, which are customer sites, are never

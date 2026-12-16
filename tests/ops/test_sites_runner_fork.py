@@ -365,10 +365,14 @@ def test_redeploy_app_deploys_a_free_pool_app_and_waits_until_it_is_blank_again(
     ({"site_url": POOL, "version": "latest"}, None, "1.39.0", "no valid version"),
     ({"site_url": POOL, "version": "1.39.0"}, "https://cliente.biglobster.top", "1.39.0", "customer's site"),
     ({"site_url": POOL, "version": "1.39.0"}, None, "1.40.0", "main is no longer v1.39.0"),
-    ({"site_url": POOL, "version": "1.39.0"}, None, None, "main is no longer v1.39.0")])
+    ({"site_url": POOL, "version": "1.39.0"}, None, None, "main is no longer v1.39.0"),
+    ({"site_url": POOL, "version": "1.39.0"}, "set-up", "1.39.0", "does not answer as a blank site"),
+    ({"site_url": POOL, "version": "1.39.0"}, "down", "1.39.0", "does not answer as a blank site")])
 def test_redeploy_app_refuses_without_deploying_and_says_nothing_changed(redeploy, task, extra_domain, main_version, why):
     calls, listed, _states, pages = redeploy
-    if extra_domain:
+    if extra_domain in ("set-up", "down"):  # a customer still on their pool address, or a site that is down
+        pages[f"{POOL}/api/setup/status"] = {"configured": True} if extra_domain == "set-up" else None
+    elif extra_domain:
         listed[0]["fqdn"] = f"{POOL},{extra_domain}"  # the reference, or a customer's site
     pages[runner.RELEASED_PACKAGE_JSON] = {"version": main_version} if main_version else None
     report = runner.redeploy_app("token", task)
@@ -376,15 +380,17 @@ def test_redeploy_app_refuses_without_deploying_and_says_nothing_changed(redeplo
     assert all(m == "GET" for m, _p, _b in calls)
 
 
-def test_a_failed_deployment_or_a_site_that_is_not_blank_after_it_is_reported_as_touched(redeploy):
+def test_a_failed_deployment_or_a_site_that_is_not_blank_after_it_is_reported_as_touched(redeploy, monkeypatch):
     _calls, _listed, states, pages = redeploy
+    blank = f"{POOL}/api/setup/status"
     states["steps"] = ["in_progress", "failed"]
     report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
     assert not report["ok"] and "untouched" not in report and "dep1: failed" in report["error"]
     states["steps"] = ["finished"]
-    pages[f"{POOL}/api/setup/status"] = {"configured": True}
+    answers = iter([{"configured": False}] + [{"configured": True}] * 9)  # blank before, set up after
+    monkeypatch.setattr(runner, "site_json", lambda url: next(answers) if url == blank else pages.get(url))
     report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
-    assert not report["ok"] and "untouched" not in report and "blank" in report["error"]
+    assert not report["ok"] and "untouched" not in report and "blank after the deploy" in report["error"]
 
 
 def test_a_coolify_error_before_the_deploy_is_untouched_and_after_it_is_not(redeploy, monkeypatch):

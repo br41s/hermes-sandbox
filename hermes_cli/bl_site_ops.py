@@ -322,7 +322,7 @@ def _snapshot_apps(now: int) -> Optional[dict[str, dict]]:
         generated = datetime.fromisoformat(str(snapshot.get("generated_at"))).timestamp()
     except ValueError:
         return None
-    if now - generated > SNAPSHOT_MAX_AGE_SECONDS:
+    if abs(now - generated) > SNAPSHOT_MAX_AGE_SECONDS:  # a stamp from the future is no fresher
         return None
     by_name: dict[str, list] = {}
     for app in snapshot.get("apps") if isinstance(snapshot.get("apps"), list) else []:
@@ -400,7 +400,8 @@ async def redeploy_sweep(now: int) -> list[str]:
 
     While its task is queued or running an instance is ``updating``, not ``free``: an order claims
     only ``free`` (``_claim_instance``), so nobody gets a site mid-rebuild. The pre-claim probe would
-    not do: an instance that does not answer is still handed to the order, which then fails.
+    not do: an instance that does not answer is still handed to the order, which then fails. One
+    instance at a time, so the rest of the pool stays claimable while it rebuilds.
     """
     if not configured():
         return []
@@ -422,11 +423,14 @@ async def redeploy_sweep(now: int) -> list[str]:
     async with rental._state_lock:  # re-read: an order may have claimed one meanwhile
         ops = rental._load_state(OPS_FILENAME)
         state = rental._load_state(rental.INSTANCES_FILENAME)
-        for entry in state.get("instances") or []:
-            if isinstance(entry, dict) and entry.get("site_url") in outdated and entry.get("status") == "free" \
-                    and entry.get("redeploy_version") != latest:
-                task_id = queue_task(ops, "redeploy_app", {"site_url": entry["site_url"], "version": latest}, now)
-                entry.update(status="updating", redeploy_version=latest, redeploy_task=task_id)
-        rental._save_state(OPS_FILENAME, ops)
-        rental._save_state(rental.INSTANCES_FILENAME, state)
+        entries = [e for e in state.get("instances") or [] if isinstance(e, dict)]
+        if any(e.get("status") == "updating" for e in entries):
+            return out  # the next one goes once this one is back
+        entry = next((e for e in entries if e.get("site_url") in outdated and e.get("status") == "free"
+                      and e.get("redeploy_version") != latest), None)
+        if entry is not None:
+            task_id = queue_task(ops, "redeploy_app", {"site_url": entry["site_url"], "version": latest}, now)
+            entry.update(status="updating", redeploy_version=latest, redeploy_task=task_id)
+            rental._save_state(OPS_FILENAME, ops)
+            rental._save_state(rental.INSTANCES_FILENAME, state)
     return out
