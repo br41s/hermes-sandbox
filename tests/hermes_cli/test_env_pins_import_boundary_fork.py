@@ -26,8 +26,7 @@ def test_boot_reconcile_reexports_the_env_pins_contract():
 def test_boot_reconcile_reexports_the_config_pins_contract():
     from hermes_cli.fork_ext import boot_reconcile, config_pins
 
-    for name in ("OVERRIDES", "PROFILE_OVERRIDES", "PIN_IF_MISSING", "CURATED_OPENROUTER_IMAGE_MODEL",
-                 "has_own_fal_key", "reconcile_profile_cfg"):
+    for name in ("OVERRIDES", "PROFILE_OVERRIDES", "PIN_IF_MISSING", "reconcile_profile_cfg"):
         assert getattr(boot_reconcile, name) is getattr(config_pins, name), name
 
 

@@ -912,19 +912,20 @@ def _load_defaults():
     try:
         from hermes_cli.fork_ext.boot_reconcile import (
             AUDITOR_ORCHESTRATOR_DEFAULT,
-            CURATED_OPENROUTER_IMAGE_MODEL,
             FALLBACK_MODEL_DEFAULT,
         )
+        # What the image plugin runs when OPENROUTER_IMAGE_MODEL is unset: no profile pins one.
+        from plugins.image_gen.openrouter import DEFAULT_MODEL as IMAGE_DEFAULT_MODEL
     except Exception:
         return (
             "deepseek/deepseek-v4-flash",
             "deepseek/deepseek-v4-flash-0731",
-            "microsoft/mai-image-2.7-flash",
+            "openai/gpt-5.4-image-2",
         )
     return (
         FALLBACK_MODEL_DEFAULT,
         AUDITOR_ORCHESTRATOR_DEFAULT,
-        CURATED_OPENROUTER_IMAGE_MODEL,
+        IMAGE_DEFAULT_MODEL,
     )
 
 

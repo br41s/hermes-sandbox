@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Mapping, Optional
 
-from hermes_cli.fork_ext.config_pins import (AUDITOR_IGNORED_PROVIDERS, AUDITOR_OPENROUTER_REQUEST_TIMEOUT, AUDITOR_ORCHESTRATOR_DEFAULT, CURATED_OPENROUTER_IMAGE_MODEL, FALLBACK_MODEL_DEFAULT, GSC_SERVER, OPENROUTER_REQUEST_TIMEOUT, OVERRIDES, PIN_IF_MISSING, PROFILE_OVERRIDES, _section, ensure_cron_phone_toolset, has_own_fal_key, reconcile_profile_cfg)  # re-exported for existing callers
+from hermes_cli.fork_ext.config_pins import (AUDITOR_IGNORED_PROVIDERS, AUDITOR_OPENROUTER_REQUEST_TIMEOUT, AUDITOR_ORCHESTRATOR_DEFAULT, FALLBACK_MODEL_DEFAULT, GSC_SERVER, OPENROUTER_REQUEST_TIMEOUT, OVERRIDES, PIN_IF_MISSING, PROFILE_OVERRIDES, _section, ensure_cron_phone_toolset, reconcile_profile_cfg)  # re-exported for existing callers
 from hermes_cli.fork_ext.env_pins import (CRON_TUNING_PREFIX, INJECT, LANGFUSE_KEY_NAMES, RENTAL_LANGFUSE_SOURCE, RENTAL_PASSTHROUGH, TENANT_EXCLUDE, _pin_vars, _resolve, _strip_vars, is_rented_tenant, pin_rental_passthrough, rental_langfuse_pin, sync_env_file)  # re-exported for existing callers
 
 # Source of truth for which Telegram thread each profile owns: the per-profile
@@ -397,7 +397,6 @@ def reconcile_cfg(
     environ: Mapping[str, str],
     *,
     is_rented: bool = False,
-    byok_images: bool = False,
     profiles_src: Path = PROFILES_SRC,
     served: Optional[set] = None,
 ) -> bool:
@@ -405,8 +404,7 @@ def reconcile_cfg(
 
     ``served`` (main only) is the profile set upstream serves; None skips the route step.
     """
-    changed = reconcile_profile_cfg(cfg, label, environ, is_rented=is_rented,
-                                    byok_images=byok_images)
+    changed = reconcile_profile_cfg(cfg, label, environ, is_rented=is_rented)
     # The owner (`main`) profile must NOT carry the GSC server. Volumes
     # provisioned before GSC moved to the biglobster profile still have it
     # written onto main's config.yaml (the old `label == "main"` gate);
@@ -443,7 +441,6 @@ def reconcile_config(
     environ: Mapping[str, str],
     *,
     is_rented: bool = False,
-    byok_images: bool = False,
     profiles_src: Path = PROFILES_SRC,
     served: Optional[set] = None,
 ) -> None:
@@ -453,7 +450,7 @@ def reconcile_config(
     desired state (scripts/check_config_yaml_writers.py): atomic, so a pod killed mid-boot
     cannot leave a truncated config, and comment-preserving. Not ``atomic_config_write``:
     since upstream v0.22 that refuses any write that drops a key, and this function
-    deletes keys on purpose (a rental's ``image_gen``), so every pin of that profile was
+    deletes keys on purpose (the per-profile image model), so every pin of that profile was
     silently not saved. The heredoc this replaced
     used a plain ``yaml.dump``; the resulting mapping is the same, keys this function
     deletes included. Importing it lays out the HERMES_HOME skeleton (and seeds a missing
@@ -470,7 +467,7 @@ def reconcile_config(
     try:
         cfg = yaml.safe_load(config_path.read_text(encoding="utf-8-sig")) or {}  # config-reader: ok — boot-time reconciler of the on-disk file it rewrites, before any backend runs
         if reconcile_cfg(cfg, label, environ, is_rented=is_rented,
-                         byok_images=byok_images, profiles_src=profiles_src, served=served):
+                         profiles_src=profiles_src, served=served):
             atomic_config_replace(config_path, cfg)
             print(f"[03-biglobster] {label}: reconciled config.yaml keys")
         else:
@@ -494,10 +491,6 @@ def reconcile_configs(home: Path, environ: Mapping[str, str],
         reconcile_config(
             prof / "config.yaml", prof.name, environ,
             is_rented=rented,
-            # Both conditions on purpose: a rental WITHOUT its own FAL_KEY has
-            # no image backend of its own, so it keeps the OpenRouter override
-            # rather than losing image generation entirely.
-            byok_images=rented and has_own_fal_key(prof / ".env"),
             profiles_src=profiles_src,
         )
 

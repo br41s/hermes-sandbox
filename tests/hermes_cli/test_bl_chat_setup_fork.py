@@ -91,7 +91,7 @@ def _detect(monkeypatch, platform, url):
 
 
 def _stub_provision(monkeypatch, env, platform, url):
-    def fake(order, session, mode, runs, fal_key):
+    def fake(order, session, mode, runs):
         values = {"BL_SITE_URL": url, "OPENROUTER_API_KEY": session["openrouter_key"]}
         if platform == "bl-site":
             values["BL_SITE_PANEL_PASSWORD"] = session["panel_password"]

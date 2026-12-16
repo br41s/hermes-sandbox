@@ -95,7 +95,7 @@ def _rental_order(order: dict, inputs: dict) -> rental.RentalOrder:
     return rental.RentalOrder(
         order_id=order["order_id"], slug=order["slug"], client_name=order["client_name"],
         openrouter_key=inputs["openrouter_key"], agents=agents_for(order), questionnaire=questionnaire,
-        fal_key=inputs.get("fal_key") or None, pexels_key=inputs.get("pexels_key") or None,
+        pexels_key=inputs.get("pexels_key") or None,
         old_site_url=questionnaire.get("old_site_url") or None, runs_per_week=inputs["runs_per_week"],
         publish_mode=inputs["publish_mode"], customer_lang="en" if order.get("lang") == "en" else "es",
     )
@@ -105,7 +105,7 @@ async def provision(order: dict, inputs: dict) -> dict[str, Any]:
     """Provision the free website and its agents through the webhook's own path.
 
     ``inputs``: ``questionnaire``, ``openrouter_key``, ``publish_mode``, ``runs_per_week`` and
-    the optional ``fal_key`` / ``pexels_key``. Returns ``provision_order``'s outcome; on a
+    the optional ``pexels_key``. Returns ``provision_order``'s outcome; on a
     failure the inputs are kept in the order record (``pending``) for the retry script, and on
     a first success the panel is e-mailed (``outcome["emailed"]``).
     """

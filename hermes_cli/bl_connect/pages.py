@@ -47,7 +47,7 @@ MESSAGES = {
     "media_write_failed": "Hemos podido entrar, pero tu WordPress no nos deja subir una imagen de prueba. Revisa los plugins de seguridad.",
     "site_error": "Tu WordPress ha dado un error al comprobar el acceso. Vuelve a intentarlo en unos minutos.",
     "openrouter_failed": "OpenRouter no ha confirmado la conexión. Vuelve a pulsar el botón para intentarlo otra vez.",
-    "invalid_api_key": "Alguna de las claves no funciona (OpenRouter o FAL). Revísalas y vuelve a intentarlo.",
+    "invalid_api_key": "Alguna de las claves no funciona (OpenRouter o Pexels). Revísalas y vuelve a intentarlo.",
     "in_progress": "Ya estamos preparando tus agentes. Recarga la página en un minuto.",
     "failed": "No hemos podido terminar la puesta en marcha. Ya nos ha llegado el aviso y te escribimos hoy mismo.",
     "pexels_invalid": "Pexels no acepta esa clave. Cópiala entera desde pexels.com/api y vuelve a intentarlo.",
@@ -82,7 +82,7 @@ MESSAGES_EN = {
     "media_write_failed": "We could sign in, but your WordPress won't let us upload a test image. Check your security plugins.",
     "site_error": "Your WordPress returned an error while we checked the access. Try again in a few minutes.",
     "openrouter_failed": "OpenRouter didn't confirm the connection. Press the button again to retry.",
-    "invalid_api_key": "One of the keys doesn't work (OpenRouter, FAL or Pexels). Check them and try again.",
+    "invalid_api_key": "One of the keys doesn't work (OpenRouter or Pexels). Check them and try again.",
     "in_progress": "We're already setting up your agents. Reload the page in a minute.",
     "failed": "We couldn't finish the setup. We've been notified and will write to you today.",
     "pexels_invalid": "Pexels doesn't accept that key. Copy the whole key from pexels.com/api and try again.",
@@ -205,8 +205,6 @@ _T = {
         "runs_label": "¿Cada cuánto escriben?",
         "runs_hint": ("<strong>Recomendado: 1 o 2 artículos por semana.</strong> Para la mayoría de negocios "
                       "funciona mejor que publicar a diario: da tiempo a que cada artículo se lea y se posicione."),
-        "fal_label": "Clave de FAL para las imágenes de portada <small>(opcional)</small>",
-        "fal_hint": "Sin ella los artículos salen sin imagen de portada. Puedes añadirla más tarde.",
         "finish_button": "Poner en marcha mis agentes",
         "choices_title": "Último paso",
         "often_daily": "cada día", "often_weekly": "una vez por semana", "often_n": "{n} veces por semana",
@@ -327,8 +325,6 @@ _T = {
         "runs_label": "How often do they write?",
         "runs_hint": ("<strong>Recommended: 1 or 2 articles a week.</strong> For most businesses it works better "
                       "than publishing daily: each article has time to be read and to rank."),
-        "fal_label": "FAL key for the cover images <small>(optional)</small>",
-        "fal_hint": "Without it the articles have no cover image. You can add it later.",
         "finish_button": "Start my agents",
         "choices_title": "Last step",
         "often_daily": "every day", "often_weekly": "once a week", "often_n": "{n} times a week",
@@ -675,9 +671,6 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         f"<fieldset style=\"border:0;padding:0;margin:0\"><legend><strong>{t['mode_legend']}</strong></legend>{mode_html}</fieldset>"
         f'<label for="runs">{t["runs_label"]}</label><select id="runs" name="runs_per_week">{_run_options(t, runs)}</select>'
         f'<p class="muted">{t["runs_hint"]}</p>'
-        f'<label for="fal">{t["fal_label"]}</label>'
-        '<input id="fal" name="fal_key" type="text" autocomplete="off" spellcheck="false">'
-        f'<p class="muted">{t["fal_hint"]}</p>'
         f'<button class="button" type="submit">{t["finish_button"]}</button></form></div>'
     )
     return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)

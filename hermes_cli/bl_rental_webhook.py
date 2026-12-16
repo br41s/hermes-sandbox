@@ -314,12 +314,10 @@ class RentalOrder(BaseModel):
     # Optional — omit and one is generated and returned for BigLobster to send
     # to the buyer. Never logged.
     panel_password: Optional[str] = None
-    fal_key: Optional[str] = None
-    # The buyer's own Pexels key (BYOK, like fal_key). Required when `agents`
+    # The buyer's own Pexels key (BYOK, like openrouter_key). Required when `agents`
     # includes "shorts" — provision() rejects the order otherwise.
     pexels_key: Optional[str] = None
     old_site_url: Optional[str] = None
-    image_model: Optional[str] = None
     # Optional, provision()'s defaults when omitted (2 a week, live, Spanish). The connect
     # page's Site Launch passes what the customer chose; BigLobster's webhook need not.
     runs_per_week: Optional[int] = None
@@ -555,7 +553,7 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
     """Blocking provisioning call. Returns (error_code, detail, result).
 
     Runs in a threadpool: provision() does several seconds of synchronous
-    network I/O (OpenRouter key + model checks, FAL check, the site template
+    network I/O (OpenRouter key + model checks, the site template
     application) and must not block the dashboard's event loop.
     """
     from scripts.bl_site_setup import SiteSetupError
@@ -576,8 +574,6 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
             # below, which runs in the default profile that does have one.
             deliver="local",
             old_site_url=order.old_site_url,
-            fal_key=order.fal_key,
-            image_model=order.image_model,
             questionnaire=order.questionnaire,
             pexels_key=order.pexels_key,
             runs_per_week=order.runs_per_week or DEFAULT_RUNS_PER_WEEK,

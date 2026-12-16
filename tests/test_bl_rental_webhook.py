@@ -380,3 +380,16 @@ def test_the_connect_pages_choices_reach_provision_and_default_as_before(monkeyp
     assert (seen[0]["runs_per_week"], seen[0]["publish_mode"], seen[0]["customer_lang"]) == (
         mod.DEFAULT_RUNS_PER_WEEK, "live", "es")
     assert (seen[1]["runs_per_week"], seen[1]["publish_mode"], seen[1]["customer_lang"]) == (5, "draft", "en")
+
+
+def test_an_order_carrying_a_fal_key_provisions_without_it(monkeypatch):
+    """A rental pays its images on its own OpenRouter key only (Brais, 2026-12-16): a webhook
+    body that still sends ``fal_key`` / ``image_model`` is accepted, and neither reaches provision()."""
+    import scripts.provision_bl_client as mod
+
+    seen = []
+    monkeypatch.setattr(mod, "provision", lambda **kw: seen.append(kw) or {"profile": "p", "jobs": []})
+    order = whook.RentalOrder(order_id="o", slug="bl-x", client_name="X", openrouter_key="k",
+                              agents=["gap-hunter"], fal_key="fal-id:secret", image_model="fal-ai/flux-2-pro")
+    assert whook._run_provision(order, "https://s.example", "pw")[0] is None
+    assert not {"fal_key", "image_model"} & set(seen[0])

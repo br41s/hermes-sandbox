@@ -1,21 +1,20 @@
-"""Contract test: 03-biglobster-config leaves BYOK-image tenants on FAL.
+"""Contract test: every boot puts each profile's images on the OpenRouter plugin, model from env.
 
-The boot hook re-asserts ``("image_gen", "provider"): "openrouter"`` onto the
-main config AND every per-profile config, on every restart. On 2026-09-15 a
-container restart applied it to `bl-shoroban`, a rental that had been
-generating covers through its own FAL key (fal-ai/flux-2/klein/9b). From that
-boot on, generation went out through the OpenRouter plugin, hit that account's
-18+ gate on `meta/muse-image` with a 403, and the Content Gap Hunter published
-four articles with no cover at all — the prompt tolerates image failure by
-design, so nothing reported it.
+A rented client pays for its own images, only through its own OpenRouter key; FAL is dropped
+for rentals (Brais, 2026-12-16). So the boot forces ``image_gen.provider: openrouter`` on main
+and on every profile, rented or not, and writes no image model anywhere: the plugin reads the
+service env's ``OPENROUTER_IMAGE_MODEL`` before any config key, inside a tenant's secret scope
+too (``tests/plugins/image_gen/test_openrouter_tenant_key_fork.py``), so a per-profile
+``image_gen.model`` / ``image_gen.openrouter.model`` is dead config. Boot drops both: until
+2026-12-16 it wrote the curated OpenRouter model into every profile, five profiles still carried
+``x-ai/grok-imagine-image-quality``, and ``bl-shoroban`` carried a FAL model as
+``image_gen.model``.
 
-Two distinct harms, and the billing one outlives the outage: rerouting a
-rental off its own FAL key moves its image spend onto our OpenRouter account.
-That is issue #174 (EXA_API_KEY billing every tenant's searches to us) in a
-second guise, which is why the fix reuses the same `is_rented_tenant` marker.
-
-The reconcile lives in ``hermes_cli/fork_ext/boot_reconcile.py`` and is called
-directly on representative configs and a fixture volume.
+History, for whoever finds an old FAL tenant: on 2026-09-15 the override rerouted
+``bl-shoroban`` off its own FAL key onto ours (issue #174 in a second guise), and the fix kept
+FAL tenants on FAL (``byok_images``). That exception is gone; the billing rule it protected is
+now held by the plugin itself, which signs with the tenant scope's key and never the launch
+key. A tenant's ``FAL_KEY`` line in ``.env`` is left alone: boot does not touch it.
 """
 from __future__ import annotations
 
@@ -25,70 +24,51 @@ import hermes_yaml as yaml
 
 from hermes_cli.fork_ext import boot_reconcile as br
 
+FAL_MODEL = "fal-ai/bytedance/seedream/v4/text-to-image"
+STALE_PIN = "x-ai/grok-imagine-image-quality"
 
-def _replay(cfg: dict, byok_images: bool) -> bool:
-    return br.reconcile_cfg(cfg, "bl-shoroban", {}, is_rented=True, byok_images=byok_images)
+
+def _replay(cfg: dict, label: str = "bl-shoroban", is_rented: bool = True) -> bool:
+    return br.reconcile_cfg(cfg, label, {}, is_rented=is_rented, served=None)
 
 
-def test_override_still_exists_for_everyone_else() -> None:
-    # The override is correct for our own profiles; the fix is scoped, not a
-    # removal. If it goes, non-rented profiles lose their image backend.
+def test_every_profile_is_forced_onto_the_openrouter_image_plugin() -> None:
     assert br.OVERRIDES[("image_gen", "provider")] == "openrouter"
 
 
-def test_byok_tenant_gets_image_gen_cleared() -> None:
-    """The bl-shoroban case: a profile already poisoned by an earlier boot."""
-    cfg = {
-        "image_gen": {
-            "provider": "openrouter",
-            "openrouter": {"model": "x-ai/grok-imagine-image-quality"},
-        },
-        "model": {"default": "deepseek/deepseek-v4.1-flash"},
-    }
-    assert _replay(cfg, byok_images=True) is True
-    # No image_gen section at all -> _read_configured_image_provider() returns
-    # None -> the in-tree FAL path, DEFAULT_MODEL = fal-ai/flux-2/klein/9b.
-    assert "image_gen" not in cfg
+def test_a_tenants_fal_image_model_is_dropped() -> None:
+    """The bl-shoroban case: its config still names a FAL model, which no rental has a path to."""
+    cfg = {"image_gen": {"model": FAL_MODEL}, "model": {"default": "deepseek/deepseek-v4.1-flash"}}
+    assert _replay(cfg) is True
+    assert cfg["image_gen"] == {"provider": "openrouter"}
     assert cfg["model"]["default"] == "deepseek/deepseek-v4.1-flash"
 
 
-def test_byok_tenant_is_idempotent_on_a_clean_config() -> None:
-    # A second boot must not rewrite config.yaml: the reconcile only saves when
-    # `changed`, and a needless save churns the volume on every restart.
-    cfg = {"model": {"default": "x"}}
-    _replay(cfg, byok_images=True)
-    assert "image_gen" not in cfg
-    assert _replay(cfg, byok_images=True) is False
-    assert "image_gen" not in cfg
+def test_a_per_profile_openrouter_image_model_is_dropped_everywhere() -> None:
+    for label, rented in (("main", False), ("biglobster", False), ("bl-shoroban", True)):
+        cfg = {"image_gen": {"provider": "openrouter", "openrouter": {"model": STALE_PIN}}}
+        assert _replay(cfg, label, rented) is True, label
+        assert cfg["image_gen"] == {"provider": "openrouter"}, label
 
 
-def test_byok_preserves_unrelated_image_gen_keys() -> None:
-    # Only the two keys this hook imposes are removed; anything a tenant set
-    # for itself survives.
-    cfg = {"image_gen": {"provider": "openrouter", "model": "fal-ai/flux-2-pro"}}
-    assert _replay(cfg, byok_images=True) is True
-    assert cfg["image_gen"] == {"model": "fal-ai/flux-2-pro"}
-
-
-def test_curated_openrouter_model_not_applied_to_byok() -> None:
-    cfg = {"image_gen": {"model": "fal-ai/flux-2-pro"}}
-    _replay(cfg, byok_images=True)
-    assert "openrouter" not in cfg["image_gen"]
-
-
-def test_non_byok_profile_still_forced_to_openrouter() -> None:
+def test_no_image_model_is_written_into_a_fresh_profile() -> None:
     cfg: dict = {}
-    assert _replay(cfg, byok_images=False) is True
-    assert cfg["image_gen"] == {
-        "provider": "openrouter",
-        "openrouter": {"model": br.CURATED_OPENROUTER_IMAGE_MODEL},
-    }
+    assert _replay(cfg) is True
+    assert cfg["image_gen"] == {"provider": "openrouter"}
 
 
-def test_non_byok_profile_is_idempotent() -> None:
-    cfg: dict = {}
-    _replay(cfg, byok_images=False)
-    assert _replay(cfg, byok_images=False) is False
+def test_a_reconciled_profile_is_left_alone_on_the_next_boot() -> None:
+    # A needless save churns the volume on every restart.
+    cfg = {"image_gen": {"model": FAL_MODEL, "openrouter": {"model": STALE_PIN}}}
+    _replay(cfg)
+    assert _replay(cfg) is False
+
+
+def test_other_image_gen_keys_survive() -> None:
+    cfg = {"image_gen": {"provider": "fal", "size": "1024x1024",
+                         "openrouter": {"model": STALE_PIN, "timeout": 90}}}
+    _replay(cfg)
+    assert cfg["image_gen"] == {"provider": "openrouter", "size": "1024x1024", "openrouter": {"timeout": 90}}
 
 
 def _volume(tmp_path: Path, envs: dict[str, str]) -> Path:
@@ -99,26 +79,22 @@ def _volume(tmp_path: Path, envs: dict[str, str]) -> Path:
         (prof / "SOUL.md").write_text("soul", encoding="utf-8")
         (prof / ".env").write_text(env, encoding="utf-8")
         (prof / "config.yaml").write_text(
-            yaml.safe_dump({"image_gen": {"provider": "openrouter"}}), encoding="utf-8")
+            yaml.safe_dump({"image_gen": {"model": FAL_MODEL, "openrouter": {"model": STALE_PIN}}}),
+            encoding="utf-8")
     return home
 
 
-def test_byok_requires_both_rented_and_own_fal_key(tmp_path) -> None:
-    # A rental with no FAL_KEY has no backend of its own and must KEEP the
-    # override — losing image generation entirely would be a worse regression
-    # than the billing leak this fixes. A provisioned-but-EMPTY FAL_KEY counts
-    # as none, or the tenant is switched to a backend it cannot authenticate.
-    home = _volume(tmp_path, {
+def test_a_fal_key_changes_nothing_and_stays_in_the_env(tmp_path) -> None:
+    envs = {
         "rental-fal": "BL_SITE_URL=https://a\nFAL_KEY=fk\n",
         "rental-empty-fal": "BL_SITE_URL=https://b\nFAL_KEY=\n",
         "rental-no-fal": "BL_SITE_URL=https://c\n",
         "own-with-fal": "FAL_KEY=fk\n",
-    })
-    br.reconcile_configs(home, {}, profiles_src=tmp_path / "none")
+    }
+    home = _volume(tmp_path, envs)
+    br.reconcile_configs(home, {}, profiles_src=tmp_path / "none", served=set())
 
-    def image_gen(name):
-        return yaml.safe_load((home / "profiles" / name / "config.yaml").read_text()).get("image_gen")
-
-    assert image_gen("rental-fal") is None
-    for keeps in ("rental-empty-fal", "rental-no-fal", "own-with-fal"):
-        assert image_gen(keeps)["provider"] == "openrouter", keeps
+    for name, env in envs.items():
+        prof = home / "profiles" / name
+        assert yaml.safe_load((prof / "config.yaml").read_text())["image_gen"] == {"provider": "openrouter"}, name
+        assert (prof / ".env").read_text() == env, name

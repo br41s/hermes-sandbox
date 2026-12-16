@@ -17,7 +17,6 @@ from scripts.provision_bl_client import AGENT_SOURCES, AddRefused, add_agents, p
 def rental(tmp_path, monkeypatch):
     """A bl-site rental running Website Maintenance, as ``provision`` leaves it."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
     monkeypatch.setattr(mod, "add_refusal", lambda present, new, platform: None)
     result = provision(slug="bl-acme", client_name="Acme", site_url="https://acme.example", panel_password="pw",
                        openrouter_key="sk-or-client", agents=["maintenance"], skip_key_check=True,
@@ -62,9 +61,9 @@ def test_a_refusal_creates_nothing(rental, monkeypatch):
 def test_a_missing_key_is_appended_and_a_present_one_never_replaced(rental):
     env_path = Path(rental["env_path"])
     add_agents("bl-acme", ["geo-scout", "shorts"], client_name="Acme Shop", skip_key_check=True,
-               pexels_key="px-new", report_email="otra@acme.example", fal_key="fal-new")
+               pexels_key="px-new", report_email="otra@acme.example")
     text = env_path.read_text(encoding="utf-8")
-    assert "PEXELS_API_KEY=px-new" in text and "FAL_KEY=fal-new" in text and "CUSTOMER_NAME=Acme Shop" in text
+    assert "PEXELS_API_KEY=px-new" in text and "FAL_KEY" not in text and "CUSTOMER_NAME=Acme Shop" in text
     assert "MAINT_REPORT_EMAIL=ana@acme.example" in text and "otra@acme.example" not in text
     assert text.count("OPENROUTER_API_KEY=") == 1 and "OPENROUTER_API_KEY=sk-or-client" in text
 

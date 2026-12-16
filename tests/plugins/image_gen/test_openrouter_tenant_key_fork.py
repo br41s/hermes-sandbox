@@ -99,3 +99,16 @@ def test_a_tenant_without_a_key_refuses_and_never_uses_the_launch_key(homes, sen
     assert result["success"] is False
     assert result["error_type"] == "missing_api_key"
     assert sent == []
+
+
+def test_the_service_image_model_wins_over_a_profile_pin_in_a_tenant_scope(homes, monkeypatch):
+    """Why boot no longer writes an image model into profiles: under multiplex the plugin reads
+    ``OPENROUTER_IMAGE_MODEL`` from the process env first, so a per-profile pin never runs."""
+    from agent.runtime_scope import bind_profile_scope
+
+    (homes["paid"] / "config.yaml").write_text(
+        "image_gen:\n  provider: openrouter\n  model: fal-ai/bytedance/seedream/v4/text-to-image\n"
+        "  openrouter:\n    model: x-ai/grok-imagine-image-quality\n", encoding="utf-8")
+    monkeypatch.setenv("OPENROUTER_IMAGE_MODEL", "microsoft/mai-image-2.7-flash")
+    with bind_profile_scope(homes["paid"], hydrate_secrets=False):
+        assert _provider()._resolve_model_chain() == ["microsoft/mai-image-2.7-flash"]

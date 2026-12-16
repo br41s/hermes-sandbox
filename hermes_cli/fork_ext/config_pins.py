@@ -10,8 +10,6 @@ the main-only keys (dashboard proxies, topic routes).
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from typing import Mapping
 
 # 2. Re-assert runtime-critical config keys (idempotent). docker/config.yaml
@@ -83,13 +81,6 @@ PIN_IF_MISSING = {
     ("agent", "max_turns"): 90,
 }
 
-# Must keep a Zero-Data-Retention provider: the LLC account enforces ZDR (2026-10-10), and
-# OpenRouter answers 404 "ZDR violation (guardrail)" for any model without one. MAI Image 2.7
-# Flash (provider Azure) has it and generated a cover on 2026-11-22; Seedream 4.5 and 5.0 Flash
-# lost theirs, Google's image models answer 403 (provider ToS) on this account, and
-# x-ai/grok-imagine-image-quality and meta/muse-image never had one. Check a candidate against
-# GET https://openrouter.ai/api/v1/endpoints/zdr AND with one real generation before changing this.
-CURATED_OPENROUTER_IMAGE_MODEL = "microsoft/mai-image-2.7-flash"
 AUDITOR_ORCHESTRATOR_DEFAULT = "deepseek/deepseek-v4-flash-0731"
 FALLBACK_MODEL_DEFAULT = "deepseek/deepseek-v4-flash"
 OPENROUTER_REQUEST_TIMEOUT = 600
@@ -105,23 +96,6 @@ GSC_SERVER = {
     "env": {"GSC_SERVICE_ACCOUNT_B64": "${GSC_SERVICE_ACCOUNT_B64}"},
     "timeout": 60,
 }
-
-
-def has_own_fal_key(env_path: Path) -> bool:
-    """True when this profile carries its own non-empty FAL_KEY.
-
-    FAL_KEY is written per-tenant by provision_bl_client.py --fal-key and is
-    deliberately NOT in ``INJECT``, so it survives restarts and stays the
-    client's own. Its presence is what makes the image_gen override harmful
-    rather than helpful: a tenant that can pay for its own images must not be
-    rerouted onto our OpenRouter account. ``.+``, not ``=``: a provisioned-but-empty
-    key must not count as BYOK, or the tenant is switched to a backend it cannot
-    authenticate.
-    """
-    if not env_path.exists():
-        return False
-    return bool(re.search(r"^FAL_KEY=.+", env_path.read_text(encoding="utf-8-sig"),
-                          flags=re.MULTILINE))
 
 
 def _section(cfg: dict, name: str) -> dict:
@@ -158,7 +132,6 @@ def reconcile_profile_cfg(
     environ: Mapping[str, str],
     *,
     is_rented: bool = False,
-    byok_images: bool = False,
 ) -> bool:
     """The keys of §2 that every profile gets, applied in place. True when anything changed.
 
@@ -166,11 +139,6 @@ def reconcile_profile_cfg(
     """
     changed = False
     for (section, key), val in OVERRIDES.items():
-        # BYOK images: a tenant with its own FAL_KEY keeps the in-tree FAL
-        # path. Forcing image_gen.provider on it both broke covers and moved
-        # the bill to us — see the block below for the full account.
-        if byok_images and (section, key) == ("image_gen", "provider"):
-            continue
         sec = _section(cfg, section)
         if sec.get(key) != val:
             sec[key] = val
@@ -192,20 +160,26 @@ def reconcile_profile_cfg(
         if key not in sec:
             sec[key] = val
             changed = True
-    # Undo what earlier boots imposed. Skipping the override above is not
-    # enough on its own: a profile reconciled before this change still has
-    # `provider: openrouter` (and the curated openrouter.model) written to
-    # disk, and nothing would ever remove it. Clearing the keys returns the
-    # tenant to tools/image_generation_tool.py's in-tree FAL path, whose
-    # DEFAULT_MODEL (fal-ai/flux-2/klein/9b) is what these agents used
-    # before the override reached them.
-    if byok_images and isinstance(cfg.get("image_gen"), dict):
-        for stale in ("provider", "openrouter"):
-            if stale in cfg["image_gen"]:
-                del cfg["image_gen"][stale]
-                changed = True
-        if not cfg["image_gen"]:
-            del cfg["image_gen"]
+    # Images: every profile, rented or not, generates through the OpenRouter plugin
+    # (OVERRIDES above) on its own scope's OPENROUTER_API_KEY — a rental on the client's,
+    # never ours, and a rental without one gets no image backend at all (Brais,
+    # 2026-12-16: FAL is dropped for rentals). The model is the service env's
+    # OPENROUTER_IMAGE_MODEL, which the plugin's _resolve_model_chain reads before any
+    # config key, inside a tenant's secret scope too, so a per-profile image_gen.model or
+    # image_gen.openrouter.model is dead and only misleads whoever reads the file. Both
+    # are dropped: up to 2026-12-16 boot wrote the curated OpenRouter model into every
+    # profile, and bl-shoroban still carried a FAL model as image_gen.model.
+    image_gen = cfg.get("image_gen")
+    if isinstance(image_gen, dict):
+        if "model" in image_gen:
+            del image_gen["model"]
+            changed = True
+        pinned = image_gen.get("openrouter")
+        if isinstance(pinned, dict) and "model" in pinned:
+            del pinned["model"]
+            changed = True
+            if not pinned:
+                del image_gen["openrouter"]
     # Rented tenants: force web research onto the free ddgs backend, never the
     # "web.backend": "exa" override above. Deliberately a MORE SPECIFIC key
     # (search_backend, not backend) — the resolver (agent/web_search_registry.py
@@ -222,18 +196,6 @@ def reconcile_profile_cfg(
         web = _section(cfg, "web")
         if web.get("search_backend") != "ddgs":
             web["search_backend"] = "ddgs"
-            changed = True
-    # Preserve the curated image_gen.openrouter.model only if unset. Never for a
-    # BYOK-images tenant: it is an OpenRouter model id, and on that path it would
-    # only ever be reached by rerouting the tenant off its own FAL key.
-    ig = None if byok_images else cfg.get("image_gen")
-    if isinstance(ig, dict):
-        ig_or = ig.get("openrouter")
-        if not isinstance(ig_or, dict):
-            ig_or = {}
-        if ig_or.get("model") in (None, ""):
-            ig_or["model"] = CURATED_OPENROUTER_IMAGE_MODEL
-            ig["openrouter"] = ig_or
             changed = True
     # model.default from HERMES_DEFAULT_MODEL when provided.
     # AUDITOR EXEMPTION: the auditor profile's base model drives a tool-calling

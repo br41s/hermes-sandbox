@@ -674,6 +674,13 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   runs any prompt as any profile, default included; `GSC_SERVICE_ACCOUNT_B64` is the
   biglobster profile's. Same `TENANT_EXCLUDE` + `TENANT_STRIP` path. The delegate secret is
   also left unset in Coolify, so `/api/delegate` answers 503 (`BIGLOBSTER_SETUP.md`).
+- **A tenant pays its images on its own OpenRouter key only; FAL is dropped for rentals**
+  (Brais, 2026-12-16). Every profile gets `image_gen.provider: openrouter` and no image
+  model: the plugin reads the service env's `OPENROUTER_IMAGE_MODEL` first, in a tenant's
+  scope too, and boot drops `image_gen.model` / `image_gen.openrouter.model` everywhere
+  (`config_pins.py`). A tenant without its own key has no image backend, never ours.
+  Provisioning writes the boot's config keys itself, so a rental's first job already has
+  them (`AGENT_RENTAL_SETUP.md`, AI images).
 
 ### The Infographic Engineer is one agent for every site
 

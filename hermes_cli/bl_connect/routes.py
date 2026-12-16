@@ -244,7 +244,7 @@ async def _action_finish(session: dict, form: dict) -> Optional[str]:
         runs = 2
     # A profile that already had agents keeps its own key; only one with none was asked for one.
     chat_key = session.get("openrouter_key") if (session.get("site") or {}).get("add_to") else None
-    notice = await _provision(session, mode, runs, (form.get("fal_key") or "").strip()[:200] or None)
+    notice = await _provision(session, mode, runs)
     if notice is None and session.get("chat") and session.get("step") in ("done", "pending") \
             and not session.get("chat_by_hand"):
         await chat.request(session["order"], chat_key)
@@ -457,7 +457,7 @@ def _report_unsupported(order: dict, unsupported: list[str], platform: Optional[
 
 
 
-async def _provision_site_launch(session: dict, mode: str, runs: int, fal_key: Optional[str]) -> Optional[str]:
+async def _provision_site_launch(session: dict, mode: str, runs: int) -> Optional[str]:
     """The free website: a pool instance, ``site-setup`` and the agents, the webhook's own way."""
     order = session["order"]
     unsupported = flow.unsupported_agents(order["agents"], "bl-site")
@@ -465,7 +465,7 @@ async def _provision_site_launch(session: dict, mode: str, runs: int, fal_key: O
         _report_unsupported(order, unsupported, "bl-site")
         return "failed"
     inputs = {"questionnaire": session["questionnaire"], "openrouter_key": session["openrouter_key"],
-              "publish_mode": mode, "runs_per_week": runs, "fal_key": fal_key,
+              "publish_mode": mode, "runs_per_week": runs,
               "pexels_key": session.get("pexels_key")}
     outcome = await site_launch.provision(order, inputs)
     if outcome["status"] == "in_progress":
@@ -485,9 +485,9 @@ async def _provision_site_launch(session: dict, mode: str, runs: int, fal_key: O
     return None
 
 
-async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]) -> Optional[str]:
+async def _provision(session: dict, mode: str, runs: int) -> Optional[str]:
     if session.get("site_launch"):
-        return await _provision_site_launch(session, mode, runs, fal_key)
+        return await _provision_site_launch(session, mode, runs)
     order = session["order"]
     platform = session["site"].get("platform")
     unsupported = flow.unsupported_agents(order["agents"], platform)
@@ -505,9 +505,9 @@ async def _provision(session: dict, mode: str, runs: int, fal_key: Optional[str]
     if not order["agents"]:  # the Chat Assistant alone (chat.py sets it up, not the provisioner)
         return await _chat_alone(session)
     if session["site"].get("add_to"):
-        return await _add_agents(session, runs, fal_key)
+        return await _add_agents(session, runs)
     label = PLATFORM_LABELS.get(platform, platform)
-    code, detail, result = await asyncio.to_thread(flow.provision_site, order, session, mode, runs, fal_key)
+    code, detail, result = await asyncio.to_thread(flow.provision_site, order, session, mode, runs)
     if code:
         await _record_order(order["order_id"], {"status": "failed", "code": code, "detail": detail,
                                                 "failed_at": int(time.time()), "slug": order["slug"], "via": "connect"})
@@ -557,10 +557,10 @@ async def _chat_alone(session: dict) -> Optional[str]:
 _ADD_FAILURES = ("invalid_api_key", "invalid_order", "internal", "no_profile")
 
 
-async def _add_agents(session: dict, runs: int, fal_key: Optional[str]) -> Optional[str]:
+async def _add_agents(session: dict, runs: int) -> Optional[str]:
     """Finish an order for a site whose profile gets the new agents. The order is claimed."""
     order, site, profile = session["order"], session["site"], session["site"]["add_to"]
-    code, detail, result = await asyncio.to_thread(flow.add_site_agents, order, session, runs, fal_key)
+    code, detail, result = await asyncio.to_thread(flow.add_site_agents, order, session, runs)
     if code and code not in _ADD_FAILURES:
         await _hand_over(session, profile, code, detail)
         return None

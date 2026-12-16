@@ -4,9 +4,9 @@ deterministic version of the manual runbook in AGENT_RENTAL_SETUP.md.
 
 Replaces the CEO-via-Telegram + Hermes-follows-a-markdown-runbook flow with
 one call: creates the client's isolated profile, writes its SOUL.md, config.yaml
-(the base/orchestrator model + the client's chosen FAL image model — without it
+(the base/orchestrator model and the keys the next boot would write — without it
 the profile has no model and every cron run 400s), and .env (BL_SITE_URL /
-BL_SITE_PANEL_PASSWORD / their own OPENROUTER_API_KEY and FAL_KEY — BYOK, never
+BL_SITE_PANEL_PASSWORD / their own OPENROUTER_API_KEY — BYOK, never
 BigLobster's own keys), and registers one cron
 job per agent they ordered, each pointed at the *shared* prompt template for
 that agent (gap-hunter/bl-site-package-gap-hunter.prompt, etc.) — no per-client
@@ -36,18 +36,14 @@ won't have PyYAML and other deps this imports, e.g. via cron/jobs.py):
         --site-url https://cliente.biglobster.top \\
         --panel-password '...' \\
         --openrouter-key sk-or-... \\
-        --fal-key <key_id>:<key_secret> \\
         --agents gap-hunter,seo,onboarding-content,product-articles,infographic,maintenance \\
         --old-site-url https://their-old-site.example.com \\
         --runs-per-week 2   # optional; default 2, 7 = daily
 
-`--fal-key` is the client's own FAL key (BYOK) for image generation — blog
-covers and page images are billed to it, never BigLobster's. It's validated
-against FAL at provision time and written to the profile .env as FAL_KEY. Omit
-it if the client didn't order image generation; agents then publish text-only
-(they never block on a missing image). The FAL image model is taken from
-`--image-model`, else the client's panel choice (GET /api/site/config
-`image_model`), else the FAL default.
+Blog covers and page images go through the OpenRouter image plugin on the
+client's own `--openrouter-key`, never BigLobster's, on the image model the
+service env sets (`OPENROUTER_IMAGE_MODEL`). A rental has no FAL path (Brais,
+2026-12-16); agents never block on a missing image.
 
 `--old-site-url` is required when `onboarding-content` is ordered: a one-shot
 agent that scans the old site once, shortly after provisioning, and populates
@@ -65,12 +61,12 @@ TikTok, plus a `captions.md` of per-network copy, written into the profile's
 job's report stays Spanish like the rest of the fleet. Rendering is local ffmpeg
 (`plugins/shorts`) with the profile's configured TTS voice, so the marginal cost
 of a video is zero. `--pexels-key` is REQUIRED for it and is the client's own key
-(BYOK, like `--fal-key`) — free, but one per account at 200 req/hour and
-20k/month, so a shared key would cap the whole fleet. When the client also has a
-`--fal-key`, the agent spends it on one AI-generated 4s opening hook per video
-via the existing `video_generate` tool, and falls back to stock whenever that is
-absent or fails. It requires no `--old-site-url` and never posts to any social
-network — it produces files a human uploads.
+(BYOK, like `--openrouter-key`) — free, but one per account at 200 req/hour and
+20k/month, so a shared key would cap the whole fleet. A rental provisioned before
+2026-12-16 that holds a `FAL_KEY` also gets one AI-generated 4s opening hook per
+video via the existing `video_generate` tool; every other falls back to stock.
+It requires no `--old-site-url` and never posts to any social network — it
+produces files a human uploads.
 
 `maintenance` is the *Website Maintenance* subscription product: a daily
 deterministic health check (`tools/bl_site_health_tool.py`) plus a closed list
@@ -291,8 +287,8 @@ AGENT_SOURCES = {
     # only reads the client's own blog. Like infographic, it marks each post
     # done with a sentinel and goes [SILENT] once the blog is exhausted, so it
     # is safe to leave scheduled daily. Requires the client's own PEXELS_API_KEY
-    # for stock B-roll (BYOK, see AGENTS_REQUIRING_PEXELS); FAL_KEY, when the
-    # client has one, additionally buys an AI-generated opening hook.
+    # for stock B-roll (BYOK, see AGENTS_REQUIRING_PEXELS); FAL_KEY, on an older
+    # rental that still holds one, additionally buys an AI-generated opening hook.
     # The WordPress lane's list: the two prompts call the same tools (list_posts, get_post,
     # update_blog_post, shorts_render, video_generate, write_file). It ran with None, the cron
     # default, which carries none of the fork tools, so it could never render (2026-12-13).
@@ -335,8 +331,9 @@ WORDPRESS_AGENT_SOURCES = {
     # sentinel to its body, which on WordPress would rewrite the owner's post; this lane keeps
     # a ledger in the profile home instead (bl_site_publish list_processed / mark_processed),
     # so it never writes the site. No terminal: shorts_render runs ffmpeg in-process, and
-    # video_generate (video_gen, off by default) is the optional FAL hook. Still needs the
-    # client's Pexels key (AGENTS_REQUIRING_PEXELS) and delivers the folder, like bl-site.
+    # video_generate (video_gen, off by default) is the optional FAL hook of older
+    # rentals. Still needs the client's Pexels key (AGENTS_REQUIRING_PEXELS) and
+    # delivers the folder, like bl-site.
     "shorts": (
         "shorts/wordpress-shorts.prompt",
         "Social Shorts",
@@ -472,11 +469,6 @@ def _soul(client_name: str, platform: str) -> str:
     return soul.replace("bl-site-package", "WordPress") if platform == "wordpress" else soul
 
 
-def _panel_image_model(platform: str, site_url: str) -> str | None:
-    """The image model the client chose in their bl-site panel; WordPress has no such panel."""
-    return None if platform == "wordpress" else _read_panel_image_model(site_url)
-
-
 # Some agents run on a stronger model than the profile's base model, still on
 # the client's own key. The reviewer exists to improve on the site's own
 # translator (openai/gpt-oss-120b), so reviewing on a model no better than it
@@ -505,7 +497,7 @@ def _validate_agent_pins(openrouter_key: str, agents: list[str]) -> None:
 # Agents that need --old-site-url (the client's existing site to migrate/read from).
 AGENTS_REQUIRING_OLD_SITE = {"onboarding-content"}
 
-# Agents that need --pexels-key (the client's OWN Pexels key, BYOK like FAL_KEY).
+# Agents that need --pexels-key (the client's OWN Pexels key, BYOK like OPENROUTER_API_KEY).
 # Hard requirement rather than a graceful degradation: without it every scene
 # renders on a plain background, and a video product that ships without footage
 # is worse than one we declined to sell. Being free does not make the key
@@ -573,42 +565,10 @@ def _validate_openrouter_key(key: str) -> None:
         raise ValueError(f"Could not reach OpenRouter to validate the key: {exc.reason}")
 
 
-def _validate_fal_key(key: str) -> None:
-    """Prove the client's FAL image key is valid BEFORE the profile goes live.
-
-    Mirrors _validate_openrouter_key. FAL has no free "check key" endpoint like
-    OpenRouter's /auth/key, so we use FAL's short-lived-token exchange
-    (rest.alpha.fal.ai/tokens/ — the same call fal's own browser SDK makes).
-    It does NOT generate an image, so it costs nothing. A valid key authenticates
-    (200, or 422 if the request body shape drifts — still past auth); an invalid
-    key is rejected at auth (401/403). Any other status / unreachable is treated
-    as "couldn't verify" rather than a hard fail, so a FAL API change never bricks
-    provisioning after the format check already passed.
-    """
-    if ":" not in key or len(key.strip()) < 16:
-        raise KeyValidationError("FAL key doesn't look valid (expected '<key_id>:<key_secret>').")
-    body = json.dumps({"allowed_apps": ["fal-ai/flux-2/klein/9b"], "token_expiration": 300}).encode()
-    req = urllib.request.Request(
-        "https://rest.alpha.fal.ai/tokens/",
-        data=body,
-        headers={"Authorization": f"Key {key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        urllib.request.urlopen(req, timeout=15).close()
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            raise KeyValidationError(f"FAL key rejected: HTTP {exc.code} — check the key is correct.")
-        # Other status (422/404/5xx): got past auth or endpoint drifted — accept.
-    except urllib.error.URLError as exc:
-        # Unreachable — don't block provisioning; the format check already ran.
-        print(f"Warning: could not reach FAL to validate the key ({exc.reason}); continuing.", file=sys.stderr)
-
-
 def _validate_pexels_key(key: str) -> None:
     """Prove the client's own Pexels key works BEFORE the shorts jobs go live.
 
-    Mirrors the two validators above. Pexels has no dedicated key-check
+    Mirrors _validate_openrouter_key. Pexels has no dedicated key-check
     endpoint, so we make the cheapest real query there is (one result) — it
     costs one of the client's 200/hour and proves both auth and quota headroom.
     401/403 is a bad key; 429 means the key is real but already throttled,
@@ -640,30 +600,6 @@ def _validate_pexels_key(key: str) -> None:
             f"Warning: could not reach Pexels to validate the key ({exc.reason}); continuing.",
             file=sys.stderr,
         )
-
-
-def _read_panel_image_model(site_url: str) -> str | None:
-    """Best-effort read of the client's chosen image_model from their panel.
-
-    The client picks their FAL image model in the site panel; it's exposed at
-    GET /api/site/config. We snapshot it here and pin it into the profile
-    config.yaml (image_gen.model) so generation uses the client's choice.
-    Returns None on any error or if unset — the caller then leaves the model
-    unset and _resolve_fal_model() falls back to the FAL default.
-    """
-    try:
-        result = _http_json("GET", f"{site_url}/api/site/config")
-        value = result.get("image_model")
-        return value.strip() if isinstance(value, str) and value.strip() else None
-    except Exception:
-        return None
-
-
-def _http_json(method: str, url: str) -> dict:
-    req = urllib.request.Request(url, method=method)
-    req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 
 def _validate_model_call(key: str, model: str) -> None:
@@ -699,19 +635,13 @@ def _validate_model_call(key: str, model: str) -> None:
         raise ValueError(f"Could not reach OpenRouter to validate the model: {exc.reason}")
 
 
-def _write_config(profile_dir: Path, model: str, image_model: str | None = None, *,
-                  byok_images: bool = False, environ=None) -> Path:
+def _write_config(profile_dir: Path, model: str, *, environ=None) -> Path:
     """Write the profile's config.yaml with a base/orchestrator model.
 
     Only the model block is written — everything else is deep-merged from
     DEFAULT_CONFIG at runtime (see hermes_cli.config.load_config), so this
     mirrors exactly what `hermes -p <slug> config set model.default …` produces.
     Without this file the profile has no base model at all (the Shoroban bug).
-
-    When ``image_model`` is given (the client's panel choice), pin it as
-    ``image_gen.model`` so the shared image_generate tool's _resolve_fal_model()
-    picks it up per-profile — the client's FAL image model, billed to their own
-    FAL_KEY. Omitted → _resolve_fal_model() falls back to the FAL default.
 
     Every profile this function writes IS a rented tenant (it's only ever
     called from provision(), never for a BigLobster-owned profile), so
@@ -728,10 +658,9 @@ def _write_config(profile_dir: Path, model: str, image_model: str | None = None,
     file is passed through ``config_pins.reconcile_profile_cfg`` (the boot's
     own per-profile reconcile, ``environ`` = the service env) before it is
     written: ``provider_routing.data_collection: deny``, the Langfuse plugin,
-    the turn budget, and the image backend. ``byok_images`` (the client gave
-    a FAL key) keeps images on the in-tree FAL path; without one they go
-    through the OpenRouter plugin on the client's own key
-    (``image_gen.provider: openrouter``). The canary's first job ran on the
+    the turn budget, and the image backend: images go through the OpenRouter
+    plugin on the client's own key (``image_gen.provider: openrouter``), on the
+    model the service env names, never one written here. The canary's first job ran on the
     bare file on 2026-12-16: no image backend, no ``deny``, no trace. A test
     holds the result equal to what the next boot writes.
     """
@@ -743,10 +672,8 @@ def _write_config(profile_dir: Path, model: str, image_model: str | None = None,
         "model": {"default": model, "provider": "openrouter"},
         "web": {"search_backend": "ddgs"},
     }
-    if image_model:
-        data["image_gen"] = {"model": image_model}
     reconcile_profile_cfg(data, profile_dir.name, os.environ if environ is None else environ,
-                          is_rented=True, byok_images=byok_images)
+                          is_rented=True)
 
     config_path = profile_dir / "config.yaml"
     config_path.write_text(
@@ -762,7 +689,6 @@ def _write_env(
     panel_password: str,
     openrouter_key: str,
     old_site_url: str | None = None,
-    fal_key: str | None = None,
     pexels_key: str | None = None,
     maint_tz: str | None = None,
     publish_mode: str = "live",
@@ -780,11 +706,6 @@ def _write_env(
     contents = f"BL_SITE_URL={site_url}\n{credentials}OPENROUTER_API_KEY={openrouter_key}\n"
     if old_site_url:
         contents += f"OLD_SITE_URL={old_site_url}\n"
-    # Client's own FAL key (BYOK) — image generation is billed to it, never
-    # BigLobster's. Same per-profile resolution as OPENROUTER_API_KEY, so the
-    # shared image_generate tool picks it up when a job runs under this profile.
-    if fal_key:
-        contents += f"FAL_KEY={fal_key}\n"
     # Client's own Pexels key (BYOK) — stock B-roll for the shorts agent bills
     # against their 200/hour and 20k/month, never BigLobster's. This file is the
     # only source: docker/cont-init.d/03-biglobster-config excludes
@@ -1050,8 +971,6 @@ def provision(
     skip_key_check: bool = False,
     old_site_url: str | None = None,
     model: str = DEFAULT_MODEL,
-    fal_key: str | None = None,
-    image_model: str | None = None,
     questionnaire: dict | None = None,
     pexels_key: str | None = None,
     runs_per_week: int = DEFAULT_RUNS_PER_WEEK,
@@ -1115,7 +1034,7 @@ def provision(
     if needs_pexels and not pexels_key:
         raise ValueError(
             f"{sorted(needs_pexels)} need(s) --pexels-key: the client's OWN "
-            "Pexels API key (BYOK, like --fal-key). It is free at "
+            "Pexels API key (BYOK, like --openrouter-key). It is free at "
             "https://www.pexels.com/api/ — one per account. Without it every "
             "scene renders on a plain background instead of stock footage."
         )
@@ -1144,8 +1063,6 @@ def provision(
         _validate_openrouter_key(openrouter_key)
         _validate_model_call(openrouter_key, model)
         _validate_agent_pins(openrouter_key, agents)
-        if fal_key:
-            _validate_fal_key(fal_key)
         if pexels_key:
             _validate_pexels_key(pexels_key)
         _validate_site_login(platform, site_url, wp_user, wp_app_password)
@@ -1163,28 +1080,20 @@ def provision(
             panel_password,
             questionnaire,
             openrouter_key,
-            image_model=image_model,
         )
-
-    # Resolve the FAL image model to pin per-profile: explicit flag wins,
-    # otherwise snapshot the client's panel choice (image_model in the site
-    # config). None → _resolve_fal_model() uses the FAL default.
-    resolved_image_model = image_model or _panel_image_model(platform, site_url)
 
     profile_dir = create_profile(  # profile-create: ok — this script writes SOUL, config and .env itself
         canon, no_skills=True, description=f"bl-site-package rental: {client_name}")
     (profile_dir / "SOUL.md").write_text(_soul(client_name, platform), encoding="utf-8")
     # Write config.yaml so the profile has a base/orchestrator model. Without
     # it the profile has none → orchestrator 400 "No models provided".
-    config_path = _write_config(profile_dir, model, image_model=resolved_image_model,
-                                byok_images=bool(fal_key))
+    config_path = _write_config(profile_dir, model)
     env_path = _write_env(
         profile_dir,
         site_url,
         panel_password,
         openrouter_key,
         old_site_url,
-        fal_key=fal_key,
         pexels_key=pexels_key,
         maint_tz=maint_tz if AGENTS_EMAILING_CUSTOMER & set(agents) else None,
         publish_mode=publish_mode,
@@ -1210,8 +1119,6 @@ def provision(
         "profile_dir": str(profile_dir),
         "config_path": str(config_path),
         "model": model,
-        "image_model": resolved_image_model or "(FAL default)",
-        "fal_key": "set" if fal_key else "not set (images through the client's OpenRouter key)",
         "pexels_key": "set" if pexels_key else "not set (not needed without the shorts agent)",
         "env_path": str(env_path),
         "site_setup": site_setup_report,
@@ -1273,7 +1180,6 @@ def add_agents(
     client_name: str,
     wp_user: str | None = None,
     skip_key_check: bool = False,
-    fal_key: str | None = None,
     pexels_key: str | None = None,
     runs_per_week: int = DEFAULT_RUNS_PER_WEEK,
     maint_tz: str = DEFAULT_MAINT_TZ,
@@ -1286,7 +1192,7 @@ def add_agents(
 
     The profile keeps its ``.env``: its site credentials, OpenRouter key and publish mode are the
     ones its running agents use. A key the new agents need and the file lacks is appended
-    (``FAL_KEY``, ``PEXELS_API_KEY``, ``MAINT_TZ``, ``MAINT_REPORT_EMAIL``, ``CUSTOMER_*``);
+    (``PEXELS_API_KEY``, ``MAINT_TZ``, ``MAINT_REPORT_EMAIL``, ``CUSTOMER_*``);
     one it has is never replaced. Running jobs are not touched, so their cached prompts stay
     valid. On WordPress, ``wp_user`` (the user who just authorized BigLobster) must be the
     profile's own ``WP_USERNAME``: another account on that WordPress cannot put agents on the
@@ -1314,18 +1220,14 @@ def add_agents(
         raise ValueError(f"{sorted(AGENTS_REQUIRING_PEXELS & set(agents))} need(s) a Pexels key")
     if "maintenance" in agents:
         pick_maintenance_schedule(canon, maint_ready_hour)
-    fal_key = None if env.get("FAL_KEY") else fal_key
     if not skip_key_check:
         _validate_agent_pins(env.get("OPENROUTER_API_KEY", ""), agents)
-        if fal_key:
-            _validate_fal_key(fal_key)
         if pexels_key:
             _validate_pexels_key(pexels_key)
         _check_catalogue(platform, site_url, env.get("WP_USERNAME"), env.get("WP_APP_PASSWORD"), agents)
 
     emailing = AGENTS_EMAILING_CUSTOMER & set(agents)
     wanted = {
-        "FAL_KEY": fal_key,
         "PEXELS_API_KEY": pexels_key,
         "MAINT_TZ": maint_tz if emailing else None,
         "MAINT_REPORT_EMAIL": _report_email(report_email, None) if emailing else None,
@@ -1363,22 +1265,9 @@ def main() -> int:
         help=f"Base/orchestrator model for the profile, billed to the client's own OpenRouter key (default: {DEFAULT_MODEL})",
     )
     parser.add_argument(
-        "--fal-key",
-        default=None,
-        help="Client's own FAL image key (BYOK). Written to the profile .env as FAL_KEY and "
-        "validated against FAL. Required for image generation (blog covers / page images); "
-        "omit if the client didn't order image generation.",
-    )
-    parser.add_argument(
-        "--image-model",
-        default=None,
-        help="FAL image model id to pin for this client (e.g. fal-ai/flux-2-pro). Defaults to "
-        "the client's panel choice (GET /api/site/config image_model), else the FAL default.",
-    )
-    parser.add_argument(
         "--pexels-key",
         default=None,
-        help="Client's own Pexels API key (BYOK, like --fal-key) for the shorts "
+        help="Client's own Pexels API key (BYOK, like --openrouter-key) for the shorts "
         "agent's stock B-roll. Required when --agents includes shorts. Free at "
         "https://www.pexels.com/api/, one key per account. Deliberately does NOT "
         "default to PEXELS_API_KEY in the environment — that would silently bill "
@@ -1411,7 +1300,7 @@ def main() -> int:
         default=DEFAULT_MAINT_READY_HOUR,
         help="Local hour by which the daily TEST e-mails must be in the client's inbox",
     )
-    parser.add_argument("--skip-key-check", action="store_true", help="Skip the live OpenRouter/FAL key + model validation calls")
+    parser.add_argument("--skip-key-check", action="store_true", help="Skip the live OpenRouter key + model validation calls")
     parser.add_argument(
         "--old-site-url",
         default=None,
@@ -1470,8 +1359,6 @@ def main() -> int:
             skip_key_check=args.skip_key_check,
             old_site_url=args.old_site_url,
             model=args.model,
-            fal_key=args.fal_key,
-            image_model=args.image_model,
             questionnaire=questionnaire,
             pexels_key=args.pexels_key,
             runs_per_week=args.runs_per_week,
