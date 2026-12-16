@@ -53,9 +53,10 @@ cp "$VOLUMES/redis-data-5iuojkalzft8ocrli3l7lcns/_data/dump.rdb" "$OUT/biglobste
 # Chatwoot's uploaded files.
 tar -C "$VOLUMES/zizhirxoo2p6azitnkr7rf4w_chatwoot-storage/_data" -czf "$OUT/chatwoot-storage.tar.gz" .
 
-# The bl-site-package reference site (SQLite in WAL mode): online backup API, then the
-# rest of the volume.
-SITE=$VOLUMES/7upzm0o1hdox8bivde1nwg6g-bl-site-data/_data
+# The bl-site-package reference site, cliente.biglobster.top (SQLite in WAL mode): online
+# backup API, then the rest of the volume. Since 2026-12-16 it is the Site Launch canary,
+# pool app s-he6wun; the old reference app 7upzm0o1hdox8bivde1nwg6g is retired.
+SITE=$VOLUMES/mwss5mzrfx0ku5xxn7hyvpbh-mwss5mzrfx0ku5xxn7hyvpbh-bl-site-data/_data
 python3 - "$SITE/app.db" "$OUT/bl-site-app.db" <<'PY'
 import sqlite3, sys
 src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
