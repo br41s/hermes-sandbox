@@ -21,7 +21,7 @@ def test_stop_then_gone_then_tag_then_start() -> None:
     stop = TEXT.index("run coolify POST /stop")
     gone = TEXT.index('[ -n "$RUNNING_NOW" ] || break')
     move = TEXT.index("run coolify PATCH")
-    start = TEXT.index("run coolify POST /start")
+    start = TEXT.index("coolify_reply POST /start")
     assert pull < stop < gone < move < start
 
 
@@ -87,3 +87,42 @@ def test_a_container_that_never_reports_says_how_to_roll_back() -> None:
     assert "stop the app" in block and "start it" in block
     assert "Never Redeploy" in block
     assert "exit 1" in block
+
+
+def _start_with(reply: str, container: str = "", before: str = "") -> subprocess.CompletedProcess:
+    """The real EXIT trap and start block, with the Coolify call and the container lookup faked."""
+    trap = TEXT[TEXT.index("HERMES_STOPPED=0"):TEXT.index("trap warn_if_left_stopped EXIT") + len("trap warn_if_left_stopped EXIT")]
+    start = TEXT.index("if [ \"$DRY_RUN\" -eq 1 ]; then\n  printf '  [dry-run] coolify POST /start")
+    block = TEXT[start:TEXT.index("\nfi\n", start) + 4]
+    script = (f"set -euo pipefail\nDRY_RUN=0\nTAG=sha-abc\nsleep() {{ :; }}\n"
+              f"coolify_reply() {{ printf '%s' '{reply}'; }}\nhermes_container() {{ printf '%s' '{container}'; }}\n"
+              f"{trap}\nHERMES_STOPPED=1\n{before}\n{block}\necho STARTED\n")
+    return subprocess.run(["bash", "-c", script], check=False, capture_output=True, text=True, timeout=20)
+
+
+def test_a_queued_start_goes_on_without_the_stopped_warning() -> None:
+    out = _start_with('{"message":"Deployment request queued.","deployment_uuid":"abc"}')
+    assert out.returncode == 0 and "STARTED" in out.stdout and "HERMES IS STOPPED" not in out.stderr
+
+
+def test_a_start_that_queues_nothing_says_hermes_is_stopped() -> None:
+    out = _start_with('{"message":"Application not found."}')
+    assert out.returncode == 1 and "STARTED" not in out.stdout
+    assert "HERMES IS STOPPED" in out.stderr and "not Redeploy" in out.stderr and "sha-abc" in out.stderr
+
+
+def test_a_lost_reply_with_a_container_up_is_never_started_twice() -> None:
+    out = _start_with("", container="nqonduf6dnveg889xjvoubbw-1")
+    assert out.returncode == 0 and "STARTED" in out.stdout and "up anyway" in out.stdout
+    assert "HERMES IS STOPPED" not in out.stderr
+
+
+def test_any_exit_after_the_stop_and_before_the_start_says_hermes_is_stopped() -> None:
+    # 2026-12-16: the run died between the tag move and the start, silently.
+    out = _start_with('{"deployment_uuid":"abc"}', before="exit 3")
+    assert out.returncode == 3 and "HERMES IS STOPPED" in out.stderr
+
+
+def test_the_stopped_flag_is_set_before_the_stop_call_and_not_on_a_dry_run() -> None:
+    stop = TEXT.index("run coolify POST /stop")
+    assert '[ "$DRY_RUN" -eq 1 ] || HERMES_STOPPED=1' in TEXT[stop - 200:stop]

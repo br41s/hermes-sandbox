@@ -296,7 +296,10 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   (about 2 minutes down, the image pulled first). Pull main, then run it: it derives
   the SHA itself, refuses a non-main branch, refuses to move the tag to an image
   that was never published, polls the container until it reports that commit, and
-  prints how to verify. It reaches Coolify's API over SSH (it listens only on the
+  prints how to verify. Once it has stopped Hermes, it requires the start reply to name a
+  queued deployment, and any exit before that prints `HERMES IS STOPPED` with how to start it
+  (2026-12-16: a run died between the tag move and the start and left Hermes down 18 minutes
+  with no message). It reaches Coolify's API over SSH (it listens only on the
   server's localhost) with the token in `~/.config/coolify-token`. `--dry-run` prints every command without running
   one.
 

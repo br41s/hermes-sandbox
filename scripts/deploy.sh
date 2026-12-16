@@ -126,6 +126,30 @@ coolify() {  # METHOD PATH [JSON]
     | ssh "$SSH_HOST" "$(printf '%q ' "${args[@]}")"
 }
 
+# The same call, answering with the response body (for the start, whose reply names the
+# deployment it queued). Nothing secret comes back from /start.
+coolify_reply() {  # METHOD PATH
+  printf 'Authorization: Bearer %s\n' "$(cat "$COOLIFY_TOKEN_FILE")" \
+    | ssh "$SSH_HOST" "$(printf '%q ' curl -fsS --max-time 30 -H @- -X "$1" \
+        "http://localhost:8000/api/v1/applications/$APP_UUID$2")"
+}
+
+# Once Hermes is stopped, any exit before Coolify has queued the start leaves production
+# down. On 2026-12-16 the run died between moving the tag (06:23:44) and the start: Coolify
+# never received it, and Hermes stayed down 18 minutes with nothing on screen saying so.
+HERMES_STOPPED=0
+START_QUEUED=0
+warn_if_left_stopped() {
+  [ "$HERMES_STOPPED" -eq 1 ] && [ "$START_QUEUED" -eq 0 ] || return 0
+  {
+    echo
+    echo "████ HERMES IS STOPPED. This run exited before Coolify queued its start. ████"
+    echo "  Start it now: Coolify → project hermes-eu → the Hermes app → Start (not Redeploy)."
+    echo "  Its image tag is already ${TAG:-the new one}; the old container is gone, so a start is safe."
+  } >&2
+}
+trap warn_if_left_stopped EXIT
+
 # The running Hermes containers, one name per line; nothing when there are none. Coolify
 # appends a timestamp to the uuid. Fails when SSH does: empty must only ever mean "none".
 hermes_container() {
@@ -491,6 +515,7 @@ run ssh -n "$SSH_HOST" docker pull -q "$IMAGE:$TAG"
 # In this order, and the old container has to be gone before anything else moves:
 # see WHY THIS EXISTS at the top.
 echo "→ Stopping Hermes"
+[ "$DRY_RUN" -eq 1 ] || HERMES_STOPPED=1  # set before the call: a stop that lands and then fails still counts
 run coolify POST /stop
 if [ "$DRY_RUN" -eq 0 ]; then
   DEADLINE=$(( $(date +%s) + 120 ))
@@ -524,7 +549,26 @@ if [ -n "$MODEL_QUEUE" ]; then
   done <<< "$MODEL_QUEUE"
 fi
 
-run coolify POST /start
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf '  [dry-run] coolify POST /start, and require a deployment_uuid in the reply\n'
+else
+  # The reply must name the deployment it queued: a 200 that queues nothing is not a start.
+  # Never retried: if the reply was lost after Coolify queued it, a second start could run
+  # two containers on one bot token. Without the reply, a container appearing counts.
+  START_REPLY="$(coolify_reply POST /start 2>&1)" || START_REPLY="(request failed) $START_REPLY"
+  case "$START_REPLY" in
+    *'"deployment_uuid"'*) START_QUEUED=1; echo "  start queued" ;;
+    *)
+      echo "  ⚠ the start reply names no deployment: $(printf '%s' "$START_REPLY" | head -c 300)" >&2
+      for _ in 1 2 3 4 5 6; do
+        sleep 10
+        if [ -n "$(hermes_container 2>/dev/null)" ]; then START_QUEUED=1; break; fi
+      done
+      [ "$START_QUEUED" -eq 1 ] || exit 1  # the EXIT trap says Hermes is stopped and how to start it
+      echo "  a Hermes container is up anyway: going on"
+      ;;
+  esac
+fi
 
 # ── Wait for the NEW container, not for 60 seconds ───────────────────────────
 # A flat sleep is a guess, and it guessed wrong on 2026-09-15: the rollout
