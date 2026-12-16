@@ -182,10 +182,29 @@ bl-site-package client has, not tied to a second, optional product.
 
 bl-site-package now supports AI images: blog posts have a cover
 (`image_url`/`image_alt`) and each page has an image field. `gap-hunter` and
-`onboarding-content` generate them via `image_generate` (client's own FAL key,
-BYOK) and attach them with `bl_site_publish` `action: "upload_image"`. Image
-generation is billed to the client's `FAL_KEY`; a client who didn't provide one
-just gets text-only content (the agents never block on a missing image).
+`onboarding-content` generate them via `image_generate` and attach them with
+`bl_site_publish` `action: "upload_image"`. **A rented client always pays for its
+own images, only through its own OpenRouter key; FAL is dropped for rentals**
+(Brais, 2026-12-16):
+
+- Every profile gets `image_gen.provider: openrouter` (`config_pins.py` `OVERRIDES`),
+  rented or not, so images go through the OpenRouter image plugin on the profile's
+  own `OPENROUTER_API_KEY`, with `provider.data_collection: deny`.
+- The model is the service env's `OPENROUTER_IMAGE_MODEL` (fallback
+  `OPENROUTER_IMAGE_FALLBACK_MODEL`), which the plugin reads before any config key,
+  inside a tenant's secret scope too. No profile carries an image model: boot drops
+  `image_gen.model` and `image_gen.openrouter.model` from every `config.yaml`. With
+  the env unset the plugin falls back to its own default (`openai/gpt-5.4-image-2`),
+  which is not on the zero-retention list the account enforces: keep the variable set.
+- Under multiplex a rental's secret scope is its own `.env` only, so a rental with no
+  OpenRouter key has no image backend at all (`image_generate` is hidden, `generate`
+  answers `missing_api_key`) and never reaches BigLobster's key
+  (`tests/plugins/image_gen/test_openrouter_tenant_key_fork.py`).
+- A `FAL_KEY` an older rental still holds (`bl-shoroban`) is left in its `.env` and
+  no longer used for images; it still feeds the optional shorts hook below.
+
+A failed or unavailable image never blocks: the agents publish the text and
+report "sin imagen".
 
 ### Internal links are discovered, not hardcoded
 
@@ -275,7 +294,7 @@ all call `web_search`. BigLobster's own profiles use Exa (paid, via
 instead (`web.search_backend: ddgs` in `_write_config()`, re-asserted every
 boot by `docker/cont-init.d/03-biglobster-config`'s `is_rented` branch — see
 "Onboarding a client" below). This is a **deliberate exception** to the BYOK
-pattern used for `FAL_KEY`/`PEXELS_API_KEY`: those gate an *optional* premium
+pattern used for `PEXELS_API_KEY`: it gates an *optional* premium
 SKU, so asking for one more key is proportionate to what the client is
 buying. Web search underpins the *base* product across four agents — making
 it BYOK would mean every single client signs up for an Exa account just to
@@ -535,7 +554,7 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    credentials and its publish mode (the settings step says so instead of asking).
    Finishing calls `scripts/provision_bl_client.add_agents`: new cron jobs only, running
    jobs untouched (their cached prompts stay valid), and only a key the new agents need and
-   the `.env` lacks is appended (`FAL_KEY`, `PEXELS_API_KEY`, `MAINT_TZ`,
+   the `.env` lacks is appended (`PEXELS_API_KEY`, `MAINT_TZ`,
    `MAINT_REPORT_EMAIL`, `CUSTOMER_*`; a Pexels step is skipped when the profile has its
    own). The order is recorded `provisioned` with `added_to_existing`, and the CEO sees it
    in the next 09:00 digest (below). The same check runs again right before
@@ -567,7 +586,7 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    to `provision(pexels_key=…)`, which writes `PEXELS_API_KEY` to the profile's `.env`.
    The bar then shows five steps, and «Poner en marcha» never provisions Shorts without it.
 4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
-   value preselected), an optional FAL key. «Poner en marcha mis agentes» runs the same
+   value preselected). «Poner en marcha mis agentes» runs the same
    `provision()` as the CLI, with `--platform wordpress` or, for a bl-site site, the
    default platform and the checked panel password (`BL_SITE_PANEL_PASSWORD`).
 
@@ -656,10 +675,10 @@ the password). Reopening the link shows them again.
 **An empty pool or a failed provision is never silent:** the CEO is pinged as by the webhook,
 the customer reads «Lo terminamos nosotros… en menos de 24 horas laborables», and the order
 record keeps what they gave (`pending`, `connect_order`, `connect_inputs`: the questionnaire,
-their OpenRouter, FAL and Pexels keys; the file is 0600, like the panel passwords it already
+their OpenRouter and Pexels keys; the file is 0600, like the panel passwords it already
 holds). Fix the cause (restock the pool, or whatever the notice names), then in the pod, as the
 hermes user: `scripts/bl_site_launch_retry.py <order_id>`. It provisions the same way, e-mails
-the panel and prints the outcome without the password. A bad FAL key of the customer's own
+the panel and prints the outcome without the password. A bad key of the customer's own
 leaves them on the last step to fix it.
 `scripts/bl_connect_link.py --site-launch` mints such a link by hand (`chat-assistant` may go under
 `--agents`, as the shop sends it). Every service secret this flow reads from a request or a sweep
@@ -725,8 +744,8 @@ live 14 days after the request, Turnstile not updated, or live with no e-mail ad
 
 **Site Launch sold on its own** (`agent-website-launch` with no add-on, plan step 9) is the same
 link with `agents: []`: a valid order, provisioned with `site-setup` alone. The page does not
-talk of agents, its last step is one «Poner en marcha mi web» button (no publish mode, pace or
-FAL key: no article is written), and `website-launch` in the link's `manual` is ignored on a
+talk of agents, its last step is one «Poner en marcha mi web» button (no publish mode or
+pace: no article is written), and `website-launch` in the link's `manual` is ignored on a
 `site_launch` link (this page sets the website up, so it never says «Site Launch lo activamos
 nosotros»). The panel e-mail and the 24 h / 72 h reminders speak of the website only
 (`site_launch.alone`).
@@ -1268,7 +1287,7 @@ so the margin does not erode with volume:
 | Voiceover | `text_to_speech`, default provider Edge TTS | free, no key |
 | B-roll | Pexels Videos API, portrait orientation | free (200 req/h, 20k/month) |
 | Assembly, captions, loudness | `shorts_render` → ffmpeg, in-container | free |
-| *Optional* 4s AI opening hook | existing `video_generate`, fal provider | client's own `FAL_KEY` |
+| *Optional* 4s AI opening hook | existing `video_generate`, fal provider | client's own `FAL_KEY` (only rentals provisioned before 2026-12-16; no new one is taken) |
 
 Two licence facts are load-bearing here and should not be quietly changed.
 **Edge TTS or Kokoro (Apache-2.0) only** — XTTS-v2 ships under Coqui's CPML and
@@ -1278,7 +1297,7 @@ raw material** — its licence permits commercial use and modification but not
 redistributing footage unaltered, which is why the renderer never hands a clip
 through untouched.
 
-`PEXELS_API_KEY` is **BYOK, like `FAL_KEY`** — the client's own key, and
+`PEXELS_API_KEY` is **BYOK, like `OPENROUTER_API_KEY`** — the client's own key, and
 `--pexels-key` is **required** to order the SKU (`AGENTS_REQUIRING_PEXELS`), the
 same shape as `--old-site-url` for `onboarding-content`. Provisioning refuses the
 order before creating anything, and validates the key live first, so a dead key
@@ -1334,7 +1353,6 @@ this pulls in via `cron/jobs.py`):
   --site-url https://cliente.biglobster.top \
   --panel-password '<their panel password>' \
   --openrouter-key sk-or-v1-... \
-  --fal-key <key_id>:<key_secret> \
   --agents gap-hunter,seo,onboarding-content,product-articles \
   --old-site-url https://their-old-site.example.com
 ```
@@ -1342,10 +1360,10 @@ this pulls in via `cron/jobs.py`):
 `--agents` is a comma-separated list from `gap-hunter`, `seo`,
 `onboarding-content`, `product-articles`, `product-sheets`, `infographic`,
 `maintenance`, `site-setup`, `shorts`. `shorts` (the Social Shorts subscription) **requires
-`--pexels-key`** — the client's own Pexels key, BYOK like `--fal-key`, free at
+`--pexels-key`** — the client's own Pexels key, BYOK like `--openrouter-key`, free at
 <https://www.pexels.com/api/>. It deliberately does not fall back to
 `PEXELS_API_KEY` in the environment, which would bill the client's stock searches
-to BigLobster's quota. It also *uses* `--fal-key` when one is present, for the
+to BigLobster's quota. An older rental that still holds a `FAL_KEY` also gets the
 optional AI opening hook. `product-sheets` (the Product Sheet Writer) is **only useful to a client whose
 catalogue comes from a distributor feed**. It writes the product sheets the
 distributor never wrote, working from that feed's own specifications, barcode,
@@ -1368,20 +1386,18 @@ does anything for a client with a catalogue. `--model` sets the profile's base/o
 model (defaults to the fleet's `HERMES_DEFAULT_MODEL`, the one boot stamps on every profile,
 else `deepseek/deepseek-v4.1-flash`; billed to the client's own key); override it only if a
 client wants a different model.
-`--fal-key` is the client's own FAL key (BYOK) for image generation — blog
-covers and page images are billed to it. Omit it if the client didn't order
-image generation; the agents then publish text-only and never block on a
-missing image. The FAL image model is taken from `--image-model`, else the
-client's panel choice (`GET /api/site/config` `image_model`), else the FAL
-default. What the script does, in order:
+Blog covers and page images go through the OpenRouter image plugin on the
+client's own `--openrouter-key` (see the AI images paragraph under the onsite SEO
+section); there is no `--fal-key` or `--image-model` any more (2026-12-16). What
+the script does, in order:
 
 1. Validates the slug and checks a profile with that name doesn't already exist.
-2. Calls the live OpenRouter API to confirm the client's key works **and** that the chosen `--model` is callable on it — both *before* the profile/jobs exist, so a broken key or bad model id fails here instead of every cron run failing silently. (The one-shot `onboarding-content` job auto-removes after its single run, so a first run that 400s can't be re-run by id — validating up front is the only safe order.) If `--fal-key` is given, it's validated against FAL here too (a free token-exchange call, no image generated).
+2. Calls the live OpenRouter API to confirm the client's key works **and** that the chosen `--model` is callable on it — both *before* the profile/jobs exist, so a broken key or bad model id fails here instead of every cron run failing silently. (The one-shot `onboarding-content` job auto-removes after its single run, so a first run that 400s can't be re-run by id — validating up front is the only safe order.)
 2b. If `site-setup` was ordered: validates the questionnaire against the fixed schema, then applies the site template to the instance (`scripts/bl_site_setup.py`) — completes `/setup`, writes the identity/legal/business fields verbatim, uploads the logo. This runs *before* the profile is created so a failure here (unreachable instance, instance already claimed under another password) leaves no half-built profile behind; it is idempotent, so a retry converges.
 3. `hermes profile create <slug> --no-skills` — an isolated `~/.hermes/profiles/<slug>/` (empty, no clone — this client needs none of BigLobster's own skills/config).
 4. Writes that profile's `SOUL.md`, matching the terse style of `docker/profiles/grow-shop/SOUL.md` — scope, working boundaries, nothing more.
-5. Writes that profile's `config.yaml` with `model.default`/`model.provider: openrouter`, plus `image_gen.model` when a FAL image model was resolved and `web.search_backend: ddgs` (always — see "Web research is bundled, not BYOK" above; this is what stops the client's web_search calls landing on BigLobster's own Exa account) — **without the base model the profile has no model and every cron run 400s with `No models provided`** (the Shoroban bug). Only these blocks are written; all other config is deep-merged from defaults at runtime.
-6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `FAL_KEY` if `--fal-key` was given, `OLD_SITE_URL` if `--old-site-url` was, and `SITE_PUBLISH_MODE=draft` only with `--publish-mode draft`.
+5. Writes that profile's `config.yaml` with `model.default`/`model.provider: openrouter`, plus `web.search_backend: ddgs` (always — see "Web research is bundled, not BYOK" above; this is what stops the client's web_search calls landing on BigLobster's own Exa account) — **without the base model the profile has no model and every cron run 400s with `No models provided`** (the Shoroban bug). The file then goes through the boot's own per-profile reconcile (`config_pins.reconcile_profile_cfg`, the service env) before it is written, so the first job runs with every key the next boot would write: `provider_routing.data_collection: deny`, the Langfuse plugin, `agent.max_turns`, `skills.write_approval`, and the image backend (`image_gen.provider: openrouter`, no model: the service env names it). Until 2026-12-16 the first job ran on the bare file: the canary's Site Launch run (`bl-canario`) had no image backend, sent no `deny` and left no Langfuse trace. A test holds the file equal to what the next boot writes. Everything else is deep-merged from defaults at runtime.
+6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `OLD_SITE_URL` if `--old-site-url` was, and `SITE_PUBLISH_MODE=draft` only with `--publish-mode draft`.
    **Not written by the script:** `BL_SITE_ACCESS_USER` / `BL_SITE_ACCESS_PASSWORD`. Add them by hand when the client's site has bl-site-package's access gate on (`SITE_ACCESS_USER` / `SITE_ACCESS_PASSWORD`: a site shown before its DNS moves, or our test instance). Without them `bl_site_health` and the redirect scan (`bl_site_redirect`) see a 401 on every public page; the scan then stops without touching its history. It sends them only to `BL_SITE_URL`'s own scheme and host, and drops them on a redirect to another host. The publish tools need nothing: they only talk to `/api/*`, which the gate leaves out. Remove them at go-live together with the site's variables.
 6b. Applies the boot's per-rental `.env` sync to it straight away: the shared `INJECT` keys minus `TENANT_EXCLUDE` (so the client's own keys stay and BigLobster's research and Langfuse keys never arrive), the `HERMES_CRON_*` tuning, the rental Langfuse pin, and the pass-through keys BigLobster supplies to every rental (`RENTAL_PASSTHROUGH`: `BL_SITE_AUTOMATION_KEY` for the Turnstile bypass, `TYPESAFE_API_KEY` for the maintenance boilerplate check). The jobs below read that `.env` alone, and the first one fires in 5 minutes, long before the next boot would sync it.
 7. Creates one cron job per ordered agent **in the profile's own cron store** (`profiles/<slug>/cron/jobs.json`), with no `profile` field, and `prompt_source=<the shared prompt file above>`. recurring agents get a deterministic off-peak time staggered by client+agent, on `--runs-per-week` days (default 2; maintenance always daily); `onboarding-content` and `site-setup` get a one-shot run 5 minutes out instead. Every per-job command for them needs `hermes -p <slug> cron …`. `--deliver` must stay `local`: a rental has no Telegram route, so from its own store any other target would fail on every run, and the script refuses it. Rentals provisioned before 2026-10-01 were `profile=<slug>` jobs in BigLobster's store; stage 3 moved them all (`hermes cron move`, `ops/multiplex-stage3-plan.md`), and a default-store record still carrying `profile` is refused at run time. A rental's jobs run one at a time on its own pool, side by side with every other profile's.
@@ -1537,9 +1553,7 @@ await fetch(url, { method: "POST", body: raw, headers: {
   },
   "site_url": null,
   "panel_password": null,
-  "fal_key": "<key_id>:<key_secret>",
-  "old_site_url": null,
-  "image_model": null
+  "old_site_url": null
 }
 ```
 
@@ -1553,11 +1567,12 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `questionnaire` | with `site-setup` | Fixed schema — see `scripts/bl_site_setup.py`. Unknown keys are rejected. |
 | `site_url` | no | Omit to claim a blank instance from the pool. Pass one only when BigLobster already knows the instance. |
 | `panel_password` | no | Omit and one is generated and **returned** — email it to the buyer. |
-| `fal_key` | no | The buyer's own FAL key for image generation. Omit → text-only content. With `shorts`, it also buys the optional AI opening hook. |
 | `pexels_key` | with `shorts` | The buyer's own Pexels key (BYOK, free at pexels.com/api). Stock B-roll bills to their 200/hour + 20k/month, never BigLobster's. A `shorts` order without one is rejected as `invalid_order`. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
-| `image_model` | no | Pins the FAL image model. |
 | `runs_per_week`, `publish_mode`, `customer_lang` | no | `provision()`'s defaults when omitted (2, `live`, `es`). The connect page's Site Launch sends what the customer chose; BigLobster need not. |
+
+Images are paid on `openrouter_key`. A body that still sends `fal_key` or `image_model`
+is accepted and both are ignored (2026-12-16).
 
 The body has no e-mail field of its own: a maintenance order's report address
 (`MAINT_REPORT_EMAIL`) comes from `questionnaire.notify_email` when there is one; without it
@@ -1594,7 +1609,7 @@ The status code tells the caller whether to retry:
 | `not_configured` | 503 | `BL_RENTAL_WEBHOOK_SECRET` unset on the engine | after the CEO sets it |
 | `invalid_order` | 400 | Malformed payload, unknown agent, missing `old_site_url` | no |
 | `invalid_questionnaire` | 400 | Schema violation — unknown field, free-text sector, missing required | no |
-| `invalid_api_key` | 400 | The buyer's OpenRouter/FAL key is rejected, or the model isn't callable on it | after the buyer supplies a new key |
+| `invalid_api_key` | 400 | The buyer's OpenRouter or Pexels key is rejected, or the model isn't callable on it | after the buyer supplies a new key |
 | `slug_collision` | 409 | A profile with that slug already exists (different order) | no — pick another slug |
 | `site_already_claimed` | 409 | The instance is already configured under a different password | no |
 | `no_instance_available` | 503 | The blank-instance pool is empty | yes, once restocked |

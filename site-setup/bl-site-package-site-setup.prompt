@@ -192,8 +192,8 @@ Pasa SIEMPRE `cta_url` y `cta_label` a `create_blog_post`.
 
 ## IMÁGENES (una por página + portada del blog)
 
-Se facturan a la cuenta FAL del propio cliente (BYOK); el modelo de imagen ya
-está elegido en la configuración, tú no lo especificas. Genera UNA imagen para
+Se facturan a la clave de OpenRouter del propio cliente; el modelo de imagen
+ya está elegido en la configuración, tú no lo especificas. Genera UNA imagen para
 cada página con contenido y UNA portada para el artículo.
 
 Flujo para cada imagen:
@@ -206,8 +206,8 @@ Flujo para cada imagen:
    `page_<nombre>_image_alt` (alt descriptivo en español). Post → pásala a
    `create_blog_post` como `image_url` + `image_alt`.
 
-NUNCA bloquees por un fallo de imagen: si el cliente no tiene `FAL_KEY` o la
-generación falla, publica el texto igual y anótalo en el informe como "sin
+NUNCA bloquees por un fallo de imagen: si `image_generate` no está disponible
+o la generación falla, publica el texto igual y anótalo en el informe como "sin
 imagen".
 
 ## Flujo de trabajo

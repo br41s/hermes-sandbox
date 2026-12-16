@@ -28,7 +28,7 @@ A weekly check of every model we use. One stdlib-only script, `model_watch/watch
 
 **Hard filters for OpenRouter candidates:** a Zero-Data-Retention endpoint (`GET /api/v1/endpoints/zdr`); no `:free` or other `:` variants; no `anthropic/`, `google/gemini` or `openai/gpt-` except `gpt-oss` (403 on our account); same output modalities; a superset of input modalities; `tools` for agent roles; reasoning that can be turned off (`none`) for judges. **OpenCode candidates:** same catalog, chat, tools, not `limited_regions` on Go.
 
-**What it watches in Hermes:** `HERMES_DEFAULT_MODEL`, `HERMES_FALLBACK_MODEL`, `HERMES_AUDITOR_ORCHESTRATOR_MODEL`, `HERMES_AUDITOR_SYSTEM_MODEL` and `HERMES_AUDITOR_CONTENT_MODEL` (judges), `AUXILIARY_VISION_MODEL`, `OPENROUTER_IMAGE_MODEL`, and every agent cron job pinned to a model in any store. A value from a code default (env var unset) is never changed automatically: it needs a PR.
+**What it watches in Hermes:** `HERMES_DEFAULT_MODEL`, `HERMES_FALLBACK_MODEL`, `HERMES_AUDITOR_ORCHESTRATOR_MODEL`, `HERMES_AUDITOR_SYSTEM_MODEL` and `HERMES_AUDITOR_CONTENT_MODEL` (judges), `AUXILIARY_VISION_MODEL`, `OPENROUTER_IMAGE_MODEL`, and every agent cron job pinned to a model in any store. A value from a code default (env var unset) is never changed automatically: it needs a PR. `OPENROUTER_IMAGE_MODEL` is the only image model in Hermes since 2026-12-16: no profile pins one (boot drops `image_gen.model` and `image_gen.openrouter.model`), and with the variable unset the watch reads the plugin's own `DEFAULT_MODEL` (`plugins/image_gen/openrouter/`), which is what would run.
 
 **Judges are never changed automatically:** `tasks/judge_provider_probe.py` (workspace) needs a real PR first.
 
