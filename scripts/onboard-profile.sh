@@ -75,6 +75,13 @@ echo "── Profile ───────────────────�
 PROFILE_NAME=$(ask_required "Profile name (slug, e.g. finview)")
 
 PROFILE_DIR="$PROFILES_ROOT/$PROFILE_NAME"
+# A rented tenant (BL_SITE_URL in its .env) is provisioned by
+# scripts/provision_bl_client.py, never here: steps 3 and 7 would hand it
+# BigLobster's GitHub PAT and the /api/delegate secret, and step 6 would
+# rewrite its SOUL.md.
+if grep -q '^BL_SITE_URL=' "$PROFILE_DIR/.env" 2>/dev/null; then
+    die "$PROFILE_NAME is a rented tenant (BL_SITE_URL in its .env); use scripts/provision_bl_client.py"
+fi
 if [ -d "$PROFILE_DIR" ]; then
     echo "  ⚠  Profile already exists: $PROFILE_DIR" >&2
     _ow=$(ask "Continue and overwrite?" "n")
