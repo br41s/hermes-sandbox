@@ -438,3 +438,15 @@ test("without business rules the block is byte-identical to the old one", () => 
   );
   assert.ok(!base.includes("REGLAS DEL NEGOCIO"));
 });
+
+test("knowledge block caps the groups and offers like the products", () => {
+  const products = Array.from({ length: 40 }, (_, i) => ({
+    sku: `p${i}`, name: `Producto ${i}`, billing: "month", group: `Grupo ${i}`, price_eur: 1, price_eur_year: 10,
+  }));
+  const offers = Array.from({ length: 10 }, (_, i) => ({ name: `Oferta ${i}`, eligible_skus: ["p0"], min_items: 1, billing: "year" }));
+  const block = buildKnowledgeBlock({ products, offers }, "hola");
+  assert.ok(block.includes("- Grupo 11: 1"), block);
+  assert.ok(!block.includes("- Grupo 12: 1"), block);
+  assert.ok(block.includes("- Oferta 2:"), block);
+  assert.ok(!block.includes("- Oferta 3:"), block);
+});
