@@ -17,7 +17,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "onboard-profile.sh"
 
 
-def _run(tmp_path: Path, profile: str, env_text: str, answers: str):
+def _run(tmp_path: Path, profile: str, env_text: str, answers: str, registry: str = ""):
     if not shutil.which("sh"):
         pytest.skip("needs sh")
     install = tmp_path / "install"
@@ -32,6 +32,8 @@ def _run(tmp_path: Path, profile: str, env_text: str, answers: str):
     prof = home / "profiles" / profile
     prof.mkdir(parents=True)
     (prof / ".env").write_text(env_text, encoding="utf-8")
+    if registry:
+        (home / "tenant_profiles").write_text(registry, encoding="utf-8")
     proc = subprocess.run(["sh", str(script)], input=answers, capture_output=True, text=True,
                           timeout=30, env={"PATH": os.environ["PATH"], "HERMES_HOME": str(home)})
     return proc, prof
@@ -45,7 +47,15 @@ def test_a_rented_tenant_is_refused_before_anything_is_written(tmp_path) -> None
     assert (prof / ".env").read_text(encoding="utf-8") == "BL_SITE_URL=https://client.example\n"
 
 
+def test_a_tenant_that_dropped_its_marker_is_still_refused(tmp_path) -> None:
+    """A tenant can edit its own .env; the sandbox's registry, outside every home, cannot."""
+    proc, prof = _run(tmp_path, "bl-client", "OPENROUTER_API_KEY=sk-or-CLIENT\n", "bl-client\n",
+                      registry="bl-other\nbl-client\n")
+    assert proc.returncode == 1 and "rented tenant" in proc.stderr
+    assert sorted(p.name for p in prof.iterdir()) == [".env"]
+
+
 def test_our_own_existing_profile_still_reaches_the_overwrite_prompt(tmp_path) -> None:
-    proc, _ = _run(tmp_path, "finview", "A=1\n", "finview\nn\n")
+    proc, _ = _run(tmp_path, "finview", "A=1\n", "finview\nn\n", registry="bl-finview\n")
     assert proc.returncode == 0
     assert "Profile already exists" in proc.stderr and "Aborted." in proc.stdout
