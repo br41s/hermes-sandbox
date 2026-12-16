@@ -435,13 +435,16 @@ async def retry(order_id: str) -> bool:
     return True
 
 
-def page_html(info: Optional[dict], lang: str, platform: str = "") -> str:
-    """The done page's chat paragraph; ``platform`` is the page's, until the record has its own."""
+def page_html(info: Optional[dict], lang: str, platform: str = "", pending: bool = False) -> str:
+    """The done page's chat paragraph; ``platform`` is the page's, until the record has its own.
+    ``pending``: the order itself is not provisioned yet, so the chat waits for it too."""
     if not info:
         return ""
     t = _PAGE["en" if lang == "en" else "es"]
     if info.get("status") == "live":
         return f'<p class="notice">{t["live"]}</p>'
+    if pending:
+        return f'<p class="notice">{t["pending"]}</p>'
     if (info.get("platform") or platform) == "bl-site":
         return f'<p class="notice">{t["bl_site"]}</p>'
     if info.get("snippet"):
@@ -453,6 +456,8 @@ def page_html(info: Optional[dict], lang: str, platform: str = "") -> str:
 _PAGE = {
     "es": {
         "live": "Tu chat ya aparece en tu web.",
+        "pending": ("Tu chat se pone en marcha en cuanto terminemos lo de arriba. No tienes que hacer nada: te "
+                    "avisamos por correo."),
         "bl_site": ("Tu chat aparece en tu web en unos minutos, sin que hagas nada. Te llega un correo de "
                     "Chatwoot para entrar en tu bandeja de conversaciones."),
         "preparing": ("Estamos preparando tu chat. En unos minutos te enviamos por correo el código para tu web "
@@ -463,6 +468,8 @@ _PAGE = {
     },
     "en": {
         "live": "Your chat is now on your website.",
+        "pending": ("Your chat starts as soon as we finish the above. There's nothing for you to do: we'll e-mail "
+                    "you."),
         "bl_site": ("Your chat appears on your website within minutes; there's nothing for you to do. You'll get an "
                     "e-mail from Chatwoot to open your conversations inbox."),
         "preparing": ("We're preparing your chat. Within minutes we'll e-mail you the code for your website (it "

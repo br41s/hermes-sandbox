@@ -1125,6 +1125,16 @@ def test_a_failed_site_launch_releases_its_instance_and_comes_to_us(client, laun
     assert json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["pending"] is True
 
 
+def test_a_failed_site_launch_does_not_promise_the_chat(client, launch):
+    """Canary 2026-12-16: the website failed, yet the page said the chat would be up in minutes."""
+    launch["outcome"] = ("site_setup_failed", "the instance answered 500", None)
+    _launch_to_choices(client, agents=["gap-hunter", "chat-assistant"])
+    _finish(client)
+    page = client.get("/conectar").text
+    assert "Lo terminamos nosotros" in page and "Tu chat se pone en marcha en cuanto terminemos" in page
+    assert "Tu chat aparece en tu web en unos minutos" not in page
+
+
 def test_a_bad_key_of_the_customers_own_stays_on_the_last_step(client, launch, tmp_path):
     launch["outcome"] = ("invalid_api_key", "FAL said no", None)
     _launch_to_choices(client)

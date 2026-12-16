@@ -119,7 +119,8 @@ async def connect_page(request: Request, o: Optional[str] = None):
         async with rental._state_lock:
             info = chat.facts(str(session["order"]["order_id"]))
         platform = "bl-site" if session.get("site_launch") else str((session.get("site") or {}).get("platform") or "")
-        chat_html = chat.page_html(info, str(pages.lang_of(session["order"])), platform)
+        chat_html = chat.page_html(info, str(pages.lang_of(session["order"])), platform,
+                                   pending=session.get("step") == "pending")
         session = {**session, "done": {**done, "chat_html": chat_html}}
     return _html(pages.render(session, notice))
 
