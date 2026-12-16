@@ -199,16 +199,18 @@ def registry_automation_key(site_url: str) -> Optional[str]:
     registry: an instance of the Site Launch pool (``bl_site_instances.json``, any status) or
     a site a profile already works on (its ``BL_SITE_URL``). Any other host the customer typed
     gets the plain sign-in. The key skips Turnstile only, never the panel password.
+
+    The service's own fleet-wide key, read from the process env: the page and the sweeps run in
+    no profile's secret scope, where ``get_env_value`` refuses under multiplex.
     """
     from hermes_cli import bl_rental_webhook as rental  # health: allow PLC0415 -- the webhook loads FastAPI; only when a panel is checked
-    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- idem
 
     pool = rental._load_state(rental.INSTANCES_FILENAME).get("instances")
     in_pool = any(isinstance(entry, dict) and same_site(str(entry.get("site_url") or ""), site_url)
                   for entry in (pool if isinstance(pool, list) else []))
     if not in_pool and profile_for_site(site_url) is None:
         return None
-    return (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip() or None
+    return os.environ.get("BL_SITE_AUTOMATION_KEY", "").strip() or None
 
 
 def add_site_agents(order: dict, session: dict, runs_per_week: int,

@@ -61,6 +61,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(whook.SECRET_ENV_VAR, SECRET)
     monkeypatch.setattr(whook, "_notify_ceo", lambda text: None)
+    # A failed order probes its pool instance; by default it was never set up (tests that need
+    # otherwise override this). The real probe would reach out to the example hosts.
+    monkeypatch.setattr(whook, "_instance_configured", lambda url: False)
     app = FastAPI()
     app.include_router(whook.router)
     return TestClient(app)
@@ -224,6 +227,43 @@ def test_failed_order_releases_its_pooled_instance_and_can_retry(client, pool, m
     _stub_provision(monkeypatch, calls)
     assert _post(client, _order()).status_code == 200
     assert len(calls) == 1
+
+
+def test_a_failure_after_the_sites_setup_keeps_the_instance_and_its_password(client, pool, monkeypatch, tmp_path):
+    """Canary 2026-12-16: s-b19yx7 went back to the pool as free, set up under a password nobody
+    kept; every later order claiming it would fail the same way."""
+    first: list = []
+    _stub_provision(monkeypatch, first, outcome=("site_already_claimed", "login 400", None))
+    monkeypatch.setattr(whook, "_instance_configured", lambda url: True)
+    assert _post(client, _order()).status_code == 409
+
+    instances = json.loads((tmp_path / whook.INSTANCES_FILENAME).read_text())["instances"]
+    assert instances[0]["status"] == "claimed" and instances[0]["order_id"] == "ord_123"
+    record = json.loads((tmp_path / whook.ORDERS_FILENAME).read_text())["ord_123"]
+    assert record["site_url"] == first[0]["site_url"] and record["panel_password"] == first[0]["password"]
+
+    again: list = []
+    _stub_provision(monkeypatch, again)
+    assert _post(client, _order()).status_code == 200
+    assert again == [{"order_id": "ord_123", "site_url": first[0]["site_url"], "password": first[0]["password"]}]
+
+
+def test_an_instance_kept_for_one_order_is_never_reused_by_another(client, pool, monkeypatch, tmp_path):
+    _stub_provision(monkeypatch, [], outcome=("internal", "boom", None))
+    monkeypatch.setattr(whook, "_instance_configured", lambda url: True)
+    assert _post(client, _order()).status_code == 500
+
+    _stub_provision(monkeypatch, [])
+    resp = _post(client, _order(order_id="ord_456", slug="bl-otro"))
+    assert resp.status_code == 503 and resp.json()["code"] == "no_instance_available"
+
+
+def test_an_unreadable_instance_is_kept_not_freed(monkeypatch):
+    def unreachable(*args, **kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(whook.urllib.request, "urlopen", unreachable)
+    assert whook._instance_configured("https://s-abc123.sites.biglobster.top") is True
 
 
 def test_order_stuck_in_progress_by_a_crash_can_be_retaken(client, pool, monkeypatch, tmp_path):

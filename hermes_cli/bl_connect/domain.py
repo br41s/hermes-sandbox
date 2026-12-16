@@ -38,6 +38,7 @@ import copy
 import http.client
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -556,10 +557,10 @@ def serves_this_instance(record: dict) -> bool:
 
 def set_site_url(record: dict, panel_password: str) -> Optional[str]:
     """``site_url`` through the panel, signed in at the pool address; None, or what went wrong."""
-    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- Hermes config only when a domain moves
-
     password = _profile_env(record["profile"]).get("BL_SITE_PANEL_PASSWORD") or panel_password
-    key = (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip()  # the pool address is in our registry
+    # The pool address is in our registry; the service's own key, from the process env (no
+    # profile scope here: get_env_value refuses under multiplex).
+    key = os.environ.get("BL_SITE_AUTOMATION_KEY", "").strip()
     status, login = _json_call("POST", f"{record['site_url']}/api/auth/login", {"password": password},
                                {"X-Automation-Key": key} if key else None)
     token = login.get("token") if isinstance(login, dict) else None
@@ -610,9 +611,9 @@ class CloudflareError(RuntimeError):
 
 
 def _cf_credentials() -> tuple[str, str]:
-    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- idem
-
-    return (get_env_value(CF_TOKEN_ENV) or "").strip(), (get_env_value(CF_ACCOUNT_ENV) or "").strip()
+    """The service's own Cloudflare token and account, from the process env: the domain step runs
+    in no profile's secret scope, where ``get_env_value`` refuses under multiplex."""
+    return os.environ.get(CF_TOKEN_ENV, "").strip(), os.environ.get(CF_ACCOUNT_ENV, "").strip()
 
 
 def turnstile_configured() -> bool:

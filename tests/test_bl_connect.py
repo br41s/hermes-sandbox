@@ -802,6 +802,19 @@ def test_the_key_never_goes_to_another_host_or_when_unset(monkeypatch, tmp_path)
     assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top") is None
 
 
+def test_the_registry_key_is_read_without_a_profile_scope(monkeypatch, tmp_path):
+    """The page and the sweeps run in no profile's secret scope: under multiplex get_env_value
+    raises there (canary 2026-12-16), so the fleet-wide key comes from the process env."""
+    import hermes_cli.config as config
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
+        {"instances": [{"site_url": "https://s-abc123.sites.biglobster.top", "status": "claimed"}]}))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "fleet-secret")
+    monkeypatch.setattr(config, "get_env_value", lambda key: (_ for _ in ()).throw(AssertionError(key)))
+    assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top") == "fleet-secret"
+
+
 def test_an_empty_panel_password_is_refused_unsent(monkeypatch):
     login = _Login(200, b'{"token": "jwt"}')
     monkeypatch.setattr(flow, "_open", login)
@@ -977,6 +990,8 @@ def launch(notes, tmp_path, monkeypatch):
         return state["outcome"] or (None, "", {"profile": order.slug, "jobs": [{"job_id": "j"}],
                                                "site_setup": {"setup_completed": True}})
     monkeypatch.setattr(rental, "_run_provision", run)
+    # A failed order probes its instance: the stubbed provisioner never set it up.
+    monkeypatch.setattr(rental, "_instance_configured", lambda url: False)
 
     def send(to, subject, body, **kw):
         state["mails"].append({"to": to, "subject": subject, "body": body})
@@ -1163,8 +1178,11 @@ def test_the_hand_made_link_can_be_a_site_launch(notes):
 
     link = build_link("o1", "bl-x", "X", ["translation-reviewer"], 2, 7, site_launch=True)
     assert order_link.verify(parse_qs(urlparse(link).query)["o"][0])["site_launch"] is True
+    # The shop sends chat-assistant under agents and the page sets it up itself (chat.split).
+    chat_link = build_link("o1", "bl-x", "X", ["gap-hunter", "chat-assistant"], 2, 7, site_launch=True)
+    assert order_link.verify(parse_qs(urlparse(chat_link).query)["o"][0])["agents"] == ["gap-hunter", "chat-assistant"]
     with pytest.raises(ValueError):
-        build_link("o1", "bl-x", "X", ["chat-assistant"], 2, 7, site_launch=True)
+        build_link("o1", "bl-x", "X", ["no-such-agent"], 2, 7, site_launch=True)
 
 
 def test_a_site_launch_token_matches_biglobsters_byte_for_byte():

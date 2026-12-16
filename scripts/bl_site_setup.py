@@ -158,9 +158,12 @@ def _pool_automation_key(site_url: str) -> str | None:
     ``/api/setup/complete`` without it (bl-site-package 1.38.0), so nobody who finds the blank
     site first can claim it. The key passes Turnstile on every client site, so it goes only to a
     host listed in our own pool file, never to a URL an order or a customer supplied.
+
+    It is the service's own fleet-wide key, read from the process env: the connect page and the
+    rental webhook provision from a web request, which runs in no profile's secret scope, and
+    under multiplex ``get_env_value`` refuses that (``UnscopedSecretError``, canary 2026-12-16).
     """
-    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- Hermes code only when a site is set up
-    from hermes_constants import get_hermes_home  # health: allow PLC0415 -- idem
+    from hermes_constants import get_hermes_home  # health: allow PLC0415 -- Hermes code only when a site is set up
 
     try:
         state = json.loads((get_hermes_home() / POOL_FILENAME).read_text(encoding="utf-8-sig"))
@@ -174,7 +177,7 @@ def _pool_automation_key(site_url: str) -> str | None:
     }
     if site_url.rstrip("/").lower() not in listed:
         return None
-    return (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip() or None
+    return os.environ.get("BL_SITE_AUTOMATION_KEY", "").strip() or None
 
 
 def _sniff_logo(data: bytes) -> tuple[str, str]:
@@ -338,8 +341,10 @@ def apply_site_template(
             code="site_unreachable",
         )
 
+    # A pool instance has Turnstile on, so its key is needed for the setup AND for every login.
+    automation_key = _pool_automation_key(site_url)
+    key_header = {"X-Automation-Key": automation_key} if automation_key else None
     if not status.get("configured"):
-        automation_key = _pool_automation_key(site_url)
         try:
             _http_json(
                 "POST",
@@ -350,7 +355,7 @@ def apply_site_template(
                     "panelPassword": panel_password,
                     "openrouterApiKey": openrouter_key,
                 },
-                headers={"X-Automation-Key": automation_key} if automation_key else None,
+                headers=key_header,
             )
             report["setup_completed"] = True
         except urllib.error.HTTPError as exc:
@@ -360,7 +365,8 @@ def apply_site_template(
 
     # 2. Authenticate for the remaining (protected) writes.
     try:
-        login = _http_json("POST", f"{site_url}/api/auth/login", {"password": panel_password})
+        login = _http_json("POST", f"{site_url}/api/auth/login", {"password": panel_password},
+                           headers=key_header)
     except urllib.error.HTTPError as exc:
         raise SiteSetupError(
             f"Panel login to {site_url} failed with HTTP {exc.code}. If the instance was "
