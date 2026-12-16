@@ -512,9 +512,10 @@ def test_a_pinned_model_that_fails_validation_stops_before_anything_is_created(t
 def test_write_config_pins_ddgs_as_the_web_search_backend(tmp_path):
     _write_config(tmp_path, model="deepseek/deepseek-v4-flash")
     cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    # Never Exa for search — that's the leak this pin exists to prevent. search_backend is read
+    # first and strictly (tools/web_tools.py _get_search_backend), so the boot's fleet-wide
+    # `web.backend: exa`, which provisioning now writes too, never decides a tenant's search.
     assert cfg["web"]["search_backend"] == "ddgs"
-    # Never Exa — that's the leak this pin exists to prevent.
-    assert cfg["web"].get("backend") != "exa"
 
 
 # --- Stage 3 step 1.5: a new rental's jobs live in its own cron store ---------
@@ -610,6 +611,58 @@ def test_the_next_boot_changes_nothing_in_a_new_rental_env(tmp_path, monkeypatch
     before = _env(env_path)
     br.sync_envs(tmp_path, dict(os.environ))
     assert _env(env_path) == before
+
+
+# --- A new rental's config.yaml carries the boot's keys from its first job --------------------
+# The canary (bl-canario, 2026-12-16) was provisioned 14 minutes after a boot, and its Site Launch
+# job fired 5 minutes later on the bare config _write_config used to leave: no image_gen.provider
+# (image_generate had no backend, so the agent scripted the OpenRouter plugin from its terminal),
+# no provider_routing.data_collection (every call went out without `deny`), no Langfuse plugin
+# (the run left no trace). The next boot would have written all of them.
+
+def _config(result):
+    return yaml.safe_load((Path(result["profile_dir"]) / "config.yaml").read_text(encoding="utf-8"))
+
+
+def test_a_new_rental_without_fal_makes_images_on_its_own_openrouter_key(tmp_path, monkeypatch):
+    from hermes_cli.fork_ext.config_pins import CURATED_OPENROUTER_IMAGE_MODEL
+
+    result = _provision_rental(tmp_path, monkeypatch)
+    cfg = _config(result)
+    assert cfg["image_gen"]["provider"] == "openrouter"
+    assert cfg["image_gen"]["openrouter"]["model"] == CURATED_OPENROUTER_IMAGE_MODEL
+    # The key the plugin resolves is the client's own: TENANT_EXCLUDE keeps ours out.
+    assert _env(Path(result["env_path"]))["OPENROUTER_API_KEY"] == "sk-or-client"
+
+
+def test_a_new_rental_sends_data_collection_deny_from_its_first_job(tmp_path, monkeypatch):
+    cfg = _config(_provision_rental(tmp_path, monkeypatch))
+    assert cfg["provider_routing"]["data_collection"] == "deny"
+    assert "observability/langfuse" in cfg["plugins"]["enabled"]
+    assert cfg["agent"]["max_turns"] == 90
+    assert cfg["skills"]["write_approval"] is True
+    assert cfg["web"]["search_backend"] == "ddgs"
+
+
+def test_a_new_byok_images_rental_stays_on_its_own_fal_key(tmp_path, monkeypatch):
+    cfg = _config(_provision_rental(tmp_path, monkeypatch, slug="bl-fal", fal_key="fal-client",
+                                    image_model="fal-ai/flux-2/klein/9b"))
+    # No provider: the in-tree FAL path, billed to the client's FAL_KEY, on the model it chose.
+    assert cfg["image_gen"] == {"model": "fal-ai/flux-2/klein/9b"}
+    assert cfg["provider_routing"]["data_collection"] == "deny"
+
+
+@pytest.mark.parametrize("extra", [{}, {"fal_key": "fal-client"}], ids=["openrouter-images", "fal-images"])
+def test_the_next_boot_changes_nothing_in_a_new_rental_config(tmp_path, monkeypatch, extra):
+    """Parity: provisioning and boot_reconcile.reconcile_configs must write the same config."""
+    import os
+
+    from hermes_cli.fork_ext import boot_reconcile as br
+
+    result = _provision_rental(tmp_path, monkeypatch, **extra)
+    before = _config(result)
+    br.reconcile_configs(tmp_path, dict(os.environ), served=set())
+    assert _config(result) == before
 
 
 def test_a_rental_with_a_telegram_target_is_refused_before_anything_exists(tmp_path, monkeypatch):

@@ -23,6 +23,14 @@ def test_boot_reconcile_reexports_the_env_pins_contract():
         assert getattr(boot_reconcile, name) is getattr(env_pins, name), name
 
 
+def test_boot_reconcile_reexports_the_config_pins_contract():
+    from hermes_cli.fork_ext import boot_reconcile, config_pins
+
+    for name in ("OVERRIDES", "PROFILE_OVERRIDES", "PIN_IF_MISSING", "CURATED_OPENROUTER_IMAGE_MODEL",
+                 "has_own_fal_key", "reconcile_profile_cfg"):
+        assert getattr(boot_reconcile, name) is getattr(config_pins, name), name
+
+
 def test_rental_env_sync_and_scope_check_never_load_boot_reconcile(tmp_path):
     # Run in a fresh interpreter: another test may already have imported boot_reconcile here.
     home = tmp_path / "home"
@@ -32,10 +40,11 @@ def test_rental_env_sync_and_scope_check_never_load_boot_reconcile(tmp_path):
     probe = (
         "import sys\n"
         "from pathlib import Path\n"
-        "from scripts.provision_bl_client import _sync_rental_env_now\n"
+        "from scripts.provision_bl_client import _sync_rental_env_now, _write_config\n"
         "from hermes_cli.fork_ext.process_env_scope import _satellite_losses\n"
         f"env = Path({str(env_path)!r})\n"
         "_sync_rental_env_now(env, {'OPENROUTER_API_KEY': 'ours', 'HERMES_CALLBACK_URL': 'u'})\n"
+        "_write_config(env.parent, 'm', environ={})\n"
         "_satellite_losses(env.parent)\n"
         "print('hermes_cli.fork_ext.boot_reconcile' in sys.modules)\n"
     )

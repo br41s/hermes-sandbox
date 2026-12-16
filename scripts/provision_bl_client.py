@@ -699,7 +699,8 @@ def _validate_model_call(key: str, model: str) -> None:
         raise ValueError(f"Could not reach OpenRouter to validate the model: {exc.reason}")
 
 
-def _write_config(profile_dir: Path, model: str, image_model: str | None = None) -> Path:
+def _write_config(profile_dir: Path, model: str, image_model: str | None = None, *,
+                  byok_images: bool = False, environ=None) -> Path:
     """Write the profile's config.yaml with a base/orchestrator model.
 
     Only the model block is written — everything else is deep-merged from
@@ -722,8 +723,21 @@ def _write_config(profile_dir: Path, model: str, image_model: str | None = None)
     it here too means a client's FIRST job — which can fire as soon as 5
     minutes after provisioning — gets it immediately, without waiting for
     the next container restart.
+
+    The same holds for every other key the boot writes on a profile, so the
+    file is passed through ``config_pins.reconcile_profile_cfg`` (the boot's
+    own per-profile reconcile, ``environ`` = the service env) before it is
+    written: ``provider_routing.data_collection: deny``, the Langfuse plugin,
+    the turn budget, and the image backend. ``byok_images`` (the client gave
+    a FAL key) keeps images on the in-tree FAL path; without one they go
+    through the OpenRouter plugin on the client's own key
+    (``image_gen.provider: openrouter``). The canary's first job ran on the
+    bare file on 2026-12-16: no image backend, no ``deny``, no trace. A test
+    holds the result equal to what the next boot writes.
     """
     import hermes_yaml as yaml
+
+    from hermes_cli.fork_ext.config_pins import reconcile_profile_cfg
 
     data: dict = {
         "model": {"default": model, "provider": "openrouter"},
@@ -731,6 +745,8 @@ def _write_config(profile_dir: Path, model: str, image_model: str | None = None)
     }
     if image_model:
         data["image_gen"] = {"model": image_model}
+    reconcile_profile_cfg(data, profile_dir.name, os.environ if environ is None else environ,
+                          is_rented=True, byok_images=byok_images)
 
     config_path = profile_dir / "config.yaml"
     config_path.write_text(
@@ -1160,7 +1176,8 @@ def provision(
     (profile_dir / "SOUL.md").write_text(_soul(client_name, platform), encoding="utf-8")
     # Write config.yaml so the profile has a base/orchestrator model. Without
     # it the profile has none → orchestrator 400 "No models provided".
-    config_path = _write_config(profile_dir, model, image_model=resolved_image_model)
+    config_path = _write_config(profile_dir, model, image_model=resolved_image_model,
+                                byok_images=bool(fal_key))
     env_path = _write_env(
         profile_dir,
         site_url,
@@ -1194,7 +1211,7 @@ def provision(
         "config_path": str(config_path),
         "model": model,
         "image_model": resolved_image_model or "(FAL default)",
-        "fal_key": "set" if fal_key else "not set (image generation disabled)",
+        "fal_key": "set" if fal_key else "not set (images through the client's OpenRouter key)",
         "pexels_key": "set" if pexels_key else "not set (not needed without the shorts agent)",
         "env_path": str(env_path),
         "site_setup": site_setup_report,

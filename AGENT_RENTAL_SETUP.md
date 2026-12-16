@@ -182,10 +182,23 @@ bl-site-package client has, not tied to a second, optional product.
 
 bl-site-package now supports AI images: blog posts have a cover
 (`image_url`/`image_alt`) and each page has an image field. `gap-hunter` and
-`onboarding-content` generate them via `image_generate` (client's own FAL key,
-BYOK) and attach them with `bl_site_publish` `action: "upload_image"`. Image
-generation is billed to the client's `FAL_KEY`; a client who didn't provide one
-just gets text-only content (the agents never block on a missing image).
+`onboarding-content` generate them via `image_generate` and attach them with
+`bl_site_publish` `action: "upload_image"`. Both backends bill the client, never
+BigLobster:
+
+- **With a `FAL_KEY`** (BYOK images): the in-tree FAL path, on the client's FAL
+  account and image model (`image_gen.model`). Boot and provisioning leave
+  `image_gen.provider` unset for these (`has_own_fal_key`).
+- **Without one**: the OpenRouter image plugin on the client's own
+  `OPENROUTER_API_KEY` (`image_gen.provider: openrouter`, model
+  `CURATED_OPENROUTER_IMAGE_MODEL` in `hermes_cli/fork_ext/config_pins.py`), with
+  `provider.data_collection: deny`. Under multiplex a rental's secret scope is its
+  own `.env` only, so a rental with no OpenRouter key has no image backend at all
+  (`image_generate` is hidden, `generate` answers `missing_api_key`) and never
+  reaches BigLobster's key (`tests/plugins/image_gen/test_openrouter_tenant_key_fork.py`).
+
+A failed or unavailable image never blocks: the agents publish the text and
+report "sin imagen".
 
 ### Internal links are discovered, not hardcoded
 
@@ -1351,9 +1364,9 @@ does anything for a client with a catalogue. `--model` sets the profile's base/o
 model (defaults to `deepseek/deepseek-v4-flash`, the cheap orchestrator, billed
 to the client's own key); override it only if a client wants a different model.
 `--fal-key` is the client's own FAL key (BYOK) for image generation — blog
-covers and page images are billed to it. Omit it if the client didn't order
-image generation; the agents then publish text-only and never block on a
-missing image. The FAL image model is taken from `--image-model`, else the
+covers and page images are billed to it. Without it, images go through the
+OpenRouter image plugin on the client's own OpenRouter key (see the AI
+images paragraph under the onsite SEO section). The FAL image model is taken from `--image-model`, else the
 client's panel choice (`GET /api/site/config` `image_model`), else the FAL
 default. What the script does, in order:
 
@@ -1362,7 +1375,7 @@ default. What the script does, in order:
 2b. If `site-setup` was ordered: validates the questionnaire against the fixed schema, then applies the site template to the instance (`scripts/bl_site_setup.py`) — completes `/setup`, writes the identity/legal/business fields verbatim, uploads the logo. This runs *before* the profile is created so a failure here (unreachable instance, instance already claimed under another password) leaves no half-built profile behind; it is idempotent, so a retry converges.
 3. `hermes profile create <slug> --no-skills` — an isolated `~/.hermes/profiles/<slug>/` (empty, no clone — this client needs none of BigLobster's own skills/config).
 4. Writes that profile's `SOUL.md`, matching the terse style of `docker/profiles/grow-shop/SOUL.md` — scope, working boundaries, nothing more.
-5. Writes that profile's `config.yaml` with `model.default`/`model.provider: openrouter`, plus `image_gen.model` when a FAL image model was resolved and `web.search_backend: ddgs` (always — see "Web research is bundled, not BYOK" above; this is what stops the client's web_search calls landing on BigLobster's own Exa account) — **without the base model the profile has no model and every cron run 400s with `No models provided`** (the Shoroban bug). Only these blocks are written; all other config is deep-merged from defaults at runtime.
+5. Writes that profile's `config.yaml` with `model.default`/`model.provider: openrouter`, plus `image_gen.model` when a FAL image model was resolved and `web.search_backend: ddgs` (always — see "Web research is bundled, not BYOK" above; this is what stops the client's web_search calls landing on BigLobster's own Exa account) — **without the base model the profile has no model and every cron run 400s with `No models provided`** (the Shoroban bug). The file then goes through the boot's own per-profile reconcile (`config_pins.reconcile_profile_cfg`, the service env, `byok_images` = a FAL key was given) before it is written, so the first job runs with every key the next boot would write: `provider_routing.data_collection: deny`, the Langfuse plugin, `agent.max_turns`, `skills.write_approval`, and the image backend (`image_gen.provider: openrouter` + the curated model without a FAL key, nothing with one). Until 2026-12-16 the first job ran on the bare file: the canary's Site Launch run (`bl-canario`) had no image backend, sent no `deny` and left no Langfuse trace. A test holds the file equal to what the next boot writes. Everything else is deep-merged from defaults at runtime.
 6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `FAL_KEY` if `--fal-key` was given, `OLD_SITE_URL` if `--old-site-url` was, and `SITE_PUBLISH_MODE=draft` only with `--publish-mode draft`.
    **Not written by the script:** `BL_SITE_ACCESS_USER` / `BL_SITE_ACCESS_PASSWORD`. Add them by hand when the client's site has bl-site-package's access gate on (`SITE_ACCESS_USER` / `SITE_ACCESS_PASSWORD`: a site shown before its DNS moves, or our test instance). Without them `bl_site_health` and the redirect scan (`bl_site_redirect`) see a 401 on every public page; the scan then stops without touching its history. It sends them only to `BL_SITE_URL`'s own scheme and host, and drops them on a redirect to another host. The publish tools need nothing: they only talk to `/api/*`, which the gate leaves out. Remove them at go-live together with the site's variables.
 6b. Applies the boot's per-rental `.env` sync to it straight away: the shared `INJECT` keys minus `TENANT_EXCLUDE` (so the client's own keys stay and BigLobster's research and Langfuse keys never arrive), the `HERMES_CRON_*` tuning, the rental Langfuse pin, and the pass-through keys BigLobster supplies to every rental (`RENTAL_PASSTHROUGH`: `BL_SITE_AUTOMATION_KEY` for the Turnstile bypass, `TYPESAFE_API_KEY` for the maintenance boilerplate check). The jobs below read that `.env` alone, and the first one fires in 5 minutes, long before the next boot would sync it.
@@ -1535,7 +1548,7 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `questionnaire` | with `site-setup` | Fixed schema — see `scripts/bl_site_setup.py`. Unknown keys are rejected. |
 | `site_url` | no | Omit to claim a blank instance from the pool. Pass one only when BigLobster already knows the instance. |
 | `panel_password` | no | Omit and one is generated and **returned** — email it to the buyer. |
-| `fal_key` | no | The buyer's own FAL key for image generation. Omit → text-only content. With `shorts`, it also buys the optional AI opening hook. |
+| `fal_key` | no | The buyer's own FAL key for image generation. Omit → images through the OpenRouter plugin on the buyer's own OpenRouter key. With `shorts`, it also buys the optional AI opening hook. |
 | `pexels_key` | with `shorts` | The buyer's own Pexels key (BYOK, free at pexels.com/api). Stock B-roll bills to their 200/hour + 20k/month, never BigLobster's. A `shorts` order without one is rejected as `invalid_order`. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
 | `image_model` | no | Pins the FAL image model. |
