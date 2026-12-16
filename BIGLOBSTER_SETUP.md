@@ -88,7 +88,7 @@ A client-side pre-commit guard (`scripts/git-guard/`, installed into every agent
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `OPENROUTER_API_KEY` | Yes | OpenRouter API key |
-| `HERMES_CALLBACK_SECRET` | Yes | Shared secret for callback auth. Must match BigLobster's value. |
+| `HERMES_CALLBACK_SECRET` | **No, left unset on purpose** (2026-12-16) | Gate on `/api/delegate`: its holder runs any prompt in any profile, default included. Nothing calls the endpoint any more (BigLobster dropped its COO integration), so unset keeps it closed: 503 to any request carrying `x-hermes-secret`, 401 without. Unsetting it in Coolify is not enough: boot never removes a line, and `/opt/data/.env` overrides the service env, so the old line there must be deleted by hand (as `hermes`) before the restart. To reopen, set a new value and restart; boot keeps it out of rented tenants (`TENANT_EXCLUDE`). |
 | `HERMES_CALLBACK_URL` | Yes | `https://biglobster.top/api/hermes-callback`. Its origin is the only one that receives the raw `x-hermes-secret` on a callback (see *Delegate callbacks*). |
 | `HERMES_DEFAULT_MODEL` | Yes | Active model. Target: `deepseek/deepseek-v4.1-flash` (see *Model* below) |
 | `HERMES_MAX_ITERATIONS` | No | Max agent turns per task (default: 60) |
@@ -107,7 +107,6 @@ A client-side pre-commit guard (`scripts/git-guard/`, installed into every agent
 | Variable | Value |
 |----------|-------|
 | `HERMES_URL` | `http://hermes:9119` |
-| `HERMES_CALLBACK_SECRET` | Same value as above |
 
 ---
 
@@ -593,7 +592,8 @@ curl https://hermes.biglobster.top/health
 # and host figures need a signed-in session.
 curl https://hermes.biglobster.top/api/status
 
-# Manual delegate (from BigLobster or any app on the coolify network)
+# Manual delegate — CLOSED since 2026-12-16 (HERMES_CALLBACK_SECRET unset -> 503).
+# Only works again after a new secret is set (see the env table above).
 # Requires x-hermes-secret to match the HERMES_CALLBACK_SECRET Coolify env var —
 # /api/delegate is on the public dashboard-auth allowlist (reachable from
 # hermes.biglobster.top, not just the internal network), so this header is the

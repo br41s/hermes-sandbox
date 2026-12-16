@@ -669,7 +669,8 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   profile (a tenant can plant symlinks there; boot runs as root).
 - **Nor the `/api/delegate` secret or the GSC key** (2026-12-16): `HERMES_CALLBACK_SECRET`
   runs any prompt as any profile, default included; `GSC_SERVICE_ACCOUNT_B64` is the
-  biglobster profile's. Same `TENANT_EXCLUDE` + `TENANT_STRIP` path.
+  biglobster profile's. Same `TENANT_EXCLUDE` + `TENANT_STRIP` path. The delegate secret is
+  also left unset in Coolify, so `/api/delegate` answers 503 (`BIGLOBSTER_SETUP.md`).
 
 ### The Infographic Engineer is one agent for every site
 
