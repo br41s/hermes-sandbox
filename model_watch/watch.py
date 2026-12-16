@@ -28,6 +28,10 @@ OR_ZDR = "https://openrouter.ai/api/v1/endpoints/zdr"
 GO_MODELS = "https://opencode.ai/inference/go/v1/models"
 ZEN_MODELS = "https://opencode.ai/zen/v1/models"
 ECI_CSV = "https://epoch.ai/data/eci_scores.csv"
+LMARENA_ROWS = (
+    "https://datasets-server.huggingface.co/filter?dataset=lmarena-ai/leaderboard-dataset"
+    "&config=text_to_image&split=latest&where=%22category%22%3D%27overall%27&length=100"
+)
 
 DEFAULT_HOME = "/opt/data"
 DEFAULT_DELEGATE = "/Users/brais/VSCODE/.claude/skills/opencode-delegate/delegate.sh"
@@ -50,6 +54,12 @@ ECI_MISSING_NOTE = "ECI no disponible"
 ZDR_FAILED_NOTE = "Lista ZDR no disponible: no se propone ningún candidato de OpenRouter."
 OC_CATALOGS_FAILED_NOTE = "Catálogos de OpenCode no disponibles: familias deducidas del nombre."
 IMAGE_CATALOG_FAILED_NOTE = "Catálogo de imagen no disponible."
+IMAGE_NO_SCORE_REASON = "sin puntuación de calidad (Design Arena ni LMArena): no se cambia solo"
+LMARENA_REASON = "calidad por LMArena (sin Design Arena)"
+LMARENA_MISSING_NOTE = "LMArena no disponible"
+IMAGE_SCORE_MISSING_NOTE = (
+    "Imagen sin puntuación de calidad (no se comparan otras familias): "
+)
 
 SECTIONS = (
     ("falta", "Ya no están en el catálogo"),
@@ -61,9 +71,10 @@ SECTIONS = (
 NEW_DAYS = 8
 NEW_MAX = 8
 NEW_TITLE = f"Nuevos en el catálogo (últimos {NEW_DAYS} días)"
+NEW_IMAGE_TITLE = "Imagen:"
 
 TEXT_TABLE_HEADER = "modelo | AA | ECI | entrada $/M | salida $/M | contexto | fecha"
-IMAGE_TABLE_HEADER = "modelo | $/imagen | $/M img | fecha"
+IMAGE_TABLE_HEADER = "modelo | Design Arena | LMArena | imagen $/M tok | entrada $/M | fecha"
 
 CHAIN_LINE = re.compile(r'^(\s*(?:FREE|GO|MAX|ZEN)=")([^"]*)(")(.*)$')
 DAILY_SUFFIX = re.compile(r"(?:-\d{8}|-\d{4})$")
@@ -247,7 +258,7 @@ class Site:
 class Context:
     """Everything classify() needs to know about the catalog it is looking at."""
 
-    __slots__ = ("catalog", "eci", "families", "or_records", "today", "zdr_slugs")
+    __slots__ = ("catalog", "eci", "families", "lmarena", "or_records", "today", "zdr_slugs")
 
     def __init__(
         self,
@@ -258,6 +269,7 @@ class Context:
         today=None,
         or_records=(),
         eci=None,
+        lmarena=None,
     ):
         self.catalog = catalog
         self.families = families or Families()
@@ -265,6 +277,7 @@ class Context:
         self.today = today or _today()
         self.or_records = list(or_records or ())
         self.eci = eci or {}
+        self.lmarena = lmarena or {}
 
 
 class Finding:
@@ -340,6 +353,93 @@ def _aa(record):
     except (KeyError, TypeError):
         return None
     return _num(value)
+
+
+def _design_arena(record):
+    """Design Arena ELO of the image category, when the record carries it."""
+    try:
+        entries = record["benchmarks"]["design_arena"]
+    except (KeyError, TypeError):
+        return None
+    if not isinstance(entries, list):
+        return None
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("category") != "image":
+            continue
+        if entry.get("arena") not in ("models", None):
+            continue
+        return _num(entry.get("elo"))
+    return None
+
+
+def _lmarena_norm(value) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+
+
+def _parse_lmarena(rows) -> dict:
+    exact = {}
+    stripped = {}
+    for row in rows or ():
+        if not isinstance(row, dict):
+            continue
+        category = row.get("category")
+        if category is not None and category != "overall":
+            continue
+        rating = _num(row.get("rating"))
+        if rating is None:
+            continue
+        name = str(row.get("model_name") or "")
+        for table, key in (
+            (exact, _lmarena_norm(name)),
+            (stripped, _lmarena_norm(re.sub(r"\s*\([^)]*\)", "", name))),
+        ):
+            if not key:
+                continue
+            if key in table and table[key] != rating:
+                table[key] = None
+            else:
+                table[key] = rating
+    merged = {key: value for key, value in stripped.items() if value is not None}
+    merged.update({key: value for key, value in exact.items() if value is not None})
+    return merged
+
+
+def _fetch_lmarena():
+    rows = []
+    for page in range(5):
+        payload = fetch_json(f"{LMARENA_ROWS}&offset={page * 100}")
+        items = payload.get("rows") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            items = []
+        for item in items:
+            if isinstance(item, dict) and isinstance(item.get("row"), dict):
+                rows.append(item["row"])
+        if len(items) < 100:
+            break
+    return rows
+
+
+def _fmt_lmarena(record, table):
+    if not table:
+        return None
+    model_id = record.get("id")
+    values = []
+    if model_id:
+        tail = str(model_id).rsplit("/", 1)[-1].split(":", 1)[0]
+        values.append(tail)
+        values.append(base_name(model_id))
+    slug = record.get("canonical_slug")
+    if slug:
+        values.append(base_name(slug))
+    for value in values:
+        if not value:
+            continue
+        key = _lmarena_norm(value)
+        if key and key in table:
+            return table[key]
+    return None
 
 
 def _newer(cand, current, ctx: Context) -> bool:
@@ -459,6 +559,19 @@ def _capacity(cand, current, ctx: Context):
     return None
 
 
+def _image_capacity(cand, current, ctx: Context):
+    """(cand_value, current_value, source) for image models on ONE scale, or None."""
+    cand_da = _design_arena(cand)
+    cur_da = _design_arena(current)
+    if cand_da is not None and cur_da is not None:
+        return (cand_da, cur_da, "design_arena")
+    cand_lm = _fmt_lmarena(cand, ctx.lmarena)
+    cur_lm = _fmt_lmarena(current, ctx.lmarena)
+    if cand_lm is not None and cur_lm is not None:
+        return (cand_lm, cur_lm, "lmarena")
+    return None
+
+
 def _stats(record, ctx: Context) -> dict:
     if ctx.catalog == "openrouter":
         pricing = record.get("pricing") or {}
@@ -483,6 +596,9 @@ def _stats(record, ctx: Context) -> dict:
             "price_sum": (price_in or 0.0) + (price_out or 0.0),
             "image": _num(pricing.get("image")),
             "image_per_mtok": price_out,
+            "design_arena": _design_arena(record),
+            "lmarena": _fmt_lmarena(record, ctx.lmarena),
+            "image_out": _per_mtok(pricing.get("image_output")),
         }
     price_in = _opencode_price(record, "input")
     price_out = _opencode_price(record, "output")
@@ -502,6 +618,9 @@ def _stats(record, ctx: Context) -> dict:
         "price_sum": (price_in or 0.0) + (price_out or 0.0),
         "image": None,
         "image_per_mtok": price_out,
+        "design_arena": None,
+        "lmarena": None,
+        "image_out": None,
     }
 
 
@@ -590,17 +709,63 @@ def _new_models(records, ctx: Context, skip_ids=()):
     return rows[:NEW_MAX]
 
 
+def _index_sort_key(stats):
+    aa = stats.get("aa")
+    da = stats.get("design_arena")
+    lm = stats.get("lmarena")
+    return (
+        aa is not None,
+        aa if aa is not None else 0.0,
+        da is not None,
+        da if da is not None else 0.0,
+        lm is not None,
+        lm if lm is not None else 0.0,
+    )
+
+
+def _new_image_models(records, ctx: Context, skip_ids=()):
+    """Stats of new OpenRouter image models with an image quality score."""
+    if ctx.catalog != "openrouter":
+        return []
+    floor = ctx.today - timedelta(days=NEW_DAYS)
+    skip = set(skip_ids or ())
+    rows = []
+    for record in records or ():
+        if not isinstance(record, dict):
+            continue
+        cand_id = str(record.get("id") or "")
+        if not _safe_id(cand_id) or ":" in cand_id or cand_id in skip:
+            continue
+        if cand_id.startswith("anthropic/") or cand_id.startswith("google/gemini"):
+            continue
+        if cand_id.startswith("openai/gpt-") and not cand_id.startswith("openai/gpt-oss"):
+            continue
+        if _expired(record, ctx.today):
+            continue
+        slug = record.get("canonical_slug")
+        if not slug or slug not in ctx.zdr_slugs:
+            continue
+        if "image" not in _modalities(record, "output_modalities"):
+            continue
+        if "text" not in _modalities(record, "input_modalities"):
+            continue
+        created = _num(record.get("created"))
+        if not created or datetime.fromtimestamp(created, UTC).date() < floor:
+            continue
+        if _design_arena(record) is None and _fmt_lmarena(record, ctx.lmarena) is None:
+            continue
+        rows.append(_stats(record, ctx))
+    rows.sort(key=_index_sort_key, reverse=True)
+    return rows[:NEW_MAX]
+
+
 def _idx_sort_key(finding):
-    aa = (finding.cand_stats or {}).get("aa")
-    return (aa is not None, aa if aa is not None else 0.0)
+    return _index_sort_key(finding.cand_stats or {})
 
 
 def _auto_sort_key(finding):
     stats = finding.cand_stats or {}
-    aa = stats.get("aa")
-    return (
-        aa is not None,
-        aa if aa is not None else 0.0,
+    return _index_sort_key(stats) + (
         stats.get("newest") or 0,
         -(stats.get("price_sum") or 0.0),
     )
@@ -639,6 +804,46 @@ def _select(site, findings, ctx: Context):
     return autos + avisos + sugerencias
 
 
+def _classify_image(site, current, cand, ctx: Context):
+    if "image" not in _modalities(cand, "output_modalities"):
+        return None
+    if "text" not in _modalities(cand, "input_modalities"):
+        return None
+    same_family = ctx.families.same_family(cand.get("id"), current.get("id"))
+    cap = _image_capacity(cand, current, ctx)
+    if same_family and _newer(cand, current, ctx):
+        if cap is not None and cap[0] < cap[1]:
+            return None
+        if le_price(_prices(cand, ctx), _prices(current, ctx)):
+            if cap is None:
+                reasons = [IMAGE_NO_SCORE_REASON]
+                if site.source not in ("env", "job"):
+                    reasons.append(CODE_REASON)
+                return _finding(site, "avisar", current, cand, reasons, ctx)
+            reasons = []
+            if site.source not in ("env", "job"):
+                reasons.append(CODE_REASON)
+            kind = "avisar" if reasons else "auto"
+            if cap[2] == "lmarena":
+                reasons.append(LMARENA_REASON)
+            return _finding(site, kind, current, cand, reasons, ctx)
+        reasons = [DEARER_REASON]
+        if cap is None:
+            reasons.append(IMAGE_NO_SCORE_REASON)
+        return _finding(site, "avisar", current, cand, reasons, ctx)
+    if (
+        not same_family
+        and cap is not None
+        and cap[0] > cap[1]
+        and lower_price(_prices(cand, ctx), _prices(current, ctx))
+    ):
+        reasons = [SUGGEST_REASON]
+        if cap[2] == "lmarena":
+            reasons.append(LMARENA_REASON)
+        return _finding(site, "sugerir", current, cand, reasons, ctx)
+    return None
+
+
 def classify(site, current, candidates, ctx: Context):
     """Return the findings for one site, filtered and capped by the report rules."""
     findings = []
@@ -647,6 +852,12 @@ def classify(site, current, candidates, ctx: Context):
             if not _eligible_openrouter(site, current, cand, ctx):
                 continue
         elif not _eligible_opencode(site, current, cand, ctx):
+            continue
+
+        if site.is_image:
+            finding = _classify_image(site, current, cand, ctx)
+            if finding is not None:
+                findings.append(finding)
             continue
 
         same_family = ctx.families.same_family(cand.get("id"), current.get("id"))
@@ -707,6 +918,12 @@ def _fmt_price(value):
     return f"{value:.3f}"
 
 
+def _fmt_score(value):
+    if value is None:
+        return "—"
+    return f"{value:.0f}"
+
+
 def _fmt_context(value):
     if value is None:
         return "—"
@@ -728,8 +945,10 @@ def _text_row(stats):
 def _image_row(stats):
     return " | ".join([
         stats.get("id") or "—",
-        _fmt_price(stats.get("image")),
-        _fmt_price(stats.get("image_per_mtok")),
+        _fmt_score(stats.get("design_arena")),
+        _fmt_score(stats.get("lmarena")),
+        _fmt_price(stats.get("image_out")),
+        _fmt_price(stats.get("price_in")),
         stats.get("date") or "—",
     ])
 
@@ -789,10 +1008,12 @@ def _finding_block(group):
     return "\n".join(lines)
 
 
-def render_report(findings, notes, new_models=None, reference=None, opencode=None) -> str:
+def render_report(findings, notes, new_models=None, reference=None, opencode=None,
+                  new_image_models=None, image_reference=None) -> str:
     findings = list(findings or [])
     notes = list(notes or [])
     new_models = list(new_models or [])
+    new_image_models = list(new_image_models or [])
     if opencode is None:
         opencode = bool(findings) and all(f.catalog != "openrouter" for f in findings)
     mode = "OpenCode" if opencode else "OpenRouter"
@@ -827,6 +1048,25 @@ def render_report(findings, notes, new_models=None, reference=None, opencode=Non
                 "  · Los demás no cumplen la regla (más capacidad y más barato) "
                 "en ningún uso actual."
             )
+    if new_image_models:
+        if not new_models:
+            lines.append("")
+            lines.append(NEW_TITLE)
+        lines.append(NEW_IMAGE_TITLE)
+        lines.append("```")
+        lines.append(IMAGE_TABLE_HEADER)
+        if image_reference:
+            row = dict(image_reference)
+            row["id"] = f"{row.get('id') or '—'} (actual)"
+            lines.append(_image_row(row))
+        for stats in new_image_models:
+            lines.append(_image_row(stats))
+        lines.append("```")
+        proposed = {finding.cand_id for finding in findings if finding.cand_id}
+        listed = [stats.get("id") for stats in new_image_models if stats.get("id")]
+        proposed_here = [model_id for model_id in listed if model_id in proposed]
+        if proposed_here:
+            lines.append("  · Propuestos arriba: " + ", ".join(proposed_here))
     if notes:
         lines.append("")
         lines.append("Notas")
@@ -1103,6 +1343,13 @@ def run_hermes(args) -> int:
         eci = {}
         notes.append(ECI_MISSING_NOTE)
 
+    lmarena = {}
+    try:
+        lmarena = _parse_lmarena(_fetch_lmarena())
+    except Exception:
+        lmarena = {}
+        notes.append(LMARENA_MISSING_NOTE)
+
     go_records = []
     zen_records = []
     oc_catalogs_ok = True
@@ -1180,10 +1427,12 @@ def run_hermes(args) -> int:
         zdr_slugs=zdr_slugs,
         today=_today(),
         eci=eci,
+        lmarena=lmarena,
     )
 
     findings = []
     missing_aa = []
+    missing_image_score = []
     for site in sites:
         if site.is_image and not image_catalog_ok:
             continue
@@ -1200,29 +1449,65 @@ def run_hermes(args) -> int:
             and site.current_id not in missing_aa
         ):
             missing_aa.append(site.current_id)
+        if (
+            site.is_image
+            and _design_arena(current) is None
+            and _fmt_lmarena(current, ctx.lmarena) is None
+            and site.current_id not in missing_image_score
+        ):
+            missing_image_score.append(site.current_id)
         findings.extend(classify(site, current, list(by_id.values()), ctx))
 
     if missing_aa:
         notes.append(
             "Sin índice AA ni ECI (no se comparan otras familias): " + ", ".join(missing_aa)
         )
+    if missing_image_score:
+        notes.append(IMAGE_SCORE_MISSING_NOTE + ", ".join(missing_image_score))
 
     new_models, reference = _hermes_new_models(or_models, sites, principal, ctx)
 
+    image_site = next((site for site in sites if site.is_image), None)
+    new_image_models = []
+    image_reference = None
+    if image_catalog_ok and image_site is not None:
+        new_image_models = _new_image_models(
+            image_models, ctx, skip_ids=[site.current_id for site in sites]
+        )
+        image_record = next(
+            (
+                model for model in image_models
+                if isinstance(model, dict) and model.get("id") == image_site.current_id
+            ),
+            None,
+        )
+        if image_record is not None:
+            image_reference = _stats(image_record, ctx)
+
     if args.dry_run:
-        if findings or notes or new_models:
-            print(render_report(findings, notes, new_models, reference))
+        if findings or notes or new_models or new_image_models:
+            print(render_report(
+                findings, notes, new_models, reference,
+                new_image_models=new_image_models, image_reference=image_reference,
+            ))
         return 0
 
     state_dir = home / "model-watch"
     state_dir.mkdir(parents=True, exist_ok=True)
     state_path = state_dir / "state.json"
-    fingerprint = _fingerprint(findings, notes, [model.get("id") for model in new_models])
+    fingerprint = _fingerprint(
+        findings, notes,
+        [model.get("id") for model in new_models]
+        + [model.get("id") for model in new_image_models],
+    )
     previous = _read_json(state_path, {})
     stored = previous.get("fingerprint") if isinstance(previous, dict) else None
     if stored != fingerprint:
-        if findings or notes or new_models:
-            print(render_report(findings, notes, new_models, reference))
+        if findings or notes or new_models or new_image_models:
+            print(render_report(
+                findings, notes, new_models, reference,
+                new_image_models=new_image_models, image_reference=image_reference,
+            ))
         _write_json(state_path, {"fingerprint": fingerprint})
 
     _update_queue(home, findings)

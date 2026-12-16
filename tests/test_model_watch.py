@@ -30,6 +30,30 @@ def _image_models():
     return {model["id"]: model for model in _load("or_image_models.json")["data"]}
 
 
+def _image_models_20261216():
+    return {model["id"]: model for model in _load("or_image_models_20261216.json")["data"]}
+
+
+def _zdr_image_slugs():
+    return {
+        endpoint["name"].split(" | ", 1)[1].strip()
+        for endpoint in _load("or_zdr_image_20261216.json")["data"]
+        if " | " in str(endpoint.get("name") or "")
+    }
+
+
+def _lmarena_rows():
+    return [
+        item["row"]
+        for item in _load("lmarena_text_to_image_20261216.json")["rows"]
+        if isinstance(item, dict) and isinstance(item.get("row"), dict)
+    ]
+
+
+def _lmarena_table():
+    return watch._parse_lmarena(_lmarena_rows())
+
+
 def _zen_records():
     return _load("zen_models.json")["data"]
 
@@ -44,6 +68,7 @@ def install_catalogs(monkeypatch, fail_url=None, fail_urls=(), or_extra=()):
         watch.OR_ZDR: _load("or_zdr.json"),
         watch.GO_MODELS: _load("go_models.json"),
         watch.ZEN_MODELS: _load("zen_models.json"),
+        f"{watch.LMARENA_ROWS}&offset=0": _load("lmarena_text_to_image_20261216.json"),
     }
     eci_text = (FIXTURES / "eci_scores.csv").read_text(encoding="utf-8")
     failed = set(fail_urls)
@@ -67,7 +92,7 @@ def install_catalogs(monkeypatch, fail_url=None, fail_urls=(), or_extra=()):
 
 
 def _ctx(zdr_slugs=(), families=None, today=date(2026, 1, 1), catalog="openrouter",
-         or_records=(), eci=None):
+         or_records=(), eci=None, lmarena=None):
     return watch.Context(
         catalog,
         families=families or watch.Families(),
@@ -75,6 +100,7 @@ def _ctx(zdr_slugs=(), families=None, today=date(2026, 1, 1), catalog="openroute
         today=today,
         or_records=or_records,
         eci=eci or {},
+        lmarena=lmarena or {},
     )
 
 
@@ -280,7 +306,7 @@ def test_classify_needs_tools_excludes_models_without_tools():
     assert [finding.kind for finding in findings] == ["auto"]
 
 
-def test_classify_image_site_never_sugests():
+def test_classify_image_same_family_without_score_is_avisar():
     images = _image_models()
     findings = watch.classify(
         _site("bytedance-seed/seedream-4.5", is_image=True, needs_tools=False),
@@ -294,8 +320,166 @@ def test_classify_image_site_never_sugests():
             families=watch.Families(zen_records=_zen_records()),
         ),
     )
-    assert [finding.kind for finding in findings] == ["auto"]
+    assert [finding.kind for finding in findings] == ["avisar"]
+    assert watch.IMAGE_NO_SCORE_REASON in findings[0].reasons
     assert not _only(findings, "sugerir")
+
+
+def test_design_arena_reads_image_category_only():
+    models = _image_models_20261216()
+    assert watch._design_arena(models["microsoft/mai-image-2.7-flash"]) == 1377.0
+    logo_only = {
+        "benchmarks": {
+            "design_arena": [
+                {"arena": "models", "category": "logo", "elo": 1300},
+                {"arena": "models", "category": "imageediting", "elo": 1400},
+            ]
+        }
+    }
+    assert watch._design_arena(logo_only) is None
+    assert watch._design_arena({"id": "x/y"}) is None
+
+
+def test_parse_lmarena_keys_and_ambiguity():
+    table = _lmarena_table()
+    assert table["krea2large"] == pytest.approx(1113.6, abs=0.1)
+    assert table["maiimage27"] == pytest.approx(1377.0, abs=0.1)
+    assert "seedream55" in table
+    assert "seedream40" not in table
+    assert table["grokimagineimage20"] == 1317.3300402458547
+
+
+def test_fmt_lmarena_matches_openrouter_ids():
+    models = _image_models_20261216()
+    table = _lmarena_table()
+    assert watch._fmt_lmarena(
+        models["krea/krea-2-large"], table
+    ) == pytest.approx(1113.6, abs=0.1)
+    assert watch._fmt_lmarena(models["microsoft/mai-image-2.7-flash"], table) is None
+    assert watch._fmt_lmarena(
+        models["bytedance-seed/seedream-5-5"], table
+    ) == pytest.approx(1295.99, abs=0.1)
+    assert watch._fmt_lmarena(models["krea/krea-2-large"], {}) is None
+
+
+def test_image_same_family_better_cheaper_is_auto():
+    models = _image_models_20261216()
+    findings = watch.classify(
+        _site("microsoft/mai-image-2.6-flash", is_image=True, needs_tools=False),
+        models["microsoft/mai-image-2.6-flash"],
+        list(models.values()),
+        _ctx(zdr_slugs=_zdr_image_slugs(), lmarena=_lmarena_table()),
+    )
+    autos = _only(findings, "auto")
+    assert [finding.cand_id for finding in autos] == ["microsoft/mai-image-2.7-flash"]
+    assert autos[0].reasons == []
+    assert all(
+        finding.cand_id != "microsoft/mai-image-2.7"
+        for finding in _only(findings, "sugerir")
+    )
+
+
+def test_image_same_family_auto_from_code_default_is_avisar():
+    models = _image_models_20261216()
+    findings = watch.classify(
+        _site("microsoft/mai-image-2.6-flash", source="code", is_image=True,
+              needs_tools=False),
+        models["microsoft/mai-image-2.6-flash"],
+        list(models.values()),
+        _ctx(zdr_slugs=_zdr_image_slugs(), lmarena=_lmarena_table()),
+    )
+    assert [finding.kind for finding in findings] == ["avisar"]
+    assert findings[0].cand_id == "microsoft/mai-image-2.7-flash"
+    assert findings[0].reasons == [watch.CODE_REASON]
+
+
+def test_image_cross_family_by_lmarena_is_suggestion():
+    models = _image_models_20261216()
+    findings = watch.classify(
+        _site("krea/krea-2-large", is_image=True, needs_tools=False),
+        models["krea/krea-2-large"],
+        list(models.values()),
+        _ctx(zdr_slugs=_zdr_image_slugs(), lmarena=_lmarena_table()),
+    )
+    assert not _only(findings, "auto")
+    sugeridas = _only(findings, "sugerir")
+    assert [finding.cand_id for finding in sugeridas] == ["krea/krea-2-medium"]
+    assert sugeridas[0].reasons == [watch.SUGGEST_REASON, watch.LMARENA_REASON]
+
+
+def test_image_scales_are_never_mixed():
+    models = _image_models_20261216()
+    findings = watch.classify(
+        _site("microsoft/mai-image-2.7-flash", is_image=True, needs_tools=False),
+        models["microsoft/mai-image-2.7-flash"],
+        list(models.values()),
+        _ctx(zdr_slugs=_zdr_image_slugs(), lmarena=_lmarena_table()),
+    )
+    krea = {"krea/krea-2-large", "krea/krea-2-medium", "krea/krea-2-medium-turbo"}
+    assert all(finding.cand_id not in krea for finding in findings)
+
+
+def test_image_hard_filters():
+    models = _image_models_20261216()
+    findings = watch.classify(
+        _site("microsoft/mai-image-2.6-flash", is_image=True, needs_tools=False),
+        models["microsoft/mai-image-2.6-flash"],
+        list(models.values()),
+        _ctx(zdr_slugs=_zdr_image_slugs(), lmarena=_lmarena_table()),
+    )
+    blocked = {
+        "google/gemini-2.5-flash-image",
+        "openai/gpt-image-2.6-flare:batch",
+        "recraft/recraft-v4.1-flash",
+        "bytedance-seed/seedream-5-5",
+    }
+    assert all(finding.cand_id not in blocked for finding in findings)
+
+
+def test_new_image_models_listed_with_score_and_price():
+    models = _image_models_20261216()
+    ctx = _ctx(
+        zdr_slugs=_zdr_image_slugs(),
+        lmarena=_lmarena_table(),
+        today=date(2026, 11, 20),
+    )
+    rows = watch._new_image_models(list(models.values()), ctx)
+    assert [row["id"] for row in rows] == [
+        "microsoft/mai-image-2.7",
+        "microsoft/mai-image-2.7-flash",
+    ]
+    flash = rows[1]
+    assert flash["design_arena"] == 1377.0
+    assert flash["image_out"] == 10.0
+    assert "krea/krea-2-large" not in [row["id"] for row in rows]
+    skipped = watch._new_image_models(
+        list(models.values()), ctx, skip_ids=["microsoft/mai-image-2.7"]
+    )
+    assert [row["id"] for row in skipped] == ["microsoft/mai-image-2.7-flash"]
+
+
+def test_render_report_image_new_models_block():
+    models = _image_models_20261216()
+    ctx = _ctx(
+        zdr_slugs=_zdr_image_slugs(),
+        lmarena=_lmarena_table(),
+        today=date(2026, 11, 20),
+    )
+    rows = watch._new_image_models(list(models.values()), ctx)
+    reference = watch._stats(models["microsoft/mai-image-2.6-flash"], ctx)
+    out = watch.render_report(
+        [], [], [], None,
+        new_image_models=rows,
+        image_reference=reference,
+    )
+    assert watch.NEW_TITLE in out
+    assert watch.NEW_IMAGE_TITLE in out
+    assert watch.IMAGE_TABLE_HEADER in out
+    assert "microsoft/mai-image-2.6-flash (actual)" in out
+    assert any(
+        line.startswith("microsoft/mai-image-2.7-flash | 1377 | — | 10.000 | 1.750 |")
+        for line in out.splitlines()
+    )
 
 
 def test_classify_keeps_at_most_one_auto():
@@ -424,7 +608,7 @@ def test_hermes_reports_a_retired_model(tmp_path, monkeypatch, capsys):
     assert "Ya no están en el catálogo" in out
     assert "• ghost/model-gone" in out
     assert "  en: Principal" in out
-    assert "```" not in out.split("Ya no están en el catálogo")[1].split("\n\nActualizado")[0]
+    assert "```" not in out.split("Ya no están en el catálogo")[1].split("\n\n", 1)[0]
 
 
 def test_hermes_catalog_failure_exits_one(tmp_path, monkeypatch, capsys):
@@ -725,6 +909,29 @@ def test_hermes_image_catalog_failure_adds_note_and_skips_image_site(tmp_path, m
     out = capsys.readouterr().out
     assert watch.IMAGE_CATALOG_FAILED_NOTE in out
     assert "bytedance-seed/seedream-4.5" not in out
+
+
+def test_hermes_lmarena_failure_adds_note(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    _set_hermes_env(monkeypatch)
+    install_catalogs(monkeypatch, fail_url=f"{watch.LMARENA_ROWS}&offset=0")
+
+    assert watch.main(["hermes", "--dry-run", "--hermes-home", str(home)]) == 0
+    out = capsys.readouterr().out
+    assert watch.LMARENA_MISSING_NOTE in out
+
+
+def test_hermes_image_site_without_score_gets_note(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    _set_hermes_env(monkeypatch)
+    # Seedream 4.5 is listed by LMArena; Seedream 5.0 is not.
+    monkeypatch.setenv("OPENROUTER_IMAGE_MODEL", "bytedance-seed/seedream-5.0")
+    install_catalogs(monkeypatch)
+
+    assert watch.main(["hermes", "--dry-run", "--hermes-home", str(home)]) == 0
+    out = capsys.readouterr().out
+    assert watch.IMAGE_SCORE_MISSING_NOTE in out
+    assert "bytedance-seed/seedream-5.0" in out
 
 
 def test_hermes_notes_only_run_still_prints_and_fingerprint_includes_notes(tmp_path, monkeypatch, capsys):

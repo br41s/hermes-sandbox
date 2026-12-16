@@ -26,6 +26,42 @@ A weekly check of every model we use. One stdlib-only script, `model_watch/watch
 **Price.** Every numeric price field of the catalog entry (input, output, cache, image fees…).
 "≤" means ≤ on every field.
 
+**Image models (`OPENROUTER_IMAGE_MODEL`, since 2026-12-16).** AA and ECI are text benchmarks, so the
+image role has its own two scales, used the same way (one scale per comparison, never mixed):
+
+- **Design Arena** ELO for the `image` category, from `benchmarks.design_arena` in the public
+  OpenRouter catalog (no key; OpenRouter documents the field as third-party benchmark rankings, and
+  Design Arena publishes no API or data licence of its own). Few models carry it (12 of 78 on
+  2026-12-16), but the MAI family does, so same-family upgrades of the current model can be judged.
+- **LMArena** text-to-image `overall` rating, when either side has no Design Arena: dataset
+  `lmarena-ai/leaderboard-dataset` (config `text_to_image`, split `latest`, **CC BY 4.0**), read through
+  Hugging Face's public datasets-server (`LMARENA_ROWS` in `watch.py`, no key). Matched to OpenRouter ids
+  by name (`Krea 2 Large` ↔ `krea/krea-2-large`); a name that matches two ratings is dropped. The
+  report column says "LMArena" as attribution, and a suggestion it decides says "calidad por LMArena".
+
+Artificial Analysis also has a text-to-image arena, but its API needs a key (free tier 100 requests a
+day, attribution) and the free tier's ELO was not confirmed; not used.
+
+Rule for the image role: same family, newer, score not lower, price ≤ → automatic (queued);
+dearer → "Avisar"; other family, higher score on the same scale and cheaper → "Sugerencia". **An image
+model with no score on a scale both sides share is never changed automatically**: a same-family
+upgrade without one is reported as "Avisar" ("sin puntuación de calidad"), and a current image model
+with no score at all is listed under "Notas". Candidates must output images (same output modalities as
+the current model) and take text input (and every input the current model takes, such as reference
+images).
+
+Image price is compared field by field like every other model; the table shows `pricing.image_output`
+(USD per output image token, as $/M) and `pricing.prompt`. OpenRouter publishes no price per image,
+and tokens per image differ by vendor (Gemini counts ~1,290 for a 1K image, per-megapixel models far
+more), so the per-token price is exact within a family and only indicative across families. That is
+acceptable because a cross-family change is never automatic: check the real cost per image
+(`usage.cost`, logged by the OpenRouter image plugin as `cost_usd`) in the A/B before switching. Note
+that `pricing.image` is the price per *input* image, not per generated image.
+
+On 2026-12-16 the current `microsoft/mai-image-2.7-flash` has Design Arena 1377 but is not on LMArena,
+and the only other eligible models with a Design Arena score are dearer MAI models (Google's are
+filtered), so no cross-family suggestion is possible for it yet; same-family upgrades are.
+
 **Hard filters for OpenRouter candidates:** a Zero-Data-Retention endpoint (`GET /api/v1/endpoints/zdr`); no `:free` or other `:` variants; no `anthropic/`, `google/gemini` or `openai/gpt-` except `gpt-oss` (403 on our account); same output modalities; a superset of input modalities; `tools` for agent roles; reasoning that can be turned off (`none`) for judges. **OpenCode candidates:** same catalog, chat, tools, not `limited_regions` on Go.
 
 **What it watches in Hermes:** `HERMES_DEFAULT_MODEL`, `HERMES_FALLBACK_MODEL`, `HERMES_AUDITOR_ORCHESTRATOR_MODEL`, `HERMES_AUDITOR_SYSTEM_MODEL` and `HERMES_AUDITOR_CONTENT_MODEL` (judges), `AUXILIARY_VISION_MODEL`, `OPENROUTER_IMAGE_MODEL`, and every agent cron job pinned to a model in any store. A value from a code default (env var unset) is never changed automatically: it needs a PR. `OPENROUTER_IMAGE_MODEL` is the only image model in Hermes since 2026-12-16: no profile pins one (boot drops `image_gen.model` and `image_gen.openrouter.model`), and with the variable unset the watch reads the plugin's own `DEFAULT_MODEL` (`plugins/image_gen/openrouter/`), which is what would run.
@@ -34,7 +70,7 @@ A weekly check of every model we use. One stdlib-only script, `model_watch/watch
 
 A model that left the catalog is reported first, under "Ya no están en el catálogo".
 
-**New models (since 2026-12-07).** Every report ends with "Nuevos en el catálogo (últimos 8 días)": models released in the last 8 days that pass the hard filters and have an AA or ECI score, best first, at most 8, with the current main model as the first row for reference in Hermes mode. A new model that beats no current use is listed there anyway, so it is valued even when the rule does not propose it (`qwen/qwen4-35b-a3b`, AA 25 at $0.06/$0.36, was invisible before).
+**New models (since 2026-12-07).** Every report ends with "Nuevos en el catálogo (últimos 8 días)": models released in the last 8 days that pass the hard filters and have an AA or ECI score, best first, at most 8, with the current main model as the first row for reference in Hermes mode. A new model that beats no current use is listed there anyway, so it is valued even when the rule does not propose it (`qwen/qwen4-35b-a3b`, AA 25 at $0.06/$0.36, was invisible before). Since 2026-12-16 the section also has an "Imagen:" table: new image models (same hard filters, image output, text input) with a Design Arena or LMArena score, best first, with the current image model as the reference row.
 
 ## How an automatic change reaches production
 
