@@ -35,7 +35,7 @@ def _run(tmp_path: Path, profile: str, env_text: str, answers: str, registry: st
     if registry:
         (home / "tenant_profiles").write_text(registry, encoding="utf-8")
     proc = subprocess.run(["sh", str(script)], input=answers, capture_output=True, text=True,
-                          timeout=30, env={"PATH": os.environ["PATH"], "HERMES_HOME": str(home)})
+                          timeout=30, check=False, env={"PATH": os.environ["PATH"], "HERMES_HOME": str(home)})
     return proc, prof
 
 
