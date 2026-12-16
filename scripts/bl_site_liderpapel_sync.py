@@ -53,7 +53,7 @@ POLL_DEADLINE = 1800  # 30 min. Shoroban's full sync is ~14.5k products.
 def _request(method: str, url: str, token: str, timeout: int) -> Optional[dict]:
     req = urllib.request.Request(url, data=b"" if method == "POST" else None, method=method)
     req.add_header("Content-Type", "application/json")
-    req.add_header("Authorization", f"Bearer {token}")
+    req.add_unredirected_header("Authorization", f"Bearer {token}")  # never onto a redirect
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
