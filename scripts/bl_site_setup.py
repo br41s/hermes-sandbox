@@ -148,10 +148,12 @@ def _http_json(
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
+    # Secrets (the panel JWT, the pool's automation key) go unredirected: urllib would copy
+    # them onto a redirect to any host.
     if token:
-        req.add_header("Authorization", f"Bearer {token}")
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
     for name, value in (headers or {}).items():
-        req.add_header(name, value)
+        req.add_unredirected_header(name, value)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8")
     return json.loads(raw) if raw.strip() else {}
@@ -243,7 +245,7 @@ def _upload_logo(site_url: str, token: str, logo_url: str) -> str:
     )
     req = urllib.request.Request(f"{site_url}/api/site/logo", data=body, method="POST")
     req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
-    req.add_header("Authorization", f"Bearer {token}")
+    req.add_unredirected_header("Authorization", f"Bearer {token}")  # never onto a redirect
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
             result = json.loads(resp.read().decode("utf-8"))

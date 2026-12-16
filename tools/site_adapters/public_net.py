@@ -10,9 +10,9 @@ agent. Every request here, and every redirect hop, is checked first:
 * every address the host resolves to is public (``utils.url_safety``).
 
 Redirects are followed by hand, at most three, and only for GET and HEAD; an
-``Authorization`` header is never sent past the first request. A hop that fails the check
-is never requested: it raises ``BlockedAddress``, an ``OSError``, as an unreachable host
-does. Rebinding between the check and the connection is narrowed, not closed: the address
+``Authorization`` or ``X-Automation-Key`` header is never sent past the first request. A
+hop that fails the check is never requested: it raises ``BlockedAddress``, an ``OSError``,
+as an unreachable host does. Rebinding between the check and the connection is narrowed, not closed: the address
 is not pinned.
 
 ``allow_local`` exists for a developer's own WordPress on ``localhost``: it lets that exact
@@ -34,6 +34,9 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1")
 BLOCKED_SUFFIXES = (".internal", ".local", ".localhost", ".nip.io", ".sslip.io", ".xip.io",
                     ".localtest.me", ".lvh.me")
 _FOLLOWED = ("GET", "HEAD")
+# Never sent past the first request: the WordPress or panel credential, and the service-wide
+# key that skips Turnstile on every site of our pool.
+_SECRET_HEADERS = ("authorization", "x-automation-key")
 
 
 class BlockedAddress(urllib.error.URLError):
@@ -106,5 +109,5 @@ def request(method: str, url: str, headers: dict, body: Optional[bytes], *, time
         if not location or method.upper() not in _FOLLOWED or hop == max_redirects:
             return status, resp_headers, data
         url = urljoin(url, location)
-        headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+        headers = {k: v for k, v in headers.items() if k.lower() not in _SECRET_HEADERS}
     return status, resp_headers, data

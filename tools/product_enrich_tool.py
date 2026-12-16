@@ -464,7 +464,7 @@ def _our_product(sku: str) -> dict:
     req = urllib.request.Request(
         f"{site_url}/api/product-content/{urllib.parse.quote(str(sku))}"
     )
-    req.add_header("Authorization", f"Bearer {token}")
+    req.add_unredirected_header("Authorization", f"Bearer {token}")  # never onto a redirect
     with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
         return json.loads(resp.read().decode("utf-8"))["feed"]
 

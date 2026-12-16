@@ -15,6 +15,11 @@ answered the 401.
 
 Each tool keeps its own error wording: the 422 ``blockers`` text is passed through as
 instructions for the agent, with a tool-specific prefix, exactly as before.
+
+The bearer token and the caller's ``headers`` are sent unredirected: urllib copies a
+request's headers onto every redirect, to any host, and a client site that answers 3xx
+(a moved domain, a compromised site) would get the profile's JWT or the service-wide
+automation key.
 """
 
 from __future__ import annotations
@@ -97,10 +102,12 @@ def request_json(
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     req.add_header("User-Agent", USER_AGENT)
+    # The token and the caller's headers (the automation key) are secrets: unredirected, so
+    # urllib never copies them onto a redirect, wherever it points.
     if token:
-        req.add_header("Authorization", f"Bearer {token}")
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
     for key, value in (headers or {}).items():
-        req.add_header(key, value)
+        req.add_unredirected_header(key, value)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
