@@ -642,10 +642,14 @@ and the choices step. «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
 from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
 ordered agents (no first article right away: the pages are written first), the instance is
-released on a failure only while it is still blank (`/api/setup/status` says `configured: false`);
-one already set up, or unreadable, stays claimed for that order with its panel password kept in
-the order record, and the retry reuses both (a configured instance back in the pool failed every
-later claim, canary 2026-12-16). The order shows up in the CEO's 09:00 digest; the low-stock
+checked blank first (public `/api/setup/status`): one already set up goes out of the pool
+(`status: broken`, CEO notice) and the next is claimed. On a failure the instance goes back as
+free only while still blank. One this order set up stays claimed for it, its panel password kept
+in the order record, and the retry reuses both. One nobody can vouch for (unreadable, or set up
+although it was unreadable when claimed) goes out of the pool, password kept for whoever resets
+it. A configured instance back in the pool failed every later claim (canary 2026-12-16). A
+`broken` entry stays until someone resets the app in Coolify (then sets it `free`) or deletes the
+entry; restock replaces it meanwhile. The order shows up in the CEO's 09:00 digest; the low-stock
 warning is still immediate. The last page shows the panel URL and password, and both are
 e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
 the password). Reopening the link shows them again.

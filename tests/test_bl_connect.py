@@ -990,8 +990,8 @@ def launch(notes, tmp_path, monkeypatch):
         return state["outcome"] or (None, "", {"profile": order.slug, "jobs": [{"job_id": "j"}],
                                                "site_setup": {"setup_completed": True}})
     monkeypatch.setattr(rental, "_run_provision", run)
-    # A failed order probes its instance: the stubbed provisioner never set it up.
-    monkeypatch.setattr(rental, "_instance_configured", lambda url: False)
+    # A claimed instance is probed before and after a failure: the stubbed provisioner never sets it up.
+    monkeypatch.setattr(rental, "_setup_status", lambda url: {"configured": False, "company_name": ""})
 
     def send(to, subject, body, **kw):
         state["mails"].append({"to": to, "subject": subject, "body": body})

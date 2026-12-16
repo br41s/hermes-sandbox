@@ -61,9 +61,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(whook.SECRET_ENV_VAR, SECRET)
     monkeypatch.setattr(whook, "_notify_ceo", lambda text: None)
-    # A failed order probes its pool instance; by default it was never set up (tests that need
-    # otherwise override this). The real probe would reach out to the example hosts.
-    monkeypatch.setattr(whook, "_instance_configured", lambda url: False)
+    # A claimed instance is probed before and after a failure; by default it stays blank (tests
+    # that need otherwise use _site). The real probe would reach out to the example hosts.
+    monkeypatch.setattr(whook, "_setup_status", lambda url: BLANK)
     app = FastAPI()
     app.include_router(whook.router)
     return TestClient(app)
@@ -77,6 +77,18 @@ def pool(tmp_path):
         encoding="utf-8",
     )
     return tmp_path / whook.INSTANCES_FILENAME
+
+
+BLANK = {"configured": False, "company_name": ""}
+SET_UP = {"configured": True, "company_name": "Fontanería García"}
+
+
+def _site(monkeypatch, **answers):
+    """``_setup_status`` per host: a list of answers, one per probe, the last one sticky."""
+    def status(url):
+        seen = answers[url.split("//")[1]]
+        return seen.pop(0) if len(seen) > 1 else seen[0]
+    monkeypatch.setattr(whook, "_setup_status", status)
 
 
 def _stub_provision(monkeypatch, calls: list, outcome=None):
@@ -234,7 +246,7 @@ def test_a_failure_after_the_sites_setup_keeps_the_instance_and_its_password(cli
     kept; every later order claiming it would fail the same way."""
     first: list = []
     _stub_provision(monkeypatch, first, outcome=("site_already_claimed", "login 400", None))
-    monkeypatch.setattr(whook, "_instance_configured", lambda url: True)
+    _site(monkeypatch, **{"bl-blank-01.example": [BLANK, SET_UP]})
     assert _post(client, _order()).status_code == 409
 
     instances = json.loads((tmp_path / whook.INSTANCES_FILENAME).read_text())["instances"]
@@ -244,13 +256,14 @@ def test_a_failure_after_the_sites_setup_keeps_the_instance_and_its_password(cli
 
     again: list = []
     _stub_provision(monkeypatch, again)
-    assert _post(client, _order()).status_code == 200
+    # A password on the retried order cannot sign in to an instance set up with the kept one.
+    assert _post(client, _order(panel_password="otra-contrasena-12")).status_code == 200
     assert again == [{"order_id": "ord_123", "site_url": first[0]["site_url"], "password": first[0]["password"]}]
 
 
 def test_an_instance_kept_for_one_order_is_never_reused_by_another(client, pool, monkeypatch, tmp_path):
     _stub_provision(monkeypatch, [], outcome=("internal", "boom", None))
-    monkeypatch.setattr(whook, "_instance_configured", lambda url: True)
+    _site(monkeypatch, **{"bl-blank-01.example": [BLANK, SET_UP]})
     assert _post(client, _order()).status_code == 500
 
     _stub_provision(monkeypatch, [])
@@ -258,12 +271,71 @@ def test_an_instance_kept_for_one_order_is_never_reused_by_another(client, pool,
     assert resp.status_code == 503 and resp.json()["code"] == "no_instance_available"
 
 
-def test_an_unreadable_instance_is_kept_not_freed(monkeypatch):
+def test_an_instance_set_up_before_the_claim_leaves_the_pool_and_the_next_one_is_used(
+        client, monkeypatch, tmp_path):
+    """The canary's own case: s-b19yx7 carries its company name under a password nobody kept, so
+    only "blank when claimed" tells this order's setup apart."""
+    (tmp_path / whook.INSTANCES_FILENAME).write_text(json.dumps({"instances": [
+        {"site_url": "https://bl-blank-01.example", "status": "free"},
+        {"site_url": "https://bl-blank-02.example", "status": "free"}]}), encoding="utf-8")
+    notices: list = []
+    monkeypatch.setattr(whook, "_notify_ceo", notices.append)
+    _site(monkeypatch, **{"bl-blank-01.example": [SET_UP], "bl-blank-02.example": [BLANK]})
+    calls: list = []
+    _stub_provision(monkeypatch, calls)
+
+    assert _post(client, _order()).status_code == 200
+    assert [c["site_url"] for c in calls] == ["https://bl-blank-02.example"]
+    poisoned, used = json.loads((tmp_path / whook.INSTANCES_FILENAME).read_text())["instances"]
+    assert poisoned["status"] == "broken" and poisoned["broken_order_id"] == "ord_123"
+    assert used["status"] == "claimed" and used["order_id"] == "ord_123"
+    assert any("bl-blank-01.example was already set up" in n for n in notices)
+
+
+def test_a_pool_of_set_up_instances_fails_as_empty(client, pool, monkeypatch, tmp_path):
+    _site(monkeypatch, **{"bl-blank-01.example": [SET_UP]})
+    calls: list = []
+    _stub_provision(monkeypatch, calls)
+    resp = _post(client, _order())
+    assert resp.status_code == 503 and resp.json()["code"] == "no_instance_available" and calls == []
+    record = json.loads((tmp_path / whook.ORDERS_FILENAME).read_text())["ord_123"]
+    assert record["status"] == "failed" and record["code"] == "no_instance_available"
+
+
+@pytest.mark.parametrize(("before", "after"), [(BLANK, None), (None, SET_UP)])
+def test_an_instance_nobody_can_vouch_for_leaves_the_pool(client, pool, monkeypatch, tmp_path, before, after):
+    """Unreadable after the failure, or set up although unreadable when claimed: kept for the order
+    it could fail every retry the same way, and freed it could fail the next order."""
+    notices: list = []
+    monkeypatch.setattr(whook, "_notify_ceo", notices.append)
+    first: list = []
+    _stub_provision(monkeypatch, first, outcome=("site_unreachable", "down", None))
+    _site(monkeypatch, **{"bl-blank-01.example": [before, after]})
+    assert _post(client, _order()).status_code == 502
+
+    [entry] = json.loads((tmp_path / whook.INSTANCES_FILENAME).read_text())["instances"]
+    assert entry["status"] == "broken" and "order_id" not in entry
+    record = json.loads((tmp_path / whook.ORDERS_FILENAME).read_text())["ord_123"]
+    assert record["panel_password"] == first[0]["password"]  # for whoever resets it
+    assert "out of the pool" in notices[-1] and first[0]["password"] not in notices[-1]
+
+    _stub_provision(monkeypatch, [])
+    assert _post(client, _order()).json()["code"] == "no_instance_available"  # never the broken one again
+
+
+@pytest.mark.parametrize(("status", "ours", "fate"), [
+    (None, True, "retire"), (BLANK, False, "release"), (SET_UP, True, "keep"), (SET_UP, False, "retire")])
+def test_what_a_failed_order_does_with_its_instance(monkeypatch, status, ours, fate):
+    monkeypatch.setattr(whook, "_setup_status", lambda url: status)
+    assert whook._after_failure("https://s-abc123.sites.biglobster.top", ours) == fate
+
+
+def test_an_unreadable_instance_reads_as_unknown(monkeypatch):
     def unreachable(*args, **kwargs):
         raise OSError("connection refused")
 
     monkeypatch.setattr(whook.urllib.request, "urlopen", unreachable)
-    assert whook._instance_configured("https://s-abc123.sites.biglobster.top") is True
+    assert whook._setup_status("https://s-abc123.sites.biglobster.top") is None
 
 
 def test_order_stuck_in_progress_by_a_crash_can_be_retaken(client, pool, monkeypatch, tmp_path):
