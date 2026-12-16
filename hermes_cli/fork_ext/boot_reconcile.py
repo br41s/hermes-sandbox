@@ -37,7 +37,8 @@ SHARED_RESEARCH_KEYS = ("EXA_API_KEY", "HUGGINGFACE_API_KEY")
 # every boot (TENANT_EXCLUDE only stops the next write). Not all of TENANT_EXCLUDE:
 # OPENROUTER_API_KEY/PEXELS_API_KEY there are the client's own, and the Langfuse keys
 # are re-pinned to the rental pair below.
-TENANT_STRIP = (*SHARED_RESEARCH_KEYS, "GITHUB_TOKEN", "GH_TOKEN")
+TENANT_STRIP = (*SHARED_RESEARCH_KEYS, "GITHUB_TOKEN", "GH_TOKEN",
+                "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
 
 # 2. Re-assert runtime-critical config keys (idempotent). docker/config.yaml
 #    is the first-boot source of truth; here we only force the keys that must
@@ -247,7 +248,7 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
         elif is_rented_tenant(prof_env):
             exclude = TENANT_EXCLUDE
             why = (" (BYOK tenant — kept its own OPENROUTER_API_KEY/PEXELS_API_KEY;"
-                   " withheld shared EXA_API_KEY/HUGGINGFACE_API_KEY/GITHUB_TOKEN/GH_TOKEN)")
+                   " withheld our shared keys: " + "/".join(TENANT_STRIP) + ")")
         else:
             exclude, why = (), ""
         sync_env_file(prof_env, environ, exclude=exclude)

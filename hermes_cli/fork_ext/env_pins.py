@@ -91,9 +91,17 @@ CRON_TUNING_PREFIX = "HERMES_CRON_"
 # its Landlock-confined terminal can still read its own profile home, .env included,
 # so a prompt-injected agent could exfiltrate the PAT (seen on bl-shoroban,
 # bl-prueba-wp and bl-cliente, 2026-12-15). Withheld, full stop, like EXA above.
+#
+# HERMES_CALLBACK_SECRET is the x-hermes-secret gate on the public /api/delegate
+# (fork_ext/web.py): its holder runs any prompt in any profile it names, default
+# included, and gets the answer posted to a webhook of its choosing. Only the web
+# server reads it, from its own process env; no profile-scoped code does.
+# GSC_SERVICE_ACCOUNT_B64 is BigLobster's Search Console key, read only by the gsc
+# MCP server boot registers on the biglobster profile. Rentals have no GSC.
 TENANT_EXCLUDE = ("OPENROUTER_API_KEY", "PEXELS_API_KEY", "EXA_API_KEY", "HUGGINGFACE_API_KEY",
                   "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
-                  "GITHUB_TOKEN", "GH_TOKEN")
+                  "GITHUB_TOKEN", "GH_TOKEN",
+                  "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
 
 # Rentals trace into their OWN Langfuse project (decided 2026-09-29,
 # ops/multiplex-stage3-plan.md "Rental Langfuse"): a key in a client profile's reach

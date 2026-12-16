@@ -493,3 +493,27 @@ def test_github_token_syncs_to_our_profiles_but_is_stripped_from_tenants(tmp_pat
     assert "OPENROUTER_API_KEY=sk-or-CLIENT" in rental  # the client's own key survives
     ours = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
     assert "GITHUB_TOKEN=github_pat_CEO" in ours and "GH_TOKEN=github_pat_CEO" in ours
+
+
+def test_delegate_secret_and_gsc_key_sync_to_our_profiles_but_are_stripped_from_tenants(tmp_path) -> None:
+    """Neither BigLobster's /api/delegate secret nor its Search Console key reaches a rental.
+
+    HERMES_CALLBACK_SECRET lets its holder run any prompt as any profile, default
+    included; GSC_SERVICE_ACCOUNT_B64 is read only by the biglobster profile's gsc
+    MCP server. Found in every tenant .env on 2026-12-16; old copies are stripped.
+    """
+    home = _home_with(tmp_path, {
+        "bl-client": ("BL_SITE_URL=https://client.example\n"
+                      "HERMES_CALLBACK_SECRET=OLD-DELEGATE\nGSC_SERVICE_ACCOUNT_B64=OLD-GSC\n"),
+        "biglobster": "A=1\n",
+    })
+    environ = {"HERMES_CALLBACK_SECRET": "DELEGATE", "GSC_SERVICE_ACCOUNT_B64": "GSC",
+               "HERMES_CALLBACK_URL": "https://biglobster.top/api/hermes-callback"}
+    br.sync_envs(home, environ)
+    br.sync_envs(home, environ)  # idempotent across boots
+
+    rental = (home / "profiles" / "bl-client" / ".env").read_text(encoding="utf-8")
+    assert "HERMES_CALLBACK_SECRET" not in rental and "GSC_SERVICE_ACCOUNT_B64" not in rental
+    assert "DELEGATE" not in rental and "GSC" not in rental
+    ours = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
+    assert "HERMES_CALLBACK_SECRET=DELEGATE" in ours and "GSC_SERVICE_ACCOUNT_B64=GSC" in ours
