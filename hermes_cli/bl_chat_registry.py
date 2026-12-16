@@ -136,7 +136,9 @@ async def set_site_url(profile: str, site_url: str) -> int:
         state = _load_registry()
         changed = 0
         for item in state["entries"].values():
-            entry = item.get("entry") if isinstance(item, dict) else None
+            if not isinstance(item, dict):  # skipped, as the read route skips it
+                continue
+            entry = item.get("entry")
             if item.get("profile") == profile and isinstance(entry, dict) and entry.get("siteUrl") != site_url:
                 entry["siteUrl"] = site_url
                 item["updated_at"] = int(time.time())

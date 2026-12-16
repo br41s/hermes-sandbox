@@ -187,3 +187,12 @@ def test_set_site_url_moves_only_that_profiles_entries(home):
     assert asyncio.run(reg.set_site_url("bl-nadie", "https://x.es")) == 0  # chat not set up yet
     with pytest.raises(ValueError):
         asyncio.run(reg.set_site_url("bl-tienda", "http://tienda.es"))
+
+
+def test_set_site_url_leaves_a_malformed_entry_alone(home):
+    asyncio.run(reg.upsert("bl-tienda", 4, ENTRY))
+    state = reg._load_registry()
+    state["entries"]["9"] = "oops"
+    reg.rental._save_state(reg.REGISTRY_FILENAME, state)
+    assert asyncio.run(reg.set_site_url("bl-tienda", "https://tienda.es")) == 1
+    assert reg._load_registry()["entries"]["9"] == "oops"
