@@ -365,6 +365,43 @@ test("the model only sees what the visitor saw, and the visitor's message is its
   assert.match(sent.messages[0].content, /solo saluda, agradece, se despide/, "the small-talk rule must reach the model");
 });
 
+test("knowledge block carries the feed's groups and offers before the FAQ", () => {
+  const block = buildKnowledgeBlock(
+    {
+      business: { name: "BigLobster" },
+      products: [
+        { sku: "seo", name: "Agente SEO", description: "SEO continuo.", billing: "month", price_eur: 9.99, price_eur_year: 99.99, group: "Posicionamiento" },
+        { sku: "blog", name: "Actualizador de artículos", description: "Artículos.", billing: "month", price_eur: 19.99, price_eur_year: 199.99, group: "Contenido" },
+        { sku: "infografia", name: "Infografías", description: "Infografías.", billing: "month", price_eur: 14.99, price_eur_year: 149.99, group: "Contenido" },
+      ],
+      offers: [{ name: "Pack anual", eligible_skus: ["seo", "blog", "infografia"], min_items: 3, billing: "year" }],
+      faq: { es: [{ q: "¿Necesito conocimientos técnicos?", a: "No." }] },
+      articles: [],
+    },
+    "hola",
+  );
+  assert.match(block, /^Grupos:$/m);
+  assert.match(block, /- Posicionamiento: 1 \(Agente SEO\)/);
+  assert.match(block, /- Contenido: 2 \(Actualizador de artículos, Infografías\)/);
+  assert.match(block, /- Pack anual: con 3 o más en pago anual\./);
+  assert.match(block, /El total anual más barato que cumple la oferta: 449,97 € \(Agente SEO, Infografías, Actualizador de artículos\)/);
+  assert.ok(block.indexOf("Grupos:") < block.indexOf("Preguntas frecuentes [es]:"), block);
+});
+
+test("knowledge block without groups or offers has no Grupos line", () => {
+  const block = buildKnowledgeBlock(
+    {
+      business: { name: "Shop" },
+      products: [{ sku: "A", name: "Grapadora", description: "d", price_eur: 12.99 }],
+      faq: { es: [{ q: "q", a: "a" }] },
+      articles: [],
+    },
+    "hola",
+  );
+  assert.ok(!block.includes("Grupos:"), block);
+  assert.ok(!block.includes("Ofertas:"), block);
+});
+
 test("the business rules travel before the reference block, outside the data the model must not obey", () => {
   const block = buildKnowledgeBlock(
     { business: { name: "BigLobster" }, articles: [] },
