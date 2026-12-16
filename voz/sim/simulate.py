@@ -86,6 +86,38 @@ ORDER_TOOL = {
 }
 
 
+WEB_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "consultar_web",
+        "description": (
+            "Busca en la web de la empresa (preguntas frecuentes, páginas y artículos) lo que quien "
+            "llama pregunta y no está en los datos de la web que ya tienes. Devuelve hasta tres "
+            "fragmentos, cada uno con el título de su página. Si devuelve sin_resultado o sin_datos, "
+            "la web no lo dice."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "description": "Lo que pregunta quien llama, en pocas palabras clave, sin frases.",
+                }
+            },
+            "required": ["q"],
+        },
+    },
+}
+NO_WEB_RESULT = {"ok": True, "sin_resultado": True, "resultados": []}
+
+
+def tool_result(name, arguments, scenario):
+    """What the simulated backend answers for one of Ali's tool calls."""
+    if name == "consultar_web":
+        return scenario.get("consultar_web", NO_WEB_RESULT)
+    return {"ok": True, "lineas": len(arguments.get("lineas") or []), "no_verificadas": []}
+
+
 class LlmClient:
     """OpenRouter-style chat completions with the connection Dograh already uses."""
 
@@ -141,10 +173,12 @@ def greeting_for(prompt_text, language):
     return SPANISH_GREETING
 
 
-def fill_context(text, scenario):
+def fill_context(text, scenario, hechos=""):
     """Dograh's pre-call variables, as the scenario gives them (empty when absent, as on a first call)."""
     for key in ("saludo", "memoria"):
         text = text.replace("{{initial_context." + key + "}}", scenario.get(key, ""))
+    # The facts block: the scenario's own (a test fixture) wins over the file run.sh built.
+    text = text.replace("{{initial_context.hechos}}", scenario.get("hechos", hechos))
     return text
 
 
@@ -196,11 +230,11 @@ def parse_arguments(call):
         return {}
 
 
-async def ali_reply(llm, messages, temperature):
+async def ali_reply(llm, messages, temperature, scenario):
     """Ask Ali, answer her own tool calls, and return (raw, spoken text, tool calls)."""
     tool_calls = []
     for _ in range(4):
-        reply = await llm.chat(messages, llm.model, temperature, [ORDER_TOOL, FAREWELL_TOOL])
+        reply = await llm.chat(messages, llm.model, temperature, [ORDER_TOOL, WEB_TOOL, FAREWELL_TOOL])
         content = reply.get("content") or ""
         calls = reply.get("tool_calls") or []
         if not calls:
@@ -217,17 +251,13 @@ async def ali_reply(llm, messages, temperature):
         messages.append({"role": "assistant", "content": content, "tool_calls": calls})
         for call in calls:
             arguments = parse_arguments(call)
-            tool_calls.append({"name": (call.get("function") or {}).get("name"), "arguments": arguments})
-            result = {
-                "ok": True,
-                "lineas": len(arguments.get("lineas") or []),
-                "no_verificadas": [],
-            }
+            name = (call.get("function") or {}).get("name")
+            tool_calls.append({"name": name, "arguments": arguments})
             messages.append(
                 {
                     "role": "tool",
                     "tool_call_id": call.get("id", ""),
-                    "content": json.dumps(result),
+                    "content": json.dumps(tool_result(name, arguments, scenario)),
                 }
             )
     return "", "", tool_calls, False
@@ -266,7 +296,7 @@ async def converse(llm, scenario, ali_prompt, greeting, caller_model, rt=None):
     if rt is not None:
         from ali_gemini import GeminiAli
 
-        async with GeminiAli(rt, ali_prompt) as ali:
+        async with GeminiAli(rt, ali_prompt, scenario) as ali:
             return await _call_turns(
                 llm, scenario, caller_model, caller_messages, await ali.greet(greeting), ali.reply
             )
@@ -277,7 +307,7 @@ async def converse(llm, scenario, ali_prompt, greeting, caller_model, rt=None):
 
     async def say(content):
         ali_messages.append({"role": "user", "content": content})
-        return await ali_reply(llm, ali_messages, llm.temperature)
+        return await ali_reply(llm, ali_messages, llm.temperature, scenario)
 
     return await _call_turns(llm, scenario, caller_model, caller_messages, greeting, say)
 
@@ -356,6 +386,12 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Simulador de llamadas de texto para Ali.")
     parser.add_argument("--prompt", required=True, help="prompt.md completo del agente")
     parser.add_argument(
+        "--hechos",
+        default="",
+        metavar="FILE",
+        help="datos de la web para {{initial_context.hechos}}, p. ej. la salida de facts-cli.js",
+    )
+    parser.add_argument(
         "--scenarios",
         default=str(Path(__file__).with_name("scenarios.json")),
         help="JSON con los escenarios",
@@ -382,7 +418,7 @@ def error_text(exc):
 
 
 async def run_one(
-    llm, scenario, prompt_text, ali_prompt, caller_model, judge_model, run_number, rt=None
+    llm, scenario, prompt_text, ali_prompt, caller_model, judge_model, run_number, rt=None, hechos=""
 ):
     result = {
         "id": scenario["id"],
@@ -396,8 +432,8 @@ async def run_one(
         "error": None,
     }
     try:
-        greeting = fill_context(greeting_for(prompt_text, scenario["language"]), scenario)
-        ali_prompt = fill_context(ali_prompt, scenario)
+        greeting = fill_context(greeting_for(prompt_text, scenario["language"]), scenario, hechos)
+        ali_prompt = fill_context(ali_prompt, scenario, hechos)
         result["transcript"] = await converse(
             llm, scenario, ali_prompt, greeting, caller_model, rt
         )
@@ -485,10 +521,14 @@ def average_rows(averages):
     return rows
 
 
-def render_report(results, averages=None, backend=""):
+def render_report(results, averages=None, backend="", hechos=""):
     lines = ["# Simulador de llamadas de Ali", ""]
     if backend:
         lines += [backend, ""]
+    lines += [
+        f"Hechos: {len(hechos.encode('utf-8'))} bytes" if hechos else "Hechos: ninguno",
+        "",
+    ]
     lines += average_rows(averages) if averages else table_rows(results)
     for result in results:
         lines += ["", f"## {result['id']} · pasada {result['run']}", ""]
@@ -553,6 +593,7 @@ def main():
     """Files are read and written here; the calls run in simulate()."""
     args = parse_args()
     prompt_text, ali_prompt = load_prompt(args.prompt)
+    hechos = Path(args.hechos).read_text(encoding="utf-8").strip() if args.hechos else ""
     scenarios = json.loads(Path(args.scenarios).read_text(encoding="utf-8"))
     if args.only:
         wanted = set(args.only)
@@ -562,11 +603,11 @@ def main():
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) / stamp
     out.mkdir(parents=True, exist_ok=True)  # before any paid call, so a bad folder costs nothing
-    results, backend = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt))
-    return write_outputs(out, results, backend, args.runs)
+    results, backend = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt, hechos))
+    return write_outputs(out, results, backend, args.runs, hechos)
 
 
-async def simulate(args, scenarios, prompt_text, ali_prompt):
+async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
     """Every simulated call, in order: (results, backend line for the report)."""
     from api.services.configuration.model_connections import resolve_model_configuration
 
@@ -598,6 +639,7 @@ async def simulate(args, scenarios, prompt_text, ali_prompt):
                         judge_model,
                         run_number,
                         rt,
+                        hechos,
                     )
                 )
     finally:
@@ -605,7 +647,7 @@ async def simulate(args, scenarios, prompt_text, ali_prompt):
     return results, backend
 
 
-def write_outputs(out, results, backend, runs):
+def write_outputs(out, results, backend, runs, hechos=""):
     averages = averages_of(results)
     per_scenario = averages if runs > 1 else None
     (out / "summary.json").write_text(
@@ -616,7 +658,9 @@ def write_outputs(out, results, backend, runs):
         ),
         encoding="utf-8",
     )
-    (out / "report.md").write_text(render_report(results, per_scenario, backend), encoding="utf-8")
+    (out / "report.md").write_text(
+        render_report(results, per_scenario, backend, hechos), encoding="utf-8"
+    )
     print("\n".join(average_rows(averages) if per_scenario else table_rows(results)))
     failed = any(
         finding["level"] == "fail" for result in results for finding in result["findings"]
