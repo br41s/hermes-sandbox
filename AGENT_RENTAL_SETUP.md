@@ -642,7 +642,14 @@ and the choices step. «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
 from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
 ordered agents (no first article right away: the pages are written first), the instance is
-released on a failure, and the order shows up in the CEO's 09:00 digest; the low-stock
+checked blank first (public `/api/setup/status`): one already set up goes out of the pool
+(`status: broken`, CEO notice) and the next is claimed. On a failure the instance goes back as
+free only while still blank. One this order set up stays claimed for it, its panel password kept
+in the order record, and the retry reuses both. One nobody can vouch for (unreadable, or set up
+although it was unreadable when claimed) goes out of the pool, password kept for whoever resets
+it. A configured instance back in the pool failed every later claim (canary 2026-12-16). A
+`broken` entry stays until someone resets the app in Coolify (then sets it `free`) or deletes the
+entry; restock replaces it meanwhile. The order shows up in the CEO's 09:00 digest; the low-stock
 warning is still immediate. The last page shows the panel URL and password, and both are
 e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
 the password). Reopening the link shows them again.
@@ -654,7 +661,10 @@ holds). Fix the cause (restock the pool, or whatever the notice names), then in 
 hermes user: `scripts/bl_site_launch_retry.py <order_id>`. It provisions the same way, e-mails
 the panel and prints the outcome without the password. A bad FAL key of the customer's own
 leaves them on the last step to fix it.
-`scripts/bl_connect_link.py --site-launch` mints such a link by hand.
+`scripts/bl_connect_link.py --site-launch` mints such a link by hand (`chat-assistant` may go under
+`--agents`, as the shop sends it). Every service secret this flow reads from a request or a sweep
+(`BL_SITE_AUTOMATION_KEY`, the Cloudflare Turnstile token and account) comes from the process env:
+under multiplex `get_env_value` refuses a read outside a profile's scope (`UnscopedSecretError`).
 
 **The customer's own domain** (plan §3c, step 7; `hermes_cli/bl_connect/domain.py`). The done page
 and the panel e-mail carry a second signed link, `/conectar/dominio?o=<token>`: the order id,

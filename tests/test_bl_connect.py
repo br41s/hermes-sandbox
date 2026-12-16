@@ -802,6 +802,19 @@ def test_the_key_never_goes_to_another_host_or_when_unset(monkeypatch, tmp_path)
     assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top") is None
 
 
+def test_the_registry_key_is_read_without_a_profile_scope(monkeypatch, tmp_path):
+    """The page and the sweeps run in no profile's secret scope: under multiplex get_env_value
+    raises there (canary 2026-12-16), so the fleet-wide key comes from the process env."""
+    from hermes_cli import config
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
+        {"instances": [{"site_url": "https://s-abc123.sites.biglobster.top", "status": "claimed"}]}))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "fleet-secret")
+    monkeypatch.setattr(config, "get_env_value", lambda key: (_ for _ in ()).throw(AssertionError(key)))
+    assert flow.registry_automation_key("https://s-abc123.sites.biglobster.top") == "fleet-secret"
+
+
 def test_an_empty_panel_password_is_refused_unsent(monkeypatch):
     login = _Login(200, b'{"token": "jwt"}')
     monkeypatch.setattr(flow, "_open", login)
@@ -977,6 +990,8 @@ def launch(notes, tmp_path, monkeypatch):
         return state["outcome"] or (None, "", {"profile": order.slug, "jobs": [{"job_id": "j"}],
                                                "site_setup": {"setup_completed": True}})
     monkeypatch.setattr(rental, "_run_provision", run)
+    # A claimed instance is probed before and after a failure: the stubbed provisioner never sets it up.
+    monkeypatch.setattr(rental, "_setup_status", lambda url: {"configured": False, "company_name": ""})
 
     def send(to, subject, body, **kw):
         state["mails"].append({"to": to, "subject": subject, "body": body})
@@ -1110,6 +1125,16 @@ def test_a_failed_site_launch_releases_its_instance_and_comes_to_us(client, laun
     assert json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["pending"] is True
 
 
+def test_a_failed_site_launch_does_not_promise_the_chat(client, launch):
+    """Canary 2026-12-16: the website failed, yet the page said the chat would be up in minutes."""
+    launch["outcome"] = ("site_setup_failed", "the instance answered 500", None)
+    _launch_to_choices(client, agents=["gap-hunter", "chat-assistant"])
+    _finish(client)
+    page = client.get("/conectar").text
+    assert "Lo terminamos nosotros" in page and "Tu chat se pone en marcha en cuanto terminemos" in page
+    assert "Tu chat aparece en tu web en unos minutos" not in page
+
+
 def test_a_bad_key_of_the_customers_own_stays_on_the_last_step(client, launch, tmp_path):
     launch["outcome"] = ("invalid_api_key", "FAL said no", None)
     _launch_to_choices(client)
@@ -1163,8 +1188,11 @@ def test_the_hand_made_link_can_be_a_site_launch(notes):
 
     link = build_link("o1", "bl-x", "X", ["translation-reviewer"], 2, 7, site_launch=True)
     assert order_link.verify(parse_qs(urlparse(link).query)["o"][0])["site_launch"] is True
+    # The shop sends chat-assistant under agents and the page sets it up itself (chat.split).
+    chat_link = build_link("o1", "bl-x", "X", ["gap-hunter", "chat-assistant"], 2, 7, site_launch=True)
+    assert order_link.verify(parse_qs(urlparse(chat_link).query)["o"][0])["agents"] == ["gap-hunter", "chat-assistant"]
     with pytest.raises(ValueError):
-        build_link("o1", "bl-x", "X", ["chat-assistant"], 2, 7, site_launch=True)
+        build_link("o1", "bl-x", "X", ["no-such-agent"], 2, 7, site_launch=True)
 
 
 def test_a_site_launch_token_matches_biglobsters_byte_for_byte():

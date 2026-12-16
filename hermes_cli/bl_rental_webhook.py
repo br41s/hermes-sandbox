@@ -37,6 +37,7 @@ import os
 import secrets
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
@@ -193,6 +194,58 @@ def _release_instance(site_url: str) -> None:
         if isinstance(entry, dict) and entry.get("site_url") == site_url:
             entry["status"] = "free"
             entry.pop("order_id", None)
+            entry.pop("claimed_at", None)
+    _save_state(INSTANCES_FILENAME, state)
+
+
+def _kept_instance(prior: Optional[dict], order_id: str) -> Optional[dict]:
+    """``{"site_url", "panel_password"}`` of the pool instance an earlier attempt of this order
+    set up and kept (see ``_after_failure``), else None. Only while the pool still lists it as
+    claimed by this very order."""
+    if not isinstance(prior, dict) or not prior.get("site_url") or not prior.get("panel_password"):
+        return None
+    for entry in _load_state(INSTANCES_FILENAME).get("instances", []) or []:
+        if (isinstance(entry, dict) and entry.get("site_url") == prior["site_url"]
+                and entry.get("status") == "claimed" and entry.get("order_id") == order_id):
+            return {"site_url": prior["site_url"], "panel_password": prior["panel_password"]}
+    return None
+
+
+def _setup_status(site_url: str) -> Optional[dict]:
+    """The instance's public ``/api/setup/status`` (``configured``, ``company_name``), or None
+    when it cannot be read."""
+    try:
+        with urllib.request.urlopen(f"{site_url.rstrip('/')}/api/setup/status", timeout=15) as resp:
+            body = json.loads(resp.read(65536))
+    except (OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) and isinstance(body.get("configured"), bool) else None
+
+
+def _after_failure(site_url: str, ours: bool) -> str:
+    """What a failed order does with the pool instance it claimed: ``release``, ``keep`` or ``retire``.
+
+    ``ours``: this order found it blank (or kept it from an earlier attempt), so any setup on it
+    is this order's, under the password the order record holds. A configured instance refuses a
+    second setup, so back in the pool as free it would fail every later order that claims it
+    (s-b19yx7, canary 2026-12-16): ours, it stays claimed for the retry; anyone else's, or
+    unreadable, it is no good without a human, and ``retire`` takes it out of the pool.
+    """
+    status = _setup_status(site_url)
+    if status is None:
+        return "retire"
+    if status["configured"] is False:
+        return "release"
+    return "keep" if ours else "retire"
+
+
+def _retire_instance(site_url: str, order_id: str, reason: str) -> None:
+    """Take a claimed instance out of the pool: neither free nor any order's (restock replaces it)."""
+    state = _load_state(INSTANCES_FILENAME)
+    for entry in state.get("instances", []) or []:
+        if isinstance(entry, dict) and entry.get("site_url") == site_url:
+            entry.update(status="broken", broken_at=int(time.time()), broken_reason=reason,
+                         broken_order_id=entry.pop("order_id", order_id))
             entry.pop("claimed_at", None)
     _save_state(INSTANCES_FILENAME, state)
 
@@ -383,7 +436,9 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
                 return {"status": "provisioned", "payload": dict(prior["result"]), "replay": True}
             # A previously failed order is allowed to retry from scratch.
 
-        site_url = order.site_url or _claim_instance(order.order_id)
+        # An instance an earlier attempt already set up is this order's: reuse it and its password.
+        kept = None if order.site_url else _kept_instance(prior, order.order_id)
+        site_url = order.site_url or (kept or {}).get("site_url") or _claim_instance(order.order_id)
         claimed_from_pool = site_url is not None and order.site_url is None
         if not site_url:
             _notify_ceo(
@@ -395,23 +450,62 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
             return {"status": "failed", "code": "no_instance_available",
                     "detail": "No blank site instance is available to claim."}
 
-        panel_password = order.panel_password or secrets.token_urlsafe(18)
+        # A kept instance already holds its password: nothing else could sign in to it.
+        panel_password = (kept or {}).get("panel_password") or order.panel_password or secrets.token_urlsafe(18)
+        # The password is kept from the start (this file is 0600 and holds every panel password):
+        # a crash past the site's setup must still leave a retry that can sign in.
         orders[order.order_id] = {"status": "in_progress", "started_at": int(time.time()),
-                                  "slug": order.slug, "site_url": site_url, **record}
+                                  "slug": order.slug, "site_url": site_url, "panel_password": panel_password,
+                                  **record}
         _save_state(ORDERS_FILENAME, orders)
+
+    # A fresh claim must be blank: one set up before (a lost password, a hand edit) would refuse
+    # this order's setup and sign-in. Out of the pool it goes, and the next one is claimed.
+    ours = kept is not None
+    while claimed_from_pool and not ours:
+        status = await asyncio.get_running_loop().run_in_executor(None, _setup_status, site_url)
+        if status is None or status["configured"] is False:
+            ours = status is not None
+            break
+        async with _state_lock:
+            _retire_instance(site_url, order.order_id, "set up before this order claimed it")
+            retired, site_url = site_url, _claim_instance(order.order_id)
+            orders = _load_state(ORDERS_FILENAME)
+            if site_url:
+                orders[order.order_id]["site_url"] = site_url
+            else:
+                orders[order.order_id] = {"status": "failed", "code": "no_instance_available",
+                                          "detail": "No blank site instance is available to claim.",
+                                          "failed_at": int(time.time()), "slug": order.slug, **record}
+            _save_state(ORDERS_FILENAME, orders)
+        _notify_ceo(f"⚠️ Pool instance {retired} was already set up when {label} {order.order_id} claimed it, so "
+                    f"it is out of the pool (status broken in {INSTANCES_FILENAME}): reset it in Coolify, or "
+                    "delete its entry." + ("" if site_url else f" No other blank instance is left: {retry_hint}."))
+        if not site_url:
+            return {"status": "failed", "code": "no_instance_available",
+                    "detail": "No blank site instance is available to claim."}
 
     code, detail, result = await asyncio.get_running_loop().run_in_executor(
         None, _run_provision, order, site_url, panel_password
     )
 
+    fate = "release"
+    if code and claimed_from_pool:
+        fate = await asyncio.get_running_loop().run_in_executor(None, _after_failure, site_url, ours)
+
     async with _state_lock:
         orders = _load_state(ORDERS_FILENAME)
         if code:
-            orders[order.order_id] = {"status": "failed", "code": code, "detail": detail,
-                                      "failed_at": int(time.time()), "slug": order.slug, **record}
+            failed = {"status": "failed", "code": code, "detail": detail,
+                      "failed_at": int(time.time()), "slug": order.slug, **record}
+            if claimed_from_pool and fate != "release":  # the retry (keep) or a human (retire) signs in with it
+                failed.update(site_url=site_url, panel_password=panel_password)
+            orders[order.order_id] = failed
             _save_state(ORDERS_FILENAME, orders)
-            if claimed_from_pool:
+            if claimed_from_pool and fate == "release":
                 _release_instance(site_url)
+            elif claimed_from_pool and fate == "retire":
+                _retire_instance(site_url, order.order_id, code)
         else:
             payload = {
                 "status": "provisioned",
@@ -432,7 +526,12 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
         _notify_ceo(
             f"⚠️ {label} {order.order_id} ({order.client_name}) FAILED to provision.\n"
             f"Code: {code}\n{detail}\n"
-            "The buyer has already paid — this needs a hand."
+            + (f"The instance {site_url} was set up for this order and stays claimed for it: a retry "
+               "reuses it with the same password.\n" if claimed_from_pool and fate == "keep" else "")
+            + (f"The instance {site_url} is set up for someone else, or did not answer, so it is out of the "
+               f"pool (status broken in {INSTANCES_FILENAME}): reset it in Coolify, or delete its entry. "
+               "A retry claims another one.\n" if claimed_from_pool and fate == "retire" else "")
+            + "The buyer has already paid — this needs a hand."
         )
         return {"status": "failed", "code": code, "detail": detail}
 

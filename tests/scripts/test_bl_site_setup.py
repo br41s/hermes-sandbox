@@ -48,6 +48,11 @@ def test_every_declared_sector_is_accepted():
         assert validate_answers({**MINIMAL, "sector": sector})["sector"] == sector
 
 
+def test_a_shop_or_a_service_has_its_own_sector_and_other_comes_last():
+    assert {"Comercio", "Hostelería y restauración", "Servicios profesionales"} <= set(SECTORS)
+    assert SECTORS[-1] == "Otro" and len(set(SECTORS)) == len(SECTORS)
+
+
 def test_unknown_field_fails_loudly():
     # Silently dropping it would ship a site missing data the buyer paid for.
     with pytest.raises(SiteSetupError) as exc:

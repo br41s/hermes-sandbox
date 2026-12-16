@@ -680,3 +680,14 @@ def test_a_reminder_is_marked_before_it_is_sent_so_a_crash_never_repeats_it(clie
     _sweep(start + 3 * DAY)
     _sweep(start + 3 * DAY + 600)
     assert len(sent) == 1 and _records()["ord_1"]["reminded"] == [3]
+
+
+def test_the_cloudflare_credentials_are_read_without_a_profile_scope(monkeypatch):
+    """The domain step runs in no profile's secret scope: under multiplex get_env_value raises
+    there (canary 2026-12-16), so the service's own token comes from the process env."""
+    from hermes_cli import config
+
+    monkeypatch.setenv(domain.CF_TOKEN_ENV, "cf-token-test")
+    monkeypatch.setenv(domain.CF_ACCOUNT_ENV, "cf-account-test")
+    monkeypatch.setattr(config, "get_env_value", lambda key: (_ for _ in ()).throw(AssertionError(key)))
+    assert domain._cf_credentials() == ("cf-token-test", "cf-account-test")

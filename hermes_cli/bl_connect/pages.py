@@ -390,8 +390,12 @@ FIELD_LABELS = {
     },
 }
 # How the two enums read; the values sent are the schema's own (``SECTORS``, ``BIZ_TYPES``).
-SECTOR_NAMES_EN = {"Fabricación": "Manufacturing", "Logística": "Logistics", "Distribución": "Distribution",
-                   "Instalaciones": "Installations", "Construcción": "Construction", "Alimentación": "Food",
+SECTOR_NAMES_EN = {"Alimentación": "Food", "Belleza y estética": "Beauty", "Comercio": "Retail",
+                   "Construcción": "Construction", "Distribución": "Distribution",
+                   "Educación y formación": "Education and training", "Fabricación": "Manufacturing",
+                   "Hostelería y restauración": "Hospitality and food service", "Inmobiliaria": "Real estate",
+                   "Instalaciones": "Installations", "Logística": "Logistics", "Salud y bienestar": "Health and wellness",
+                   "Servicios profesionales": "Professional services", "Turismo y ocio": "Tourism and leisure",
                    "Otro": "Other"}
 BIZ_TYPE_NAMES = {
     "es": {"LocalBusiness": "Negocio local", "Store": "Tienda", "Restaurant": "Restaurante",
@@ -419,7 +423,7 @@ h1{font-size:1.6rem;line-height:1.2;margin:0 0 .5rem}
 .steps li.done,.steps li.now{border-color:#c2410c;color:#1d1b19}
 .card{background:#fff;border-radius:16px;padding:1.5rem;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 label{display:block;font-weight:600;margin:1rem 0 .35rem}
-input[type=text],input[type=url],select{width:100%;box-sizing:border-box;padding:.7rem .8rem;font:inherit;border:1px solid #c9c0b4;border-radius:10px}
+input[type=text],input[type=url],input[type=email],input[type=tel],input[type=password],select{width:100%;box-sizing:border-box;padding:.7rem .8rem;font:inherit;border:1px solid #c9c0b4;border-radius:10px}
 .choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;font-weight:400}
 .button{display:inline-block;margin-top:1.25rem;padding:.8rem 1.3rem;border:0;border-radius:999px;background:#c2410c;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
 .link{background:none;border:0;padding:0;color:#c2410c;font:inherit;text-decoration:underline;cursor:pointer}

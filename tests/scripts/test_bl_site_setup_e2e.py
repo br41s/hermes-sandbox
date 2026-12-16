@@ -85,6 +85,13 @@ class _FakeSite(BaseHTTPRequestHandler):
             self.state["configured"] = True
             self._json(200, {"success": True})
         elif self.path == "/api/auth/login":
+            # Turnstile on (every pool instance since 2026-12-15): without the automation key the
+            # site wants a captcha token it never gets, and answers 400.
+            self.state["login_key_sent"] = self.headers.get("X-Automation-Key")
+            turnstile = self.state.get("turnstile_key")
+            if turnstile and self.headers.get("X-Automation-Key") != turnstile:
+                self._json(400, {"error": "Verificación anti-bots requerida"})
+                return
             if json.loads(raw).get("password") != self.state.get("setup", {}).get("panelPassword"):
                 self._json(401, {"error": "bad password"})
                 return
@@ -213,3 +220,42 @@ def test_no_pool_file_means_no_key(site, tmp_path, monkeypatch):
 
     assert report["setup_completed"] is True
     assert state["setup_key_sent"] is None
+
+
+def _scoped_read_refused(monkeypatch):
+    """What multiplex does to ``get_env_value`` outside a profile scope (a web request)."""
+    from hermes_cli import config
+
+    def refuse(key):
+        raise AssertionError(f"get_env_value({key!r}) from a web request raises UnscopedSecretError under multiplex")
+
+    monkeypatch.setattr(config, "get_env_value", refuse)
+
+
+def test_a_turnstile_pool_instance_is_set_up_and_signed_in_from_a_web_request(site, tmp_path, monkeypatch):
+    """Canary 2026-12-16: the key read raised in the web process, then the login went out
+    without the key and a Turnstile instance answered 400 after its setup had completed."""
+    url, state = site
+    state["required_key"] = state["turnstile_key"] = POOL_KEY
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", POOL_KEY)
+    _scoped_read_refused(monkeypatch)
+    _pool_file(tmp_path, url)
+
+    report = apply_site_template(url, "panel-pw-123", ANSWERS, "sk-or-v1-test")
+
+    assert report["setup_completed"] is True and "site_url" in report["fields_written"]
+    assert state["setup_key_sent"] == POOL_KEY and state["login_key_sent"] == POOL_KEY
+
+
+def test_a_retry_on_a_configured_pool_instance_signs_in_with_the_key(site, tmp_path, monkeypatch):
+    url, state = site
+    state["turnstile_key"] = POOL_KEY
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", POOL_KEY)
+    _pool_file(tmp_path, url)
+    state.update(configured=True, setup={"panelPassword": "panel-pw-123"})
+
+    report = apply_site_template(url, "panel-pw-123", ANSWERS, "sk-or-v1-test")
+
+    assert report["setup_completed"] is False and state["login_key_sent"] == POOL_KEY
