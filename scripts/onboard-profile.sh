@@ -73,6 +73,12 @@ echo ""
 
 echo "── Profile ──────────────────────────────────────────────"
 PROFILE_NAME=$(ask_required "Profile name (slug, e.g. finview)")
+# hermes_constants.PROFILE_ID_RE: the registry check below matches the name
+# exactly, so "./bl-client" or "bl-client/" must not reach it.
+case "$PROFILE_NAME" in
+    [!a-z0-9]*|*[!a-z0-9_-]*) die "invalid profile name '$PROFILE_NAME' (a-z, 0-9, _ and -, starting with a-z or 0-9)" ;;
+esac
+[ "${#PROFILE_NAME}" -le 64 ] || die "profile name longer than 64 characters"
 
 PROFILE_DIR="$PROFILES_ROOT/$PROFILE_NAME"
 # A rented tenant (BL_SITE_URL in its .env) is provisioned by
@@ -80,9 +86,13 @@ PROFILE_DIR="$PROFILES_ROOT/$PROFILE_NAME"
 # BigLobster's GitHub PAT and the /api/delegate secret, and step 6 would
 # rewrite its SOUL.md. The tenant can edit its own .env, so the sandbox's
 # registry ($HERMES_HOME/tenant_profiles, outside every home) counts too:
-# once listed there, always a tenant.
+# once listed there, always a tenant. An unreadable registry stops here.
+TENANT_REGISTRY="$HERMES_HOME/tenant_profiles"
+if [ -e "$TENANT_REGISTRY" ] && [ ! -r "$TENANT_REGISTRY" ]; then
+    die "cannot read $TENANT_REGISTRY; refusing to guess whether $PROFILE_NAME is a rented tenant"
+fi
 if grep -q '^BL_SITE_URL=' "$PROFILE_DIR/.env" 2>/dev/null \
-   || grep -qxF "$PROFILE_NAME" "$HERMES_HOME/tenant_profiles" 2>/dev/null; then
+   || { [ -e "$TENANT_REGISTRY" ] && tr -d '\r' < "$TENANT_REGISTRY" | grep -qxF -e "$PROFILE_NAME"; }; then
     die "$PROFILE_NAME is a rented tenant; use scripts/provision_bl_client.py"
 fi
 if [ -d "$PROFILE_DIR" ]; then

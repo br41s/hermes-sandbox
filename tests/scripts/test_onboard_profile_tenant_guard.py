@@ -30,7 +30,7 @@ def _run(tmp_path: Path, profile: str, env_text: str, answers: str, registry: st
         'INSTALL_DIR="/opt/hermes"', f'INSTALL_DIR="{install}"', 1), encoding="utf-8")
     home = tmp_path / "data"
     prof = home / "profiles" / profile
-    prof.mkdir(parents=True)
+    prof.mkdir(parents=True, exist_ok=True)
     (prof / ".env").write_text(env_text, encoding="utf-8")
     if registry:
         (home / "tenant_profiles").write_text(registry, encoding="utf-8")
@@ -59,3 +59,25 @@ def test_our_own_existing_profile_still_reaches_the_overwrite_prompt(tmp_path) -
     proc, _ = _run(tmp_path, "finview", "A=1\n", "finview\nn\n", registry="bl-finview\n")
     assert proc.returncode == 0
     assert "Profile already exists" in proc.stderr and "Aborted." in proc.stdout
+
+
+@pytest.mark.parametrize("typed", ["./bl-client", "bl-client/", "-bl-client", "BL-CLIENT"])
+def test_a_name_that_is_not_a_profile_id_is_refused(tmp_path, typed) -> None:
+    """The registry is matched exactly, so another spelling of the same folder must not pass."""
+    proc, prof = _run(tmp_path, "bl-client", "A=1\n", typed + "\n", registry="bl-client\n")
+    assert proc.returncode == 1 and "invalid profile name" in proc.stderr
+    assert sorted(p.name for p in prof.iterdir()) == [".env"]
+
+
+def test_an_unreadable_registry_stops_the_script(tmp_path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root reads any file")
+    registry = tmp_path / "data" / "tenant_profiles"
+    registry.parent.mkdir(parents=True)
+    registry.write_text("bl-other\n", encoding="utf-8")
+    registry.chmod(0)
+    try:
+        proc, _ = _run(tmp_path, "finview", "A=1\n", "finview\nn\n")
+    finally:
+        registry.chmod(0o600)
+    assert proc.returncode == 1 and "cannot read" in proc.stderr
