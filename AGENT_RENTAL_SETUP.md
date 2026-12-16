@@ -700,7 +700,11 @@ minutes:
    address, certificate checked, no redirect followed. Nothing is switched before that.
 4. **Switch**: `site_url` through the panel (the profile's panel password and
    `X-Automation-Key`, sent to the pool address), then the profile's `BL_SITE_URL`, written to
-   the profile's `.env` only (never this process's `os.environ`) and read back.
+   the profile's `.env` only (never this process's `os.environ`) and read back. Then the
+   `siteUrl` of the profile's Chat Assistant entry in the lead bot's registry
+   (`bl_chat_registry.set_site_url`, `done.chat`); nothing to do when the chat is not set up yet,
+   since its entry is written later from the new `BL_SITE_URL`. A registry it cannot read is
+   retried next round and never undoes the switch.
 5. **Turnstile, then the e-mail**, one domain at a time: the hostname goes on a Turnstile
    widget, the shared one while it has room (10 hostnames), else the next widget we create,
    whose keys a `set_turnstile` task gives the site's Coolify env. A placement counts only once
@@ -1348,8 +1352,9 @@ deterministically before any job is scheduled. It cannot be combined with
 `onboarding-content` is ordered — omit it if the client has no existing site.
 `product-articles` (the Product Guide Agent) needs no extra flags, but only
 does anything for a client with a catalogue. `--model` sets the profile's base/orchestrator
-model (defaults to `deepseek/deepseek-v4-flash`, the cheap orchestrator, billed
-to the client's own key); override it only if a client wants a different model.
+model (defaults to the fleet's `HERMES_DEFAULT_MODEL`, the one boot stamps on every profile,
+else `deepseek/deepseek-v4.1-flash`; billed to the client's own key); override it only if a
+client wants a different model.
 `--fal-key` is the client's own FAL key (BYOK) for image generation — blog
 covers and page images are billed to it. Omit it if the client didn't order
 image generation; the agents then publish text-only and never block on a

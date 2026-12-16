@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from hermes_cli import bl_chat_registry
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops as ops
 from hermes_cli.bl_connect import domain, flow, order_link
@@ -268,6 +269,36 @@ def test_right_dns_goes_live_through_the_runner_then_the_panel_profile_and_one_e
     assert to == "ana@tienda.es" and subject == "Tu web ya está en tu dominio" and SITE in body
     assert len(alerts) == 1 and "Turnstile not updated for tienda.es" in alerts[0]
     assert _sweep(now + 1200) == [] and len(mail) == 1  # once each
+
+
+def test_a_live_domain_moves_the_chat_assistants_site_url_too(client, dns, mail, site, home):
+    entry = {"siteUrl": SITE, "openrouterApiKey": "sk-or-test", "enabled": True}
+    asyncio.run(bl_chat_registry.upsert("bl-tienda", 4, entry))
+    asyncio.run(bl_chat_registry.upsert("bl-otra", 5, entry))
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    _sweep(now + 600)
+    entries = bl_chat_registry._load_registry()["entries"]
+    assert entries["4"]["entry"]["siteUrl"] == "https://tienda.es"
+    assert entries["5"]["entry"]["siteUrl"] == SITE
+    assert _records()["ord_1"]["done"].get("chat")
+
+
+def test_an_unreadable_chat_registry_is_retried_and_never_undoes_the_switch(client, dns, mail, site, home):
+    (home / bl_chat_registry.REGISTRY_FILENAME).write_text("{not json")
+    _requested(client)
+    now = int(time.time())
+    _sweep(now)
+    _runner_does(client)
+    _sweep(now + 600)
+    record = _records()["ord_1"]
+    assert record["status"] == "live" and not record["done"].get("chat")
+    assert "chat registry siteUrl" in record["last_error"]
+    (home / bl_chat_registry.REGISTRY_FILENAME).unlink()
+    _sweep(now + 1200)
+    assert _records()["ord_1"]["done"].get("chat")
 
 
 def test_nothing_switches_before_https_answers_as_this_instance_and_the_ceo_hears_at_2_hours(client, dns, mail, site):

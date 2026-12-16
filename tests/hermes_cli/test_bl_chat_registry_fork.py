@@ -174,3 +174,16 @@ def test_the_subprocess_env_never_carries_the_registry_secret():
 
     with patch.dict(os.environ, {"PATH": "/usr/bin:/bin", reg.SECRET_ENV_VAR: SECRET}, clear=True):
         assert reg.SECRET_ENV_VAR not in build_subprocess_env()
+
+
+def test_set_site_url_moves_only_that_profiles_entries(home):
+    asyncio.run(reg.upsert("bl-tienda", 4, ENTRY))
+    asyncio.run(reg.upsert("bl-otra", 5, ENTRY))
+    assert asyncio.run(reg.set_site_url("bl-tienda", "https://tienda.es")) == 1
+    entries = reg._load_registry()["entries"]
+    assert entries["4"]["entry"]["siteUrl"] == "https://tienda.es"
+    assert entries["5"]["entry"]["siteUrl"] == ENTRY["siteUrl"]
+    assert asyncio.run(reg.set_site_url("bl-tienda", "https://tienda.es")) == 0  # already there
+    assert asyncio.run(reg.set_site_url("bl-nadie", "https://x.es")) == 0  # chat not set up yet
+    with pytest.raises(ValueError):
+        asyncio.run(reg.set_site_url("bl-tienda", "http://tienda.es"))

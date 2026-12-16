@@ -126,6 +126,26 @@ async def upsert(profile: str, account_id: Any, entry: dict) -> None:
         rental._save_state(REGISTRY_FILENAME, state)
 
 
+async def set_site_url(profile: str, site_url: str) -> int:
+    """Point every entry of ``profile`` at ``site_url``: the customer-domain step, once the site
+    answers on its own domain. How many entries changed (0 when the chat is not set up yet: its
+    entry is written later from the profile's ``BL_SITE_URL``, already the new one)."""
+    if not _is_https_url(site_url):
+        raise ValueError("site_url must be an https URL")
+    async with rental._state_lock:
+        state = _load_registry()
+        changed = 0
+        for item in state["entries"].values():
+            entry = item.get("entry") if isinstance(item, dict) else None
+            if item.get("profile") == profile and isinstance(entry, dict) and entry.get("siteUrl") != site_url:
+                entry["siteUrl"] = site_url
+                item["updated_at"] = int(time.time())
+                changed += 1
+        if changed:
+            rental._save_state(REGISTRY_FILENAME, state)
+    return changed
+
+
 async def remove(account_id: Any) -> None:
     """Drop one account's entry; nothing happens when there is none."""
     key = _account_key(account_id)
