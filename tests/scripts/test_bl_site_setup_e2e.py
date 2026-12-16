@@ -224,7 +224,7 @@ def test_no_pool_file_means_no_key(site, tmp_path, monkeypatch):
 
 def _scoped_read_refused(monkeypatch):
     """What multiplex does to ``get_env_value`` outside a profile scope (a web request)."""
-    import hermes_cli.config as config
+    from hermes_cli import config
 
     def refuse(key):
         raise AssertionError(f"get_env_value({key!r}) from a web request raises UnscopedSecretError under multiplex")

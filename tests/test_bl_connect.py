@@ -805,7 +805,7 @@ def test_the_key_never_goes_to_another_host_or_when_unset(monkeypatch, tmp_path)
 def test_the_registry_key_is_read_without_a_profile_scope(monkeypatch, tmp_path):
     """The page and the sweeps run in no profile's secret scope: under multiplex get_env_value
     raises there (canary 2026-12-16), so the fleet-wide key comes from the process env."""
-    import hermes_cli.config as config
+    from hermes_cli import config
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
