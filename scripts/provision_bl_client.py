@@ -529,6 +529,14 @@ ONBOARDING_CONTENT_DELAY = "in 5m"  # a bare "5m" is a RECURRING interval in cro
 # nothing (confirmed on bl-shoroban, 2026-07-24). Override with --model.
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 
+
+def default_model() -> str:
+    """The fleet's model, ``HERMES_DEFAULT_MODEL`` (service env, stamped on every profile at boot),
+    else DEFAULT_MODEL. Without it a new rental ran DEFAULT_MODEL until the next boot re-stamped
+    it: the undated alias, ~7x the fleet's dated snapshot on cached input (canary, 2026-12-16)."""
+    return os.environ.get("HERMES_DEFAULT_MODEL", "").strip() or DEFAULT_MODEL
+
+
 SOUL_TEMPLATE = """# {client_name} — Hermes Agent (rented, bl-site-package)
 
 You are Hermes Agent, an intelligent AI assistant created by Nous Research.
@@ -1033,7 +1041,7 @@ def provision(
     deliver: str = "local",
     skip_key_check: bool = False,
     old_site_url: str | None = None,
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
     fal_key: str | None = None,
     image_model: str | None = None,
     questionnaire: dict | None = None,
@@ -1121,6 +1129,7 @@ def provision(
     if questionnaire is not None:
         questionnaire = validate_answers(questionnaire)
 
+    model = model or default_model()
     # Validate the key AND that the chosen model is callable BEFORE creating
     # the profile/jobs — a broken model must never reach the point where a
     # one-shot job auto-removes itself on a silent 400.
@@ -1342,8 +1351,9 @@ def main() -> int:
                         help="Cron job delivery target. Only 'local': a rental has no Telegram route")
     parser.add_argument(
         "--model",
-        default=DEFAULT_MODEL,
-        help=f"Base/orchestrator model for the profile, billed to the client's own OpenRouter key (default: {DEFAULT_MODEL})",
+        default=None,
+        help="Base/orchestrator model for the profile, billed to the client's own OpenRouter key "
+        f"(default: HERMES_DEFAULT_MODEL, else {DEFAULT_MODEL})",
     )
     parser.add_argument(
         "--fal-key",

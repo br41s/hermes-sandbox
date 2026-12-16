@@ -380,3 +380,16 @@ def test_the_connect_pages_choices_reach_provision_and_default_as_before(monkeyp
     assert (seen[0]["runs_per_week"], seen[0]["publish_mode"], seen[0]["customer_lang"]) == (
         mod.DEFAULT_RUNS_PER_WEEK, "live", "es")
     assert (seen[1]["runs_per_week"], seen[1]["publish_mode"], seen[1]["customer_lang"]) == (5, "draft", "en")
+
+
+def test_a_new_rental_gets_the_fleet_model_not_the_undated_alias(monkeypatch):
+    """provision() with no model takes HERMES_DEFAULT_MODEL, the one boot stamps on every profile;
+    DEFAULT_MODEL only when the service env has none (canary, 2026-12-16)."""
+    import scripts.provision_bl_client as mod
+
+    monkeypatch.setenv("HERMES_DEFAULT_MODEL", " deepseek/deepseek-v4.1-flash-1017 ")
+    assert mod.default_model() == "deepseek/deepseek-v4.1-flash-1017"
+    monkeypatch.setenv("HERMES_DEFAULT_MODEL", "")
+    assert mod.default_model() == mod.DEFAULT_MODEL
+    monkeypatch.delenv("HERMES_DEFAULT_MODEL")
+    assert mod.default_model() == mod.DEFAULT_MODEL
