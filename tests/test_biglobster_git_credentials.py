@@ -166,3 +166,14 @@ def test_a_tenant_symlink_cannot_aim_the_truncation_outside_its_profile(boot_tex
     _run_loop(boot_text, home)
 
     assert main_env.read_text(encoding="utf-8") == "SECRET=keep\n"
+
+
+def test_a_registered_tenant_without_its_marker_gets_no_pat(boot_text, tmp_path) -> None:
+    home = tmp_path / "data"
+    rental = _prof(home, "bl-client", "A=1\n")  # BL_SITE_URL dropped by the tenant itself
+    (home / "tenant_profiles").write_text("bl-client\n", encoding="utf-8")
+
+    _run_loop(boot_text, home)
+
+    assert not (rental / "home" / ".git-credentials").exists()
+    assert not (rental / "home" / ".config" / "gh" / "hosts.yml").exists()

@@ -318,8 +318,9 @@ if [ -n "$GITHUB_TOKEN" ]; then
             # failing closed (found 2026-07-15, biglobster PR #356).
             [ "$prof_name" = "auditor" ] && continue
             prof_home="${prof_dir}home"
-            # Rented tenants (BL_SITE_URL in their .env, the is_rented_tenant
-            # marker) never get the shared PAT: they write to client sites over
+            # Rented tenants (BL_SITE_URL in their .env, or listed in the
+            # sandbox's tenant_profiles registry, as in is_rented_tenant) never
+            # get the shared PAT: they write to client sites over
             # HTTP, their agents read untrusted pages, and this home is inside
             # their Landlock sandbox AND is their subprocess HOME, so `gh` would
             # act as the CEO account. Every boot before 2026-12-16 wrote it here,
@@ -327,7 +328,8 @@ if [ -n "$GITHUB_TOKEN" ]; then
             # The tenant can write this home, and this runs as root: truncate
             # only a file whose real path stays inside its own profile dir, so a
             # planted symlink can never point the truncation at /opt/data/.env.
-            if grep -q '^BL_SITE_URL=' "${prof_dir}.env" 2>/dev/null; then
+            if grep -q '^BL_SITE_URL=' "${prof_dir}.env" 2>/dev/null \
+               || grep -qxF "$prof_name" "$HERMES_HOME/tenant_profiles" 2>/dev/null; then
                 prof_real=$(realpath "$prof_dir")
                 for cred in "$prof_home/.git-credentials" "$prof_home/.config/gh/hosts.yml"; do
                     cred_real=$(realpath "$cred" 2>/dev/null) || continue

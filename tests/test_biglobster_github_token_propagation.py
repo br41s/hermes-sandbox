@@ -517,3 +517,26 @@ def test_delegate_secret_and_gsc_key_sync_to_our_profiles_but_are_stripped_from_
     assert "DELEGATE" not in rental and "GSC" not in rental
     ours = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
     assert "HERMES_CALLBACK_SECRET=DELEGATE" in ours and "GSC_SERVICE_ACCOUNT_B64=GSC" in ours
+
+
+def test_a_registered_tenant_that_dropped_its_marker_still_gets_nothing(tmp_path) -> None:
+    """A tenant can rewrite its own .env; the sandbox registry, outside every home,
+    keeps it a tenant, so the next boot neither injects our keys nor overwrites its own."""
+    home = _home_with(tmp_path, {
+        "bl-client": "OPENROUTER_API_KEY=sk-or-CLIENT\nGITHUB_TOKEN=github_pat_OLD\n",
+        "biglobster": "A=1\n",
+    })
+    (home / "tenant_profiles").write_text("bl-client\n", encoding="utf-8")
+    br.sync_envs(home, {"GITHUB_TOKEN": "github_pat_CEO", "OPENROUTER_API_KEY": "sk-or-BIGLOBSTER"})
+
+    rental = (home / "profiles" / "bl-client" / ".env").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN" not in rental
+    assert "OPENROUTER_API_KEY=sk-or-CLIENT" in rental and "sk-or-BIGLOBSTER" not in rental
+    assert "GITHUB_TOKEN=github_pat_CEO" in (
+        home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
+
+
+def test_the_tenant_registry_name_matches_the_sandbox() -> None:
+    from hermes_cli.fork_ext import env_pins, tenant_sandbox
+
+    assert env_pins.TENANT_REGISTRY == tenant_sandbox.TENANT_REGISTRY

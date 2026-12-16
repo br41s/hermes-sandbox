@@ -172,6 +172,11 @@ def _resolve(home: Path, environ: Mapping[str, str], var: str) -> str:
     return value
 
 
+# The sandbox's sticky tenant list (tenant_sandbox.TENANT_REGISTRY; not imported, to keep
+# this module light — a test holds the two names equal).
+TENANT_REGISTRY = "tenant_profiles"
+
+
 def is_rented_tenant(env_path: Path) -> bool:
     """True for a bl-site-package rental — a profile that pays its own way.
 
@@ -179,7 +184,17 @@ def is_rented_tenant(env_path: Path) -> bool:
     chosen by whoever runs provision_bl_client.py and a client named without
     that prefix would silently fall back to being billed to us. BL_SITE_URL is
     written by the provisioner for every rental and by nothing else.
+
+    A tenant can rewrite its own .env, so a profile listed in the sandbox's registry
+    (``<root>/tenant_profiles``, outside every profile home) is a tenant whatever its
+    .env says: otherwise dropping the line would get it every key TENANT_EXCLUDE
+    withholds at the next boot.
     """
+    if env_path.parent.parent.name == "profiles":
+        registry = env_path.parent.parent.parent / TENANT_REGISTRY
+        if registry.exists() and env_path.parent.name in {
+                line.strip() for line in registry.read_text(encoding="utf-8-sig").splitlines()}:
+            return True
     if not env_path.exists():
         return False
     return bool(re.search(r"^BL_SITE_URL=", env_path.read_text(encoding="utf-8-sig"),
