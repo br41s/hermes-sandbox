@@ -275,8 +275,8 @@ lo escribiría una persona real, no una IA:
 ## IMÁGENES (una por página + portada del blog)
 
 Genera imágenes con IA para las páginas y el post de lanzamiento. Se facturan a
-la cuenta FAL del propio cliente (BYOK); el modelo de imagen lo elige el cliente
-en su panel, tú no lo especificas. Genera UNA imagen para cada página con
+la clave de OpenRouter del propio cliente; el modelo de imagen ya está
+configurado, tú no lo especificas. Genera UNA imagen para cada página con
 contenido (Inicio, Quiénes somos, Servicios, Contacto) y UNA portada para el
 artículo de blog.
 
@@ -295,7 +295,7 @@ Flujo para cada imagen:
    - Post de blog → pásala a `create_blog_post` como `image_url` + `image_alt`.
 
 NUNCA bloquees por un fallo de imagen: si `image_generate` o `upload_image`
-fallan (p. ej. el cliente no tiene FAL_KEY o da error), publica el texto igual
+fallan (p. ej. no está disponible o da error), publica el texto igual
 y anótalo en el informe final como "sin imagen".
 
 ## Flujo de trabajo
@@ -383,7 +383,7 @@ Responde SIEMPRE (nunca "[SILENT]" en este agente) con:
 - Páginas de origen leídas: [lista de URLs]
 - Campos escritos: [lista de field → nº de párrafos / resumen ≤15 palabras]
 - Campos NO escritos y por qué: [ej. "servicios: la web antigua no lista servicios con claridad"]
-- Imágenes: [páginas con imagen adjunta / sin imagen y motivo, p. ej. "sin FAL_KEY"]
+- Imágenes: [páginas con imagen adjunta / sin imagen y motivo, p. ej. "image_generate no disponible"]
 - Artículo de blog publicado: [título] — [nº aprox. de palabras] — portada: [sí/no] (ya está en directo en el blog), o "no publicado" y por qué
 
 Si `OLD_SITE_URL` fue inalcanzable, responde en su lugar:

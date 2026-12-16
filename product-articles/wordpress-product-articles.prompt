@@ -254,8 +254,8 @@ protagonista (sí puede salir comparado en otra guía).
 
 ## PORTADA (imagen de cabecera)
 
-Cada guía lleva UNA portada generada con IA y facturada a la cuenta FAL del
-propio cliente (BYOK).
+Cada guía lleva UNA portada generada con IA y facturada a la clave de
+OpenRouter del propio cliente.
 
 1. `image_generate` con un `prompt` de escena fotorrealista sobre el uso del
    tipo de producto de la guía y el sector del cliente — sin texto, sin logos,
