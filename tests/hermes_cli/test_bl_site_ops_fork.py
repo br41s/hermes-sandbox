@@ -210,3 +210,137 @@ def test_a_finished_tasks_secret_leaves_with_it(client, home):
     for i in range(ops.FINISHED_KEPT + 1):  # newer finished tasks push it out
         ops._keep_finished(state, {"id": f"x{i}", "type": "add_domain", "done_at": int(time.time()) + 10 + i})
     assert task_id not in state["finished"] and ops.task_secret(state, task_id) is None
+
+
+# ── the free pool follows a release that passed on the reference ──────────
+OLD, NEW = "a" * 40, "b" * 40
+VERSIONS = {"main": "1.39.0", OLD: "1.38.1", NEW: "1.39.0"}
+
+
+@pytest.fixture
+def release(home, monkeypatch):
+    """main is 1.39.0; the reference runs it and is set up; pool apps s-000000.. run ``commits``."""
+    monkeypatch.setattr(ops, "_package_version", lambda ref: VERSIONS.get(ref))
+    setup = {"configured": True, "company_name": "Ondina"}
+    monkeypatch.setattr(rental, "_setup_status", lambda url: setup if url == ops.REFERENCE_URL else None)
+
+    def snapshot(*commits, reference=NEW, reference_status="finished", generated=None):
+        apps = [{"name": ops.REFERENCE_APP, "deployed_commit": reference, "last_status": reference_status}]
+        apps += [{"name": f"s-{i:06d}", "deployed_commit": c, "last_status": "finished"} for i, c in enumerate(commits)]
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(generated or time.time()))
+        rental._save_state(ops.SNAPSHOT_FILENAME, {"generated_at": stamp, "apps": apps})
+    return setup, snapshot
+
+
+def _sweep(now=None):
+    return asyncio.run(ops.redeploy_sweep(now or int(time.time())))
+
+
+def _queued():
+    return [t for t in rental._load_state(ops.OPS_FILENAME).get("queue") or [] if t["type"] == "redeploy_app"]
+
+
+def test_an_outdated_free_instance_is_redeployed_once_and_no_order_can_claim_it(client, release):
+    _setup, snapshot = release
+    _pool("free", "free", "claimed", "broken")
+    snapshot(OLD, NEW, OLD, OLD)
+    assert _sweep() == []
+    [task] = _queued()  # only the free one on 1.38.1: never a customer's, never a broken one
+    assert task["params"] == {"site_url": "https://s-000000.sites.biglobster.top", "version": "1.39.0"}
+    entry = _instances()[0]
+    assert (entry["status"], entry["redeploy_version"], entry["redeploy_task"]) == ("updating", "1.39.0", task["id"])
+    assert rental._claim_instance("ord_1") == "https://s-000001.sites.biglobster.top"
+    assert rental._claim_instance("ord_2") is None  # the one being rebuilt is not handed out
+    _sweep()
+    assert len(_queued()) == 1  # once per version
+    handed = _pending(client).json()["tasks"]
+    assert [(t["type"], t["site_url"], t["version"]) for t in handed] == [
+        ("redeploy_app", "https://s-000000.sites.biglobster.top", "1.39.0")]
+
+
+@pytest.mark.parametrize("gate", ["reference_old", "reference_deploying", "reference_not_set_up",
+                                  "reference_down", "main_unreadable", "snapshot_stale", "snapshot_missing"])
+def test_nothing_is_redeployed_until_the_reference_passed(release, monkeypatch, gate):
+    setup, snapshot = release
+    _pool("free")
+    snapshot(OLD, reference=OLD if gate == "reference_old" else NEW,
+             reference_status="in_progress" if gate == "reference_deploying" else "finished",
+             generated=time.time() - 7200 if gate == "snapshot_stale" else None)
+    if gate == "reference_not_set_up":
+        setup["configured"] = False
+    if gate == "reference_down":
+        monkeypatch.setattr(rental, "_setup_status", lambda url: None)
+    if gate == "main_unreadable":
+        monkeypatch.setattr(ops, "_package_version", lambda ref: None if ref == "main" else VERSIONS.get(ref))
+    if gate == "snapshot_missing":
+        (rental._hermes_home() / ops.SNAPSHOT_FILENAME).unlink()
+    assert _sweep() == [] and _queued() == [] and _instances()[0]["status"] == "free"
+
+
+def test_an_instance_whose_version_cannot_be_read_is_left_alone(release, monkeypatch):
+    _setup, snapshot = release
+    _pool("free", "free")
+    snapshot("c" * 40, "not-a-commit")
+    _sweep()
+    assert _queued() == [] and [e["status"] for e in _instances()] == ["free", "free"]
+
+
+def _redeploy_one(client, release, report):
+    _setup, snapshot = release
+    _pool("free")
+    snapshot(OLD)
+    _sweep()
+    [task] = _pending(client).json()["tasks"]
+    if report is not None:
+        assert client.post("/api/bl/ops/result", **_signed({"id": task["id"], **report})).status_code == 200
+    return task
+
+
+def test_a_finished_redeploy_puts_the_instance_back_in_the_pool_quietly(client, release):
+    _redeploy_one(client, release, {"ok": True, "coolify_uuid": "app1"})
+    assert _sweep() == []
+    entry = _instances()[0]
+    assert entry["status"] == "free" and entry["redeploy_version"] == "1.39.0" and "redeploy_task" not in entry
+    _sweep()  # the snapshot still shows the old commit for a while: not sent again
+    assert _queued() == []
+
+
+def test_a_redeploy_that_changed_nothing_keeps_the_instance_free_on_its_version(client, release):
+    _redeploy_one(client, release, {"ok": False, "untouched": True, "error": "main is no longer v1.39.0"})
+    [alert] = _sweep()
+    assert "not redeployed to v1.39.0" in alert and "main is no longer" in alert
+    assert _instances()[0]["status"] == "free"
+    assert _sweep() == [] and _queued() == []  # once per version: the next release tries again
+
+
+def test_a_failed_or_lost_redeploy_takes_the_instance_out_of_the_pool(client, release):
+    _redeploy_one(client, release, {"ok": False, "coolify_uuid": "app1", "error": "deployment d1: failed"})
+    [alert] = _sweep()
+    entry = _instances()[0]
+    assert entry["status"] == "broken" and "deployment d1: failed" in entry["broken_reason"] and "broken" in alert
+    assert _pending(client).json()["tasks"][0]["type"] == "create_instance"  # restock replaces it
+
+
+def test_a_redeploy_never_reported_fails_after_30_minutes(client, release):
+    _redeploy_one(client, release, None)
+    assert _sweep() == []  # still running
+    state = rental._load_state(ops.OPS_FILENAME)
+    state["task"]["handed_at"] -= ops.TASK_TIMEOUT_SECONDS + 1
+    rental._save_state(ops.OPS_FILENAME, state)
+    [alert] = _sweep()
+    assert _instances()[0]["status"] == "broken" and "no report within 30 minutes" in alert
+    assert rental._load_state(ops.OPS_FILENAME).get("failures", 0) == 0  # not a restock failure
+
+
+def test_instances_being_redeployed_count_as_free_for_restock(client, home):
+    _pool("free", "updating", "updating")
+    assert _pending(client).json()["tasks"] == []
+    assert ops.status()["free"] == 3
+
+
+def test_the_sweep_is_silent_while_unconfigured(release, monkeypatch):
+    _setup, snapshot = release
+    _pool("free")
+    snapshot(OLD)
+    monkeypatch.delenv(ops.SECRET_ENV_VAR)
+    assert _sweep() == [] and _queued() == []

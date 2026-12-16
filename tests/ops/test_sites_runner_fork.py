@@ -327,3 +327,79 @@ def test_hermes_and_chatwoot_calls_send_a_user_agent_cloudflare_accepts(monkeypa
     runner.chatwoot("https://chat.example", "GET", "/platform/api/v1/accounts", "t")
     runner.hermes("/api/bl/ops/pending", {}, "s")
     assert seen == [runner.USER_AGENT] * 2 and not runner.USER_AGENT.startswith("Python")
+
+
+@pytest.fixture
+def redeploy(monkeypatch):
+    """A free pool app on main at 1.39.0; Coolify deploys and the deployment finishes."""
+    calls, listed = [], [{"uuid": "app1", "fqdn": POOL}, {"uuid": "hermes", "fqdn": "https://hermes.biglobster.top"}]
+    states = {"steps": ["queued", "in_progress", "finished"]}
+
+    def coolify(method, path, token, body=None):
+        calls.append((method, path, body))
+        if path == "/applications":
+            return listed
+        if path.startswith("/deploy?"):
+            return {"deployments": [{"resource_uuid": "app1", "deployment_uuid": "dep1"}]}
+        if path == "/deployments/dep1":
+            return {"status": states["steps"].pop(0)}
+        return {}
+    pages = {runner.RELEASED_PACKAGE_JSON: {"version": "1.39.0"}, f"{POOL}/api/setup/status": {"configured": False}}
+    monkeypatch.setattr(runner, "coolify", coolify)
+    monkeypatch.setattr(runner, "site_json", lambda url: pages.get(url))
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    return calls, listed, states, pages
+
+
+def test_redeploy_app_deploys_a_free_pool_app_and_waits_until_it_is_blank_again(redeploy):
+    calls, _listed, _states, _pages = redeploy
+    assert runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"}) == {"ok": True, "coolify_uuid": "app1"}
+    assert [(m, p) for m, p, _b in calls] == [("GET", "/applications"), ("POST", "/deploy?uuid=app1&force=false"),
+                                             ("GET", "/deployments/dep1"), ("GET", "/deployments/dep1"),
+                                             ("GET", "/deployments/dep1")]
+    assert runner.TASKS["redeploy_app"] is runner.redeploy_app
+
+
+@pytest.mark.parametrize("task,extra_domain,main_version,why", [
+    ({"site_url": "https://hermes.biglobster.top", "version": "1.39.0"}, None, "1.39.0", "not a pool address"),
+    ({"site_url": POOL, "version": "latest"}, None, "1.39.0", "no valid version"),
+    ({"site_url": POOL, "version": "1.39.0"}, "https://cliente.biglobster.top", "1.39.0", "customer's site"),
+    ({"site_url": POOL, "version": "1.39.0"}, None, "1.40.0", "main is no longer v1.39.0"),
+    ({"site_url": POOL, "version": "1.39.0"}, None, None, "main is no longer v1.39.0")])
+def test_redeploy_app_refuses_without_deploying_and_says_nothing_changed(redeploy, task, extra_domain, main_version, why):
+    calls, listed, _states, pages = redeploy
+    if extra_domain:
+        listed[0]["fqdn"] = f"{POOL},{extra_domain}"  # the reference, or a customer's site
+    pages[runner.RELEASED_PACKAGE_JSON] = {"version": main_version} if main_version else None
+    report = runner.redeploy_app("token", task)
+    assert not report["ok"] and report["untouched"] is True and why in report["error"]
+    assert all(m == "GET" for m, _p, _b in calls)
+
+
+def test_a_failed_deployment_or_a_site_that_is_not_blank_after_it_is_reported_as_touched(redeploy):
+    _calls, _listed, states, pages = redeploy
+    states["steps"] = ["in_progress", "failed"]
+    report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
+    assert not report["ok"] and "untouched" not in report and "dep1: failed" in report["error"]
+    states["steps"] = ["finished"]
+    pages[f"{POOL}/api/setup/status"] = {"configured": True}
+    report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
+    assert not report["ok"] and "untouched" not in report and "blank" in report["error"]
+
+
+def test_a_coolify_error_before_the_deploy_is_untouched_and_after_it_is_not(redeploy, monkeypatch):
+    def down(method, path, token, body=None):
+        raise urllib.error.URLError("connection refused")
+    monkeypatch.setattr(runner, "coolify", down)
+    report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
+    assert not report["ok"] and report["untouched"] is True
+
+    def deploy_then_down(method, path, token, body=None):
+        if path == "/applications":
+            return [{"uuid": "app1", "fqdn": POOL}]
+        if path.startswith("/deploy?"):
+            return {"deployments": [{"deployment_uuid": "dep1"}]}
+        raise urllib.error.URLError("connection refused")
+    monkeypatch.setattr(runner, "coolify", deploy_then_down)
+    report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
+    assert not report["ok"] and "untouched" not in report and report["coolify_uuid"] == "app1"
