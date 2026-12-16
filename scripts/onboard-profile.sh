@@ -92,7 +92,8 @@ if [ -e "$TENANT_REGISTRY" ] && [ ! -r "$TENANT_REGISTRY" ]; then
     die "cannot read $TENANT_REGISTRY; refusing to guess whether $PROFILE_NAME is a rented tenant"
 fi
 if grep -q '^BL_SITE_URL=' "$PROFILE_DIR/.env" 2>/dev/null \
-   || { [ -e "$TENANT_REGISTRY" ] && tr -d '\r' < "$TENANT_REGISTRY" | grep -qxF -e "$PROFILE_NAME"; }; then
+   || { [ -e "$TENANT_REGISTRY" ] && tr -d '\r' < "$TENANT_REGISTRY" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+        | grep -qxF -e "$PROFILE_NAME"; }; then
     die "$PROFILE_NAME is a rented tenant; use scripts/provision_bl_client.py"
 fi
 if [ -d "$PROFILE_DIR" ]; then
