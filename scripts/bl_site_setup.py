@@ -51,16 +51,26 @@ import urllib.parse
 import urllib.request
 import uuid
 
-# Sectors offered by bl-site-package's own /setup wizard (web/setup.html).
-# The questionnaire must pick one of these — a free-text sector would be the
-# first crack through which "tell us about your business" scoping returns.
+# The sector the questionnaire offers; the site shows it as a chip and accepts any text.
+# It started as a copy of bl-site-package's /setup wizard (web/setup.html), which is
+# industrial only: a shop or a service had to pick "Otro" (canary 2026-12-16).
+# Still an enum — a free-text sector would be the first crack through which
+# "tell us about your business" scoping returns. "Otro" stays last.
 SECTORS = (
-    "Fabricación",
-    "Logística",
-    "Distribución",
-    "Instalaciones",
-    "Construcción",
     "Alimentación",
+    "Belleza y estética",
+    "Comercio",
+    "Construcción",
+    "Distribución",
+    "Educación y formación",
+    "Fabricación",
+    "Hostelería y restauración",
+    "Inmobiliaria",
+    "Instalaciones",
+    "Logística",
+    "Salud y bienestar",
+    "Servicios profesionales",
+    "Turismo y ocio",
     "Otro",
 )
 

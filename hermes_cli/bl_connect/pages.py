@@ -390,8 +390,12 @@ FIELD_LABELS = {
     },
 }
 # How the two enums read; the values sent are the schema's own (``SECTORS``, ``BIZ_TYPES``).
-SECTOR_NAMES_EN = {"Fabricación": "Manufacturing", "Logística": "Logistics", "Distribución": "Distribution",
-                   "Instalaciones": "Installations", "Construcción": "Construction", "Alimentación": "Food",
+SECTOR_NAMES_EN = {"Alimentación": "Food", "Belleza y estética": "Beauty", "Comercio": "Retail",
+                   "Construcción": "Construction", "Distribución": "Distribution",
+                   "Educación y formación": "Education and training", "Fabricación": "Manufacturing",
+                   "Hostelería y restauración": "Hospitality and food service", "Inmobiliaria": "Real estate",
+                   "Instalaciones": "Installations", "Logística": "Logistics", "Salud y bienestar": "Health and wellness",
+                   "Servicios profesionales": "Professional services", "Turismo y ocio": "Tourism and leisure",
                    "Otro": "Other"}
 BIZ_TYPE_NAMES = {
     "es": {"LocalBusiness": "Negocio local", "Store": "Tienda", "Restaurant": "Restaurante",
