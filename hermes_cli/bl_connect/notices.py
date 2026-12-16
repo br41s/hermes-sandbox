@@ -218,6 +218,12 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
         _log.exception("chat set-up sweep failed")
         alerts.append(f"⚠️ The Chat Assistant set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
                       "the rest of the order sweep ran. Details in agent.log.")
+    try:  # and the free pool's redeploy once a release passed on the reference
+        alerts += await bl_site_ops.redeploy_sweep(now)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("pool redeploy sweep failed")
+        alerts.append(f"⚠️ The pool redeploy step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds
         result = await asyncio.to_thread(_send_reminder, notice)

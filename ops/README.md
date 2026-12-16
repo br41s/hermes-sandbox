@@ -173,8 +173,34 @@ queued by Hermes and handed out before any restock, still one task at a time:
   bot's registry holds it. The log and the error text name the Chatwoot call and its status, never
   a body or a token.
 
-All three only add or set, never delete. Updating the runner means copying `ops/sites-runner.py` to
+- **`redeploy_app`** `{site_url, version}`: brings a FREE pool instance to a bl-site-package release
+  that passed on the reference (Hermes's `redeploy_sweep`, below). The same `pool_app` check, and it
+  also refuses an app that serves anything besides its pool address (a customer's site, or the
+  reference `s-he6wun` with `cliente.biglobster.top`) and one whose `/api/setup/status` does not
+  answer `configured: false` (a customer still on their pool address). It re-reads `main`'s `package.json` and
+  refuses unless it is still `version` (a release merged meanwhile has not passed yet), then
+  `POST /deploy?uuid=…`, polls `GET /deployments/<uuid>` until `finished` (15 min at most) and waits
+  for `/api/setup/status` to answer `configured: false`. Coolify's deploy may start the new container
+  before stopping the old one: Hermes must never be deployed that way (one Telegram token, two
+  pollers), but a pool instance holds no bot and no customer. A refusal before the deploy call is
+  reported `untouched`.
+
+None of them deletes anything. Updating the runner means copying `ops/sites-runner.py` to
 `/root/` again (step 2 below); the cron entry stays.
+
+**The free pool follows each release** (since 2026-12-16; pool apps have auto-deploy off, and on
+2026-12-16 they sat on 1.38.1 while the chat widget needed 1.39.0). On the "Pedidos — barrido" job,
+`bl_site_ops.redeploy_sweep` checks the gate: the Coolify snapshot above is under an hour old, the
+reference app `s-he6wun` (`https://cliente.biglobster.top`) has its last deployment `finished` on a
+commit whose `package.json` is `main`'s version, and its public `/api/setup/status` answers
+`configured: true`. Then each `free` instance whose own last finished commit carries an older
+version gets one `redeploy_app` task, once per version and one instance at a time (the rest stay
+claimable), and is marked `updating` in
+`bl_site_instances.json` so no order claims it mid-rebuild (it counts as free for restock). Done →
+`free` again; refused untouched → `free` on its old version, alerted, retried at the next release;
+any other failure or no report in 30 min → `broken`, alerted, and restock replaces it. `claimed`
+and `broken` instances are never touched: customer sites follow bl-site-package's `RELEASE.md` step
+7 by hand. The gate is "the reference runs it and is up", not the smoke test of `RELEASE.md` step 6.
 
 Install by hand on the host:
 1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>`,

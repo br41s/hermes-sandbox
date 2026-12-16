@@ -18,15 +18,26 @@ out before any restock, still one task at a time; its owner reads the outcome ba
 owner takes it with ``task_secret`` and drops it with ``drop_task_secret`` once stored elsewhere. The order sweep (``bl_connect/notices.py``) asks
 ``alerts()`` what the CEO must hear, once each: the runner silent for 30 minutes, restock failed
 twice in a row, the pool empty for over an hour, the cap reached with the pool short.
+
+Release follow-up (``redeploy_sweep``, same order sweep): pool apps have auto-deploy off, so a free
+instance kept the version it was built on (1.38.1 while ``main`` was 1.39.0, 2026-12-16). Once the
+reference (the canary, ``REFERENCE_URL``) runs ``main``'s version and answers set up, each FREE
+instance on an older version gets one ``redeploy_app`` task, once per version. Versions come from the
+host's Coolify snapshot (``ops/coolify-apps-snapshot.sh``: each app's last finished commit) and that
+commit's ``package.json`` on GitHub; a blank site shows its version to nobody. Claimed and broken
+instances are never touched: a customer's site follows bl-site-package's release by hand.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import secrets
 import time
+import urllib.request
+from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, Request
@@ -42,7 +53,7 @@ TASK_TIMEOUT_SECONDS = 1800  # a task handed out and never reported counts as on
 RUNNER_SILENT_SECONDS = 1800
 POOL_EMPTY_ALERT_SECONDS = 3600
 MAX_BODY_BYTES = 8192
-QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox")
+QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox", "redeploy_app")
 # What a queued task's report may add to the task, by type, each checked; anything else is dropped.
 _RESULT_FIELDS = {"create_chat_inbox": {
     "account_id": re.compile(r"^[1-9][0-9]{0,11}$"), "inbox_id": re.compile(r"^[1-9][0-9]{0,11}$"),
@@ -54,6 +65,15 @@ FINISHED_KEPT = 50  # finished queued tasks kept for their owner to read
 _NEVER_STORED = ("secret", "bot_webhook_url")  # a queued task's secret (the bot URL carries one) waits in the queue, goes to the runner once, then is dropped
 # Only an address of the pool's own shape is registered, whatever the report says (D2).
 POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
+# The release gate: bl-site-package's RELEASE.md tests every change on the canary first.
+REFERENCE_URL = "https://cliente.biglobster.top"
+REFERENCE_APP = "s-he6wun"  # its Coolify app (a claimed pool instance that auto-deploys main)
+SNAPSHOT_FILENAME = "incidents/coolify-apps.json"  # written by the host every 10 minutes
+SNAPSHOT_MAX_AGE_SECONDS = 3600
+PACKAGE_JSON_URL = "https://raw.githubusercontent.com/br41s/bl-site-package/{ref}/package.json"
+_COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
+_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+_version_at_commit: dict[str, str] = {}  # a commit's package.json never changes
 
 router = APIRouter()
 
@@ -84,7 +104,8 @@ async def _signed_json(request: Request) -> Optional[dict]:
 def _pool_counts() -> tuple[int, int]:
     instances = rental._load_state(rental.INSTANCES_FILENAME).get("instances") or []
     entries = [e for e in instances if isinstance(e, dict)]
-    return sum(1 for e in entries if e.get("status") == "free"), len(entries)
+    # One being redeployed counts as free: it comes back, or goes broken and restock replaces it.
+    return sum(1 for e in entries if e.get("status") in ("free", "updating")), len(entries)
 
 
 def _expire(ops: dict, now: int) -> None:
@@ -200,6 +221,8 @@ async def ops_result(request: Request):
                         error=None if body.get("ok") is True else str(body.get("error") or "failed")[:300],
                         coolify_uuid=str(body.get("coolify_uuid") or "")[:64], fqdn=[str(d)[:300] for d in fqdn[:10]])
             _record_result(ops, task, body)
+            if body.get("ok") is not True and body.get("untouched") is True:
+                task["untouched"] = True  # the runner changed nothing: the target is as it was
             _keep_finished(ops, task)
             ops["task"] = task
             rental._save_state(OPS_FILENAME, ops)
@@ -270,3 +293,144 @@ def status() -> dict[str, Any]:
     return {"free": free, "total": total, "runner_seen_at": ops.get("runner_seen_at"),
             "task": {k: v for k, v in (ops.get("task") or {}).items() if k != "params"} or None,
             "queued": len(ops.get("queue") or []), "failures": ops.get("failures", 0)}
+
+
+# ── the free pool follows a release that passed on the reference ──────────
+
+
+def _package_version(ref: str) -> Optional[str]:
+    """bl-site-package's version at ``ref`` (``main`` or a commit), or None when unreadable."""
+    if ref in _version_at_commit:
+        return _version_at_commit[ref]
+    try:
+        with urllib.request.urlopen(PACKAGE_JSON_URL.format(ref=ref), timeout=15) as resp:
+            version = json.loads(resp.read(65536)).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(version, str) or not _VERSION_RE.match(version):
+        return None
+    if ref != "main":
+        _version_at_commit[ref] = version
+    return version
+
+
+def _snapshot_apps(now: int) -> Optional[dict[str, dict]]:
+    """Coolify's apps by name from the host's snapshot; None when missing or over an hour old.
+    A name two apps share is left out: neither can be told from the other."""
+    snapshot = rental._load_state(SNAPSHOT_FILENAME)
+    try:
+        generated = datetime.fromisoformat(str(snapshot.get("generated_at"))).timestamp()
+    except ValueError:
+        return None
+    if abs(now - generated) > SNAPSHOT_MAX_AGE_SECONDS:  # a stamp from the future is no fresher
+        return None
+    by_name: dict[str, list] = {}
+    for app in snapshot.get("apps") if isinstance(snapshot.get("apps"), list) else []:
+        if isinstance(app, dict) and app.get("name"):
+            by_name.setdefault(str(app["name"]), []).append(app)
+    return {name: apps[0] for name, apps in by_name.items() if len(apps) == 1}
+
+
+def _deployed_version(app: Optional[dict]) -> Optional[str]:
+    """The version an app runs (its last finished deployment's commit, read on GitHub); None while a
+    deployment is queued, running or failed after it, and when unreadable."""
+    if not app or app.get("last_status") != "finished":
+        return None
+    commit = str(app.get("deployed_commit") or "")
+    return _package_version(commit) if _COMMIT_RE.match(commit) else None
+
+
+def _release_gate(apps: dict[str, dict]) -> Optional[str]:
+    """``main``'s version once the reference runs it and answers set up; else None. Blocking."""
+    latest = _package_version("main")
+    if latest is None or _deployed_version(apps.get(REFERENCE_APP)) != latest:
+        return None
+    status = rental._setup_status(REFERENCE_URL)
+    return latest if status is not None and status["configured"] is True else None
+
+
+def _outdated_free(apps: dict[str, dict], latest: str) -> list[str]:
+    """The free instances that run an older version than ``latest`` and were not sent to it yet.
+    An unreadable version is never counted. Blocking."""
+    out = []
+    for entry in rental._load_state(rental.INSTANCES_FILENAME).get("instances") or []:
+        if not isinstance(entry, dict):
+            continue
+        site = str(entry.get("site_url") or "")
+        if entry.get("status") == "free" and POOL_URL_RE.match(site) \
+                and entry.get("redeploy_version") != latest:
+            version = _deployed_version(apps.get(site.removeprefix("https://").split(".")[0]))
+            if version is not None and version != latest:
+                out.append(site)
+    return out
+
+
+def _settle_redeploys(ops: dict, state: dict, now: int) -> tuple[bool, list[str]]:
+    """Each ``updating`` instance whose redeploy ended goes back to free, or out of the pool when the
+    runner touched it and it did not come back blank. ``(changed, alerts)``."""
+    changed, out = False, []
+    for entry in state.get("instances") or []:
+        if not isinstance(entry, dict) or entry.get("status") != "updating":
+            continue
+        outcome = task_outcome(ops, str(entry.get("redeploy_task") or "")) or {}
+        if outcome.get("status") in ("queued", "running"):
+            continue
+        changed = True
+        entry.pop("redeploy_task", None)
+        site, version = entry.get("site_url"), entry.get("redeploy_version")
+        error = outcome.get("error") or "the runner's task was lost"
+        if outcome.get("status") == "done":
+            entry.update(status="free", redeployed_at=now)
+        elif outcome.get("untouched"):  # kept on its version (redeploy_version stays: once per version)
+            entry["status"] = "free"
+            out.append(f"⚠️ Pool instance {site} was not redeployed to v{version}: {error}. Nothing changed "
+                       "on it, so it stays free on its old version until the next release passes on the "
+                       "reference.")
+        else:
+            reason = f"redeploy to v{version} failed: {error}"[:300]
+            entry.update(status="broken", broken_at=now, broken_reason=reason)
+            out.append(f"⚠️ Pool instance {site}: {reason}. It is out of the pool (status broken in "
+                       f"{rental.INSTANCES_FILENAME}) and restock replaces it; look at its Coolify app "
+                       "before deleting it.")
+    return changed, out
+
+
+async def redeploy_sweep(now: int) -> list[str]:
+    """Bring the free pool to a release that passed on the reference; what the CEO must hear.
+
+    While its task is queued or running an instance is ``updating``, not ``free``: an order claims
+    only ``free`` (``_claim_instance``), so nobody gets a site mid-rebuild. The pre-claim probe would
+    not do: an instance that does not answer is still handed to the order, which then fails. One
+    instance at a time, so the rest of the pool stays claimable while it rebuilds.
+    """
+    if not configured():
+        return []
+    async with rental._state_lock:
+        ops = rental._load_state(OPS_FILENAME)
+        state = rental._load_state(rental.INSTANCES_FILENAME)
+        _expire(ops, now)
+        changed, out = _settle_redeploys(ops, state, now)
+        if changed:
+            rental._save_state(OPS_FILENAME, ops)
+            rental._save_state(rental.INSTANCES_FILENAME, state)
+    apps = _snapshot_apps(now)
+    if apps is None:
+        return out  # app_drift raises the stale snapshot
+    latest = await asyncio.to_thread(_release_gate, apps)
+    outdated = await asyncio.to_thread(_outdated_free, apps, latest) if latest else []
+    if not outdated:
+        return out
+    async with rental._state_lock:  # re-read: an order may have claimed one meanwhile
+        ops = rental._load_state(OPS_FILENAME)
+        state = rental._load_state(rental.INSTANCES_FILENAME)
+        entries = [e for e in state.get("instances") or [] if isinstance(e, dict)]
+        if any(e.get("status") == "updating" for e in entries):
+            return out  # the next one goes once this one is back
+        entry = next((e for e in entries if e.get("site_url") in outdated and e.get("status") == "free"
+                      and e.get("redeploy_version") != latest), None)
+        if entry is not None:
+            task_id = queue_task(ops, "redeploy_app", {"site_url": entry["site_url"], "version": latest}, now)
+            entry.update(status="updating", redeploy_version=latest, redeploy_task=task_id)
+            rental._save_state(OPS_FILENAME, ops)
+            rental._save_state(rental.INSTANCES_FILENAME, state)
+    return out

@@ -1216,6 +1216,9 @@ The inventory lives in `~/.hermes/bl_site_instances.json`:
 ]}
 ```
 
+`status` is `free`, `claimed` (an order's), `broken` (out of the pool, with `broken_reason`) or
+`updating` (a free instance waiting on its release redeploy, below).
+
 The webhook, and the connect page's Site Launch through the same function
 (`provision_order`), claims the first `free` entry, marks it `claimed` with the order
 id, and releases it again if provisioning fails (so a transient failure cannot
@@ -1230,6 +1233,16 @@ runner's signed report on that task, at an `s-<6>.sites.biglobster.top` address.
 holds the Coolify token. The CEO then hears problems only, once each, from the
 "Pedidos — barrido" job (every 10 minutes): runner silent 30 min, restock failed twice, pool empty over an hour,
 cap reached (upgrade the server or rent one for customers, D5).
+
+**Free instances follow each bl-site-package release on their own** (since 2026-12-16): their
+auto-deploy is off, so an instance kept the version it was built on, and a customer who claimed one
+on 1.38.1 could not get the chat widget (1.39.0). Once the reference (`https://cliente.biglobster.top`,
+Coolify app `s-he6wun`) runs `main`'s version and answers set up, the same sweep queues one
+`redeploy_app` per outdated `free` instance, once per version and one at a time (`bl_site_ops.redeploy_sweep`, the
+runner's `redeploy_app`, `ops/README.md` "Sites runner"). While it rebuilds an instance is
+`updating`: never claimed, counted as free for restock. A failed redeploy takes it out of the pool
+(`broken`) and restock replaces it. `claimed` instances, which are customer sites, are never
+redeployed automatically: they follow bl-site-package's release process.
 
 **Every pool instance boots with Turnstile on** (panel login and contact form): one shared widget,
 hostnames `sites.biglobster.top` (covers every `s-<6>` instance) and `cliente.biglobster.top` (the
