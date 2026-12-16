@@ -126,17 +126,7 @@ def ensure_cron_phone_toolset(cfg: dict) -> bool:
     return True
 
 
-def reconcile_profile_cfg(
-    cfg: dict,
-    label: str,
-    environ: Mapping[str, str],
-    *,
-    is_rented: bool = False,
-) -> bool:
-    """The keys of §2 that every profile gets, applied in place. True when anything changed.
-
-    ``label`` is the profile name (``main`` for the root config); ``environ`` the service env.
-    """
+def _pin_fixed_keys(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
     changed = False
     for (section, key), val in OVERRIDES.items():
         sec = _section(cfg, section)
@@ -160,6 +150,11 @@ def reconcile_profile_cfg(
         if key not in sec:
             sec[key] = val
             changed = True
+    return changed
+
+
+def _drop_image_model_pins(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # Images: every profile, rented or not, generates through the OpenRouter plugin
     # (OVERRIDES above) on its own scope's OPENROUTER_API_KEY — a rental on the client's,
     # never ours, and a rental without one gets no image backend at all (Brais,
@@ -180,6 +175,11 @@ def reconcile_profile_cfg(
             changed = True
             if not pinned:
                 del image_gen["openrouter"]
+    return changed
+
+
+def _pin_tenant_web_search(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # Rented tenants: force web research onto the free ddgs backend, never the
     # "web.backend": "exa" override above. Deliberately a MORE SPECIFIC key
     # (search_backend, not backend) — the resolver (agent/web_search_registry.py
@@ -197,6 +197,11 @@ def reconcile_profile_cfg(
         if web.get("search_backend") != "ddgs":
             web["search_backend"] = "ddgs"
             changed = True
+    return changed
+
+
+def _reconcile_main_model(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # model.default from HERMES_DEFAULT_MODEL when provided.
     # AUDITOR EXEMPTION: the auditor profile's base model drives a tool-calling
     # ORCHESTRATOR loop (gh / python -m auditor.*), not prose. The free,
@@ -231,6 +236,11 @@ def reconcile_profile_cfg(
             else:
                 cfg["model"] = {"default": eff_model, "provider": "openrouter", "base_url": ""}
             changed = True
+    return changed
+
+
+def _reconcile_fallback_model(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # fallback_model must stay a DIFFERENT model than model.default — a
     # fallback that matches the main model is a no-op retry against the
     # same dead/rate-limited upstream. Incident 2026-07-02: swapping the
@@ -250,6 +260,11 @@ def reconcile_profile_cfg(
                 fbv["provider"] = "openrouter"
                 cfg["fallback_model"] = fbv
                 changed = True
+    return changed
+
+
+def _reconcile_auditor_routing(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # AUDITOR: route like the rest of the fleet, minus OpenInference.
     # The old `order: ["deepseek"]` pin (2026-07-02, for a warm DeepSeek
     # prompt cache) never took effect: the OpenRouter account refuses
@@ -270,6 +285,11 @@ def reconcile_profile_cfg(
         if pr.get("ignore") != AUDITOR_IGNORED_PROVIDERS:
             pr["ignore"] = list(AUDITOR_IGNORED_PROVIDERS)
             changed = True
+    return changed
+
+
+def _pin_request_timeout(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # Bound every OpenRouter request to 600s. Without a per-provider
     # request_timeout_seconds the httpx timeout falls back to
     # HERMES_API_TIMEOUT (1800s), which is LOOSER than the cron inactivity
@@ -295,6 +315,11 @@ def reconcile_profile_cfg(
     if orc.get("request_timeout_seconds") != want_timeout:
         orc["request_timeout_seconds"] = want_timeout
         changed = True
+    return changed
+
+
+def _enable_langfuse(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # Enable the Langfuse observability plugin when its keys are present.
     # The recorder is OPT-IN via plugins.enabled — the env keys alone do
     # NOT activate it (the #1 source of "I set the keys but see no traces").
@@ -311,6 +336,11 @@ def reconcile_profile_cfg(
             enabled.append("observability/langfuse")
             plugins_cfg["enabled"] = enabled
             changed = True
+    return changed
+
+
+def _ensure_gsc_server(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    changed = False
     # Ensure the read-only GSC MCP server is registered — biglobster
     # profile only. docker/config.yaml ships this block, but that is only
     # the first-boot seed: an existing volume keeps its own config.yaml
@@ -327,6 +357,37 @@ def reconcile_profile_cfg(
             servers["gsc"] = {**GSC_SERVER, "args": list(GSC_SERVER["args"]),
                               "env": dict(GSC_SERVER["env"])}
             changed = True
+    return changed
+
+
+_PROFILE_PHASES = (
+    _pin_fixed_keys,
+    _drop_image_model_pins,
+    _pin_tenant_web_search,
+    _reconcile_main_model,
+    _reconcile_fallback_model,
+    _reconcile_auditor_routing,
+    _pin_request_timeout,
+    _enable_langfuse,
+    _ensure_gsc_server,
+)
+
+
+def reconcile_profile_cfg(
+    cfg: dict,
+    label: str,
+    environ: Mapping[str, str],
+    *,
+    is_rented: bool = False,
+) -> bool:
+    """The keys of §2 that every profile gets, applied in place. True when anything changed.
+
+    ``label`` is the profile name (``main`` for the root config); ``environ`` the service env.
+    """
+    # Every phase runs, in this order; each reports whether it changed anything.
+    changed = False
+    for phase in _PROFILE_PHASES:
+        changed = phase(cfg, label, environ, is_rented) or changed
     # Every profile's cron default must not reach the phone: only a job that names
     # phone-harness in its own enabled_toolsets does (see ensure_cron_phone_toolset).
     changed = ensure_cron_phone_toolset(cfg) or changed

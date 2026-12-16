@@ -1307,66 +1307,33 @@ def _hermes_new_models(or_models, sites, principal, ctx: Context):
     return new_models, reference
 
 
-def run_hermes(args) -> int:
-    home = _hermes_home(args)
-    notes = []
+# What reading one source can raise: unreachable (URLError and timeouts are OSErrors), not
+# JSON or not UTF-8 (ValueError), a bad CSV, or a payload of the wrong shape.
+_SOURCE_ERRORS = (OSError, ValueError, csv.Error, AttributeError, KeyError, TypeError)
 
-    try:
-        or_models = _data(fetch_json(OR_MODELS))
-    except Exception as exc:
-        print(f"model_watch: no pude leer {OR_MODELS}: {type(exc).__name__}")
-        return 1
 
-    image_models = []
-    image_catalog_ok = True
+def _optional(load, default, notes, note):
+    """``load()``, or ``default`` with ``note`` added to the report when the source fails."""
     try:
-        image_models = _data(fetch_json(OR_IMAGE_MODELS))
-    except Exception:
-        image_models = []
-        image_catalog_ok = False
-        notes.append(IMAGE_CATALOG_FAILED_NOTE)
+        return load()
+    except _SOURCE_ERRORS:
+        if note:
+            notes.append(note)
+        return default
 
-    zdr_slugs = set()
-    try:
-        for endpoint in _data(fetch_json(OR_ZDR)):
-            name = endpoint.get("name") or ""
-            if " | " in name:
-                zdr_slugs.add(name.split(" | ", 1)[1].strip())
-    except Exception:
-        zdr_slugs = set()
-        notes.append(ZDR_FAILED_NOTE)
 
-    eci = {}
-    try:
-        eci = _parse_eci(fetch_text(ECI_CSV))
-    except Exception:
-        eci = {}
-        notes.append(ECI_MISSING_NOTE)
+def _zdr_slugs(payload) -> set:
+    """Provider slugs with a Zero-Data-Retention endpoint, from ``/endpoints/zdr``."""
+    slugs = set()
+    for endpoint in _data(payload):
+        name = endpoint.get("name") or ""
+        if " | " in name:
+            slugs.add(name.split(" | ", 1)[1].strip())
+    return slugs
 
-    lmarena = {}
-    try:
-        lmarena = _parse_lmarena(_fetch_lmarena())
-    except Exception:
-        lmarena = {}
-        notes.append(LMARENA_MISSING_NOTE)
 
-    go_records = []
-    zen_records = []
-    oc_catalogs_ok = True
-    try:
-        go_records = _data(fetch_json(GO_MODELS))
-    except Exception:
-        go_records = []
-        oc_catalogs_ok = False
-    try:
-        zen_records = _data(fetch_json(ZEN_MODELS))
-    except Exception:
-        zen_records = []
-        oc_catalogs_ok = False
-    if not oc_catalogs_ok:
-        notes.append(OC_CATALOGS_FAILED_NOTE)
-    families = Families(go_records, zen_records)
-
+def _hermes_env_sites() -> list:
+    """The models Hermes's service env names, one site each, in report order."""
     fallback_default, orchestrator_default, image_default = _load_defaults()
 
     sites = []
@@ -1419,6 +1386,34 @@ def run_hermes(args) -> int:
     if image:
         sites.append(image)
 
+    return sites
+
+
+def run_hermes(args) -> int:
+    home = _hermes_home(args)
+    notes = []
+
+    try:
+        or_models = _data(fetch_json(OR_MODELS))
+    except _SOURCE_ERRORS as exc:
+        print(f"model_watch: no pude leer {OR_MODELS}: {type(exc).__name__}")
+        return 1
+
+    image_models = _optional(lambda: _data(fetch_json(OR_IMAGE_MODELS)), None, notes, IMAGE_CATALOG_FAILED_NOTE)
+    image_catalog_ok = image_models is not None
+    image_models = image_models or []
+    zdr_slugs = _optional(lambda: _zdr_slugs(fetch_json(OR_ZDR)), set(), notes, ZDR_FAILED_NOTE)
+    eci = _optional(lambda: _parse_eci(fetch_text(ECI_CSV)), {}, notes, ECI_MISSING_NOTE)
+    lmarena = _optional(lambda: _parse_lmarena(_fetch_lmarena()), {}, notes, LMARENA_MISSING_NOTE)
+    go_records = _optional(lambda: _data(fetch_json(GO_MODELS)), None, [], "")
+    zen_records = _optional(lambda: _data(fetch_json(ZEN_MODELS)), None, [], "")
+    if go_records is None or zen_records is None:
+        notes.append(OC_CATALOGS_FAILED_NOTE)
+    go_records, zen_records = go_records or [], zen_records or []
+    families = Families(go_records, zen_records)
+
+    sites = _hermes_env_sites()
+    principal = next((site for site in sites if site.env_var == "HERMES_DEFAULT_MODEL"), None)
     sites.extend(_job_sites(home))
 
     ctx = Context(

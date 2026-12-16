@@ -325,7 +325,8 @@ def _snapshot_apps(now: int) -> Optional[dict[str, dict]]:
     if abs(now - generated) > SNAPSHOT_MAX_AGE_SECONDS:  # a stamp from the future is no fresher
         return None
     by_name: dict[str, list] = {}
-    for app in snapshot.get("apps") if isinstance(snapshot.get("apps"), list) else []:
+    apps_list = snapshot.get("apps")
+    for app in apps_list if isinstance(apps_list, list) else []:
         if isinstance(app, dict) and app.get("name"):
             by_name.setdefault(str(app["name"]), []).append(app)
     return {name: apps[0] for name, apps in by_name.items() if len(apps) == 1}
