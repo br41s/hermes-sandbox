@@ -22,7 +22,8 @@ From there Hermes does the rest, in ``sweep`` (folded into the order sweep, ever
 4. **Switch**: ``site_url`` through the panel (``POST /api/site/texts``, the profile's panel
    password and ``X-Automation-Key`` sent to the pool address, which is in our registry), the
    profile's ``BL_SITE_URL``, the hostname in a Turnstile widget (the shared one while it has
-   room, else the next, whose keys a ``set_turnstile`` task gives the site), and an e-mail to
+   room, else the next, whose keys a ``set_turnstile`` task gives the site), the ``siteUrl`` of
+   the profile's Chat Assistant entry (``bl_chat_registry.set_site_url``), and an e-mail to
    the customer, «tu web ya está en tu dominio».
 
 Silence means fine. The customer is reminded on day 3 and day 10 while DNS is still wrong; the
@@ -51,6 +52,7 @@ from urllib.parse import parse_qs, urlencode
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from hermes_cli import bl_chat_registry
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
 from hermes_cli.bl_connect import order_link, pages
@@ -888,7 +890,19 @@ def _alerts(order_id: str, rec: dict, now: int) -> list[str]:
 
 
 def _finished(record: dict) -> bool:
-    return record.get("status") == "live" and {"turnstile", "emailed"} <= set(record.get("done") or {})
+    return record.get("status") == "live" and {"turnstile", "emailed", "chat"} <= set(record.get("done") or {})
+
+
+async def _chat_step(rec: dict, now: int) -> None:
+    """A live domain's Chat Assistant entry: the lead bot reads the site from the new domain too."""
+    if rec.get("status") != "live" or rec["done"].get("chat"):
+        return
+    try:
+        await bl_chat_registry.set_site_url(str(rec.get("profile") or ""), f"https://{rec['domain']}")
+    except (OSError, RuntimeError, ValueError) as exc:
+        _failed(rec, f"chat registry siteUrl: {exc}")
+        return
+    rec["done"]["chat"] = now
 
 
 def _reserve_reminder(record: dict, now: int) -> None:
@@ -934,6 +948,7 @@ async def _sweep(now: int) -> list[str]:
                 raise result
             last = await asyncio.to_thread(_finish, result["record"], outcome, widgets, now)
             rec, queue, new_widget = last["record"], result["queue"] + last["queue"], last["widget"]
+            await _chat_step(rec, now)
         except Exception as exc:  # health: allow BLE001 -- one domain's failure is that domain's; logged with its traceback
             _log.exception("customer-domain step failed for order %s", order_id)
             rec, queue = copy.deepcopy(before), []

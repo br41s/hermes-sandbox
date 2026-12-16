@@ -133,7 +133,7 @@ Consequences to hold in mind:
 
 Since stage 3 step 5 (`ops/multiplex-stage3-plan.md`), every cron job runs on upstream's
 **per-profile** parallel pool, which boot sizes to `cron.max_parallel_jobs: 1` on every
-named profile (`hermes_cli/fork_ext/boot_reconcile.py` `PROFILE_OVERRIDES`). A profile's
+named profile (`hermes_cli/fork_ext/config_pins.py` `PROFILE_OVERRIDES`, applied by `boot_reconcile.py`). A profile's
 jobs stay serial and in submit order; different profiles run at the same time. Main is
 not pinned: its jobs (backups, the incident watcher, the Infographic Engineer's `workdir`
 runs, each in its own checkout) run unbounded. Both webhook entry points queue a profile's
@@ -151,7 +151,7 @@ sooner (it 402'd the auditor for a day once). **Pod load stacks**: agent loops, 
 --local` checkouts and MCP stdio servers pile up in one container with no liveness probe.
 So **bounding each agent still matters**. Upstream's agent loop is unlimited by default
 since v2026.8.31; cron takes its cap from `agent.max_turns`, which boot pins to 90 on main
-and every profile (`boot_reconcile.py` `OVERRIDES`). The ceiling is ~90 tool calls, and a
+and every profile (`config_pins.py` `OVERRIDES`). The ceiling is ~90 tool calls, and a
 job's queue must fit inside it; `auditor.pending`'s `DEFAULT_LIMIT` exists for exactly that.
 
 **Every cron agent run also has a wall-clock ceiling: `HERMES_CRON_MAX_RUNTIME`,
@@ -165,7 +165,7 @@ and the profile's pool moves on. A job that legitimately needs longer is a job t
 a reason to raise the ceiling for everyone.
 
 **Each model call has its own, tighter deadline: `request_timeout_seconds`** (600s
-for OpenRouter, 420s on the auditor, pinned in `boot_reconcile.py`). It bounds the whole
+for OpenRouter, 420s on the auditor, pinned in `config_pins.py`). It bounds the whole
 call, streaming or not (`_StreamingCall._kill_at_deadline`, `_InlineRequest._on_deadline`),
 because OpenRouter can trickle real chunks forever: on 2026-09-30 three
 `auditor-review` runs each sat in one stream until the 1800s ceiling, the last chunk
@@ -296,7 +296,10 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   (about 2 minutes down, the image pulled first). Pull main, then run it: it derives
   the SHA itself, refuses a non-main branch, refuses to move the tag to an image
   that was never published, polls the container until it reports that commit, and
-  prints how to verify. It reaches Coolify's API over SSH (it listens only on the
+  prints how to verify. Once it has stopped Hermes, it requires the start reply to name a
+  queued deployment, and any exit before that prints `HERMES IS STOPPED` with how to start it
+  (2026-12-16: a run died between the tag move and the start and left Hermes down 18 minutes
+  with no message). It reaches Coolify's API over SSH (it listens only on the
   server's localhost) with the token in `~/.config/coolify-token`. `--dry-run` prints every command without running
   one.
 
@@ -324,7 +327,7 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   `s6-linux-init-shutdownd` — logged **twice**, a few ms apart, which is the tell —
   and SIGKILL `S6_KILL_GRACETIME` later. Everything must fit in it: the drain
   (`agent.restart_drain_timeout` / `agent.cron_drain_timeout`, both pinned to 10s in
-  `boot_reconcile.py` `OVERRIDES`), the 1s post-interrupt grace, then adapter and
+  `config_pins.py` `OVERRIDES`), the 1s post-interrupt grace, then adapter and
   SessionDB teardown (≤3.5s seen). `tests/hermes_cli/test_s6_shutdown_grace_fork.py`
   holds the sum under it, and it under a 30s stop (Coolify's default, `docker stop -t 30`).
   **What decides clean vs unclean is in-flight work, not how you stop it.** A
@@ -400,7 +403,7 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   dedicated OpenRouter key` in the boot log. To check without printing a key, compare a hash
   of each profile's `OPENROUTER_API_KEY=` line with the main one (verified 2026-10-09).
 - **Privacy policy on OpenRouter calls (2026-10).** `provider_routing.data_collection: deny`
-  is forced on `main` and every profile by `boot_reconcile.py` (`OVERRIDES`, so a profile cannot
+  is forced on `main` and every profile by `boot_reconcile.py` (`config_pins.py` `OVERRIDES`, so a profile cannot
   opt out), which asks OpenRouter to route only to providers that neither store the prompt nor
   train on it. It replaced the account-wide Zero Data Retention switch, which left models with
   no provider (`meta/muse-image` and `qwen3.7-flash` had none). Where it is read: the gateway
@@ -674,6 +677,13 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   runs any prompt as any profile, default included; `GSC_SERVICE_ACCOUNT_B64` is the
   biglobster profile's. Same `TENANT_EXCLUDE` + `TENANT_STRIP` path. The delegate secret is
   also left unset in Coolify, so `/api/delegate` answers 503 (`BIGLOBSTER_SETUP.md`).
+- **A tenant pays its images on its own OpenRouter key only; FAL is dropped for rentals**
+  (Brais, 2026-12-16). Every profile gets `image_gen.provider: openrouter` and no image
+  model: the plugin reads the service env's `OPENROUTER_IMAGE_MODEL` first, in a tenant's
+  scope too, and boot drops `image_gen.model` / `image_gen.openrouter.model` everywhere
+  (`config_pins.py`). A tenant without its own key has no image backend, never ours.
+  Provisioning writes the boot's config keys itself, so a rental's first job already has
+  them (`AGENT_RENTAL_SETUP.md`, AI images).
 
 ### The Infographic Engineer is one agent for every site
 

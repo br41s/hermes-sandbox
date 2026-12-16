@@ -23,6 +23,12 @@ Let's Encrypt for the certificate. ``set_turnstile`` gives such an app the keys 
 widget that lists its domain (only when the shared widget is full) and restarts it. Hermes checks
 the result itself (HTTPS on the domain answering as this instance) before it switches anything.
 
+``redeploy_app`` (``hermes_cli/bl_site_ops.py`` ``redeploy_sweep``) redeploys a FREE pool instance
+once a bl-site-package release passed on the reference: it checks that ``main`` still carries the
+version Hermes named, deploys, waits for Coolify's deployment to finish and for the site to answer
+blank again. It refuses any app that serves more than its pool address, or that does not answer
+blank before the deploy: a customer's site, and the reference itself, follow the release by hand.
+
 ``create_chat_inbox`` (the Chat Assistant, ``hermes_cli/bl_connect/chat.py``) makes the customer's
 Chatwoot account, its Agent Bot and its website inbox (see ``create_chat_inbox``). It holds
 Chatwoot's platform-app token, which reaches every customer account, so that token lives here too.
@@ -69,6 +75,9 @@ POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
 CUSTOMER_DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$")
 SITE_KEY_RE = re.compile(r"^0x[0-9A-Za-z_-]{10,40}$")
 READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
+DEPLOY_TIMEOUT = 900  # a redeploy's build; with the blank check after it, inside Hermes's 30 min
+RELEASED_PACKAGE_JSON = "https://raw.githubusercontent.com/br41s/bl-site-package/main/package.json"
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 # The shared Turnstile widget (hostnames sites.biglobster.top and cliente.biglobster.top, Brais
 # 2026-12-15): its site key is public by design; its secret is read from the Hermes container.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGwsig9uzvHA84x6"
@@ -271,6 +280,62 @@ def set_turnstile(token: str, task: dict) -> dict:
         return _failure(exc, uuid)
 
 
+def redeploy_app(token: str, task: dict) -> dict:
+    """Redeploy a free pool instance on ``main``, which must still be the version Hermes named.
+
+    Coolify's deploy can start the new container before it stops the old one. Hermes itself is
+    never deployed that way (two gateways would poll Telegram with one bot token, see the Hermes
+    repo's CLAUDE.md); a pool instance holds no bot and no customer, so that rule does not apply
+    here. ``untouched`` in a failed report tells Hermes nothing was deployed, so the instance is
+    as it was.
+    """
+    site, version = str(task.get("site_url") or ""), str(task.get("version") or "")
+    if not VERSION_RE.match(version):
+        return {"ok": False, "untouched": True, "error": "the task carries no valid version"}
+    uuid, deployed = "", False
+    try:
+        app, _others = pool_app(token, site)
+        uuid = str(app["uuid"])
+        if fqdns(app) != [site]:  # a free instance serves its pool address and nothing else
+            return {"ok": False, "untouched": True, "coolify_uuid": uuid,
+                    "error": f"{site} serves more than its pool address, so it is a customer's site"}
+        before = site_json(f"{site}/api/setup/status")  # a customer still on their pool address is set up
+        if not isinstance(before, dict) or before.get("configured") is not False:
+            return {"ok": False, "untouched": True, "coolify_uuid": uuid,
+                    "error": f"{site} does not answer as a blank site, so it is not redeployed"}
+        main = site_json(RELEASED_PACKAGE_JSON)
+        if not isinstance(main, dict) or main.get("version") != version:
+            return {"ok": False, "untouched": True, "coolify_uuid": uuid,
+                    "error": f"main is no longer v{version} (or unreadable): the reference did not pass it"}
+        deployed = True
+        answer = coolify("POST", f"/deploy?uuid={uuid}&force=false", token, {})  # GET only answers "changed to POST"
+        deployment = str((answer.get("deployments") or [{}])[0].get("deployment_uuid") or "")
+        if not deployment:
+            return {"ok": False, "coolify_uuid": uuid, "error": "Coolify started no deployment"}
+        log(f"{uuid}: deploying {site} on v{version} ({deployment})")
+        deadline, status = time.time() + DEPLOY_TIMEOUT, ""
+        while time.time() < deadline:
+            status = str(coolify("GET", f"/deployments/{deployment}", token).get("status") or "")
+            if status not in ("queued", "in_progress"):
+                break
+            time.sleep(20)
+        if status != "finished":
+            return {"ok": False, "coolify_uuid": uuid,
+                    "error": f"deployment {deployment}: {status or 'no status'} (waited up to 15 min)"}
+        for _ in range(9):  # the new container may need a moment behind Traefik
+            setup = site_json(f"{site}/api/setup/status")
+            if isinstance(setup, dict) and setup.get("configured") is False:
+                log(f"{uuid}: {site} is up and blank on v{version}")
+                return {"ok": True, "coolify_uuid": uuid}
+            time.sleep(20)
+        return {"ok": False, "coolify_uuid": uuid, "error": f"{site} did not answer setup/status as blank after the deploy"}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError, AttributeError, IndexError) as exc:
+        report = _failure(exc, uuid)
+        if not deployed:
+            report["untouched"] = True
+        return report
+
+
 # ── the Chat Assistant: one Chatwoot account per order ─────────────────────
 #
 # Chatwoot v4.17 CE, read in its source (chatwoot/chatwoot@v4.17.0):
@@ -445,7 +510,7 @@ def create_chat_inbox(config: dict, task: dict) -> dict:
             "agent_bot_token": bot_token, "base_url": base}
 
 
-TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile}
+TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile, "redeploy_app": redeploy_app}
 
 
 def main() -> int:

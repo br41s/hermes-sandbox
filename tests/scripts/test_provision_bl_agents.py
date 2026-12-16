@@ -425,7 +425,6 @@ def _provision_with_model_checks(tmp_path, monkeypatch, agents, slug):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     for name, value in _SERVICE_ENV.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
     monkeypatch.setattr(mod, "_validate_openrouter_key", lambda _key: None)
     validated = []
     monkeypatch.setattr(mod, "_validate_model_call", lambda _key, m: validated.append(m))
@@ -481,7 +480,6 @@ def test_a_pinned_model_that_fails_validation_stops_before_anything_is_created(t
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     for name, value in _SERVICE_ENV.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
     monkeypatch.setattr(mod, "_validate_openrouter_key", lambda _key: None)
 
     def _validate(_key, model):
@@ -512,9 +510,10 @@ def test_a_pinned_model_that_fails_validation_stops_before_anything_is_created(t
 def test_write_config_pins_ddgs_as_the_web_search_backend(tmp_path):
     _write_config(tmp_path, model="deepseek/deepseek-v4-flash")
     cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    # Never Exa for search — that's the leak this pin exists to prevent. search_backend is read
+    # first and strictly (tools/web_tools.py _get_search_backend), so the boot's fleet-wide
+    # `web.backend: exa`, which provisioning now writes too, never decides a tenant's search.
     assert cfg["web"]["search_backend"] == "ddgs"
-    # Never Exa — that's the leak this pin exists to prevent.
-    assert cfg["web"].get("backend") != "exa"
 
 
 # --- Stage 3 step 1.5: a new rental's jobs live in its own cron store ---------
@@ -539,7 +538,6 @@ def _provision_rental(tmp_path, monkeypatch, slug="bl-acme", **extra):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     for name, value in _SERVICE_ENV.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: None)
     return provision(
         slug=slug, client_name="Acme", site_url="https://acme.example", panel_password="pw",
         openrouter_key="sk-or-client", agents=["maintenance"], skip_key_check=True, **extra,
@@ -610,6 +608,59 @@ def test_the_next_boot_changes_nothing_in_a_new_rental_env(tmp_path, monkeypatch
     before = _env(env_path)
     br.sync_envs(tmp_path, dict(os.environ))
     assert _env(env_path) == before
+
+
+# --- A new rental's config.yaml carries the boot's keys from its first job --------------------
+# The canary (bl-canario, 2026-12-16) was provisioned 14 minutes after a boot, and its Site Launch
+# job fired 5 minutes later on the bare config _write_config used to leave: no image_gen.provider
+# (image_generate had no backend, so the agent scripted the OpenRouter plugin from its terminal),
+# no provider_routing.data_collection (every call went out without `deny`), no Langfuse plugin
+# (the run left no trace). The next boot would have written all of them.
+
+def _config(result):
+    return yaml.safe_load((Path(result["profile_dir"]) / "config.yaml").read_text(encoding="utf-8"))
+
+
+def test_a_new_rental_makes_images_on_its_own_openrouter_key(tmp_path, monkeypatch):
+    result = _provision_rental(tmp_path, monkeypatch)
+    cfg = _config(result)
+    # No model here: the plugin takes the service env's OPENROUTER_IMAGE_MODEL first.
+    assert cfg["image_gen"] == {"provider": "openrouter"}
+    # The key the plugin resolves is the client's own: TENANT_EXCLUDE keeps ours out.
+    assert _env(Path(result["env_path"]))["OPENROUTER_API_KEY"] == "sk-or-client"
+
+
+def test_a_new_rental_sends_data_collection_deny_from_its_first_job(tmp_path, monkeypatch):
+    cfg = _config(_provision_rental(tmp_path, monkeypatch))
+    assert cfg["provider_routing"]["data_collection"] == "deny"
+    assert "observability/langfuse" in cfg["plugins"]["enabled"]
+    assert cfg["agent"]["max_turns"] == 90
+    assert cfg["skills"]["write_approval"] is True
+    assert cfg["web"]["search_backend"] == "ddgs"
+
+
+def test_a_rental_has_no_fal_path_to_provision():
+    """A rented client pays its images on its own OpenRouter key only (Brais, 2026-12-16)."""
+    import inspect
+
+    import scripts.provision_bl_client as mod
+
+    for fn in (mod.provision, mod.add_agents, mod._write_env, mod._write_config):
+        assert not {"fal_key", "image_model", "byok_images"} & set(inspect.signature(fn).parameters), fn
+    cli = inspect.getsource(mod.main)
+    assert '"--fal-key"' not in cli and '"--image-model"' not in cli
+
+
+def test_the_next_boot_changes_nothing_in_a_new_rental_config(tmp_path, monkeypatch):
+    """Parity: provisioning and boot_reconcile.reconcile_configs must write the same config."""
+    import os
+
+    from hermes_cli.fork_ext import boot_reconcile as br
+
+    result = _provision_rental(tmp_path, monkeypatch)
+    before = _config(result)
+    br.reconcile_configs(tmp_path, dict(os.environ), served=set())
+    assert _config(result) == before
 
 
 def test_a_rental_with_a_telegram_target_is_refused_before_anything_exists(tmp_path, monkeypatch):
@@ -689,7 +740,6 @@ def test_a_wordpress_rental_signs_in_with_its_application_password(tmp_path, mon
     import cron.jobs as cron_jobs
     import scripts.provision_bl_client as mod
 
-    monkeypatch.setattr(mod, "_read_panel_image_model", lambda _url: pytest.fail("bl-site panel read"))
     result = _provision_wordpress(tmp_path, monkeypatch)
     env = _env(Path(result["env_path"]))
     assert env["SITE_PLATFORM"] == "wordpress"

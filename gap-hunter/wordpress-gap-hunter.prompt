@@ -40,7 +40,7 @@ una página, dilo en el informe final.
 ## PORTADA (imagen de cabecera del artículo)
 
 Cada artículo lleva UNA imagen de portada, generada con IA y facturada a la
-cuenta FAL del propio cliente (BYOK). Flujo:
+clave de OpenRouter del propio cliente. Flujo:
 
 1. Tras escribir el artículo, genera la portada con `image_generate`:
    - `prompt`: escena fotorrealista y relevante para el tema del artículo y el

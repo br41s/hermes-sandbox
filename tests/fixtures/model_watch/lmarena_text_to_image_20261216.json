@@ -1,0 +1,1610 @@
+{
+ "features": [
+  {
+   "feature_idx": 0,
+   "name": "model_name",
+   "type": {
+    "dtype": "string",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 1,
+   "name": "organization",
+   "type": {
+    "dtype": "string",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 2,
+   "name": "license",
+   "type": {
+    "dtype": "string",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 3,
+   "name": "rating",
+   "type": {
+    "dtype": "float64",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 4,
+   "name": "rating_lower",
+   "type": {
+    "dtype": "float64",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 5,
+   "name": "rating_upper",
+   "type": {
+    "dtype": "float64",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 6,
+   "name": "variance",
+   "type": {
+    "dtype": "float64",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 7,
+   "name": "vote_count",
+   "type": {
+    "dtype": "int64",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 8,
+   "name": "rank",
+   "type": {
+    "dtype": "int64",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 9,
+   "name": "category",
+   "type": {
+    "dtype": "string",
+    "_type": "Value"
+   }
+  },
+  {
+   "feature_idx": 10,
+   "name": "leaderboard_publish_date",
+   "type": {
+    "dtype": "string",
+    "_type": "Value"
+   }
+  }
+ ],
+ "rows": [
+  {
+   "row_idx": 0,
+   "row": {
+    "model_name": "GPT-Image-2.5 Sunburst",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1428.9518260681232,
+    "rating_lower": 1424.5881144687112,
+    "rating_upper": 1433.3155376675352,
+    "variance": 4.956965520562921,
+    "vote_count": 92974,
+    "rank": 1,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 1,
+   "row": {
+    "model_name": "GPT-Image-2.6 Sunburst (Medium)",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1415.4870189906956,
+    "rating_lower": 1409.0931011964813,
+    "rating_upper": 1421.8809367849099,
+    "variance": 10.642359235751007,
+    "vote_count": 23370,
+    "rank": 2,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 2,
+   "row": {
+    "model_name": "GPT-Image-2.5 Flare",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1398.8037821197722,
+    "rating_lower": 1394.515203211351,
+    "rating_upper": 1403.0923610281936,
+    "variance": 4.78774078084013,
+    "vote_count": 91690,
+    "rank": 3,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 3,
+   "row": {
+    "model_name": "GPT-Image-2 (Medium)",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1380.7808547278978,
+    "rating_lower": 1377.2348766427192,
+    "rating_upper": 1384.3268328130764,
+    "variance": 3.2732253988589677,
+    "vote_count": 122180,
+    "rank": 4,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 4,
+   "row": {
+    "model_name": "MAI-Image-2.7",
+    "organization": "microsoft-ai",
+    "license": "Proprietary",
+    "rating": 1377.0068706039062,
+    "rating_lower": 1367.0893490868982,
+    "rating_upper": 1386.9243921209143,
+    "variance": 25.60413572845323,
+    "vote_count": 4680,
+    "rank": 5,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 5,
+   "row": {
+    "model_name": "GPT-Image-2.6 Flare (Medium)",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1374.7992240528336,
+    "rating_lower": 1368.5151299753786,
+    "rating_upper": 1381.0833181302887,
+    "variance": 10.279906727510117,
+    "vote_count": 23187,
+    "rank": 6,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 6,
+   "row": {
+    "model_name": "Gemini Nano Banana 3",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1355.5469743546325,
+    "rating_lower": 1342.2561475740147,
+    "rating_upper": 1368.8378011352504,
+    "variance": 45.98411300435864,
+    "vote_count": 2341,
+    "rank": 7,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 7,
+   "row": {
+    "model_name": "MAI-Image-2.6",
+    "organization": "microsoft-ai",
+    "license": "Proprietary",
+    "rating": 1328.7320921797887,
+    "rating_lower": 1323.8157050320194,
+    "rating_upper": 1333.6484793275577,
+    "variance": 6.292105086885099,
+    "vote_count": 43505,
+    "rank": 8,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 8,
+   "row": {
+    "model_name": "Grok Imagine Image 2.0",
+    "organization": "xai",
+    "license": "Proprietary",
+    "rating": 1317.3300402458547,
+    "rating_lower": 1309.8657798698907,
+    "rating_upper": 1324.7943006218186,
+    "variance": 14.50365227398636,
+    "vote_count": 9894,
+    "rank": 9,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 9,
+   "row": {
+    "model_name": "Gemini Nano Banana 2.1",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1304.9465744782008,
+    "rating_lower": 1300.4632785061438,
+    "rating_upper": 1309.4298704502578,
+    "variance": 5.232372312514006,
+    "vote_count": 66384,
+    "rank": 10,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 10,
+   "row": {
+    "model_name": "Reve 2.1",
+    "organization": "reve",
+    "license": "Proprietary",
+    "rating": 1301.756396462992,
+    "rating_lower": 1294.1369770695744,
+    "rating_upper": 1309.3758158564092,
+    "variance": 15.112891899306105,
+    "vote_count": 7908,
+    "rank": 11,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 11,
+   "row": {
+    "model_name": "Seedream 5.5",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1295.99319780695,
+    "rating_lower": 1289.2084821424285,
+    "rating_upper": 1302.7779134714717,
+    "variance": 11.983043108630307,
+    "vote_count": 14841,
+    "rank": 12,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 12,
+   "row": {
+    "model_name": "Grok Imagine Image 2.0 (20260801)",
+    "organization": "xai",
+    "license": "Proprietary",
+    "rating": 1288.3840739920295,
+    "rating_lower": 1283.9366292883235,
+    "rating_upper": 1292.8315186957354,
+    "variance": 5.149024189968589,
+    "vote_count": 54083,
+    "rank": 13,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 13,
+   "row": {
+    "model_name": "Reve 2.0",
+    "organization": "reve",
+    "license": "Proprietary",
+    "rating": 1268.1509353547606,
+    "rating_lower": 1261.9051716308084,
+    "rating_upper": 1274.3966990787128,
+    "variance": 10.154882901592114,
+    "vote_count": 15256,
+    "rank": 14,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 14,
+   "row": {
+    "model_name": "Muse Image",
+    "organization": "meta",
+    "license": "Proprietary",
+    "rating": 1265.0561360600936,
+    "rating_lower": 1260.9745235395164,
+    "rating_upper": 1269.1377485806706,
+    "variance": 4.336779735444774,
+    "vote_count": 73081,
+    "rank": 15,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 15,
+   "row": {
+    "model_name": "Gemini 3.1 Flash Image (nano-banana-2, Web Search)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1256.3185354037826,
+    "rating_lower": 1252.812870158653,
+    "rating_upper": 1259.8242006489122,
+    "variance": 3.199224405245415,
+    "vote_count": 99266,
+    "rank": 16,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 16,
+   "row": {
+    "model_name": "Qwen-Image-3.0-Pro",
+    "organization": "alibaba",
+    "license": "Proprietary",
+    "rating": 1253.768053229018,
+    "rating_lower": 1247.1638133373363,
+    "rating_upper": 1260.3722931207,
+    "variance": 11.354015904562074,
+    "vote_count": 10918,
+    "rank": 17,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 17,
+   "row": {
+    "model_name": "MAI-Image-2.5",
+    "organization": "microsoft-ai",
+    "license": "Proprietary",
+    "rating": 1252.4275215766013,
+    "rating_lower": 1248.1828077161642,
+    "rating_upper": 1256.6722354370381,
+    "variance": 4.690300377534859,
+    "vote_count": 58949,
+    "rank": 18,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 18,
+   "row": {
+    "model_name": "Gemini 3.1 Flash-Lite Image (nano-banana-2-lite)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1249.1375297578245,
+    "rating_lower": 1243.056629087183,
+    "rating_upper": 1255.218430428466,
+    "variance": 9.625862124828808,
+    "vote_count": 17123,
+    "rank": 19,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 19,
+   "row": {
+    "model_name": "Seedream 5.0 Pro",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1246.8741600256246,
+    "rating_lower": 1243.4163519270676,
+    "rating_upper": 1250.331968124182,
+    "variance": 3.112472996466319,
+    "vote_count": 127792,
+    "rank": 20,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 20,
+   "row": {
+    "model_name": "Gemini 3 Pro Image (nano-banana-pro, 2K)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1245.8142792966248,
+    "rating_lower": 1242.7761082818256,
+    "rating_upper": 1248.852450311424,
+    "variance": 2.4028587955807907,
+    "vote_count": 184527,
+    "rank": 21,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 21,
+   "row": {
+    "model_name": "GPT-Image-1.5 (High Fidelity)",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1235.9061814280421,
+    "rating_lower": 1232.828904340536,
+    "rating_upper": 1238.9834585155481,
+    "variance": 2.465114092145757,
+    "vote_count": 169012,
+    "rank": 22,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 22,
+   "row": {
+    "model_name": "Gemini 3 Pro Image Preview (nano-banana-pro)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1231.0467179925454,
+    "rating_lower": 1226.1022807605186,
+    "rating_upper": 1235.9911552245721,
+    "variance": 6.364108189772114,
+    "vote_count": 83685,
+    "rank": 23,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 23,
+   "row": {
+    "model_name": "Qwen-Image-2.1",
+    "organization": "alibaba",
+    "license": "qwen-research",
+    "rating": 1226.681889285709,
+    "rating_lower": 1220.3398049943553,
+    "rating_upper": 1233.0239735770629,
+    "variance": 10.47051004216391,
+    "vote_count": 17744,
+    "rank": 24,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 24,
+   "row": {
+    "model_name": "MiniMax H3-Image",
+    "organization": "minimax",
+    "license": "minimax-h3-image-community-license-agreement",
+    "rating": 1199.7549909280808,
+    "rating_lower": 1189.1557054758614,
+    "rating_upper": 1210.3542763803002,
+    "variance": 29.2453615518211,
+    "vote_count": 3307,
+    "rank": 25,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 25,
+   "row": {
+    "model_name": "Ideogram 4.0 (Quality)",
+    "organization": "ideogram",
+    "license": "Ideogram Open Model",
+    "rating": 1197.21327584338,
+    "rating_lower": 1193.8086383923098,
+    "rating_upper": 1200.6179132944503,
+    "variance": 3.017488072704402,
+    "vote_count": 99481,
+    "rank": 26,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 26,
+   "row": {
+    "model_name": "Qwen-Image-2.0-Pro (2026-06-22)",
+    "organization": "alibaba",
+    "license": "Proprietary",
+    "rating": 1190.343669207783,
+    "rating_lower": 1184.4008667129365,
+    "rating_upper": 1196.28647170263,
+    "variance": 9.193617097365173,
+    "vote_count": 12632,
+    "rank": 27,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 27,
+   "row": {
+    "model_name": "UNI-1.1 Max",
+    "organization": "luma-ai",
+    "license": "Proprietary",
+    "rating": 1188.3534230059322,
+    "rating_lower": 1182.136914421116,
+    "rating_upper": 1194.5699315907482,
+    "variance": 10.05997481397165,
+    "vote_count": 13699,
+    "rank": 28,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 28,
+   "row": {
+    "model_name": "MAI-Image-2",
+    "organization": "microsoft-ai",
+    "license": "Proprietary",
+    "rating": 1182.91032027242,
+    "rating_lower": 1178.3100269339136,
+    "rating_upper": 1187.5106136109262,
+    "variance": 5.509026593308925,
+    "vote_count": 50284,
+    "rank": 29,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 29,
+   "row": {
+    "model_name": "UNI-1.1",
+    "organization": "luma-ai",
+    "license": "Proprietary",
+    "rating": 1181.048610764953,
+    "rating_lower": 1177.228322782477,
+    "rating_upper": 1184.8688987474288,
+    "variance": 3.7992338198258597,
+    "vote_count": 74633,
+    "rank": 30,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 30,
+   "row": {
+    "model_name": "Recraft V4.1 Utility Pro",
+    "organization": "recraft",
+    "license": "Proprietary",
+    "rating": 1169.2264325224448,
+    "rating_lower": 1158.0782203965064,
+    "rating_upper": 1180.3746446483833,
+    "variance": 32.35297823196853,
+    "vote_count": 2553,
+    "rank": 31,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 31,
+   "row": {
+    "model_name": "Grok Imagine Image",
+    "organization": "xai",
+    "license": "Proprietary",
+    "rating": 1168.7943151924887,
+    "rating_lower": 1166.2779801655472,
+    "rating_upper": 1171.3106502194303,
+    "variance": 1.6483170231325075,
+    "vote_count": 313749,
+    "rank": 32,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 32,
+   "row": {
+    "model_name": "Cosmos3-Super-Text2Image (Agentic)",
+    "organization": "nvidia",
+    "license": "OpenMDW-1.1",
+    "rating": 1164.1270549019994,
+    "rating_lower": 1156.9265799075567,
+    "rating_upper": 1171.3275298964422,
+    "variance": 13.496653892602799,
+    "vote_count": 10118,
+    "rank": 33,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 33,
+   "row": {
+    "model_name": "FLUX.2 [max]",
+    "organization": "bfl",
+    "license": "Proprietary",
+    "rating": 1160.9171785361427,
+    "rating_lower": 1157.3522352786697,
+    "rating_upper": 1164.482121793616,
+    "variance": 3.3083318140858737,
+    "vote_count": 120189,
+    "rank": 34,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 34,
+   "row": {
+    "model_name": "Grok Imagine Image Pro",
+    "organization": "xai",
+    "license": "Proprietary",
+    "rating": 1160.0953358343231,
+    "rating_lower": 1156.2737394152189,
+    "rating_upper": 1163.9169322534276,
+    "variance": 3.801836716779436,
+    "vote_count": 96722,
+    "rank": 35,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 35,
+   "row": {
+    "model_name": "FLUX.2 [flex]",
+    "organization": "bfl",
+    "license": "Proprietary",
+    "rating": 1156.4961363482594,
+    "rating_lower": 1153.0609311778567,
+    "rating_upper": 1159.9313415186625,
+    "variance": 3.0719148931630467,
+    "vote_count": 152622,
+    "rank": 36,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 36,
+   "row": {
+    "model_name": "Reve v1.5",
+    "organization": "reve",
+    "license": "Proprietary",
+    "rating": 1153.8527150198142,
+    "rating_lower": 1149.5551565044946,
+    "rating_upper": 1158.1502735351337,
+    "variance": 4.807811317175257,
+    "vote_count": 38411,
+    "rank": 37,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 37,
+   "row": {
+    "model_name": "FLUX.2 [pro]",
+    "organization": "bfl",
+    "license": "Proprietary",
+    "rating": 1152.6309220254775,
+    "rating_lower": 1149.756554941812,
+    "rating_upper": 1155.5052891091427,
+    "variance": 2.1507418190066536,
+    "vote_count": 218538,
+    "rank": 38,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 38,
+   "row": {
+    "model_name": "HunyuanImage 3.0",
+    "organization": "tencent",
+    "license": "tencent-hunyuan-community",
+    "rating": 1151.5154860652767,
+    "rating_lower": 1148.1419865407247,
+    "rating_upper": 1154.8889855898287,
+    "variance": 2.962546150656532,
+    "vote_count": 174960,
+    "rank": 39,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 39,
+   "row": {
+    "model_name": "Cosmos3-Super-Text2Image",
+    "organization": "nvidia",
+    "license": "OpenMDW-1.1",
+    "rating": 1149.2122487548754,
+    "rating_lower": 1143.2065596850202,
+    "rating_upper": 1155.217937824731,
+    "variance": 9.389219795739669,
+    "vote_count": 17401,
+    "rank": 40,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 40,
+   "row": {
+    "model_name": "Gemini 2.5 Flash Image Preview (nano-banana)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1148.0227828344778,
+    "rating_lower": 1145.5844351849487,
+    "rating_upper": 1150.461130484007,
+    "variance": 1.5477295312749386,
+    "vote_count": 893040,
+    "rank": 41,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 41,
+   "row": {
+    "model_name": "Seedream 4.5",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1147.601886463448,
+    "rating_lower": 1145.002420054188,
+    "rating_upper": 1150.201352872708,
+    "variance": 1.759025913923556,
+    "vote_count": 311523,
+    "rank": 42,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 42,
+   "row": {
+    "model_name": "Imagen 4 Ultra (generate-001)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1145.7714716510413,
+    "rating_lower": 1141.4254216324982,
+    "rating_upper": 1150.1175216695842,
+    "variance": 4.91692131695551,
+    "vote_count": 385514,
+    "rank": 43,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 43,
+   "row": {
+    "model_name": "FLUX.2 [dev]",
+    "organization": "bfl",
+    "license": "flux-non-commercial-license",
+    "rating": 1144.8446709503921,
+    "rating_lower": 1140.652555003086,
+    "rating_upper": 1149.036786897698,
+    "variance": 4.574781856565858,
+    "vote_count": 75549,
+    "rank": 44,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 44,
+   "row": {
+    "model_name": "Seedream 5.0 Lite",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1142.0752386514089,
+    "rating_lower": 1139.137869493104,
+    "rating_upper": 1145.0126078097137,
+    "variance": 2.246057546076157,
+    "vote_count": 164433,
+    "rank": 45,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 45,
+   "row": {
+    "model_name": "Wan 2.6",
+    "organization": "alibaba",
+    "license": "Proprietary",
+    "rating": 1138.7059451122327,
+    "rating_lower": 1136.0252643985873,
+    "rating_upper": 1141.3866258258781,
+    "variance": 1.8706562855234161,
+    "vote_count": 259190,
+    "rank": 46,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 46,
+   "row": {
+    "model_name": "Seedream 4.0 (2K)",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1138.3977567399213,
+    "rating_lower": 1131.800472678809,
+    "rating_upper": 1144.9950408010336,
+    "variance": 11.330111557760683,
+    "vote_count": 12262,
+    "rank": 47,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 47,
+   "row": {
+    "model_name": "Recraft V4.1 Pro",
+    "organization": "recraft",
+    "license": "Proprietary",
+    "rating": 1131.1520577618503,
+    "rating_lower": 1120.5691227542407,
+    "rating_upper": 1141.73499276946,
+    "variance": 29.155203427393477,
+    "vote_count": 2734,
+    "rank": 48,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 48,
+   "row": {
+    "model_name": "Krea 2 Medium",
+    "organization": "krea",
+    "license": "Proprietary",
+    "rating": 1129.969847185283,
+    "rating_lower": 1126.3611235592807,
+    "rating_upper": 1133.578570811285,
+    "variance": 3.390088718044059,
+    "vote_count": 95768,
+    "rank": 49,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 49,
+   "row": {
+    "model_name": "Imagen 4 (generate-001)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1127.596986419046,
+    "rating_lower": 1124.811955335338,
+    "rating_upper": 1130.3820175027538,
+    "variance": 2.019128278932681,
+    "vote_count": 532665,
+    "rank": 50,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 50,
+   "row": {
+    "model_name": "Qwen-Image (2512)",
+    "organization": "alibaba",
+    "license": "Apache 2.0",
+    "rating": 1124.048923146477,
+    "rating_lower": 1120.5450970666066,
+    "rating_upper": 1127.5527492263473,
+    "variance": 3.1958684892948988,
+    "vote_count": 95074,
+    "rank": 51,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 51,
+   "row": {
+    "model_name": "Wan 2.5 Preview",
+    "organization": "alibaba",
+    "license": "Proprietary",
+    "rating": 1117.0237480339742,
+    "rating_lower": 1114.21814123139,
+    "rating_upper": 1119.8293548365582,
+    "variance": 2.049072994952329,
+    "vote_count": 283313,
+    "rank": 52,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 52,
+   "row": {
+    "model_name": "Recraft V4",
+    "organization": "recraft",
+    "license": "Proprietary",
+    "rating": 1116.8079607337463,
+    "rating_lower": 1113.8514016807394,
+    "rating_upper": 1119.7645197867532,
+    "variance": 2.2755004913311656,
+    "vote_count": 173862,
+    "rank": 53,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 53,
+   "row": {
+    "model_name": "Seedream 4.0 (fal)",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1115.7084145225144,
+    "rating_lower": 1109.1508573994986,
+    "rating_upper": 1122.26597164553,
+    "variance": 11.194069083849856,
+    "vote_count": 11700,
+    "rank": 54,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 54,
+   "row": {
+    "model_name": "GPT-Image-1",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1114.8273711179975,
+    "rating_lower": 1111.6155172771525,
+    "rating_upper": 1118.0392249588426,
+    "variance": 2.6854394584104746,
+    "vote_count": 265605,
+    "rank": 55,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 55,
+   "row": {
+    "model_name": "Krea 2 Turbo",
+    "organization": "krea",
+    "license": "krea-2-community-license",
+    "rating": 1114.582931671051,
+    "rating_lower": 1110.231997569751,
+    "rating_upper": 1118.933865772351,
+    "variance": 4.92797878032039,
+    "vote_count": 63412,
+    "rank": 56,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 56,
+   "row": {
+    "model_name": "HiDream-O1-Image",
+    "organization": "hidream",
+    "license": "MIT",
+    "rating": 1113.942397486389,
+    "rating_lower": 1110.2338452574004,
+    "rating_upper": 1117.6509497153775,
+    "variance": 3.580243932603137,
+    "vote_count": 75654,
+    "rank": 57,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 57,
+   "row": {
+    "model_name": "Krea 2 Large",
+    "organization": "krea",
+    "license": "Proprietary",
+    "rating": 1113.6191873072185,
+    "rating_lower": 1109.5171852064686,
+    "rating_upper": 1117.7211894079683,
+    "variance": 4.380216480236907,
+    "vote_count": 67702,
+    "rank": 58,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 58,
+   "row": {
+    "model_name": "Seedream 4.0 (High Res, fal)",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1112.6867734755706,
+    "rating_lower": 1109.3985582023247,
+    "rating_upper": 1115.9749887488167,
+    "variance": 2.8146493787624802,
+    "vote_count": 178135,
+    "rank": 59,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 59,
+   "row": {
+    "model_name": "GPT-Image-1 mini",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 1108.8949629940703,
+    "rating_lower": 1105.6530803075443,
+    "rating_upper": 1112.1368456805958,
+    "variance": 2.7358885891419,
+    "vote_count": 167482,
+    "rank": 60,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 60,
+   "row": {
+    "model_name": "Wan 2.7 Image Pro",
+    "organization": "alibaba",
+    "license": "Proprietary",
+    "rating": 1103.1838902938284,
+    "rating_lower": 1098.1121873597326,
+    "rating_upper": 1108.2555932279247,
+    "variance": 6.695938145464827,
+    "vote_count": 29748,
+    "rank": 61,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 61,
+   "row": {
+    "model_name": "Wan 2.7 Image",
+    "organization": "alibaba",
+    "license": "Proprietary",
+    "rating": 1099.8735997373649,
+    "rating_lower": 1094.8381228449257,
+    "rating_upper": 1104.9090766298043,
+    "variance": 6.60062458503951,
+    "vote_count": 30181,
+    "rank": 62,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 62,
+   "row": {
+    "model_name": "Recraft V4.1 Flash V2",
+    "organization": "recraft",
+    "license": "Proprietary",
+    "rating": 1099.2112538798658,
+    "rating_lower": 1094.8037784055896,
+    "rating_upper": 1103.618729354142,
+    "variance": 5.056891395450521,
+    "vote_count": 63666,
+    "rank": 63,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 63,
+   "row": {
+    "model_name": "Recraft V4.1 Flash",
+    "organization": "recraft",
+    "license": "Proprietary",
+    "rating": 1098.473463789703,
+    "rating_lower": 1090.8727145388311,
+    "rating_upper": 1106.074213040575,
+    "variance": 15.038919293736372,
+    "vote_count": 5910,
+    "rank": 64,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 64,
+   "row": {
+    "model_name": "MAI-Image-1",
+    "organization": "microsoft-ai",
+    "license": "Proprietary",
+    "rating": 1092.8337830684766,
+    "rating_lower": 1089.1716626861275,
+    "rating_upper": 1096.4959034508256,
+    "variance": 3.491154355884462,
+    "vote_count": 96078,
+    "rank": 65,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 65,
+   "row": {
+    "model_name": "Z-Image-Turbo",
+    "organization": "alibaba",
+    "license": "Apache 2.0",
+    "rating": 1081.6331854717241,
+    "rating_lower": 1076.2373126592367,
+    "rating_upper": 1087.0290582842115,
+    "variance": 7.579267348043368,
+    "vote_count": 24054,
+    "rank": 66,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 66,
+   "row": {
+    "model_name": "Seedream 3.0",
+    "organization": "bytedance",
+    "license": "Proprietary",
+    "rating": 1081.1803021734847,
+    "rating_lower": 1076.078692971781,
+    "rating_upper": 1086.2819113751884,
+    "variance": 6.775138732895453,
+    "vote_count": 36160,
+    "rank": 67,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 67,
+   "row": {
+    "model_name": "FLUX.1 Kontext [max]",
+    "organization": "bfl",
+    "license": "Proprietary",
+    "rating": 1074.935690649879,
+    "rating_lower": 1071.655849522856,
+    "rating_upper": 1078.215531776902,
+    "variance": 2.8003314159093615,
+    "vote_count": 65228,
+    "rank": 68,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 68,
+   "row": {
+    "model_name": "FLUX.2 [klein] 9B",
+    "organization": "bfl",
+    "license": "flux-non-commercial-license",
+    "rating": 1070.2026247792642,
+    "rating_lower": 1066.9352213546765,
+    "rating_upper": 1073.4700282038516,
+    "variance": 2.7791330422428624,
+    "vote_count": 146819,
+    "rank": 69,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 69,
+   "row": {
+    "model_name": "Qwen-Image (Prompt Extend)",
+    "organization": "alibaba",
+    "license": "Apache 2.0",
+    "rating": 1061.5369965913314,
+    "rating_lower": 1058.7947853039436,
+    "rating_upper": 1064.2792078787188,
+    "variance": 1.9575174681469798,
+    "vote_count": 705665,
+    "rank": 70,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 70,
+   "row": {
+    "model_name": "FLUX.1 Kontext [pro]",
+    "organization": "bfl",
+    "license": "Proprietary",
+    "rating": 1058.8426431035327,
+    "rating_lower": 1055.3642409027084,
+    "rating_upper": 1062.321045304357,
+    "variance": 3.1496580948675303,
+    "vote_count": 329628,
+    "rank": 71,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 71,
+   "row": {
+    "model_name": "Qwen-Image",
+    "organization": "alibaba",
+    "license": "Apache 2.0",
+    "rating": 1056.9281548677577,
+    "rating_lower": 1054.258114695532,
+    "rating_upper": 1059.5981950399837,
+    "variance": 1.855835205858434,
+    "vote_count": 84256,
+    "rank": 72,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 72,
+   "row": {
+    "model_name": "Imagen 3 (generate-002)",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 1056.8614401506056,
+    "rating_lower": 1053.571277723807,
+    "rating_upper": 1060.1516025774044,
+    "variance": 2.817983818127221,
+    "vote_count": 358153,
+    "rank": 73,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 73,
+   "row": {
+    "model_name": "Ideogram 3.0 (Quality)",
+    "organization": "ideogram",
+    "license": "Proprietary",
+    "rating": 1048.8940532794074,
+    "rating_lower": 1045.0845753227834,
+    "rating_upper": 1052.7035312360313,
+    "variance": 3.77776333923638,
+    "vote_count": 115646,
+    "rank": 74,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 74,
+   "row": {
+    "model_name": "Luma Photon",
+    "organization": "luma-ai",
+    "license": "Proprietary",
+    "rating": 1035.7082252273312,
+    "rating_lower": 1031.9295520908943,
+    "rating_upper": 1039.486898363768,
+    "variance": 3.716913635806898,
+    "vote_count": 127712,
+    "rank": 75,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 75,
+   "row": {
+    "model_name": "P-Image",
+    "organization": "pruna",
+    "license": "Proprietary",
+    "rating": 1032.6829125980244,
+    "rating_lower": 1029.1593950541833,
+    "rating_upper": 1036.2064301418654,
+    "variance": 3.23189091989611,
+    "vote_count": 106984,
+    "rank": 76,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 76,
+   "row": {
+    "model_name": "FLUX.2 [klein] 4B",
+    "organization": "bfl",
+    "license": "Apache 2.0",
+    "rating": 1029.8445226462409,
+    "rating_lower": 1026.5640143892151,
+    "rating_upper": 1033.1250309032662,
+    "variance": 2.8014707242046324,
+    "vote_count": 148438,
+    "rank": 77,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 77,
+   "row": {
+    "model_name": "Runway Gen-4",
+    "organization": "runway",
+    "license": "Proprietary",
+    "rating": 1024.3836480522539,
+    "rating_lower": 1019.884497893807,
+    "rating_upper": 1028.882798210701,
+    "variance": 5.2694440037225325,
+    "vote_count": 53088,
+    "rank": 78,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 78,
+   "row": {
+    "model_name": "Recraft V3",
+    "organization": "recraft",
+    "license": "Proprietary",
+    "rating": 1021.8285954601517,
+    "rating_lower": 1018.1013247063395,
+    "rating_upper": 1025.5558662139638,
+    "variance": 3.6164769481280508,
+    "vote_count": 192798,
+    "rank": 79,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 79,
+   "row": {
+    "model_name": "FLUX1.1 [pro]",
+    "organization": "bfl",
+    "license": "Proprietary",
+    "rating": 1015.5964871110236,
+    "rating_lower": 1012.0840498257006,
+    "rating_upper": 1019.1089243963465,
+    "variance": 3.211596494765395,
+    "vote_count": 70460,
+    "rank": 80,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 80,
+   "row": {
+    "model_name": "Ideogram 2.0",
+    "organization": "ideogram",
+    "license": "Proprietary",
+    "rating": 1013.3077706545175,
+    "rating_lower": 1009.7344090607344,
+    "rating_upper": 1016.8811322483007,
+    "variance": 3.323974999064843,
+    "vote_count": 72090,
+    "rank": 81,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 81,
+   "row": {
+    "model_name": "Lucid Origin",
+    "organization": "leonardo-ai",
+    "license": "Proprietary",
+    "rating": 1012.9007749022413,
+    "rating_lower": 1009.4562813238115,
+    "rating_upper": 1016.3452684806712,
+    "variance": 3.088549575991648,
+    "vote_count": 284523,
+    "rank": 82,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 82,
+   "row": {
+    "model_name": "GLM-Image",
+    "organization": "zai",
+    "license": "MIT",
+    "rating": 1011.8255745227933,
+    "rating_lower": 1002.8855822104182,
+    "rating_upper": 1020.7655668351683,
+    "variance": 20.80549767051372,
+    "vote_count": 4754,
+    "rank": 83,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 83,
+   "row": {
+    "model_name": "Gemini 2.0 Flash Preview Image Generation",
+    "organization": "google",
+    "license": "Proprietary",
+    "rating": 975.9640815726998,
+    "rating_lower": 972.4628173846284,
+    "rating_upper": 979.4653457607712,
+    "variance": 3.1911967528149217,
+    "vote_count": 255292,
+    "rank": 84,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 84,
+   "row": {
+    "model_name": "FLUX.1 [dev] (FP8)",
+    "organization": "bfl",
+    "license": "Open",
+    "rating": 969.3622004798049,
+    "rating_lower": 965.6096063062722,
+    "rating_upper": 973.1147946533374,
+    "variance": 3.665785236423924,
+    "vote_count": 49221,
+    "rank": 85,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 85,
+   "row": {
+    "model_name": "DALL-E 3",
+    "organization": "openai",
+    "license": "Proprietary",
+    "rating": 967.6217612134492,
+    "rating_lower": 963.8552191153326,
+    "rating_upper": 971.3883033115659,
+    "variance": 3.69308641302105,
+    "vote_count": 238051,
+    "rank": 86,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 86,
+   "row": {
+    "model_name": "FLUX.1 Kontext [dev]",
+    "organization": "bfl",
+    "license": "flux-1-dev-non-commercial-license",
+    "rating": 941.3925101751645,
+    "rating_lower": 937.5736044092648,
+    "rating_upper": 945.211415941064,
+    "variance": 3.7964851192095566,
+    "vote_count": 214187,
+    "rank": 87,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 87,
+   "row": {
+    "model_name": "Stable Diffusion 3.5 Large",
+    "organization": "stability-ai",
+    "license": "Open",
+    "rating": 938.2545910170643,
+    "rating_lower": 933.757667109675,
+    "rating_upper": 942.7515149244534,
+    "variance": 5.264230484499788,
+    "vote_count": 23396,
+    "rank": 88,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  },
+  {
+   "row_idx": 88,
+   "row": {
+    "model_name": "BAGEL",
+    "organization": "bytedance",
+    "license": "Apache 2.0",
+    "rating": 897.207375327609,
+    "rating_lower": 891.4027268482955,
+    "rating_upper": 903.0120238069227,
+    "variance": 8.771132411178398,
+    "vote_count": 12301,
+    "rank": 89,
+    "category": "overall",
+    "leaderboard_publish_date": "2026-12-08"
+   },
+   "truncated_cells": []
+  }
+ ],
+ "num_rows_total": 89,
+ "num_rows_per_page": 100,
+ "partial": false
+}

@@ -1,0 +1,381 @@
+{
+ "data": [
+  {
+   "id": "microsoft/mai-image-2.6-flash",
+   "canonical_slug": "microsoft/mai-image-2.6-flash-20260904",
+   "name": "Microsoft AI: MAI-Image-2.6 Flash",
+   "created": 1788550735,
+   "expiration_date": null,
+   "context_length": 4096,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000175",
+    "completion": "0",
+    "image_token": "0.000019",
+    "image_output": "0.000019"
+   },
+   "supported_parameters": [
+    "max_completion_tokens",
+    "max_tokens",
+    "temperature"
+   ],
+   "benchmarks": {
+    "design_arena": [
+     {
+      "arena": "models",
+      "category": "graphicdesign",
+      "elo": 1366,
+      "win_rate": 61.4,
+      "rank": 3
+     },
+     {
+      "arena": "models",
+      "category": "image",
+      "elo": 1349,
+      "win_rate": 57.1,
+      "rank": 6
+     },
+     {
+      "arena": "models",
+      "category": "imageediting",
+      "elo": 1283,
+      "win_rate": 55.7,
+      "rank": 5
+     },
+     {
+      "arena": "models",
+      "category": "logo",
+      "elo": 1308,
+      "win_rate": 56,
+      "rank": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "microsoft/mai-image-2.7-flash",
+   "canonical_slug": "microsoft/mai-image-2.7-flash-20261117",
+   "name": "Microsoft AI: MAI-Image-2.7 Flash",
+   "created": 1794938265,
+   "expiration_date": null,
+   "context_length": 4096,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.00000175",
+    "completion": "0",
+    "image_token": "0.00001",
+    "image_output": "0.00001"
+   },
+   "supported_parameters": [
+    "max_completion_tokens",
+    "max_tokens",
+    "temperature"
+   ],
+   "benchmarks": {
+    "design_arena": [
+     {
+      "arena": "models",
+      "category": "image",
+      "elo": 1377,
+      "win_rate": 56.7,
+      "rank": 3
+     },
+     {
+      "arena": "models",
+      "category": "imageediting",
+      "elo": 1329,
+      "win_rate": 61.4,
+      "rank": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "microsoft/mai-image-2.7",
+   "canonical_slug": "microsoft/mai-image-2.7-20261117",
+   "name": "Microsoft AI: MAI-Image-2.7",
+   "created": 1794938261,
+   "expiration_date": null,
+   "context_length": 4096,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000005",
+    "completion": "0",
+    "image_token": "0.000034",
+    "image_output": "0.000034"
+   },
+   "supported_parameters": [
+    "max_completion_tokens",
+    "max_tokens",
+    "temperature"
+   ],
+   "benchmarks": {
+    "design_arena": [
+     {
+      "arena": "models",
+      "category": "image",
+      "elo": 1401,
+      "win_rate": 59.9,
+      "rank": 2
+     },
+     {
+      "arena": "models",
+      "category": "imageediting",
+      "elo": 1344,
+      "win_rate": 63.5,
+      "rank": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "krea/krea-2-large",
+   "canonical_slug": "krea/krea-2-large-20260720",
+   "name": "Krea: Krea 2 Large",
+   "created": 1784574931,
+   "expiration_date": null,
+   "context_length": 65536,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0",
+    "image_token": "0.0000143712574850299",
+    "image_output": "0.0000143712574850299"
+   },
+   "supported_parameters": [],
+   "benchmarks": null
+  },
+  {
+   "id": "krea/krea-2-medium",
+   "canonical_slug": "krea/krea-2-medium-20260720",
+   "name": "Krea: Krea 2 Medium",
+   "created": 1784574928,
+   "expiration_date": null,
+   "context_length": 65536,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0",
+    "image_token": "0.00000718562874251497",
+    "image_output": "0.00000718562874251497"
+   },
+   "supported_parameters": [],
+   "benchmarks": null
+  },
+  {
+   "id": "krea/krea-2-medium-turbo",
+   "canonical_slug": "krea/krea-2-medium-turbo-20260720",
+   "name": "Krea: Krea 2 Medium Turbo",
+   "created": 1784574923,
+   "expiration_date": null,
+   "context_length": 65536,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0",
+    "image_token": "0.00000359281437125749",
+    "image_output": "0.00000359281437125749"
+   },
+   "supported_parameters": [],
+   "benchmarks": null
+  },
+  {
+   "id": "google/gemini-2.5-flash-image",
+   "canonical_slug": "google/gemini-2.5-flash-image",
+   "name": "Google: Nano Banana (Gemini 2.5 Flash Image)",
+   "created": 1759870431,
+   "expiration_date": "2027-03-15",
+   "context_length": 32768,
+   "architecture": {
+    "input_modalities": [
+     "image",
+     "text"
+    ],
+    "output_modalities": [
+     "image",
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000003",
+    "completion": "0.0000025",
+    "image": "0.0000003",
+    "image_output": "0.00003",
+    "audio": "0.000001",
+    "input_audio_cache": "0.0000001",
+    "web_search": "0.014",
+    "internal_reasoning": "0.0000025",
+    "input_cache_read": "0.00000003",
+    "input_cache_write": "0.0000000833333333333333"
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "response_format",
+    "seed",
+    "stop",
+    "structured_outputs",
+    "temperature",
+    "top_p"
+   ],
+   "benchmarks": {
+    "design_arena": [
+     {
+      "arena": "models",
+      "category": "graphicdesign",
+      "elo": 1225,
+      "win_rate": 56.9,
+      "rank": 10
+     },
+     {
+      "arena": "models",
+      "category": "image",
+      "elo": 1228,
+      "win_rate": 55.6,
+      "rank": 13
+     },
+     {
+      "arena": "models",
+      "category": "logo",
+      "elo": 1209,
+      "win_rate": 51.4,
+      "rank": 11
+     }
+    ]
+   }
+  },
+  {
+   "id": "openai/gpt-image-2.6-flare:batch",
+   "canonical_slug": "openai/gpt-image-2.6-flare-20261104",
+   "name": "OpenAI: GPT Image 2.6 Flare (batch)",
+   "created": 1793835351,
+   "expiration_date": null,
+   "context_length": 400000,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000004",
+    "completion": "0.000004",
+    "image_output": "0.000015",
+    "input_cache_read": "0.000001",
+    "input_cache_write": "0.000005"
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "response_format",
+    "seed",
+    "structured_outputs"
+   ],
+   "benchmarks": null
+  },
+  {
+   "id": "recraft/recraft-v4.1-flash",
+   "canonical_slug": "recraft/recraft-v4.1-flash-20260923",
+   "name": "Recraft: Recraft V4.1 Flash",
+   "created": 1790177946,
+   "expiration_date": null,
+   "context_length": 65536,
+   "architecture": {
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0",
+    "image_token": "0.00000167664670658683",
+    "image_output": "0.00000167664670658683"
+   },
+   "supported_parameters": [],
+   "benchmarks": null
+  },
+  {
+   "id": "bytedance-seed/seedream-5-5",
+   "canonical_slug": "bytedance-seed/seedream-5-5-20261112",
+   "name": "ByteDance Seed: Seedream 5.5",
+   "created": 1794517601,
+   "expiration_date": null,
+   "context_length": 0,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0",
+    "image": "0.008",
+    "image_token": "0.00000479041916167665",
+    "image_output": "0.00000479041916167665"
+   },
+   "supported_parameters": [
+    "frequency_penalty",
+    "max_tokens",
+    "temperature",
+    "top_p"
+   ],
+   "benchmarks": null
+  }
+ ]
+}

@@ -17,7 +17,7 @@ def test_queue_is_read_before_the_prompt_and_set_between_stop_and_start() -> Non
     prompt = TEXT.index('confirm "Deploy $TAG? [y/N] "')
     stop = TEXT.index("run coolify POST /stop")
     env_patch = TEXT.index("if coolify PATCH /envs")
-    start = TEXT.index("run coolify POST /start")
+    start = TEXT.index("coolify_reply POST /start")
     assert read < prompt < stop < env_patch < start
 
 

@@ -232,8 +232,8 @@ def test_openrouter_returns_only_to_a_session_waiting_for_it(client, tmp_path):
 # ── 3. Provisioning ─────────────────────────────────────────────────────────
 
 def _stub_provision(monkeypatch, calls, outcome=None):
-    def fake(order, session, mode, runs, fal_key):
-        calls.append({"order": order["order_id"], "mode": mode, "runs": runs, "fal": fal_key,
+    def fake(order, session, mode, runs):
+        calls.append({"order": order["order_id"], "mode": mode, "runs": runs,
                       "wp": session["wp"], "key": session["openrouter_key"]})
         return outcome or (None, "", {"profile": order["slug"], "jobs": [{"name": "bl-tienda-gap-hunter"}]})
     monkeypatch.setattr(flow, "provision_site", fake)
@@ -248,8 +248,9 @@ def test_finishing_provisions_once_and_forgets_the_secrets(client, monkeypatch, 
     calls = []
     _stub_provision(monkeypatch, calls)
     _to_choices(client)
-    _finish(client, fal_key=" fal-123 ")
-    assert calls == [{"order": "ord_1", "mode": "draft", "runs": 3, "fal": "fal-123",
+    assert 'name="fal_key"' not in client.get("/conectar").text  # a rental pays images on its OpenRouter key
+    _finish(client, fal_key=" fal-123 ")  # a stale form's FAL key goes nowhere
+    assert calls == [{"order": "ord_1", "mode": "draft", "runs": 3,
                       "wp": {"user": "ana", "password": "abcd efgh ijkl mnop"}, "key": "sk-or-v1-test"}]
     session = _session(client)
     assert session["step"] == "done" and not {"wp", "openrouter_key"} & set(session)
@@ -301,9 +302,9 @@ def test_an_agent_dropped_after_the_link_opened_is_still_never_provisioned(clien
 
 def test_a_failed_provision_is_recorded_and_can_be_retried(client, monkeypatch, tmp_path, notes):
     calls = []
-    _stub_provision(monkeypatch, calls, outcome=("invalid_api_key", "FAL said no", None))
+    _stub_provision(monkeypatch, calls, outcome=("invalid_api_key", "OpenRouter said no", None))
     _to_choices(client)
-    _finish(client, fal_key="bad")
+    _finish(client)
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert order["status"] == "failed" and order["code"] == "invalid_api_key"
     assert _session(client)["step"] == "choices" and any("FAILED" in n for n in notes)
@@ -393,7 +394,7 @@ def test_the_settings_step_recommends_one_or_two_articles_a_week():
 def test_the_done_page_says_the_first_article_starts_in_five_minutes(client, monkeypatch, notes):
     calls = []
     jobs = [{"name": "Content Gap Hunter — Tienda", "job_id": "a", "first_run_job_id": "b"}]
-    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs, fal: (
+    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs: (
         calls.append(runs) or (None, "", {"profile": order["slug"], "jobs": jobs})))
     _to_choices(client)
     _finish(client)
@@ -417,7 +418,7 @@ def test_the_connect_page_asks_for_the_first_article_now(monkeypatch):
     monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["gap-hunter"]}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
-    assert flow.provision_site(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1)[0] is None
     assert seen["first_article_now"] is True and seen["runs_per_week"] == 1
 
 
@@ -431,7 +432,7 @@ def test_the_buyers_email_becomes_the_maintenance_report_address(monkeypatch, em
     monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["maintenance"], "email": email}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
-    assert flow.provision_site(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1)[0] is None
     assert seen["report_email"] == expected
 
 
@@ -509,7 +510,7 @@ def test_an_order_with_shorts_asks_for_pexels_between_openrouter_and_the_setting
 def test_the_pexels_key_reaches_provisioning_and_is_then_forgotten(client, monkeypatch):
     monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
     seen = []
-    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs, fal: (
+    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs: (
         seen.append(session.get("pexels_key")) or (None, "", {"profile": order["slug"], "jobs": []})))
     _to_choices(client, SHORTS)
     _pexels(client, "k" * 56)
@@ -575,10 +576,10 @@ def test_the_connect_page_passes_the_pexels_key_to_the_provisioner(monkeypatch):
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["shorts"]}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"},
                "pexels_key": "P" * 56}
-    assert flow.provision_site(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1)[0] is None
     assert seen["pexels_key"] == "P" * 56 and seen["agents"] == ["shorts"]
     del session["pexels_key"]
-    flow.provision_site({**order, "agents": ["gap-hunter"]}, session, "live", 1, None)
+    flow.provision_site({**order, "agents": ["gap-hunter"]}, session, "live", 1)
     assert seen["pexels_key"] is None
 
 
@@ -649,7 +650,7 @@ def test_the_geo_scout_writes_to_the_buyer_in_the_checkouts_language(monkeypatch
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["geo-scout"],
              "email": "dueno@x.example", "lang": lang}
     session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"}}
-    assert flow.provision_site(order, session, "live", 1, None)[0] is None
+    assert flow.provision_site(order, session, "live", 1)[0] is None
     assert seen["customer_lang"] == expected and seen["report_email"] == "dueno@x.example"
     assert "geo-scout" not in flow.unsupported_agents(["geo-scout"])
 
@@ -673,7 +674,7 @@ def _bl_site(monkeypatch, accepted="panel-secreto"):
 
 
 def _stub_bl_provision(monkeypatch, calls):
-    def fake(order, session, mode, runs, fal_key):
+    def fake(order, session, mode, runs):
         calls.append({"platform": session["site"]["platform"], "password": session.get("panel_password"),
                       "key": session["openrouter_key"], "mode": mode})
         return None, "", {"profile": order["slug"], "jobs": [{"first_run_job_id": "j1"}]}
@@ -828,7 +829,7 @@ def test_provisioning_a_bl_site_passes_the_panel_password_and_no_wordpress_login
     monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
     order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["gap-hunter"], "email": "a@b.example"}
     session = {"site": {"url": BL_SITE, "platform": "bl-site"}, "openrouter_key": "k", "panel_password": "pw"}
-    assert flow.provision_site(order, session, "live", 2, None)[0] is None
+    assert flow.provision_site(order, session, "live", 2)[0] is None
     assert seen["platform"] == "bl-site" and seen["panel_password"] == "pw" and seen["site_url"] == BL_SITE
     assert seen["wp_user"] is None and seen["wp_app_password"] is None and seen["first_article_now"] is True and seen["report_email"] == "a@b.example"
 
@@ -849,7 +850,7 @@ def test_profile_for_site_matches_the_host_with_or_without_www(notes, tmp_path):
 
 
 def _stub_add(monkeypatch, calls, outcome=None):
-    def fake(order, session, runs, fal_key):
+    def fake(order, session, runs):
         calls.append({"order": order["order_id"], "profile": session["site"]["add_to"], "runs": runs,
                       "wp": session.get("wp"), "pexels": session.get("pexels_key")})
         return outcome or (None, "", {"profile": session["site"]["add_to"], "jobs": [{"first_run_job_id": "j1"}],
@@ -953,7 +954,7 @@ def test_a_second_browser_finishing_after_the_order_provisioned_lands_on_done_si
     """The profile the first browser created is the order's own: never «ya tienes agentes», never 🧩."""
     calls = []
 
-    def fake(order, session, mode, runs, fal_key):
+    def fake(order, session, mode, runs):
         calls.append(order["order_id"])
         _existing_profile(tmp_path, SITE, name=order["slug"])  # what the real provisioner leaves behind
         return None, "", {"profile": order["slug"], "jobs": []}
@@ -1136,9 +1137,9 @@ def test_a_failed_site_launch_does_not_promise_the_chat(client, launch):
 
 
 def test_a_bad_key_of_the_customers_own_stays_on_the_last_step(client, launch, tmp_path):
-    launch["outcome"] = ("invalid_api_key", "FAL said no", None)
+    launch["outcome"] = ("invalid_api_key", "OpenRouter said no", None)
     _launch_to_choices(client)
-    _finish(client, fal_key="mala")
+    _finish(client)
     assert _session(client)["step"] == "choices" and _pool(tmp_path)["status"] == "free"
     assert "Alguna de las claves no funciona" in client.get("/conectar").text
 

@@ -213,8 +213,8 @@ def registry_automation_key(site_url: str) -> Optional[str]:
     return os.environ.get("BL_SITE_AUTOMATION_KEY", "").strip() or None
 
 
-def add_site_agents(order: dict, session: dict, runs_per_week: int,
-                    fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
+def add_site_agents(order: dict, session: dict,
+                    runs_per_week: int) -> tuple[Optional[str], str, Optional[dict]]:
     """``provision_site``'s shape for a site that already has a profile: ``add_agents``.
 
     The customer proved the site is theirs the usual way (panel password, or WordPress's
@@ -227,7 +227,7 @@ def add_site_agents(order: dict, session: dict, runs_per_week: int,
     try:
         result = add_agents(
             profile=site["add_to"], agents=list(order["agents"]), client_name=order["client_name"],
-            wp_user=(session.get("wp") or {}).get("user"), fal_key=fal_key or None,
+            wp_user=(session.get("wp") or {}).get("user"),
             pexels_key=session.get("pexels_key") or None, runs_per_week=runs_per_week,
             first_article_now=True, report_email=_report_email(order), customer_lang=_customer_lang(order),
         )
@@ -373,8 +373,8 @@ def _customer_lang(order: dict) -> str:
     return "en" if order.get("lang") == "en" else "es"
 
 
-def provision_site(order: dict, session: dict, publish_mode: str, runs_per_week: int,
-                   fal_key: Optional[str]) -> tuple[Optional[str], str, Optional[dict]]:
+def provision_site(order: dict, session: dict, publish_mode: str,
+                   runs_per_week: int) -> tuple[Optional[str], str, Optional[dict]]:
     """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``.
 
     The site the customer connected: WordPress with the approved Application Password, or
@@ -394,7 +394,7 @@ def provision_site(order: dict, session: dict, publish_mode: str, runs_per_week:
             panel_password=session["panel_password"] if bl_site else "",
             wp_user=wp.get("user"), wp_app_password=wp.get("password"),
             openrouter_key=session["openrouter_key"], agents=list(order["agents"]),
-            deliver="local", fal_key=fal_key or None, runs_per_week=runs_per_week,
+            deliver="local", runs_per_week=runs_per_week,
             publish_mode=publish_mode, pexels_key=session.get("pexels_key") or None,
             first_article_now=True,
             # The buyer's e-mail from the signed link: Website Maintenance's daily and monthly
