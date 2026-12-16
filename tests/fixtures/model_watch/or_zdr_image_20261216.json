@@ -1,0 +1,32 @@
+{
+ "data": [
+  {
+   "name": "Azure | microsoft/mai-image-2.7-flash-20261117",
+   "model_id": "microsoft/mai-image-2.7-flash"
+  },
+  {
+   "name": "Azure | microsoft/mai-image-2.7-20261117",
+   "model_id": "microsoft/mai-image-2.7"
+  },
+  {
+   "name": "Azure | microsoft/mai-image-2.6-flash-20260904",
+   "model_id": "microsoft/mai-image-2.6-flash"
+  },
+  {
+   "name": "Krea | krea/krea-2-medium-turbo-20260720",
+   "model_id": "krea/krea-2-medium-turbo"
+  },
+  {
+   "name": "Krea | krea/krea-2-medium-20260720",
+   "model_id": "krea/krea-2-medium"
+  },
+  {
+   "name": "Krea | krea/krea-2-large-20260720",
+   "model_id": "krea/krea-2-large"
+  },
+  {
+   "name": "Google | google/gemini-2.5-flash-image",
+   "model_id": "google/gemini-2.5-flash-image"
+  }
+ ]
+}
