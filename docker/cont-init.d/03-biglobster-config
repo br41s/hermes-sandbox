@@ -329,7 +329,8 @@ if [ -n "$GITHUB_TOKEN" ]; then
             # only a file whose real path stays inside its own profile dir, so a
             # planted symlink can never point the truncation at /opt/data/.env.
             if grep -q '^BL_SITE_URL=' "${prof_dir}.env" 2>/dev/null \
-               || grep -qxF "$prof_name" "$HERMES_HOME/tenant_profiles" 2>/dev/null; then
+               || { [ -f "$HERMES_HOME/tenant_profiles" ] && tr -d '\r' < "$HERMES_HOME/tenant_profiles" \
+                    | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -qxF -e "$prof_name"; }; then
                 prof_real=$(realpath "$prof_dir")
                 for cred in "$prof_home/.git-credentials" "$prof_home/.config/gh/hosts.yml"; do
                     cred_real=$(realpath "$cred" 2>/dev/null) || continue

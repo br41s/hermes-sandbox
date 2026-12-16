@@ -177,3 +177,13 @@ def test_a_registered_tenant_without_its_marker_gets_no_pat(boot_text, tmp_path)
 
     assert not (rental / "home" / ".git-credentials").exists()
     assert not (rental / "home" / ".config" / "gh" / "hosts.yml").exists()
+
+
+def test_registry_lines_are_trimmed_like_the_sandbox_reads_them(boot_text, tmp_path) -> None:
+    home = tmp_path / "data"
+    rental = _prof(home, "bl-client", "A=1\n")
+    (home / "tenant_profiles").write_text("  bl-client \r\n", encoding="utf-8")
+
+    _run_loop(boot_text, home)
+
+    assert not (rental / "home" / ".git-credentials").exists()
