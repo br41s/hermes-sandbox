@@ -33,6 +33,11 @@ PROFILES_SRC = Path("/opt/hermes/docker/profiles")
 AUDITOR_EXCLUDE = ("GITHUB_TOKEN", "GH_TOKEN")
 
 SHARED_RESEARCH_KEYS = ("EXA_API_KEY", "HUGGINGFACE_API_KEY")
+# Keys of ours a rented tenant must never hold, stripped from an existing tenant .env
+# every boot (TENANT_EXCLUDE only stops the next write). Not all of TENANT_EXCLUDE:
+# OPENROUTER_API_KEY/PEXELS_API_KEY there are the client's own, and the Langfuse keys
+# are re-pinned to the rental pair below.
+TENANT_STRIP = (*SHARED_RESEARCH_KEYS, "GITHUB_TOKEN", "GH_TOKEN")
 
 # 2. Re-assert runtime-critical config keys (idempotent). docker/config.yaml
 #    is the first-boot source of truth; here we only force the keys that must
@@ -242,7 +247,7 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
         elif is_rented_tenant(prof_env):
             exclude = TENANT_EXCLUDE
             why = (" (BYOK tenant — kept its own OPENROUTER_API_KEY/PEXELS_API_KEY;"
-                   " withheld shared EXA_API_KEY/HUGGINGFACE_API_KEY)")
+                   " withheld shared EXA_API_KEY/HUGGINGFACE_API_KEY/GITHUB_TOKEN/GH_TOKEN)")
         else:
             exclude, why = (), ""
         sync_env_file(prof_env, environ, exclude=exclude)
@@ -256,10 +261,11 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
             # already-provisioned tenants exists to backfill by hand; this loop
             # already visits every one of them, every boot).
             content = prof_env.read_text(encoding="utf-8-sig") if prof_env.exists() else ""
-            stripped = _strip_vars(content, SHARED_RESEARCH_KEYS)
+            stripped = _strip_vars(content, TENANT_STRIP)
             if stripped != content:
                 prof_env.write_text(stripped, encoding="utf-8")
-                print(f"[03-biglobster] Stripped stale shared research keys from {prof_env}")
+                print(f"[03-biglobster] Stripped stale shared keys ({', '.join(TENANT_STRIP)}) "
+                      f"from {prof_env}")
             _pin_vars(prof_env, rental_langfuse)
             print(f"[03-biglobster] Pinned rental Langfuse keys in {prof_env}")
             pin_rental_passthrough(prof_env, home, environ)

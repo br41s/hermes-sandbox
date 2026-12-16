@@ -85,8 +85,15 @@ CRON_TUNING_PREFIX = "HERMES_CRON_"
 # (§2 forces web.search_backend: ddgs), never billed to BigLobster's Exa account.
 # gap-hunter and product-articles (both daily SKUs) call web_search, so this was a
 # live, recurring leak, not a theoretical one (issue #174).
+#
+# GITHUB_TOKEN / GH_TOKEN are BigLobster's CEO PAT. Rentals never use GitHub (they
+# write to client sites over HTTP), and a rental's agent reads untrusted web pages:
+# its Landlock-confined terminal can still read its own profile home, .env included,
+# so a prompt-injected agent could exfiltrate the PAT (seen on bl-shoroban,
+# bl-prueba-wp and bl-cliente, 2026-12-15). Withheld, full stop, like EXA above.
 TENANT_EXCLUDE = ("OPENROUTER_API_KEY", "PEXELS_API_KEY", "EXA_API_KEY", "HUGGINGFACE_API_KEY",
-                  "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY")
+                  "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
+                  "GITHUB_TOKEN", "GH_TOKEN")
 
 # Rentals trace into their OWN Langfuse project (decided 2026-09-29,
 # ops/multiplex-stage3-plan.md "Rental Langfuse"): a key in a client profile's reach

@@ -465,3 +465,31 @@ def _satellite_scope_of(home: Path, profile: str) -> dict:
     from agent.secret_scope import build_profile_secret_scope
 
     return dict(build_profile_secret_scope(home / "profiles" / profile))
+
+
+# --- BigLobster's PAT never reaches a rented tenant (2026-12-16) ---------------
+
+
+def test_github_token_syncs_to_our_profiles_but_is_stripped_from_tenants(tmp_path) -> None:
+    """The CEO PAT stays on BigLobster's own profiles and leaves every rental.
+
+    Seen 2026-12-15: bl-shoroban, bl-prueba-wp and bl-cliente all held both keys,
+    readable by their Landlock-confined terminal. A tenant .env written by an
+    earlier boot is backfilled (stripped), not just protected from the next write.
+    """
+    home = _home_with(tmp_path, {
+        "bl-client": ("BL_SITE_URL=https://client.example\n"
+                      "OPENROUTER_API_KEY=sk-or-CLIENT\n"
+                      "GITHUB_TOKEN=github_pat_OLD\nGH_TOKEN=github_pat_OLD\n"),
+        "biglobster": "A=1\n",
+    })
+    environ = {"GITHUB_TOKEN": "github_pat_CEO", "GH_TOKEN": "github_pat_CEO"}
+    br.sync_envs(home, environ)
+    br.sync_envs(home, environ)  # idempotent across boots
+
+    rental = (home / "profiles" / "bl-client" / ".env").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN" not in rental and "GH_TOKEN" not in rental
+    assert "github_pat_" not in rental
+    assert "OPENROUTER_API_KEY=sk-or-CLIENT" in rental  # the client's own key survives
+    ours = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN=github_pat_CEO" in ours and "GH_TOKEN=github_pat_CEO" in ours
