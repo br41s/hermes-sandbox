@@ -99,3 +99,70 @@ def test_per_profile_loop_is_non_fatal(boot_text: str) -> None:
     boot (cont-init is never-fatal)."""
     s4 = _section4(boot_text)
     assert "(non-fatal)" in s4
+
+
+# --- rented tenants get no GitHub credential (2026-12-16) --------------------
+#
+# Executed, not asserted on text: the per-profile loop runs unprivileged here
+# because the script's own as_hermes() runs a command directly when not root.
+
+
+def _per_profile_loop(boot_text: str) -> str:
+    sec = _section4(boot_text)
+    start = sec.index('    if [ "$gh_login" != "hermes-auditor" ] && [ -d "$HERMES_HOME/profiles" ]')
+    end = sec.index("\n    fi\n", start) + len("\n    fi\n")
+    return sec[start:end]
+
+
+def _run_loop(boot_text: str, home: Path) -> None:
+    import shutil
+    import subprocess
+
+    if not (shutil.which("bash") and shutil.which("git") and shutil.which("realpath")):
+        pytest.skip("needs bash, git and realpath")
+    script = ('as_hermes() { [ "$(id -u)" = 0 ] || { "$@"; return; }; s6-setuidgid hermes "$@"; }\n'
+              + _per_profile_loop(boot_text))
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True,
+                   env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+                        "HERMES_HOME": str(home), "GITHUB_TOKEN": "github_pat_CEO",
+                        "gh_login": "br41s"})
+
+
+def _prof(home: Path, name: str, env: str) -> Path:
+    prof = home / "profiles" / name
+    prof.mkdir(parents=True)
+    (prof / "SOUL.md").write_text("soul", encoding="utf-8")
+    (prof / ".env").write_text(env, encoding="utf-8")
+    return prof
+
+
+def test_rented_tenant_home_gets_no_pat_and_loses_an_old_one(boot_text, tmp_path) -> None:
+    home = tmp_path / "data"
+    ours = _prof(home, "biglobster", "A=1\n")
+    rental = _prof(home, "bl-client", "BL_SITE_URL=https://client.example\n")
+    # What every boot before the fix left in the tenant's home.
+    (rental / "home" / ".config" / "gh").mkdir(parents=True)
+    (rental / "home" / ".git-credentials").write_text(
+        "https://x-access-token:github_pat_OLD@github.com\n", encoding="utf-8")
+    (rental / "home" / ".config" / "gh" / "hosts.yml").write_text(
+        "github.com:\n    oauth_token: github_pat_OLD\n", encoding="utf-8")
+
+    _run_loop(boot_text, home)
+
+    assert (rental / "home" / ".git-credentials").read_text(encoding="utf-8") == ""
+    assert (rental / "home" / ".config" / "gh" / "hosts.yml").read_text(encoding="utf-8") == ""
+    assert "github_pat_CEO" in (ours / "home" / ".git-credentials").read_text(encoding="utf-8")
+    assert "github_pat_CEO" in (ours / "home" / ".config" / "gh" / "hosts.yml").read_text(encoding="utf-8")
+
+
+def test_a_tenant_symlink_cannot_aim_the_truncation_outside_its_profile(boot_text, tmp_path) -> None:
+    home = tmp_path / "data"
+    rental = _prof(home, "bl-client", "BL_SITE_URL=https://client.example\n")
+    main_env = home / ".env"
+    main_env.write_text("SECRET=keep\n", encoding="utf-8")
+    (rental / "home").mkdir()
+    (rental / "home" / ".git-credentials").symlink_to(main_env)
+
+    _run_loop(boot_text, home)
+
+    assert main_env.read_text(encoding="utf-8") == "SECRET=keep\n"

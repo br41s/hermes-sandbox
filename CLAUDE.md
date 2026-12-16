@@ -662,6 +662,11 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
 - A shared prompt that writes a fixed `/tmp/...` path breaks for tenants: use
   `"${TMPDIR:-/tmp}/..."` or `mktemp` (the infographic prompt was changed for this).
 - Non-tenant profiles (default, biglobster, finview, team, ...) are unchanged.
+- **A tenant holds no BigLobster GitHub credential** (2026-12-16): boot keeps
+  `GITHUB_TOKEN`/`GH_TOKEN` out of its `.env` (`TENANT_EXCLUDE`, stripped from an
+  existing one) and §4 of `03-biglobster-config` writes no `home/.git-credentials` or
+  gh `hosts.yml` for it, emptying old ones only when their real path stays inside the
+  profile (a tenant can plant symlinks there; boot runs as root).
 
 ### The Infographic Engineer is one agent for every site
 
