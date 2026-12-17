@@ -214,6 +214,15 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
+- **Publicado el prompt v24** (`build_prompt.py biglobster` sobre main `ec24d64524`, sha
+  `59891cc952d2…`) el 17/12/2026 en los dos flujos: versión 24 del flujo 1 (definición 36) y
+  versión 11 del flujo 2 (definición 37), ambas «prompt v24». El nodo de inicio lleva
+  `registrar_pedido` y `consultar_web` (herramienta `f5f82a36-a4af-4420-bdd9-b4eaa8f895e0`).
+  Volver atrás = publicar desde el historial de Dograh la versión 23 del flujo 1 y la 10 del
+  flujo 2 (el prompt v23, sin la herramienta). Simulador completo antes de publicar
+  (`out/20261217-015753`, datos de la web del 17/12): media 7,9/10 en 21 escenarios, precios,
+  grupos y la oferta más barata correctos. Gemini Live a veces llama a `consultar_web` después de
+  contestar, o no la llama: en los dos casos no inventó y ofreció que llame una persona.
 - Publicado el prompt v22 (`build_prompt.py biglobster` sobre main `fcaa9b2eb`, sha
   `1ae4e9f6e41c…`) el 14/12/2026 en los dos flujos, que llevan el mismo prompt: versión 9 del
   flujo 2 y versión 22 del flujo 1, ambas con el nombre «prompt v22». Las versiones anteriores
@@ -261,9 +270,8 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   bloque en la sección «Los datos de la web de hoy» y la búsqueda con la herramienta
   `consultar_web`, una copia de `buscar_producto` con la URL `/voice/site-lookup`, la misma
   credencial, `q`, `run_id` = `{{initial_context.workflow_run_id}}` y 4 s de límite. El chat recibe
-  también los grupos y la oferta en su información de referencia. **v24 se publica solo cuando
-  biglobster.top sirve `group` y `offers`** (biglobster#966): sin ellos, a Ali le faltarían los
-  grupos y la oferta. `node scripts/whatsapp-lead-bot/src/facts-cli.js <feed.json> [--pricing]`
+  también los grupos y la oferta en su información de referencia. biglobster.top sirve `group` y
+  `offers` desde biglobster#966 (17/12/2026); sin ellos, a Ali le faltarían los grupos y la oferta. `node scripts/whatsapp-lead-bot/src/facts-cli.js <feed.json> [--pricing]`
   imprime el bloque, y `voz/sim/run.sh --feed <feed.json>` lo usa en el simulador. Estado en
   `/health` → `facts`.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
