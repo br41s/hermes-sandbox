@@ -478,6 +478,11 @@ export async function notifyFactsFailure(entry, { subject, text }) {
   return deliverByEmail(entry, { subject, text }, "facts");
 }
 
+// Never throws; weekly digest and its preview both go to the entry's alertEmail.
+export async function notifyDigest(entry, { subject, text }) {
+  return deliverByEmail(entry, { subject, text }, "digest");
+}
+
 // Never throws. No Telegram here: a caller's number and note never leave the
 // email path (same sub-processor rule as the handoff alert).
 export async function notifyCallEnded(entry, details) {

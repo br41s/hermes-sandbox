@@ -2,27 +2,38 @@
 set -euo pipefail
 
 # Ejecuta el simulador de llamadas en el contenedor api de Dograh y trae el informe.
-# Uso: voz/sim/run.sh [--prompt FILE] [--hechos FILE] [--feed FILE] [--only ID ...] [--runs N]
-#                      [--ali gemini|cascade]
-# Sin --prompt, el prompt se construye con voz/agents/build_prompt.py biglobster.
+# Uso: voz/sim/run.sh [--prompt FILE] [--agent NAME] [--company NAME] [--tools LISTA]
+#                      [--scenarios FILE] [--hechos FILE] [--feed FILE] [--only ID ...]
+#                      [--runs N] [--ali gemini|cascade]
+# Sin --prompt, el prompt se construye con voz/agents/build_prompt.py "$AGENT" (biglobster por
+# defecto). --company y --tools se pasan tal cual a simulate.py.
 # Sin --hechos, los datos de la web ({{initial_context.hechos}}) se construyen con
 # scripts/whatsapp-lead-bot/src/facts-cli.js a partir de --feed.
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
 SIM_DIR="$REPO_ROOT/voz/sim"
 PROMPT=""
+AGENT="biglobster"
+COMPANY=""
+TOOLS=""
+SCENARIOS=""
 HECHOS=""
 FEED=""
 PROMPT_TMP=""
+SCENARIOS_TMP=""
 HECHOS_TMP=""
 PASSED=()
 
 # Los ficheros temporales que crea este script se borran al salir (los demas, no).
-trap 'rm -f "$PROMPT_TMP" "$HECHOS_TMP"' EXIT
+trap 'rm -f "$PROMPT_TMP" "$HECHOS_TMP" "$SCENARIOS_TMP"' EXIT
 
 usage() {
-  echo "uso: voz/sim/run.sh [--prompt FILE] [--hechos FILE] [--feed FILE] [--only ID ...] [--runs N] [--ali gemini|cascade] [--caller-model MODELO]" >&2
+  echo "uso: voz/sim/run.sh [--prompt FILE] [--agent NAME] [--company NAME] [--tools LISTA] [--scenarios FILE] [--hechos FILE] [--feed FILE] [--only ID ...] [--runs N] [--ali gemini|cascade] [--caller-model MODELO]" >&2
   echo "  --prompt FILE: un fichero ya construido, p. ej. la salida de voz/agents/build_prompt.py" >&2
+  echo "  --agent NAME: agente cuyo prompt se construye sin --prompt (por defecto biglobster)" >&2
+  echo "  --company NAME: empresa a la que llama quien llama (por defecto BigLobster)" >&2
+  echo "  --tools LISTA: herramientas de Ali separadas por comas (por defecto registrar_pedido,consultar_web)" >&2
+  echo "  --scenarios FILE: escenarios JSON locales (por defecto scenarios.json del repo)" >&2
   echo "  --hechos FILE: los datos de la web ya construidos (la salida de src/facts-cli.js)" >&2
   echo "  --feed FILE: el feed JSON del cliente; sin --hechos, los datos se construyen con facts-cli.js" >&2
 }
@@ -30,6 +41,10 @@ usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --prompt) PROMPT="${2:?falta el fichero del prompt}"; shift 2 ;;
+    --agent) AGENT="${2:?falta el nombre del agente}"; shift 2 ;;
+    --company) COMPANY="${2:?falta el nombre de la empresa}"; shift 2 ;;
+    --tools) TOOLS="${2:?falta la lista de herramientas}"; shift 2 ;;
+    --scenarios) SCENARIOS="${2:?falta el fichero de escenarios}"; shift 2 ;;
     --hechos) HECHOS="${2:?falta el fichero de los datos de la web}"; shift 2 ;;
     --feed) FEED="${2:?falta el fichero del feed}"; shift 2 ;;
     --only) PASSED+=(--only "${2:?falta el id del escenario}"); shift 2 ;;
@@ -46,12 +61,16 @@ done
 if [[ -z "$PROMPT" ]]; then
   PROMPT="$(mktemp)"
   PROMPT_TMP="$PROMPT"
-  if ! python3 "$REPO_ROOT/voz/agents/build_prompt.py" biglobster --full > "$PROMPT"; then
-    echo "no se pudo construir el prompt: voz/agents/build_prompt.py biglobster falló" >&2
+  if ! python3 "$REPO_ROOT/voz/agents/build_prompt.py" "$AGENT" --full > "$PROMPT"; then
+    echo "no se pudo construir el prompt: voz/agents/build_prompt.py $AGENT falló" >&2
     exit 2
   fi
 else
   [[ "$PROMPT" = /* ]] || PROMPT="$REPO_ROOT/$PROMPT"
+fi
+
+if [[ -n "$SCENARIOS" ]]; then
+  [[ "$SCENARIOS" = /* ]] || SCENARIOS="$REPO_ROOT/$SCENARIOS"
 fi
 
 # Los datos de la web ({{initial_context.hechos}}): el fichero dado, o la salida de facts-cli.js
@@ -85,6 +104,15 @@ fi
 if [[ -n "$HECHOS" ]]; then
   ARGS+=" --hechos /sim/hechos.txt"
 fi
+if [[ -n "$COMPANY" ]]; then
+  ARGS+=" --company $(printf '%q' "$COMPANY")"
+fi
+if [[ -n "$TOOLS" ]]; then
+  ARGS+=" --tools $(printf '%q' "$TOOLS")"
+fi
+if [[ -n "$SCENARIOS" ]]; then
+  ARGS+=" --scenarios /sim/escenarios.json"
+fi
 
 # Redact secret-shaped values (not keywords) from the output and the downloaded report: the
 # container gets the api's whole env, so a traceback could carry a value.
@@ -100,6 +128,9 @@ scp -q "$SIM_DIR/simulate.py" "$SIM_DIR/ali_gemini.py" "$SIM_DIR/checks.py" "$SI
 scp -q "$PROMPT" "netcup-nue:$RDIR/prompt.md"
 if [[ -n "$HECHOS" ]]; then
   scp -q "$HECHOS" "netcup-nue:$RDIR/hechos.txt"
+fi
+if [[ -n "$SCENARIOS" ]]; then
+  scp -q "$SCENARIOS" "netcup-nue:$RDIR/escenarios.json"
 fi
 
 # The redaction runs here; PIPESTATUS keeps ssh's (the simulator's) exit code.

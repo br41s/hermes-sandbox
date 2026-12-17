@@ -8,6 +8,7 @@ import { knowledgeCacheState } from "./knowledge.js";
 import { loadSnapshotsFromDisk, snapshotState, startFactsRefresher } from "./snapshot.js";
 import { openRouterState } from "./health.js";
 import { followUpState, startFollowUpSweeper } from "./followup.js";
+import { digestState, startDigestScheduler } from "./digest.js";
 
 // Fail the container at boot, not on a visitor's first message, when an
 // account names a business-rules file that is not in the image.
@@ -29,6 +30,7 @@ app.get("/health", (req, res) => {
     hermesRegistry: hermesRegistryState(),
     knowledgeCacheState: knowledgeCacheState(),
     facts: snapshotState(),
+    digest: digestState(),
     ...openRouterState(),
     followUps: followUpState(),
   });
@@ -43,6 +45,7 @@ app.listen(port, () => {
   startRegistryRefresher();
   startFollowUpSweeper();
   startFactsRefresher(voiceEntries);
+  startDigestScheduler(voiceEntries);
   // Voice memory: notes past 12 months go once a day (first run 10 min in).
   const sweep = () => sweepExpired(voiceEntries()).catch((err) => console.error(`voice memory sweep: ${err.message}`));
   setTimeout(sweep, 10 * 60 * 1000).unref();

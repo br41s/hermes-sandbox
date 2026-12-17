@@ -13,10 +13,20 @@ voz/sim/run.sh --prompt voz/agents/biglobster/prompt-borrador.md --runs 3
 voz/sim/run.sh --ali cascade
 voz/sim/run.sh --feed scripts/whatsapp-lead-bot/src/fixtures/shoroban-knowledge.json --only accesos_consulta_web_es
 voz/sim/run.sh --hechos /tmp/hechos.txt
+voz/sim/run.sh --agent shoroban --company Shoroban --tools buscar_producto,registrar_pedido,consultar_web --scenarios voz/sim/scenarios-shoroban.json --feed <feed.json>
 ```
 
 Ali corre por defecto sobre Gemini Live (`--ali gemini`, workflow 2 de Dograh): el mismo modelo y la
 misma voz que en producción. `--ali cascade` la pasa al modelo de texto de OpenRouter, como antes.
+
+La empresa y las herramientas se eligen con `--company` (por defecto `BigLobster`) y `--tools`
+(lista separada por comas entre `registrar_pedido`, `consultar_web` y `buscar_producto`; por
+defecto `registrar_pedido,consultar_web`). Las herramientas se declaran en el orden dado y
+`despedida` va siempre al final; un nombre desconocido es un error. `--company` cambia el saludo
+en español, los prompts de quien llama y la etiqueta que se reconoce como Ali en sus respuestas.
+Sin `--prompt`, el prompt se construye con `voz/agents/build_prompt.py <agente>` (`--agent`,
+`biglobster` por defecto). `--scenarios FILE` usa un JSON de escenarios local en vez del
+`scenarios.json` del repo; se copia al servidor como los demás ficheros.
 
 Los datos de la web viajan en `{{initial_context.hechos}}` (el bloque de hechos del bot de chat,
 `scripts/whatsapp-lead-bot/src/facts.js`). `--feed FILE` lo construye con node a partir del feed del
@@ -57,11 +67,15 @@ Añade un objeto a `scenarios.json` con `id`, `language` (`es`/`en`), `caller_nu
 - `consultar_web`: lo que responde el backend simulado a la herramienta `consultar_web`, p. ej.
   `{"ok": true, "resultados": [{"fuente": "faq", "titulo": "…", "texto": "…", "url": null}]}`. Sin
   él, la herramienta devuelve `sin_resultado` (`simulate.NO_WEB_RESULT`).
+- `buscar_producto`: lo que responde el backend simulado a la herramienta `buscar_producto`, p. ej.
+  `{"ok": true, "resultados": [{"nombre": "…", "precio": 9.9, "disponible": true, "url": "…"}]}`.
+  Sin él, la herramienta devuelve una lista vacía.
 
 Los checks deterministas viven en `checks.py`, con sus tests en `test_checks.py`.
 
 El simulador nunca llama a las herramientas reales: responde él mismo las llamadas a
-`registrar_pedido` y a `consultar_web` (`simulate.tool_result`) y Ali sigue hablando.
+`registrar_pedido`, `consultar_web` y `buscar_producto` (`simulate.tool_result`) y Ali sigue
+hablando.
 
 ## Otros scripts
 

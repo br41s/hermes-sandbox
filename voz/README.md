@@ -274,6 +274,15 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   `offers` desde biglobster#966 (17/12/2026); sin ellos, a Ali le faltarían los grupos y la oferta. `node scripts/whatsapp-lead-bot/src/facts-cli.js <feed.json> [--pricing]`
   imprime el bloque, y `voz/sim/run.sh --feed <feed.json>` lo usa en el simulador. Estado en
   `/health` → `facts`.
+- Resumen semanal de cambios (lead bot, fase 4, `src/digest.js`): cada lunes desde las 9:00 (hora
+  de Madrid) cada cliente con voz recibe en su `alertEmail` un correo con lo que cambió en los datos
+  de su web desde el lunes anterior (productos y precios, ofertas, hechos, datos del negocio, tamaño
+  del catálogo; en un catálogo con muestra solo los cambios de precio de los productos que siguen en
+  ella). Sin cambios, no hay correo. El domingo desde las 18:00 llega a BigLobster una vista previa
+  con lo que recibirá cada cliente (el `alertEmail` de la cuenta `DIGEST_PREVIEW_ACCOUNT`, por
+  defecto la 2). La primera semana solo guarda la referencia (`account-<id>.digest.json` y
+  `digest-state.json` en `FACTS_DIR`). `"weeklyDigest": false` en la entrada del registro lo apaga
+  para un cliente; `WEEKLY_DIGEST=off` lo apaga entero. Estado en `/health` → `digest`.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).
@@ -281,6 +290,33 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   lo que había dicho. Desde v7 el prompt le dice que ignore el aviso si hay palabras detrás.
 - La llamada va a 8 kHz (G.711, lo que da la red telefónica): ninguna voz suena como en un
   altavoz; la prueba de calidad de voz es siempre por teléfono.
+
+### Agente «Recepción Shoroban» (fase 4, 17/12/2026)
+
+- Prompt `voz/agents/shoroban/prompt.md` y reglas `scripts/whatsapp-lead-bot/negocio/shoroban.md`
+  (`python3 voz/agents/build_prompt.py shoroban`, ~12 KB). De tú, sin memoria por teléfono (falta la
+  decisión legal) y sin número todavía: se prueba en el simulador y en el Test Chat de Dograh.
+- Los hechos llegan de shoroban.com con el pre-call, como en BigLobster; los productos, con
+  `buscar_producto` (catálogo de ~20.000). Toma pedidos de productos del catálogo con la `ref` de la
+  búsqueda (el equipo confirma y manda los datos de la transferencia); impresión, rotulación,
+  mobiliario y personalizados son presupuestos que lleva una persona.
+- En Dograh: flujo propio clonado del 2 (Gemini Live), con su propia credencial (el
+  `voiceWebhookSecret` de la entrada 3 del registro local) y sus propias copias de
+  `buscar_producto`, `registrar_pedido` y `consultar_web`: el lead bot reconoce al cliente por la
+  credencial, así que nunca se reutilizan las herramientas de BigLobster.
+- Simulador: `voz/sim/run.sh --agent shoroban --company Shoroban --tools
+  buscar_producto,registrar_pedido,consultar_web --scenarios voz/sim/scenarios-shoroban.json
+  --hechos <bloque>` (8 escenarios). 17/12/2026, con los hechos reales de shoroban.com (1,5 KB):
+  primera pasada 5,75 de media; tras corregir el simulador (orden de las herramientas, `ref` en
+  `registrar_pedido`) y el prompt (una sola confirmación del pedido, apertura y cierre del horario,
+  precios de profesional, reintento de búsqueda), la última nota de cada escenario es horario 10,
+  producto 8, no encontrado 10, pedido 10, presupuesto 7, profesional 10, envío 8, gallego 8
+  (`out/20261217-033225`, `-034019`, `-034435`).
+- Al crear su `registrar_pedido` en Dograh, la descripción de `lineas` es la de Shoroban (nombre
+  del catálogo, unidades, nota, `ref`), no la de BigLobster, que habla de planes anuales y mensuales.
+- El aprovisionamiento de voz para clientes nuevos (que el registro de Hermes acepte
+  `voiceWebhookSecret` y que se genere el secreto) queda para la fase de alta del plan de
+  backoffice (decisión de Brais, 17/12/2026).
 
 ## Memoria por teléfono (desde el 13/12/2026, prompt v19)
 

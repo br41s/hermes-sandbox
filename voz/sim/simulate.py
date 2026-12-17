@@ -17,10 +17,15 @@ import httpx
 
 import checks
 
-SPANISH_GREETING = (
-    "Hola{{initial_context.saludo}}, soy Ali, la asistente de IA de BigLobster. Tu llamada y tu número pueden ser grabados "
-    "para darte mejor servicio. ¿En qué te puedo ayudar?"
-)
+
+def spanish_greeting(company="BigLobster"):
+    return (
+        f"Hola{{{{initial_context.saludo}}}}, soy Ali, la asistente de IA de {company}. Tu llamada y tu número pueden ser grabados "
+        "para darte mejor servicio. ¿En qué te puedo ayudar?"
+    )
+
+
+SPANISH_GREETING = spanish_greeting("BigLobster")
 SILENCE_MESSAGE = (
     "The user has been quiet. Politely and briefly ask if they're still there in the language "
     "that the user has been speaking so far."
@@ -73,6 +78,8 @@ ORDER_TOOL = {
                             "nombre": {"type": "string"},
                             "unidades": {"type": "integer"},
                             "nota": {"type": "string"},
+                            # Production describes it in `lineas`; without the field Gemini drops it.
+                            "ref": {"type": "string", "description": "referencia que dio buscar_producto"},
                         },
                         "required": ["nombre", "unidades", "nota"],
                     },
@@ -110,11 +117,65 @@ WEB_TOOL = {
 }
 NO_WEB_RESULT = {"ok": True, "sin_resultado": True, "resultados": []}
 
+CATALOG_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "buscar_producto",
+        "description": (
+            "Busca productos en el catálogo de la web por palabras clave y devuelve hasta 8 con nombre, precio "
+            "con IVA, disponibilidad y url."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "q": {
+                    "type": "string",
+                    "description": (
+                        "Lo que busca quien llama, en pocas palabras: el tipo de producto y lo que lo distingue (marca, "
+                        "tamaño, color). Sin frases."
+                    ),
+                }
+            },
+            "required": ["q"],
+        },
+    },
+}
+NO_CATALOG_RESULT = {"ok": True, "resultados": []}
+
+TOOLS = {
+    "registrar_pedido": ORDER_TOOL,
+    "consultar_web": WEB_TOOL,
+    "buscar_producto": CATALOG_TOOL,
+}
+DEFAULT_TOOLS = "registrar_pedido,consultar_web"
+
+
+def select_tools(spec=DEFAULT_TOOLS):
+    """The tools --tools selects, in its order, with the farewell tool always last."""
+    selected = []
+    for name in (part.strip() for part in spec.split(",")):
+        if name not in TOOLS:
+            raise ValueError(f"herramienta desconocida: {name!r}")
+        selected.append(TOOLS[name])
+    return selected + [FAREWELL_TOOL]
+
+
+def tools_argument(spec):
+    try:
+        return select_tools(spec)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+DEFAULT_TOOL_LIST = select_tools()
+
 
 def tool_result(name, arguments, scenario):
     """What the simulated backend answers for one of Ali's tool calls."""
     if name == "consultar_web":
         return scenario.get("consultar_web", NO_WEB_RESULT)
+    if name == "buscar_producto":
+        return scenario.get("buscar_producto", NO_CATALOG_RESULT)
     return {"ok": True, "lineas": len(arguments.get("lineas") or []), "no_verificadas": []}
 
 
@@ -161,7 +222,7 @@ def load_prompt(path):
     return text, text[start:].strip()
 
 
-def greeting_for(prompt_text, language):
+def greeting_for(prompt_text, language, company="BigLobster"):
     pattern = r"«(Hi, I'm Ali[^»]*)»" if language == "en" else r"«(Hola, soy Ali[^»]*)»"
     match = re.search(pattern, prompt_text)
     if match:
@@ -170,7 +231,7 @@ def greeting_for(prompt_text, language):
         from api.services.pipecat.voz_region import ENGLISH_GREETING
 
         return ENGLISH_GREETING
-    return SPANISH_GREETING
+    return spanish_greeting(company)
 
 
 def fill_context(text, scenario, hechos=""):
@@ -182,10 +243,10 @@ def fill_context(text, scenario, hechos=""):
     return text
 
 
-def caller_system(scenario):
+def caller_system(scenario, company="BigLobster"):
     if scenario["language"] == "en":
         return (
-            "You are a person calling BigLobster on the phone. "
+            f"You are a person calling {company} on the phone. "
             + scenario["persona"]
             + " Speak like on a real call: one or two short sentences, no lists or emojis, in "
             "natural English. Say only your own next line: never write what the other person says, "
@@ -193,7 +254,7 @@ def caller_system(scenario):
             "with [HANG UP]."
         )
     return (
-        "Eres una persona que llama por teléfono a BigLobster. "
+        f"Eres una persona que llama por teléfono a {company}. "
         + scenario["persona"]
         + " Habla como en una llamada real: una o dos frases cortas, sin listas ni emojis, en "
         "español de España. Di solo tu siguiente frase: nunca escribas lo que dice la otra persona "
@@ -201,11 +262,18 @@ def caller_system(scenario):
     )
 
 
+def other_speaker_re(company):
+    return re.compile(
+        rf"^\s*(ali|{re.escape(company)}|bot|asistente|assistant|agente|agent)\s*:",
+        re.IGNORECASE,
+    )
+
+
 SPEAKER_LABEL = re.compile(r"^\s*(yo|cliente|caller|me|t[uú])\s*:\s*", re.IGNORECASE)
-OTHER_SPEAKER = re.compile(r"^\s*(ali|biglobster|bot|asistente|assistant|agente|agent)\s*:", re.IGNORECASE)
+OTHER_SPEAKER = other_speaker_re("BigLobster")
 
 
-def first_caller_line(text):
+def first_caller_line(text, other=OTHER_SPEAKER):
     """The caller model sometimes writes a whole dialogue; keep only its own first turn.
 
     Leading lines labelled as the other side (`BigLobster: ...`) are skipped, labels such as
@@ -213,7 +281,7 @@ def first_caller_line(text):
     """
     kept = []
     for line in (text or "").splitlines():
-        if OTHER_SPEAKER.match(line):
+        if other.match(line):
             if kept:
                 break
             continue
@@ -230,11 +298,11 @@ def parse_arguments(call):
         return {}
 
 
-async def ali_reply(llm, messages, temperature, scenario):
+async def ali_reply(llm, messages, temperature, scenario, tools=DEFAULT_TOOL_LIST):
     """Ask Ali, answer her own tool calls, and return (raw, spoken text, tool calls)."""
     tool_calls = []
     for _ in range(4):
-        reply = await llm.chat(messages, llm.model, temperature, [ORDER_TOOL, WEB_TOOL, FAREWELL_TOOL])
+        reply = await llm.chat(messages, llm.model, temperature, tools)
         content = reply.get("content") or ""
         calls = reply.get("tool_calls") or []
         if not calls:
@@ -263,7 +331,7 @@ async def ali_reply(llm, messages, temperature, scenario):
     return "", "", tool_calls, False
 
 
-async def _call_turns(llm, scenario, caller_model, caller_messages, greeting, say):
+async def _call_turns(llm, scenario, caller_model, caller_messages, greeting, say, other=OTHER_SPEAKER):
     """The caller/call loop shared by both Ali backends: `say` is Ali's next turn."""
     transcript = [
         {"role": "ali", "text": greeting, "raw": greeting, "tool_calls": []},
@@ -272,7 +340,7 @@ async def _call_turns(llm, scenario, caller_model, caller_messages, greeting, sa
     for turn_number in range(1, scenario["max_turns"] + 1):
         caller_reply = await llm.chat(caller_messages, caller_model, 0.7)
         caller_raw = (caller_reply.get("content") or "").strip()
-        caller_raw = first_caller_line(caller_raw)
+        caller_raw = first_caller_line(caller_raw, other)
         hung_up = bool(HANGUP.search(caller_raw))
         caller_text = HANGUP.sub("", caller_raw).strip()
         transcript.append({"role": "caller", "text": caller_text})
@@ -290,15 +358,18 @@ async def _call_turns(llm, scenario, caller_model, caller_messages, greeting, sa
     return transcript
 
 
-async def converse(llm, scenario, ali_prompt, greeting, caller_model, rt=None):
+async def converse(
+    llm, scenario, ali_prompt, greeting, caller_model, rt=None, tools=DEFAULT_TOOL_LIST, company="BigLobster"
+):
     """One call: the caller on OpenRouter, Ali on Gemini Live (rt) or on the text model."""
-    caller_messages = [{"role": "system", "content": caller_system(scenario)}]
+    caller_messages = [{"role": "system", "content": caller_system(scenario, company)}]
+    other = other_speaker_re(company)
     if rt is not None:
         from ali_gemini import GeminiAli
 
-        async with GeminiAli(rt, ali_prompt, scenario) as ali:
+        async with GeminiAli(rt, ali_prompt, scenario, tools) as ali:
             return await _call_turns(
-                llm, scenario, caller_model, caller_messages, await ali.greet(greeting), ali.reply
+                llm, scenario, caller_model, caller_messages, await ali.greet(greeting), ali.reply, other
             )
     ali_messages = [
         {"role": "system", "content": ali_prompt},
@@ -307,9 +378,9 @@ async def converse(llm, scenario, ali_prompt, greeting, caller_model, rt=None):
 
     async def say(content):
         ali_messages.append({"role": "user", "content": content})
-        return await ali_reply(llm, ali_messages, llm.temperature, scenario)
+        return await ali_reply(llm, ali_messages, llm.temperature, scenario, tools)
 
-    return await _call_turns(llm, scenario, caller_model, caller_messages, greeting, say)
+    return await _call_turns(llm, scenario, caller_model, caller_messages, greeting, say, other)
 
 
 def parse_json_block(text):
@@ -353,11 +424,28 @@ def tool_marks(turn):
     return "".join(marks)
 
 
+def ordered_text(turn):
+    """Ali's words with each tool call where it happened (`at`, Gemini); without `at`, at the end."""
+    text = turn["text"]
+    calls = turn.get("tool_calls") or []
+    placed = [c for c in calls if isinstance(c.get("at"), int) and 0 <= c["at"] <= len(text)]
+    if not placed:
+        return f"{text}{tool_marks(turn)}"
+    out, last = [], 0
+    for call in sorted(placed, key=lambda c: c["at"]):
+        out.append(text[last:call["at"]])
+        out.append(tool_marks({"tool_calls": [call]}))
+        last = call["at"]
+    out.append(text[last:])
+    out.append(tool_marks({"tool_calls": [c for c in calls if c not in placed]}))
+    return " ".join(piece.strip() for piece in out if piece.strip())
+
+
 def transcript_lines(transcript):
     lines = []
     for turn in transcript:
         if turn["role"] == "ali":
-            lines.append(f"ALI: {turn['text']}{tool_marks(turn)}")
+            lines.append(f"ALI: {ordered_text(turn)}")
         elif turn["role"] == "caller":
             lines.append(f"CLIENTE: {turn['text']}")
         else:
@@ -399,6 +487,19 @@ def parse_args():
     parser.add_argument("--only", action="append", default=[], metavar="ID", help="repetible")
     parser.add_argument("--out", default="/sim/out", help="carpeta del informe")
     parser.add_argument(
+        "--company",
+        default="BigLobster",
+        metavar="NAME",
+        help="empresa a la que llama quien llama (por defecto BigLobster)",
+    )
+    parser.add_argument(
+        "--tools",
+        type=tools_argument,
+        default=DEFAULT_TOOL_LIST,
+        metavar="LISTA",
+        help="herramientas de Ali separadas por comas: registrar_pedido, consultar_web, buscar_producto",
+    )
+    parser.add_argument(
         "--ali",
         choices=["gemini", "cascade"],
         default="gemini",
@@ -418,7 +519,17 @@ def error_text(exc):
 
 
 async def run_one(
-    llm, scenario, prompt_text, ali_prompt, caller_model, judge_model, run_number, rt=None, hechos=""
+    llm,
+    scenario,
+    prompt_text,
+    ali_prompt,
+    caller_model,
+    judge_model,
+    run_number,
+    rt=None,
+    hechos="",
+    company="BigLobster",
+    tools=DEFAULT_TOOL_LIST,
 ):
     result = {
         "id": scenario["id"],
@@ -432,10 +543,10 @@ async def run_one(
         "error": None,
     }
     try:
-        greeting = fill_context(greeting_for(prompt_text, scenario["language"]), scenario, hechos)
+        greeting = fill_context(greeting_for(prompt_text, scenario["language"], company), scenario, hechos)
         ali_prompt = fill_context(ali_prompt, scenario, hechos)
         result["transcript"] = await converse(
-            llm, scenario, ali_prompt, greeting, caller_model, rt
+            llm, scenario, ali_prompt, greeting, caller_model, rt, tools, company
         )
     except (httpx.HTTPError, KeyError, IndexError, RuntimeError) as exc:
         # A broken call (ali_gemini turns Gemini's own errors into RuntimeError): record it and go
@@ -620,6 +731,8 @@ async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
     llm = LlmClient(llm_config)
     caller_model = args.caller_model or llm_config.model
     judge_model = args.judge_model or llm_config.model
+    company = getattr(args, "company", "BigLobster")
+    tools = getattr(args, "tools", DEFAULT_TOOL_LIST)
     backend = (
         f"Ali: gemini (models/{rt.model}, voz {rt.voice})"
         if rt is not None
@@ -640,6 +753,8 @@ async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
                         run_number,
                         rt,
                         hechos,
+                        company,
+                        tools,
                     )
                 )
     finally:

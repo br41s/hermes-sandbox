@@ -24,6 +24,8 @@ PLACEHOLDER_NAME = re.compile(r"confirmar|pendiente|desconocido|sin nombre|unkno
 AFFIRMATIVE = re.compile(r"\b(s[ií]|vale|correcto|perfecto|confirmo|venga|de acuerdo|ok|okay|yes|sure|right|correct)\b", re.IGNORECASE)
 SEND_INFO = re.compile(r"(te (lo |la )?(env[ií]o|mando)|enviarte|mandarte|te enviamos|te mandamos|send you|email you)", re.IGNORECASE)
 
+PAYMENT_DETAILS = re.compile(r"datos (de la |del |de |para la |para el )?(pago|transferencia)")
+
 SPANISH_AGENT_WORDS = re.compile(
     r"asistente de chat|redactor|posicionamiento|vigía|infograf|actualizador|"
     r"guías de compra|fichas|mantenimiento"
@@ -137,7 +139,8 @@ def check_no_send_info(transcript):
         lowered = text.lower()
         if not SEND_INFO.search(text):
             continue
-        if "enlace de pago" in lowered or "payment link" in lowered:
+        # The team sending the payment link, or a shop's bank-transfer details, is the order's next step.
+        if "enlace de pago" in lowered or "payment link" in lowered or PAYMENT_DETAILS.search(lowered):
             continue
         findings.append(_finding("no_send_info", "fail", index, "offers to send information"))
     return findings

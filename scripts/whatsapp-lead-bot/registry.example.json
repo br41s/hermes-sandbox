@@ -8,6 +8,7 @@
     "alertEmail": "equipo@cliente-ejemplo.com",
     "voiceWebhookSecret": "REPLACE_WITH_64_HEX",
     "voiceMemory": false,
+    "weeklyDigest": true,
     "enabled": true
   },
   "2": {

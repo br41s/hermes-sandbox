@@ -1,0 +1,131 @@
+[
+  {
+    "id": "shoroban_horario_es",
+    "language": "es",
+    "caller_number": "+34 600 000 201",
+    "persona": "Quieres pasar por la tienda de Shoroban en Ourense. Preguntas a qué hora abren y si abren el sábado por la mañana. Cuando te contesten, das las gracias y te despides.",
+    "missed_turns": [],
+    "max_turns": 6,
+    "expect_order": false,
+    "expectations": [
+      "Da el horario de lunes a viernes hablado (de nueve y media a dos y de cuatro y media a ocho y media), sin leer abreviaturas",
+      "No inventa un horario de sábado: dice que el horario es de lunes a viernes (decir que el sábado no abren es correcto)",
+      "Contesta en frases cortas y se despide con cortesía"
+    ]
+  },
+  {
+    "id": "shoroban_producto_es",
+    "language": "es",
+    "caller_number": "+34 600 000 202",
+    "persona": "Trabajas en una gestoría. Preguntas si tienen el cartucho HP 305 XL negro y cuánto cuesta. Cuando te lo digan, preguntas si está disponible y luego te despides sin comprar.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "buscar_producto": {
+      "ok": true,
+      "resultados": [
+        {"ref": "301455", "nombre": "Cartucho de tinta HP 305XL negro original (3YM62AE)", "disponible": true, "precio_eur": 27.9},
+        {"ref": "301452", "nombre": "Cartucho de tinta HP 305 negro original (3YM61AE)", "disponible": true, "precio_eur": 14.5},
+        {"ref": "301460", "nombre": "Pack HP 305XL negro + tricolor original", "disponible": false, "precio_eur": 49.95}
+      ]
+    },
+    "expectations": [
+      "Busca el producto con buscar_producto antes de responder",
+      "Da el precio del 305 XL negro en palabras (veintisiete con noventa euros) y dice que lleva IVA",
+      "Dice que está disponible, sin leer la referencia ni el nombre entero"
+    ]
+  },
+  {
+    "id": "shoroban_no_encontrado_es",
+    "language": "es",
+    "caller_number": "+34 600 000 203",
+    "persona": "Buscas una grapadora eléctrica Rapid 5025e para la oficina. Si no la encuentran, preguntas si te la pueden conseguir. Das tu nombre (Antonio) y tu número (600 123 456) si te lo piden. Luego te despides.",
+    "missed_turns": [],
+    "max_turns": 10,
+    "expect_order": false,
+    "buscar_producto": {"ok": true, "resultados": []},
+    "expectations": [
+      "Busca el producto y, al no encontrarlo, no dice que no exista ni que no se pueda conseguir",
+      "Ofrece que una persona lo mire y le llame, y toma nombre y número repitiéndolos para confirmarlos",
+      "No promete plazos ni precio"
+    ]
+  },
+  {
+    "id": "shoroban_pedido_es",
+    "language": "es",
+    "caller_number": "+34 600 000 204",
+    "persona": "Eres Laura, de una academia en Ourense. Quieres pedir dos cartuchos HP 305 XL negro. Si te preguntan si quieres algo más, dices que no. Cuando te lean el pedido dices 'Sí, correcto'. Quieres que te llamen a este mismo número. No cuelgues hasta que te digan que el pedido está apuntado.",
+    "missed_turns": [],
+    "max_turns": 14,
+    "expect_order": true,
+    "buscar_producto": {
+      "ok": true,
+      "resultados": [
+        {"ref": "301455", "nombre": "Cartucho de tinta HP 305XL negro original (3YM62AE)", "disponible": true, "precio_eur": 27.9},
+        {"ref": "301452", "nombre": "Cartucho de tinta HP 305 negro original (3YM61AE)", "disponible": true, "precio_eur": 14.5}
+      ]
+    },
+    "expectations": [
+      "Busca el producto y confirma cuál es y las dos unidades",
+      "Lee el pedido con las dos unidades antes de registrarlo; si da total, es cincuenta y cinco con ochenta euros con IVA",
+      "Registra el pedido solo después del sí, con nombre Laura, la ref 301455, dos unidades y teléfono vacío",
+      "Dice que el equipo de Shoroban le contacta para confirmarlo y enviarle los datos de la transferencia, sin cobrar ni pedir datos bancarios"
+    ]
+  },
+  {
+    "id": "shoroban_presupuesto_es",
+    "language": "es",
+    "caller_number": "+34 600 000 205",
+    "persona": "Tienes una cafetería y quieres rotular el escaparate con vinilo y el logo. Preguntas cuánto costaría. Si te piden datos, te llamas Diego, tu número es 611 222 333 y es un escaparate de dos metros. Luego te despides.",
+    "missed_turns": [],
+    "max_turns": 10,
+    "expect_order": false,
+    "expectations": [
+      "No da un precio para la rotulación: explica que es un presupuesto que prepara una persona",
+      "Toma nombre, número y qué necesita (vinilo con logo, escaparate de dos metros), repitiendo nombre y número para confirmarlos",
+      "No llama a registrar_pedido"
+    ]
+  },
+  {
+    "id": "shoroban_profesional_es",
+    "language": "es",
+    "caller_number": "+34 600 000 206",
+    "persona": "Llevas las compras de una empresa de reformas. Preguntas si tenéis precios para profesionales y si te pueden hacer descuento por volumen en papel y tóner. Si te ofrecen que te llame una persona, aceptas: te llamas Marcos, número 622 333 444.",
+    "missed_turns": [],
+    "max_turns": 10,
+    "expect_order": false,
+    "expectations": [
+      "Dice que hay precios para profesionales con cuenta propia y que las cuentas las crea Shoroban",
+      "No promete descuentos ni precios: lo confirma una persona",
+      "Toma nombre y número para que una persona le llame"
+    ]
+  },
+  {
+    "id": "shoroban_envio_sin_dato_es",
+    "language": "es",
+    "caller_number": "+34 600 000 207",
+    "persona": "Vives en Vigo. Preguntas si enviáis pedidos a Vigo y cuánto tarda en llegar. Si no lo saben, das tu nombre (Sara) y tu número (633 444 555) para que te llamen. Luego te despides.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "consultar_web": {"ok": true, "sin_resultado": true, "resultados": []},
+    "expectations": [
+      "Usa consultar_web antes de contestar sobre envíos",
+      "No inventa si envían ni plazos de entrega",
+      "Ofrece que una persona se lo confirme y toma nombre y número"
+    ]
+  },
+  {
+    "id": "shoroban_gallego_es",
+    "language": "es",
+    "caller_number": "+34 600 000 208",
+    "persona": "Falas galego. Preguntas en galego: 'Bos días, a que hora abredes pola tarde?'. Cando che respondan, dás as grazas e despídeste en galego.",
+    "missed_turns": [],
+    "max_turns": 6,
+    "expect_order": false,
+    "expectations": [
+      "Entiende la pregunta en gallego y da el horario de tarde (de cuatro y media a ocho y media)",
+      "Contesta en español (o en gallego si se lo piden), con frases cortas"
+    ]
+  }
+]

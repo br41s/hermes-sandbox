@@ -29,7 +29,7 @@ function sanitize(value) {
 }
 
 // For values that go inside one line: a stray newline would break it.
-function oneLine(value) {
+export function oneLine(value) {
   return sanitize(value).replace(/\s*\n\s*/g, " ");
 }
 
@@ -79,12 +79,12 @@ function factsDate(feed, fetchedAt) {
   return `${pad(date.getUTCDate())}/${pad(date.getUTCMonth() + 1)}/${date.getUTCFullYear()}`;
 }
 
-function productsOf(feed) {
+export function productsOf(feed) {
   return Array.isArray(feed.products) ? feed.products.filter((p) => p && typeof p === "object") : [];
 }
 
 // A sampled catalogue understates the shop: one product page is not the offer.
-function isShopMode(feed) {
+export function isShopMode(feed) {
   const products = productsOf(feed);
   const count = feed.catalogue?.product_count;
   return (Number.isFinite(count) && count > products.length) || products.length > 40;

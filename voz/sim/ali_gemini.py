@@ -22,7 +22,7 @@ from pipecat.services.google.gemini_live.llm import (
 
 from websockets.exceptions import WebSocketException
 
-from simulate import FAREWELL_TOOL, ORDER_TOOL, WEB_TOOL, tool_result
+from simulate import DEFAULT_TOOL_LIST, tool_result
 
 TURN_TIMEOUT = 60.0
 # What a Live session raises when the API refuses or the socket drops; simulate.run_one records a
@@ -43,7 +43,7 @@ async def load_realtime(workflow_id):
     return realtime
 
 
-def _tool():
+def _tool(tools=DEFAULT_TOOL_LIST):
     """The same functions Ali has in production, built from simulate's schemas."""
     return types.Tool(
         function_declarations=[
@@ -52,16 +52,16 @@ def _tool():
                 description=tool["function"]["description"],
                 parameters=tool["function"]["parameters"],
             )
-            for tool in (ORDER_TOOL, WEB_TOOL, FAREWELL_TOOL)
+            for tool in tools
         ]
     )
 
 
-def _config(realtime, ali_prompt):
+def _config(realtime, ali_prompt, tools=DEFAULT_TOOL_LIST):
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],
         system_instruction=ali_prompt,
-        tools=[_tool()],
+        tools=[_tool(tools)],
         output_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(
@@ -101,10 +101,11 @@ async def _within(coroutine):
 class GeminiAli:
     """Ali on Gemini Live inside one simulated call. Use it as an async context manager."""
 
-    def __init__(self, realtime, ali_prompt, scenario):
+    def __init__(self, realtime, ali_prompt, scenario, tools=DEFAULT_TOOL_LIST):
         self.realtime = realtime
         self.ali_prompt = ali_prompt
         self.scenario = scenario
+        self.tools = tools
         self.session = None
         self._client = None
         self._stack = None
@@ -117,7 +118,7 @@ class GeminiAli:
         self._stack = AsyncExitStack()
         connect = self._client.aio.live.connect(
             model=f"models/{self.realtime.model}",
-            config=_config(self.realtime, self.ali_prompt),
+            config=_config(self.realtime, self.ali_prompt, self.tools),
         )
         try:
             self.session = await _within(self._stack.enter_async_context(connect))
@@ -177,7 +178,8 @@ class GeminiAli:
         while calls and rounds < 4:
             rounds += 1
             for _, name, arguments in calls:
-                tool_calls.append({"name": name, "arguments": arguments})
+                # `at`: how much of `raw` was said before the call, so the judge sees the order.
+                tool_calls.append({"name": name, "arguments": arguments, "at": len(raw)})
             if any(name == "despedida" for _, name, _ in calls):
                 ended = True
                 break
