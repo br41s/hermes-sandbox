@@ -394,10 +394,12 @@ const RECLAIM_NOTICE = {
 // A stored order is labelled and announced (email/Telegram, fire-and-forget);
 // the conversation stays with the bot. Phone travels only for WhatsApp, where
 // the channel itself supplies it.
-async function announceOrder({ entry, payload, accountId, conversationId, order, corrected }) {
+// Chatwoot's labels POST REPLACES the whole list (v4.17 LabelConcern#create),
+// so `labels` is the full set to keep, "pedido" included. The alert goes out
+// first and a label failure is only logged: neither may cost the other.
+async function announceOrder({ entry, payload, accountId, conversationId, order, corrected, labels }) {
   const channel = channelLabel(payload);
   const phone = channel === "WhatsApp" ? payload?.sender?.phone_number || null : null;
-  await chatwoot.addLabels(accountId, conversationId, ["pedido"]);
   notifyChatOrder(entry, {
     channel,
     order,
@@ -405,9 +407,17 @@ async function announceOrder({ entry, payload, accountId, conversationId, order,
     conversationUrl: conversationUrl(accountId, conversationId),
     corrected,
   }).catch(() => {});
+  await chatwoot.addLabels(accountId, conversationId, labels).catch((err) => {
+    console.error(`could not label order in conversation ${conversationId}: ${err.message}`);
+  });
   console.log(
     `chat order stored in conversation ${conversationId} (account ${accountId}): ${order.lineas.length} lines`,
   );
+}
+
+// Pure, exported for testing: the label set to write, since a write replaces it.
+export function labelsWith(existing, ...added) {
+  return [...new Set([...(Array.isArray(existing) ? existing : []), ...added])];
 }
 
 async function processTurn(payload, { reclaimed = false } = {}) {
@@ -566,6 +576,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
         conversationId,
         order: modelOutput.order,
         corrected: chatUpdate.notice.corrected,
+        labels: labelsWith(conversationSnapshot?.labels, "needs-attention", "pedido"),
       });
     }
     return;
@@ -590,6 +601,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
       conversationId,
       order: modelOutput.order,
       corrected: chatUpdate.notice.corrected,
+      labels: labelsWith(conversationSnapshot?.labels, "pedido"),
     });
   } else if (chatUpdate.notice?.kind === "lead") {
     notifyChatLead(entry, {

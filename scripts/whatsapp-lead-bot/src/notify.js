@@ -133,16 +133,18 @@ export function chatOrderAlertEmail({ companyName, channel, order, phone, conver
     `Canal: ${channel || "chat"}`,
     "",
   ];
+  // Every order field comes from the model, which read the visitor: one line
+  // each, so none can forge a "Responder en…" or payment line in the email.
   for (const line of order?.lineas || []) {
-    let item = `- ${line.unidades} × ${line.nombre}`;
-    if (line.ref) item += ` (ref ${line.ref})`;
-    if (line.nota) item += ` · nota: ${line.nota}`;
+    let item = `- ${line.unidades} × ${oneLine(line.nombre)}`;
+    if (line.ref) item += ` (ref ${oneLine(line.ref)})`;
+    if (line.nota) item += ` · nota: ${oneLine(line.nota)}`;
     lines.push(item);
   }
   lines.push("");
-  if (order?.nombre_cliente) lines.push(`Cliente: ${order.nombre_cliente}`);
-  if (order?.contacto) lines.push(`Contacto: ${order.contacto}`);
-  if (phone) lines.push(`Teléfono (WhatsApp): ${phone}`);
+  if (order?.nombre_cliente) lines.push(`Cliente: ${oneLine(order.nombre_cliente)}`);
+  if (order?.contacto) lines.push(`Contacto: ${oneLine(order.contacto)}`);
+  if (phone) lines.push(`Teléfono (WhatsApp): ${oneLine(phone)}`);
   if (conversationUrl) lines.push(`Responder en Chatwoot: ${conversationUrl}`);
   lines.push("", EMAIL_FOOTER);
   return {

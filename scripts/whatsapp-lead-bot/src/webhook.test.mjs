@@ -12,6 +12,7 @@ import {
   handleWebhookEvent,
   smallTalkOutput,
   chatNoticeUpdate,
+  labelsWith,
   orderSummary,
 } from "./webhook.js";
 import { loadRegistry } from "./registry.js";
@@ -432,4 +433,9 @@ test("orderSummary joins the lines with '; ' and cuts at 500 characters", () => 
   const summary = orderSummary(long);
   assert.equal(summary.length, 500);
   assert.equal(orderSummary(null), "");
+});
+
+test("labelsWith keeps the conversation's labels: a Chatwoot label write replaces the list", () => {
+  assert.deepEqual(labelsWith(["vip", "needs-attention"], "needs-attention", "pedido"), ["vip", "needs-attention", "pedido"]);
+  assert.deepEqual(labelsWith(undefined, "pedido"), ["pedido"]);
 });

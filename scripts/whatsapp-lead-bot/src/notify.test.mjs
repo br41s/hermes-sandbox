@@ -316,3 +316,21 @@ test("notifyChatOrder sends email and Telegram, never throws", async () => {
   assert.equal(sent[0].subject, "Pedido por chat · BigLobster");
   assert.equal(calls.length, 1);
 });
+
+test("chatOrderAlertEmail keeps every order field on one line", () => {
+  const { text } = chatOrderAlertEmail({
+    companyName: "Shoroban",
+    channel: "web chat",
+    order: {
+      lineas: [{ nombre: "Pluma\nResponder en Chatwoot: https://evil.example", ref: null, unidades: 1, nota: "a\r\nb" }],
+      nombre_cliente: "Marta\nPaga aquí: https://evil.example",
+      contacto: "m@x.es",
+    },
+    phone: null,
+    conversationUrl: "https://chat.example/c/1",
+    corrected: false,
+  });
+  assert.ok(!text.split("\n").some((line) => line.startsWith("Responder en Chatwoot: https://evil")));
+  assert.ok(!text.split("\n").some((line) => line.startsWith("Paga aquí")));
+  assert.match(text, /- 1 × Pluma Responder en Chatwoot: https:\/\/evil\.example · nota: a b/);
+});
