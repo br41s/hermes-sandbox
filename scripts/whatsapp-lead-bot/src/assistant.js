@@ -6,6 +6,7 @@
  */
 
 import { recordOpenRouterOutcome } from "./health.js";
+import { catalogueSummaryLines } from "./facts.js";
 
 const MAX_REPLY_CHARS = 1000; // guard only; the prompt asks for ~600 (a recommendation with 3 agents + links)
 const MAX_FOLLOWUP_REPLY_CHARS = 400; // guard only; the prompt asks for ≤300
@@ -13,6 +14,7 @@ const MAX_KNOWLEDGE_ARTICLES = 5;
 const MAX_KNOWLEDGE_PRODUCTS = 12; // shown per turn, best term overlap first; a catalogue client sends a 60-product sample and its categories cover the rest
 const MAX_FAQ_ITEMS = 20;
 const MAX_PAGE_CHARS = 3000; // per page inside the prompt; the site may send more
+const MAX_KNOWLEDGE_OFFERS = 3; // the feed is remote data: a site with a long offer list must not grow every prompt
 const MAX_CATEGORIES = 30; // shown per turn, best term overlap first; the rest is a count (200 lines were ~3.5k tokens on every turn)
 const MAX_CATEGORIES_IN = 200; // what the package sends at most; anything beyond is ignored before sorting (payload is untrusted input)
 const MAX_HISTORY_MESSAGES = 12;
@@ -147,6 +149,15 @@ export function buildKnowledgeBlock(knowledge, visitorMessage, siteUrl = "", mat
     lines.push("Productos (catálogo, precios publicados):");
     for (const p of products) lines.push(renderProduct(p));
   }
+  // Groups and offers from the same feed, before the FAQ: the chat shows
+  // prices unconditionally, so the cheapest offer total travels too. These
+  // lines depend only on the feed, so the block stays byte-identical turn to
+  // turn (the cacheable prefix).
+  // Built from the products shown above (already capped) and a few offers,
+  // never the whole feed: a large catalogue must not grow every prompt.
+  const offers = Array.isArray(knowledge.offers) ? knowledge.offers.slice(0, MAX_KNOWLEDGE_OFFERS) : [];
+  const catalogueSummary = catalogueSummaryLines({ products, offers }, { answersPricing: true });
+  if (catalogueSummary.length) lines.push(...catalogueSummary);
   // Catalogue clients send a sample of products plus every category: say so,
   // so the model points at a category page instead of claiming a product
   // does not exist because it is not in the sample. The count quoted is what

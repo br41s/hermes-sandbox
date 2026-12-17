@@ -145,7 +145,10 @@ El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inic
 del negocio, en `scripts/whatsapp-lead-bot/negocio/biglobster.md`, la fuente que comparte con el
 asistente de chat. En Dograh se pega la salida de `python3 voz/agents/build_prompt.py biglobster`,
 que pone esas reglas en el lugar de `{{NEGOCIO}}`; `prompt.md` nunca se pega tal cual. Si se
-cambia en la UI, se copia aquí; si cambia la web, se cambia en `negocio/biglobster.md` primero.
+cambia en la UI, se copia aquí. Desde el prompt v24, los hechos (productos, precios, grupos, la
+oferta y el contacto) no están en ninguno de los dos ficheros: llegan en cada llamada en
+`{{initial_context.hechos}}`, así que un cambio en la web llega a Ali sin publicar nada. Lo que la
+web no publica en ese bloque sigue en `negocio/biglobster.md`.
 Resto de la configuración, hecha en la UI el 11/12/2026:
 
 - Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo
@@ -254,9 +257,15 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (`KNOWLEDGE_FETCH_TIMEOUT_MS`) y el chat usa la copia si la web falla. El pre-call devuelve además
   `initial_context.hechos` (bloque de ≤6,5 KB, sin LLM; precios solo con `answersPricing`), y
   `POST /voice/site-lookup` `{q, run_id}` busca en la copia (FAQ, páginas, artículos; 3 resultados
-  de ≤500 caracteres, o `sin_resultado` / `sin_datos`). Ali aún no usa ninguno de los dos: eso es
-  la fase 3. `node scripts/whatsapp-lead-bot/src/facts-cli.js <feed.json> [--pricing]` imprime el
-  bloque. Estado en `/health` → `facts`.
+  de ≤500 caracteres, o `sin_resultado` / `sin_datos`). El prompt v24 (fase 3) usa los dos: el
+  bloque en la sección «Los datos de la web de hoy» y la búsqueda con la herramienta
+  `consultar_web`, una copia de `buscar_producto` con la URL `/voice/site-lookup`, la misma
+  credencial, `q`, `run_id` = `{{initial_context.workflow_run_id}}` y 4 s de límite. El chat recibe
+  también los grupos y la oferta en su información de referencia. **v24 se publica solo cuando
+  biglobster.top sirve `group` y `offers`** (biglobster#966): sin ellos, a Ali le faltarían los
+  grupos y la oferta. `node scripts/whatsapp-lead-bot/src/facts-cli.js <feed.json> [--pricing]`
+  imprime el bloque, y `voz/sim/run.sh --feed <feed.json>` lo usa en el simulador. Estado en
+  `/health` → `facts`.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).

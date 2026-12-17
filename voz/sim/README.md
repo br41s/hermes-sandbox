@@ -11,10 +11,19 @@ voz/sim/run.sh
 voz/sim/run.sh --only calabazas_sin_web_es
 voz/sim/run.sh --prompt voz/agents/biglobster/prompt-borrador.md --runs 3
 voz/sim/run.sh --ali cascade
+voz/sim/run.sh --feed scripts/whatsapp-lead-bot/src/fixtures/shoroban-knowledge.json --only accesos_consulta_web_es
+voz/sim/run.sh --hechos /tmp/hechos.txt
 ```
 
 Ali corre por defecto sobre Gemini Live (`--ali gemini`, workflow 2 de Dograh): el mismo modelo y la
 misma voz que en producción. `--ali cascade` la pasa al modelo de texto de OpenRouter, como antes.
+
+Los datos de la web viajan en `{{initial_context.hechos}}` (el bloque de hechos del bot de chat,
+`scripts/whatsapp-lead-bot/src/facts.js`). `--feed FILE` lo construye con node a partir del feed del
+cliente (`node scripts/whatsapp-lead-bot/src/facts-cli.js <feed> --pricing`); `--hechos FILE` envía
+uno ya construido. Las rutas relativas se resuelven desde la raíz del repo, como `--prompt`. Sin
+`--hechos` ni `--feed` (o sin node), Ali corre sin datos de la web y `run.sh` avisa por stderr. El
+informe dice cuántos bytes llevó la cabecera: `Hechos: <N> bytes` o `Hechos: ninguno`.
 
 `run.sh` copia los ficheros al servidor, ejecuta el simulador en un contenedor de un solo uso con
 la conexión de LLM que ya tiene Dograh (no se manejan claves) y trae el informe. La salida y el
@@ -41,11 +50,18 @@ de pasadas. Debajo quedan las secciones de cada pasada.
 
 Añade un objeto a `scenarios.json` con `id`, `language` (`es`/`en`), `caller_number`,
 `persona` (texto para el LLM que llama), `missed_turns` (turnos 1-based cuya respuesta se pierde),
-`max_turns`, `expect_order` y `expectations` (frases para el juez, en español). Los checks
-deterministas viven en `checks.py`, con sus tests en `test_checks.py`.
+`max_turns`, `expect_order` y `expectations` (frases para el juez, en español). Campos opcionales:
 
-El simulador nunca llama a la herramienta real de pedidos: responde él mismo la llamada a
-`registrar_pedido` y Ali sigue hablando.
+- `hechos`: los datos de la web para este escenario; tiene prioridad sobre el `--hechos`/`--feed`
+  que pase `run.sh`.
+- `consultar_web`: lo que responde el backend simulado a la herramienta `consultar_web`, p. ej.
+  `{"ok": true, "resultados": [{"fuente": "faq", "titulo": "…", "texto": "…", "url": null}]}`. Sin
+  él, la herramienta devuelve `sin_resultado` (`simulate.NO_WEB_RESULT`).
+
+Los checks deterministas viven en `checks.py`, con sus tests en `test_checks.py`.
+
+El simulador nunca llama a las herramientas reales: responde él mismo las llamadas a
+`registrar_pedido` y a `consultar_web` (`simulate.tool_result`) y Ali sigue hablando.
 
 ## Otros scripts
 

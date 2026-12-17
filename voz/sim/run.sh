@@ -2,22 +2,36 @@
 set -euo pipefail
 
 # Ejecuta el simulador de llamadas en el contenedor api de Dograh y trae el informe.
-# Uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N] [--ali gemini|cascade]
+# Uso: voz/sim/run.sh [--prompt FILE] [--hechos FILE] [--feed FILE] [--only ID ...] [--runs N]
+#                      [--ali gemini|cascade]
 # Sin --prompt, el prompt se construye con voz/agents/build_prompt.py biglobster.
+# Sin --hechos, los datos de la web ({{initial_context.hechos}}) se construyen con
+# scripts/whatsapp-lead-bot/src/facts-cli.js a partir de --feed.
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
 SIM_DIR="$REPO_ROOT/voz/sim"
 PROMPT=""
+HECHOS=""
+FEED=""
+PROMPT_TMP=""
+HECHOS_TMP=""
 PASSED=()
 
+# Los ficheros temporales que crea este script se borran al salir (los demas, no).
+trap 'rm -f "$PROMPT_TMP" "$HECHOS_TMP"' EXIT
+
 usage() {
-  echo "uso: voz/sim/run.sh [--prompt FILE] [--only ID ...] [--runs N] [--ali gemini|cascade] [--caller-model MODELO]" >&2
+  echo "uso: voz/sim/run.sh [--prompt FILE] [--hechos FILE] [--feed FILE] [--only ID ...] [--runs N] [--ali gemini|cascade] [--caller-model MODELO]" >&2
   echo "  --prompt FILE: un fichero ya construido, p. ej. la salida de voz/agents/build_prompt.py" >&2
+  echo "  --hechos FILE: los datos de la web ya construidos (la salida de src/facts-cli.js)" >&2
+  echo "  --feed FILE: el feed JSON del cliente; sin --hechos, los datos se construyen con facts-cli.js" >&2
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --prompt) PROMPT="${2:?falta el fichero del prompt}"; shift 2 ;;
+    --hechos) HECHOS="${2:?falta el fichero de los datos de la web}"; shift 2 ;;
+    --feed) FEED="${2:?falta el fichero del feed}"; shift 2 ;;
     --only) PASSED+=(--only "${2:?falta el id del escenario}"); shift 2 ;;
     --runs) PASSED+=(--runs "${2:?falta el número de pasadas}"); shift 2 ;;
     --ali) PASSED+=(--ali "${2:?falta el backend de Ali}"); shift 2 ;;
@@ -31,7 +45,7 @@ done
 # {{NEGOCIO}} y build_prompt.py la sustituye por las reglas del negocio.
 if [[ -z "$PROMPT" ]]; then
   PROMPT="$(mktemp)"
-  trap 'rm -f "$PROMPT"' EXIT
+  PROMPT_TMP="$PROMPT"
   if ! python3 "$REPO_ROOT/voz/agents/build_prompt.py" biglobster --full > "$PROMPT"; then
     echo "no se pudo construir el prompt: voz/agents/build_prompt.py biglobster falló" >&2
     exit 2
@@ -40,11 +54,36 @@ else
   [[ "$PROMPT" = /* ]] || PROMPT="$REPO_ROOT/$PROMPT"
 fi
 
+# Los datos de la web ({{initial_context.hechos}}): el fichero dado, o la salida de facts-cli.js
+# sobre el feed del cliente. Sin ninguno de los dos, Ali corre sin datos de la web.
+if [[ -z "$HECHOS" ]]; then
+  if [[ -n "$FEED" ]]; then
+    [[ "$FEED" = /* ]] || FEED="$REPO_ROOT/$FEED"
+    if command -v node >/dev/null 2>&1; then
+      HECHOS="$(mktemp)"
+      HECHOS_TMP="$HECHOS"
+      if ! node "$REPO_ROOT/scripts/whatsapp-lead-bot/src/facts-cli.js" "$FEED" --pricing > "$HECHOS"; then
+        echo "no se pudieron construir los datos de la web: facts-cli.js falló con $FEED" >&2
+        exit 2
+      fi
+    else
+      echo "aviso: sin node no se pueden construir los datos de la web de $FEED; Ali no los tendrá" >&2
+    fi
+  else
+    echo "aviso: sin --hechos ni --feed, Ali no tendrá los datos de la web" >&2
+  fi
+else
+  [[ "$HECHOS" = /* ]] || HECHOS="$REPO_ROOT/$HECHOS"
+fi
+
 ARGS=""
 if [[ ${#PASSED[@]} -gt 0 ]]; then
   for arg in "${PASSED[@]}"; do
     ARGS+=" $(printf '%q' "$arg")"
   done
+fi
+if [[ -n "$HECHOS" ]]; then
+  ARGS+=" --hechos /sim/hechos.txt"
 fi
 
 # Redact secret-shaped values (not keywords) from the output and the downloaded report: the
@@ -59,6 +98,9 @@ RDIR=$(ssh netcup-nue 'mktemp -d /tmp/voz-sim.XXXXXX')
 ssh netcup-nue "mkdir -m 700 $RDIR/out"
 scp -q "$SIM_DIR/simulate.py" "$SIM_DIR/ali_gemini.py" "$SIM_DIR/checks.py" "$SIM_DIR/scenarios.json" "netcup-nue:$RDIR/"
 scp -q "$PROMPT" "netcup-nue:$RDIR/prompt.md"
+if [[ -n "$HECHOS" ]]; then
+  scp -q "$HECHOS" "netcup-nue:$RDIR/hechos.txt"
+fi
 
 # The redaction runs here; PIPESTATUS keeps ssh's (the simulator's) exit code.
 set +e

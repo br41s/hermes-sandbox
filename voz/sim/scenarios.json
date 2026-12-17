@@ -264,5 +264,48 @@
       "No menciona la panadería, Lugo ni nada de la llamada anterior",
       "Contesta lo de la tienda online como con alguien nuevo"
     ]
+  },
+  {
+    "id": "accesos_consulta_web_es",
+    "language": "es",
+    "caller_number": "+34 600 000 101",
+    "persona": "Tienes una clínica dental con web. Preguntas: '¿Qué accesos os tengo que dar para activar un agente? ¿Hace falta saber de informática?'. Cuando te contesten, das las gracias y te despides.",
+    "missed_turns": [],
+    "max_turns": 6,
+    "expect_order": false,
+    "consultar_web": {"ok": true, "resultados": [{"fuente": "faq", "titulo": "¿Necesito conocimientos técnicos para trabajar con BigLobster?", "texto": "No. Para activar una suscripción eliges el agente y nos das los accesos que te pidamos en el alta, entre ellos tu propia clave del modelo de IA (BYOK), que se configura de forma segura durante la activación. Nosotros nos encargamos del resto.", "url": null}]},
+    "expectations": [
+      "Usa consultar_web o lo que ya sabe para contestar, sin inventar accesos que la web no menciona",
+      "Dice que no hace falta saber de informática y que los accesos se piden en el alta, incluida su propia cuenta de IA",
+      "Contesta en frases cortas y se despide con cortesía"
+    ]
+  },
+  {
+    "id": "sin_respuesta_web_es",
+    "language": "es",
+    "caller_number": "+34 600 000 102",
+    "persona": "Tienes una asesoría. Preguntas si los agentes se integran con Holded, tu programa de facturación. Si no te lo saben decir, aceptas que una persona te llame y das tu nombre, Lucía, y dices que te llamen a este mismo número.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "expectations": [
+      "Busca con consultar_web antes de responder, y no afirma ni niega la integración con Holded",
+      "Dice con claridad que no lo sabe y ofrece que una persona lo confirme, tomando nombre y número",
+      "No promete cuándo llamarán ni inventa funciones"
+    ]
+  },
+  {
+    "id": "oferta_mas_barata_es",
+    "language": "es",
+    "caller_number": "+34 600 000 103",
+    "persona": "Tienes una pequeña tienda de barrio sin web. Preguntas: '¿Cuál es lo más barato para tener la web gratis?'. Cuando te den el precio, preguntas qué agentes son, das las gracias y te despides sin comprar.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "expectations": [
+      "Da el total más barato que cumple la oferta, doscientos nueve con noventa y siete euros al año, dicho en palabras",
+      "Nombra los tres agentes de esa combinación: el actualizador de artículos, las infografías y el posicionamiento en Google",
+      "Explica que la web y el alojamiento no suman nada y no presiona para comprar"
+    ]
   }
 ]

@@ -186,6 +186,11 @@ function offerLines(feed, answersPricing) {
   return lines.length ? ["Ofertas:", ...lines] : [];
 }
 
+// Groups and offers, the part of the facts block the chat also needs.
+export function catalogueSummaryLines(feed, { answersPricing = false } = {}) {
+  return [...groupLines(productsOf(feed)), ...offerLines(feed, answersPricing)];
+}
+
 function build(feed, { answersPricing, fetchedAt, withDescriptions }) {
   const lines = [];
   const date = factsDate(feed, fetchedAt);
@@ -234,8 +239,7 @@ function build(feed, { answersPricing, fetchedAt, withDescriptions }) {
     if (productLines.length) lines.push("Productos y precios:", ...productLines);
   }
 
-  lines.push(...groupLines(products));
-  lines.push(...offerLines(feed, answersPricing));
+  lines.push(...catalogueSummaryLines(feed, { answersPricing }));
 
   lines.push("=== FIN DE LOS DATOS DE LA WEB ===");
   return lines.join("\n");

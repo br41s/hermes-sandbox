@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { renderFacts } from "./facts.js";
+import { renderFacts, catalogueSummaryLines } from "./facts.js";
 
 const shoroban = JSON.parse(readFileSync(new URL("./fixtures/shoroban-knowledge.json", import.meta.url), "utf8"));
 
@@ -160,6 +160,25 @@ test("renderFacts: the cheapest annual total that satisfies the offer", () => {
   );
   const hidden = renderFacts(bigLobsterFeed());
   assert.ok(!hidden.includes("El total anual más barato"), hidden);
+});
+
+test("catalogueSummaryLines: groups first, then the offer, without the rest of the facts block", () => {
+  const lines = catalogueSummaryLines(bigLobsterFeed(), { answersPricing: true });
+  assert.equal(lines[0], "Grupos:");
+  assert.ok(lines.includes("Ofertas:"), lines.join("\n"));
+  assert.ok(lines.some((line) => line.startsWith("- Tiendas: 2 (Tienda básica, Tienda pro)")), lines.join("\n"));
+  assert.ok(lines.some((line) => line.includes("El total anual más barato")), lines.join("\n"));
+});
+
+test("catalogueSummaryLines: a feed with neither groups nor offers returns nothing", () => {
+  assert.deepEqual(
+    catalogueSummaryLines({
+      business: { name: "Tienda" },
+      products: [{ name: "Cuaderno", sku: "C", billing: "one-time", price_eur: 5 }],
+    }, { answersPricing: true }),
+    [],
+  );
+  assert.deepEqual(catalogueSummaryLines({}), []);
 });
 
 test("renderFacts: Dograh template braces are stripped from feed text", () => {

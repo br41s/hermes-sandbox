@@ -1,5 +1,6 @@
 """Unit tests for the simulated-report tables. Run with plain python3."""
 
+import json
 import os
 import sys
 import types
@@ -50,6 +51,63 @@ class AveragesTest(unittest.TestCase):
         self.assertIsNone(averages[0]["score"])
         self.assertEqual((averages[0]["min"], averages[0]["max"]), (None, None))
         self.assertIn("| uno | — | 0 | 0 | 0/4 |", simulate.average_rows(averages))
+
+
+class FillContextTest(unittest.TestCase):
+    def test_hechos_comes_from_the_argument(self):
+        self.assertEqual(
+            simulate.fill_context("datos: {{initial_context.hechos}}", {}, "Grupos:\n- G1"),
+            "datos: Grupos:\n- G1",
+        )
+
+    def test_scenario_hechos_overrides_the_argument(self):
+        self.assertEqual(
+            simulate.fill_context("{{initial_context.hechos}}", {"hechos": "del escenario"}, "del fichero"),
+            "del escenario",
+        )
+
+    def test_without_hechos_the_variable_is_empty(self):
+        self.assertEqual(simulate.fill_context("a{{initial_context.hechos}}b", {}), "ab")
+
+    def test_saludo_and_memoria_behave_as_before(self):
+        text = "Hola{{initial_context.saludo}}.{{initial_context.memoria}}"
+        self.assertEqual(
+            simulate.fill_context(text, {"saludo": " de nuevo", "memoria": " Llamó ayer"}),
+            "Hola de nuevo. Llamó ayer",
+        )
+        self.assertEqual(simulate.fill_context(text, {}), "Hola.")
+
+
+class ToolResultTest(unittest.TestCase):
+    def test_consultar_web_without_scenario_answer_is_sin_resultado(self):
+        self.assertEqual(
+            simulate.tool_result("consultar_web", {"q": "x"}, {}), simulate.NO_WEB_RESULT
+        )
+
+    def test_consultar_web_returns_the_scenario_answer(self):
+        answer = {"ok": True, "resultados": [{"fuente": "faq", "titulo": "T", "texto": "X", "url": None}]}
+        self.assertEqual(
+            simulate.tool_result("consultar_web", {"q": "x"}, {"consultar_web": answer}), answer
+        )
+
+    def test_registrar_pedido_counts_the_lines(self):
+        self.assertEqual(
+            simulate.tool_result("registrar_pedido", {"lineas": [1, 2]}, {}),
+            {"ok": True, "lineas": 2, "no_verificadas": []},
+        )
+
+
+class ScenariosTest(unittest.TestCase):
+    def test_scenarios_load_with_unique_ids_and_the_required_fields(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scenarios.json")
+        with open(path, encoding="utf-8") as handle:
+            scenarios = json.load(handle)
+        self.assertTrue(scenarios)
+        ids = [scenario["id"] for scenario in scenarios]
+        self.assertEqual(len(ids), len(set(ids)))
+        for scenario in scenarios:
+            for key in ("id", "language", "persona", "expectations"):
+                self.assertIn(key, scenario, scenario.get("id"))
 
 
 if __name__ == "__main__":

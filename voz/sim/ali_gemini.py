@@ -22,7 +22,7 @@ from pipecat.services.google.gemini_live.llm import (
 
 from websockets.exceptions import WebSocketException
 
-from simulate import FAREWELL_TOOL, ORDER_TOOL
+from simulate import FAREWELL_TOOL, ORDER_TOOL, WEB_TOOL, tool_result
 
 TURN_TIMEOUT = 60.0
 # What a Live session raises when the API refuses or the socket drops; simulate.run_one records a
@@ -44,7 +44,7 @@ async def load_realtime(workflow_id):
 
 
 def _tool():
-    """The same two functions Ali has in production, built from simulate's schemas."""
+    """The same functions Ali has in production, built from simulate's schemas."""
     return types.Tool(
         function_declarations=[
             types.FunctionDeclaration(
@@ -52,7 +52,7 @@ def _tool():
                 description=tool["function"]["description"],
                 parameters=tool["function"]["parameters"],
             )
-            for tool in (ORDER_TOOL, FAREWELL_TOOL)
+            for tool in (ORDER_TOOL, WEB_TOOL, FAREWELL_TOOL)
         ]
     )
 
@@ -101,9 +101,10 @@ async def _within(coroutine):
 class GeminiAli:
     """Ali on Gemini Live inside one simulated call. Use it as an async context manager."""
 
-    def __init__(self, realtime, ali_prompt):
+    def __init__(self, realtime, ali_prompt, scenario):
         self.realtime = realtime
         self.ali_prompt = ali_prompt
+        self.scenario = scenario
         self.session = None
         self._client = None
         self._stack = None
@@ -152,14 +153,10 @@ class GeminiAli:
     async def _answer(self, calls):
         responses = []
         for call_id, name, arguments in calls:
-            if name == "registrar_pedido":
-                response = {
-                    "ok": True,
-                    "lineas": len(arguments.get("lineas") or []),
-                    "no_verificadas": [],
-                }
-            else:
+            if name == "despedida":
                 response = {"ok": True}
+            else:
+                response = tool_result(name, arguments, self.scenario)
             responses.append(types.FunctionResponse(id=call_id, name=name, response=response))
         await self.session.send_tool_response(function_responses=responses)
 
