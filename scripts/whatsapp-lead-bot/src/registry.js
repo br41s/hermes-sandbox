@@ -290,8 +290,11 @@ export function voiceLive(entry) {
 }
 
 // Where BigLobster's own notices go (the digest preview, alerts for customers not yet live).
+// Local registry only: an entry from Hermes (connect page) must never receive them.
 export function biglobsterNoticeEntry() {
-  return getRegistryEntry(process.env.DIGEST_PREVIEW_ACCOUNT || "2");
+  if (registry === null) loadRegistry();
+  const entry = localRegistry?.[String(process.env.DIGEST_PREVIEW_ACCOUNT || "2")];
+  return entry && entry.enabled !== false ? entry : null;
 }
 
 // Who hears about the receptionist: the customer once live, BigLobster before. The customer's
