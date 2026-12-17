@@ -243,5 +243,15 @@ on Brais's Mac: Coolify needs root SSH, so `/etc/ssh/sshd_config.d/00-hardening.
   proxied name served with Traefik's default self-signed certificate answers Cloudflare 526.
   `www-redirects.yaml` keeps a bare `tls: {}` and verifies only because Coolify's apps already
   hold certificates for those `www.` names. A new hand-written router needs the resolver.
+- **The Webapp (browser-hosted Desktop) at `app.biglobster.top`**, apart from the panel. The
+  gateway serves it on `hermes:9120` when the service env has
+  `HERMES_WEBAPP_PUBLIC_URL=https://app.biglobster.top` (boot pins main's `webapp:` block,
+  `boot_reconcile.reconcile_webapp`; unset turns it off). It needs, once: a proxied Cloudflare
+  record; `/data/coolify/proxy/dynamic/hermes-webapp.yaml`, a router for that host with
+  `tls: certResolver: letsencrypt` to `http://hermes:9120` (copy `hermes-webhooks.yaml`); and,
+  in the pod as hermes, `hermes webapp register --public-url https://app.biglobster.top`, which
+  registers the Webapp's own Nous portal client (the panel's `HERMES_DASHBOARD_OAUTH_CLIENT_ID`
+  is untouched) and needs the pod's Nous login. The gateway reads that client when it starts.
+  Sign-in admits only the owner's Nous account, and whoever signs in gets the server's terminal.
 - **Env values:** Coolify app env, never in a transcript. Secrets are runtime-only where
   possible, because build-time env becomes a Docker ARG.

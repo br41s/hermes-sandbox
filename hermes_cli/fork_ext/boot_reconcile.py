@@ -57,6 +57,38 @@ ROUTE_NAME_PREFIX = "fork-topic:"
 # __Host- on session cookies and collapsing client_ip() to the proxy's internal address.
 DASHBOARD_TRUSTED_PROXIES = ["172.16.0.0/12", "10.0.0.0/8"]
 
+# The Webapp (the browser-hosted Desktop, upstream gateway/webapp_listener.py) is served by the
+# gateway on its own listener, apart from the dashboard on 9119, which keeps serving
+# hermes.biglobster.top (the fork's routes and the customers' connect page live there).
+# HERMES_WEBAPP_PUBLIC_URL in the service env is the switch: set, main's config gets the block
+# below and Traefik routes that URL to hermes:9120; unset, an existing block is turned off.
+# The wildcard bind is reachable only on the Docker network (the port is not published) and it
+# engages the sign-in gate; public_url fixes the Nous callback, whose portal client
+# `hermes webapp register --public-url <url>` registers once in the pod (Web Access's own client,
+# never HERMES_DASHBOARD_OAUTH_CLIENT_ID, so the panel's sign-in is untouched).
+WEBAPP_PUBLIC_URL_ENV = "HERMES_WEBAPP_PUBLIC_URL"
+WEBAPP_HOST = "0.0.0.0"
+WEBAPP_PORT = 9120
+
+
+def reconcile_webapp(cfg: dict, environ: Mapping[str, str]) -> bool:
+    """Pin main's ``webapp:`` block to ``HERMES_WEBAPP_PUBLIC_URL``; True when anything changed."""
+    url = (environ.get(WEBAPP_PUBLIC_URL_ENV) or "").strip().rstrip("/")
+    if not url:
+        block = cfg.get("webapp")
+        if isinstance(block, dict) and block.get("enabled") is not False:
+            block["enabled"] = False
+            return True
+        return False
+    want = {"enabled": True, "host": WEBAPP_HOST, "port": WEBAPP_PORT, "public_url": url}
+    block = _section(cfg, "webapp")
+    changed = False
+    for key, val in want.items():
+        if block.get(key) != val:
+            block[key] = val
+            changed = True
+    return changed
+
 
 # ── §1: env files ──────────────────────────────────────────────────────────────
 
@@ -431,6 +463,8 @@ def reconcile_cfg(
         # Stage 2b: route every bound topic in-process (after group_topics, so a binding
         # rebuilt above is routed the same boot).
         if reconcile_profile_routes(cfg, served):
+            changed = True
+        if reconcile_webapp(cfg, environ):
             changed = True
     return changed
 
