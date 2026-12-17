@@ -177,6 +177,20 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
+- Voz por OpenRouter con la clave del cliente (imagen `voz-dograh-api:1.53.0-lid6-or3`, desde el
+  17/12/2026, `dograh/voz_openrouter.py`): un modelo realtime de OpenAI cuyo id lleva «/»
+  (`google/gemini-3.8-live`) va a `wss://openrouter.ai/api/alpha/realtime` con la clave de la
+  conexión. OpenRouter traduce para Gemini Live con huecos que el parche evita: configura la sesión
+  una sola vez (el `session.update` espera al prompt y las herramientas, el audio espera al
+  `session.update` y los cambios de nodo no se aplican), no existen `response.cancel` ni
+  `conversation.item.truncate` (Gemini se calla solo cuando hablan), `response.create` solo lleva
+  `instructions` y tras una herramienta Gemini sigue solo. Algunos eventos llegan con campos a `null`
+  que pipecat no acepta (`speech_started`, la transcripción de quien llama): se rellenan, y un mensaje
+  que siga sin leerse se salta (salvo `error`). La transcripción de quien llama sí llega. La conexión del flujo tiene que llevar una clave de
+  OpenRouter (`sk-or-`): con otra, Dograh no crea la llamada en vez de mandarla a openrouter.ai. La cuenta de BigLobster no sirve (403 de Google y la protección ZDR); la de
+  Shoroban sí. Prueba: flujo 6 «Prueba OpenRouter (Shoroban)», copia del 4 con la conexión
+  «Shoroban OpenRouter (prueba E0)», sin número. Tests: `dograh/test_voz_openrouter.py` dentro de
+  la imagen. Plan y medidas: `tasks/fase-e-autoservicio-plan.md` (E0).
 - Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid6`, carpeta `dograh/`): una
   imagen derivada de `dograhai/dograh-api:1.53.0` que parchea `service_factory.py` al construir
   (`patch_factory.py` falla el build si Dograh cambia ese código). Solo se activa si el idioma del
