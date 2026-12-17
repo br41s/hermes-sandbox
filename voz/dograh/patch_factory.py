@@ -83,6 +83,42 @@ REPLACEMENTS = [
         )
 """,
     ),
+    (
+        "OpenRouter realtime branch",
+        """    elif provider == ServiceProviders.OPENAI_REALTIME.value:
+        from api.services.pipecat.realtime.openai_realtime import (
+            DograhOpenAIRealtimeLLMService,
+        )
+""",
+        """    elif provider == ServiceProviders.OPENAI_REALTIME.value and "/" in (model or ""):
+        # voz: an OpenRouter id (google/gemini-3.8-live) on the customer's OpenRouter key.
+        # No input transcription: OpenRouter refuses it for Gemini Live. See voz_openrouter.py.
+        from api.services.pipecat.voz_openrouter import OpenRouterRealtimeLLMService
+        from pipecat.services.openai.realtime.events import (
+            AudioConfiguration,
+            AudioInput,
+            AudioOutput,
+            SessionProperties,
+        )
+
+        return OpenRouterRealtimeLLMService(
+            api_key=api_key,
+            settings=OpenRouterRealtimeLLMService.Settings(
+                model=model,
+                session_properties=SessionProperties(
+                    audio=AudioConfiguration(
+                        input=AudioInput(transcription=None),
+                        output=AudioOutput(voice=voice or "Kore"),
+                    ),
+                ),
+            ),
+        )
+    elif provider == ServiceProviders.OPENAI_REALTIME.value:
+        from api.services.pipecat.realtime.openai_realtime import (
+            DograhOpenAIRealtimeLLMService,
+        )
+""",
+    ),
 ]
 
 RUN_PIPELINE_REPLACEMENTS = [
