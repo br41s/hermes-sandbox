@@ -10,6 +10,10 @@ import {
   dedupeKey,
   expectedSecretFor,
   handleWebhookEvent,
+  smallTalkOutput,
+  chatNoticeUpdate,
+  labelsWith,
+  orderSummary,
 } from "./webhook.js";
 import { loadRegistry } from "./registry.js";
 import { clearKnowledgeCache } from "./knowledge.js";
@@ -318,4 +322,120 @@ test("first bot message always says it is an AI (AI Act art. 50)", () => {
 test("anything but a positive integer turn count counts as the first bot turn", () => {
   for (const v of [0, -1, 1.5, NaN, Infinity]) assert.equal(isFirstBotTurn(v), true, String(v));
   for (const v of [1, 6]) assert.equal(isFirstBotTurn(v), false, String(v));
+});
+
+test("smallTalkOutput fixed reply has order null and no order error", () => {
+  const out = smallTalkOutput(CANNOT_ANSWER, "es");
+  assert.equal(out.order, null);
+  assert.equal(out.orderError, null);
+});
+
+const NOW = new Date("2026-12-17T10:00:00.000Z");
+const orderFixture = {
+  lineas: [{ nombre: "Pluma", ref: null, unidades: 2, nota: null }],
+  nombre_cliente: "Marta",
+  contacto: null,
+};
+
+test("chatNoticeUpdate: no business rules means nothing at all", () => {
+  const update = chatNoticeUpdate({
+    followsBusinessRules: false,
+    modelOutput: { order: orderFixture, lead: { need: "quiere plumas" } },
+    existingAttributes: {},
+    now: NOW,
+  });
+  assert.deepEqual(update, { attributes: {}, notice: null });
+});
+
+test("chatNoticeUpdate: a new order is stored and announced, and the same order again is silent", () => {
+  const update = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput: { order: orderFixture },
+    existingAttributes: {},
+    now: NOW,
+  });
+  assert.equal(update.notice.kind, "order");
+  assert.equal(update.notice.corrected, false);
+  assert.match(update.attributes.order_key, /^[0-9a-f]{16}$/);
+  assert.equal(update.attributes.order_at, NOW.toISOString());
+  assert.equal(update.attributes.order_summary, "2 × Pluma");
+  assert.equal(update.attributes.lead_notified_at, NOW.toISOString());
+  const again = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput: { order: orderFixture },
+    existingAttributes: update.attributes,
+    now: new Date(NOW.getTime() + 60_000),
+  });
+  // Silent, but the keys are carried: Chatwoot replaces the whole hash on write.
+  assert.deepEqual(again, { attributes: update.attributes, notice: null });
+});
+
+test("chatNoticeUpdate: a changed order is announced as corrected and keeps lead_notified_at", () => {
+  const first = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput: { order: orderFixture },
+    existingAttributes: {},
+    now: NOW,
+  });
+  const changed = { ...orderFixture, lineas: [{ nombre: "Pluma", ref: null, unidades: 3, nota: null }] };
+  const update = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput: { order: changed },
+    existingAttributes: first.attributes,
+    now: new Date(NOW.getTime() + 60_000),
+  });
+  assert.equal(update.notice.kind, "order");
+  assert.equal(update.notice.corrected, true);
+  assert.equal(update.attributes.lead_notified_at, first.attributes.lead_notified_at);
+  assert.notEqual(update.attributes.order_key, first.attributes.order_key);
+});
+
+test("chatNoticeUpdate: a need is announced as a lead once per conversation", () => {
+  const modelOutput = { lead: { need: "quiere plumas" } };
+  const update = chatNoticeUpdate({ followsBusinessRules: true, modelOutput, existingAttributes: {}, now: NOW });
+  assert.deepEqual(update, { attributes: { lead_notified_at: NOW.toISOString() }, notice: { kind: "lead" } });
+  const again = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput,
+    existingAttributes: update.attributes,
+    now: new Date(NOW.getTime() + 60_000),
+  });
+  assert.deepEqual(again, { attributes: update.attributes, notice: null });
+});
+
+test("chatNoticeUpdate: a later turn with no order or need still carries the notice keys", () => {
+  const existing = { order_key: "abc", order_at: "t", order_summary: "1 × Pluma", lead_notified_at: "t", bot_turn_count: 3 };
+  const update = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput: { lead: { name: null, email: null, need: null }, order: null },
+    existingAttributes: existing,
+    now: NOW,
+  });
+  assert.deepEqual(update, { attributes: { order_key: "abc", order_at: "t", order_summary: "1 × Pluma", lead_notified_at: "t" }, notice: null });
+});
+
+test("chatNoticeUpdate: no order and no need does nothing", () => {
+  const update = chatNoticeUpdate({
+    followsBusinessRules: true,
+    modelOutput: { lead: { name: null, email: null, need: null }, order: null },
+    existingAttributes: {},
+    now: NOW,
+  });
+  assert.deepEqual(update, { attributes: {}, notice: null });
+});
+
+test("orderSummary joins the lines with '; ' and cuts at 500 characters", () => {
+  const order = { lineas: [{ nombre: "Pluma", unidades: 2 }, { nombre: "Cuaderno", unidades: 1 }] };
+  assert.equal(orderSummary(order), "2 × Pluma; 1 × Cuaderno");
+  const long = {
+    lineas: Array.from({ length: 30 }, (_, i) => ({ nombre: `Producto muy largo ${"x".repeat(30)} ${i}`, unidades: 1 })),
+  };
+  const summary = orderSummary(long);
+  assert.equal(summary.length, 500);
+  assert.equal(orderSummary(null), "");
+});
+
+test("labelsWith keeps the conversation's labels: a Chatwoot label write replaces the list", () => {
+  assert.deepEqual(labelsWith(["vip", "needs-attention"], "needs-attention", "pedido"), ["vip", "needs-attention", "pedido"]);
+  assert.deepEqual(labelsWith(undefined, "pedido"), ["pedido"]);
 });

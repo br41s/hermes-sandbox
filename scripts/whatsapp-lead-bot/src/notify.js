@@ -121,6 +121,80 @@ export function followUpAlertText({ companyName, channel, mode, conversationUrl 
   return lines.join("\n");
 }
 
+// Pure, exported for tests. An order taken in the chat is not confirmed: the
+// email asks the team to confirm it and send the customer how to pay. Same
+// plain-text shape as handoffAlertEmail.
+export function chatOrderAlertEmail({ companyName, channel, order, phone, conversationUrl, corrected }) {
+  const lines = [
+    corrected
+      ? "El cliente ha corregido su pedido por chat. Este sustituye al anterior y está por confirmar."
+      : `El asistente de ${companyName || "tu web"} ha tomado un pedido por chat. Está por confirmar: confírmalo con el cliente y envíale cómo pagar.`,
+    "",
+    `Canal: ${channel || "chat"}`,
+    "",
+  ];
+  // Every order field comes from the model, which read the visitor: one line
+  // each, so none can forge a "Responder en…" or payment line in the email.
+  for (const line of order?.lineas || []) {
+    let item = `- ${line.unidades} × ${oneLine(line.nombre)}`;
+    if (line.ref) item += ` (ref ${oneLine(line.ref)})`;
+    if (line.nota) item += ` · nota: ${oneLine(line.nota)}`;
+    lines.push(item);
+  }
+  lines.push("");
+  if (order?.nombre_cliente) lines.push(`Cliente: ${oneLine(order.nombre_cliente)}`);
+  if (order?.contacto) lines.push(`Contacto: ${oneLine(order.contacto)}`);
+  if (phone) lines.push(`Teléfono (WhatsApp): ${oneLine(phone)}`);
+  if (conversationUrl) lines.push(`Responder en Chatwoot: ${conversationUrl}`);
+  lines.push("", EMAIL_FOOTER);
+  return {
+    subject: `${corrected ? "Pedido corregido por chat" : "Pedido por chat"} · ${oneLine(companyName || "Cliente")}`,
+    text: lines.join("\n"),
+  };
+}
+
+// Pure, exported for tests. Like the handoff alert, no visitor data on
+// Telegram: company, channel, label and the Chatwoot link only.
+export function chatOrderAlertText({ companyName, channel, conversationUrl, corrected }) {
+  const label = corrected ? "pedido corregido (por confirmar)" : "pedido por chat (por confirmar)";
+  const lines = [
+    `🛒 <b>${escapeHtml(companyName || "Cliente")}</b> · ${escapeHtml(channel || "chat")} · ${label}`,
+  ];
+  if (conversationUrl) lines.push(`➡️ <a href="${escapeHtml(conversationUrl)}">Responder en Chatwoot</a>`);
+  return lines.join("\n");
+}
+
+// Pure, exported for tests. A lead in a chat that follows business rules is
+// not a handoff: the assistant keeps the conversation, so the email says so
+// and carries the details for whoever wants to look in.
+export function chatLeadAlertEmail({ companyName, channel, visitorMessage, lead, conversationUrl }) {
+  const quote = String(visitorMessage || "").trim();
+  const who = [lead?.name, lead?.email].filter(Boolean).join(" · ");
+  const lines = [
+    `El asistente de ${companyName || "tu web"} está atendiendo a un cliente interesado. La conversación sigue con el asistente: no hace falta que respondas, salvo que quieras.`,
+    "",
+    `Canal: ${channel || "chat"}`,
+  ];
+  if (quote) lines.push(`Mensaje del visitante: «${quote.length > MAX_QUOTE ? quote.slice(0, MAX_QUOTE) + "…" : quote}»`);
+  if (who) lines.push(`Visitante: ${who}`);
+  if (lead?.need) lines.push(`Necesita: ${lead.need}`);
+  if (conversationUrl) lines.push("", `Responder en Chatwoot: ${conversationUrl}`);
+  lines.push("", EMAIL_FOOTER);
+  return {
+    subject: `Cliente interesado en el chat · ${oneLine(companyName || "Cliente")}`,
+    text: lines.join("\n"),
+  };
+}
+
+// Pure, exported for tests. No visitor data on Telegram, same rule as above.
+export function chatLeadAlertText({ companyName, channel, conversationUrl }) {
+  const lines = [
+    `👀 <b>${escapeHtml(companyName || "Cliente")}</b> · ${escapeHtml(channel || "chat")} · cliente interesado (lo atiende el asistente)`,
+  ];
+  if (conversationUrl) lines.push(`➡️ <a href="${escapeHtml(conversationUrl)}">Responder en Chatwoot</a>`);
+  return lines.join("\n");
+}
+
 // Shared delivery: the customer's forum topic, falling back to the group
 // root when that topic was deleted, and never throwing at the caller.
 async function deliverByTelegram(entry, text, describe) {
@@ -201,6 +275,30 @@ export async function notifyFollowUp(entry, details) {
   const [emailed, telegraphed] = await Promise.all([
     deliverByEmail(entry, email, `seguimiento ${details.mode}`),
     deliverByTelegram(entry, text, `seguimiento ${details.mode}`),
+  ]);
+  return emailed || telegraphed;
+}
+
+// Same delivery and error handling as notifyHandoff: a failed chat alert
+// must never break a turn.
+export async function notifyChatOrder(entry, details) {
+  const text = chatOrderAlertText({ companyName: entry?.companyName, ...details });
+  const email = chatOrderAlertEmail({ companyName: entry?.companyName, ...details });
+  const [emailed, telegraphed] = await Promise.all([
+    deliverByEmail(entry, email, "pedido por chat"),
+    deliverByTelegram(entry, text, "pedido por chat"),
+  ]);
+  return emailed || telegraphed;
+}
+
+// Same delivery and error handling as notifyHandoff: the lead stays with the
+// assistant, so this is a heads-up, not a handoff.
+export async function notifyChatLead(entry, details) {
+  const text = chatLeadAlertText({ companyName: entry?.companyName, ...details });
+  const email = chatLeadAlertEmail({ companyName: entry?.companyName, ...details });
+  const [emailed, telegraphed] = await Promise.all([
+    deliverByEmail(entry, email, "cliente interesado"),
+    deliverByTelegram(entry, text, "cliente interesado"),
   ]);
   return emailed || telegraphed;
 }

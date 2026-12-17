@@ -288,6 +288,15 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   web y las notas de fin de llamada (con el pedido, si lo hay) van a BigLobster (la cuenta
   `DIGEST_PREVIEW_ACCOUNT`) con el nombre del cliente. Los avisos del chat no cambian. Al darle
   número se quita la línea (o `true`).
+- Chat con reglas del negocio (`"businessRules": "<cliente>"` en la entrada, el fichero de
+  `negocio/` que comparte con Ali): el chat las sigue igual que la llamada. Ya no pasa a una
+  persona por tener un cliente interesado (la regla `lead_qualified` solo queda para las cuentas
+  sin reglas); toma el pedido, lo repite y, con el «sí», lo devuelve en `order`. El lead bot lo
+  guarda en la conversación (`order_key`, `order_summary`, etiqueta `pedido`) y avisa una vez por
+  pedido distinto: correo con las líneas y el contacto, Telegram sin datos del visitante. Un
+  cliente interesado sin pedido avisa una vez por conversación y la conversación sigue con el
+  asistente. Tope de turnos `BOT_TURN_CAP_RULES` (12; sin reglas, `BOT_TURN_CAP`, 6). Chatwoot
+  sustituye todos los atributos en cada escritura, así que esas claves se arrastran en cada turno.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).
@@ -326,6 +335,8 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   «cartucho HP 305 XL negro» trae primero Epson (la búsqueda de shoroban.com casa «305» con la
   Epson XP-305 e ignora «HP»), Ali lo nota, busca «HP 305XL» y da el bueno (30,86 € con IVA,
   disponible); envíos a Vigo: no está en la web, no lo inventa y ofrece una persona.
+- 17/12, tras bl-site-package 1.41.1 en shoroban.com: «HP 305 XL» trae primero los 305XL de HP. Se
+  quita del prompt el truco de las letras pegadas (versión 2) y se republica el flujo 4.
 - Simulador: `voz/sim/run.sh --agent shoroban --company Shoroban --tools
   buscar_producto,registrar_pedido,consultar_web --scenarios voz/sim/scenarios-shoroban.json
   --hechos <bloque>` (8 escenarios). 17/12/2026, con los hechos reales de shoroban.com (1,5 KB):
