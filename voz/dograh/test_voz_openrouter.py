@@ -66,7 +66,8 @@ class NormalizeServerMessageTest(unittest.TestCase):
 
     def test_unreadable_error_is_not_skipped(self):
         raw = '{"type":"error","event_id":"e","error":null}'
-        self.assertEqual(normalize_server_message(raw), raw)
+        evt = events.parse_server_event(normalize_server_message(raw))
+        self.assertEqual((evt.type, evt.error.code), ("error", "unreadable_error"))
 
     def test_good_message_passes(self):
         raw = '{"type":"openrouter.keepalive"}'

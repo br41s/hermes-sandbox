@@ -20,6 +20,7 @@ OpenRouter translates the OpenAI events for Gemini Live, with gaps measured on 1
 """
 
 import json
+import re
 
 from loguru import logger
 
@@ -36,6 +37,8 @@ TOLERATED_ERRORS = frozenset({"unsupported_event", "session_already_configured",
 
 
 SKIPPED_MESSAGE = '{"type": "openrouter.skipped"}'
+UNREADABLE_ERROR_MESSAGE = json.dumps({"type": "error", "event_id": "", "error": {
+    "type": "server_error", "code": "unreadable_error", "message": "OpenRouter sent an error pipecat cannot read"}})
 # OpenRouter sends these with null fields that pipecat's models require (17/12/2026, call 57).
 _NULL_DEFAULTS = {
     "input_audio_buffer.speech_started": {"audio_start_ms": 0, "item_id": ""},
@@ -54,7 +57,7 @@ def normalize_server_message(message):
     kind = "?"
     try:
         data = json.loads(message)
-        kind = data.get("type", "?")
+        kind = data.get("type") if isinstance(data.get("type"), str) else "?"
         for field, default in _NULL_DEFAULTS.get(kind, {}).items():
             if data.get(field) is None:
                 data[field] = default
@@ -63,9 +66,11 @@ def normalize_server_message(message):
         return normalized
     except Exception as e:
         if kind == "error":
-            return message  # an error stays fatal, as without this class
+            # Still an error, in a shape pipecat reads: the call ends through its error path.
+            return UNREADABLE_ERROR_MESSAGE
         # Type and exception class only: the message can carry what the caller said.
-        logger.warning(f"OpenRouter: skipping a {kind} message pipecat cannot read ({type(e).__name__})")
+        safe_kind = re.sub(r"[^A-Za-z0-9._-]", "", kind)[:64] or "?"
+        logger.warning(f"OpenRouter: skipping a {safe_kind} message pipecat cannot read ({type(e).__name__})")
         return SKIPPED_MESSAGE
 
 
