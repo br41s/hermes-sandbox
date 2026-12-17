@@ -3,7 +3,14 @@ docker exec -i voz-api-1 sh -c "cd /app && python -" < test_voz_openrouter.py"""
 
 import unittest
 
-from api.services.pipecat.voz_openrouter import is_openrouter_model, outgoing_event
+import json
+
+from api.services.pipecat.voz_openrouter import (
+    SKIPPED_MESSAGE,
+    is_openrouter_model,
+    normalize_server_message,
+    outgoing_event,
+)
 from pipecat.services.openai.realtime import events
 
 
@@ -36,6 +43,26 @@ class OutgoingEventTest(unittest.TestCase):
         self.assertTrue(is_openrouter_model("google/gemini-3.8-live"))
         self.assertFalse(is_openrouter_model("gpt-realtime-2"))
         self.assertFalse(is_openrouter_model(None))
+
+
+class NormalizeServerMessageTest(unittest.TestCase):
+    def test_speech_started_nulls_are_filled(self):
+        raw = '{"type":"input_audio_buffer.speech_started","event_id":"event_52","audio_start_ms":null,"item_id":null}'
+        evt = events.parse_server_event(normalize_server_message(raw))
+        self.assertEqual((evt.audio_start_ms, evt.item_id), (0, ""))
+
+    def test_speech_stopped_nulls_are_filled(self):
+        raw = '{"type":"input_audio_buffer.speech_stopped","event_id":"e","audio_end_ms":null,"item_id":null}'
+        self.assertEqual(events.parse_server_event(normalize_server_message(raw)).audio_end_ms, 0)
+
+    def test_unreadable_message_is_skipped(self):
+        raw = '{"type":"response.done","event_id":"e","response":null}'
+        self.assertEqual(normalize_server_message(raw), SKIPPED_MESSAGE)
+        self.assertIsNone(events.parse_server_event(SKIPPED_MESSAGE))
+
+    def test_good_message_passes(self):
+        raw = '{"type":"openrouter.keepalive"}'
+        self.assertEqual(json.loads(normalize_server_message(raw)), json.loads(raw))
 
 
 unittest.main(argv=["x", "-v"], exit=False)

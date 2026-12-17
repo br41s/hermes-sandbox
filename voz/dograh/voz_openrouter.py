@@ -14,8 +14,12 @@ OpenRouter translates the OpenAI events for Gemini Live, with gaps measured on 1
 - ``response.create`` only takes ``instructions`` (``tool_choice`` makes it fail), and after a tool
   result Gemini goes on by itself, so no response is asked for then.
 - Every error event closes Dograh's connection; the refusals above are logged instead.
+- Some server events carry nulls pipecat's models refuse (``speech_started``); they are filled in,
+  and any message pipecat still cannot read is skipped instead of ending the receive loop.
 - There is no transcript of the caller (OpenRouter refuses input transcription), only Ali's.
 """
+
+import json
 
 from loguru import logger
 
@@ -29,6 +33,46 @@ OPENROUTER_REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime"
 DROPPED_EVENTS = frozenset({"response.cancel", "conversation.item.truncate", "output_audio_buffer.clear"})
 # Error codes for what this class already avoids or skips; never fatal here.
 TOLERATED_ERRORS = frozenset({"unsupported_event", "session_already_configured", "unsupported_option"})
+
+
+SKIPPED_MESSAGE = '{"type": "openrouter.skipped"}'
+# OpenRouter sends these with null fields that pipecat's models require (17/12/2026, call 57).
+_NULL_DEFAULTS = {
+    "input_audio_buffer.speech_started": {"audio_start_ms": 0, "item_id": ""},
+    "input_audio_buffer.speech_stopped": {"audio_end_ms": 0, "item_id": ""},
+}
+
+
+def normalize_server_message(message):
+    """``message`` with OpenRouter's nulls filled in, or SKIPPED_MESSAGE if pipecat still can't read it.
+
+    A message pipecat cannot parse ends its receive loop, and the call goes deaf.
+    """
+    try:
+        data = json.loads(message)
+        for field, default in _NULL_DEFAULTS.get(data.get("type"), {}).items():
+            if data.get(field) is None:
+                data[field] = default
+        message = json.dumps(data)
+        events.parse_server_event(message)
+        return message
+    except Exception as e:
+        logger.warning(f"OpenRouter: skipping a server message pipecat cannot read: {str(e)[:300]}")
+        return SKIPPED_MESSAGE
+
+
+class _OpenRouterSocket:
+    """The websocket, with every incoming message passed through normalize_server_message."""
+
+    def __init__(self, websocket):
+        self._socket = websocket
+
+    def __getattr__(self, name):
+        return getattr(self._socket, name)
+
+    async def __aiter__(self):
+        async for message in self._socket:
+            yield normalize_server_message(message)
 
 
 def is_openrouter_model(model: str | None) -> bool:
@@ -65,6 +109,11 @@ class OpenRouterRealtimeLLMService(DograhOpenAIRealtimeLLMService):
                 logger.debug(f"{self} OpenRouter: not sending {event.type}")
             return
         await super().send_client_event(outgoing)
+
+    async def _receive_task_handler(self):
+        if self._websocket is not None and not isinstance(self._websocket, _OpenRouterSocket):
+            self._websocket = _OpenRouterSocket(self._websocket)
+        await super()._receive_task_handler()
 
     async def _handle_evt_session_created(self, evt):
         # A new connection takes a new configuration.

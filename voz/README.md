@@ -177,7 +177,7 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Voz por OpenRouter con la clave del cliente (imagen `voz-dograh-api:1.53.0-lid6-or1`, desde el
+- Voz por OpenRouter con la clave del cliente (imagen `voz-dograh-api:1.53.0-lid6-or2`, desde el
   17/12/2026, `dograh/voz_openrouter.py`): un modelo realtime de OpenAI cuyo id lleva «/»
   (`google/gemini-3.8-live`) va a `wss://openrouter.ai/api/alpha/realtime` con la clave de la
   conexión. OpenRouter traduce para Gemini Live con huecos que el parche evita: configura la sesión
