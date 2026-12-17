@@ -32,8 +32,9 @@ OPENROUTER_REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime"
 
 # Client events OpenRouter's Gemini Live refuses; sending one would end the call.
 DROPPED_EVENTS = frozenset({"response.cancel", "conversation.item.truncate", "output_audio_buffer.clear"})
-# Error codes for what this class already avoids or skips; never fatal here.
-TOLERATED_ERRORS = frozenset({"unsupported_event", "session_already_configured", "unsupported_option"})
+# Error codes for what this class already avoids or skips; never fatal here. Not
+# ``unsupported_option``: a refused session.update would leave Ali without its prompt and tools.
+TOLERATED_ERRORS = frozenset({"unsupported_event", "session_already_configured"})
 
 
 SKIPPED_MESSAGE = '{"type": "openrouter.skipped"}'

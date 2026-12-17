@@ -186,7 +186,8 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   `conversation.item.truncate` (Gemini se calla solo cuando hablan), `response.create` solo lleva
   `instructions` y tras una herramienta Gemini sigue solo. Algunos eventos llegan con campos a `null`
   que pipecat no acepta (`speech_started`, la transcripción de quien llama): se rellenan, y un mensaje
-  que siga sin leerse se salta (salvo `error`). La transcripción de quien llama sí llega. La cuenta de BigLobster no sirve (403 de Google y la protección ZDR); la de
+  que siga sin leerse se salta (salvo `error`). La transcripción de quien llama sí llega. La conexión del flujo tiene que llevar una clave de
+  OpenRouter (`sk-or-`): con otra, Dograh no crea la llamada en vez de mandarla a openrouter.ai. La cuenta de BigLobster no sirve (403 de Google y la protección ZDR); la de
   Shoroban sí. Prueba: flujo 6 «Prueba OpenRouter (Shoroban)», copia del 4 con la conexión
   «Shoroban OpenRouter (prueba E0)», sin número. Tests: `dograh/test_voz_openrouter.py` dentro de
   la imagen. Plan y medidas: `tasks/fase-e-autoservicio-plan.md` (E0).

@@ -101,6 +101,9 @@ REPLACEMENTS = [
             SessionProperties,
         )
 
+        if not (api_key or "").startswith("sk-or-"):
+            # Never send another provider's key (an OpenAI one) to openrouter.ai.
+            raise ValueError("an OpenRouter realtime model needs an OpenRouter key (sk-or-...) on its connection")
         return OpenRouterRealtimeLLMService(
             api_key=api_key,
             settings=OpenRouterRealtimeLLMService.Settings(
