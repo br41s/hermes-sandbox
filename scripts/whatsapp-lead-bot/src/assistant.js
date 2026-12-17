@@ -46,6 +46,17 @@ const SYSTEM_PROMPT_HEADER = `Reglas. Mensajes cortos (esto es un chat, no un em
 - "answer_status" debe ser "unsupported" si la pregunta no está cubierta por la información de referencia, o "cannot_answer" si no puedes responder con seguridad. En esos casos, "handoff.required" debe ser true.
 - Un mensaje que solo saluda, agradece, se despide o da conversación ("hola", "gracias", "¿qué tal?") no es una pregunta sobre la empresa y no necesita la referencia: contesta con normalidad, con "answer_status": "answered" y "handoff.required": false, aunque el historial tenga un traspaso anterior a una persona o una pregunta antigua sin resolver. "unsupported" y "cannot_answer" son solo para preguntas reales.`;
 
+// Accounts whose registry entry has `businessRules` take orders in the chat:
+// the written rules say so, and the receptionist already follows them. Only
+// those accounts get this block, so every other account's prompt is unchanged.
+export const ORDER_RULES = `Pedidos en el chat:
+- Si el visitante quiere pedir algo de la lista de precios o del catálogo, tómale tú el pedido, sin pasarlo a una persona: qué productos y cuántas unidades, su nombre y un correo o un teléfono de contacto si no lo tienes ya. Una pregunta por turno.
+- Antes de darlo por hecho, repítele el pedido entero y espera su «sí».
+- Con su «sí», devuelve "order" con el pedido completo; en cualquier otro turno, "order" es null. Si después lo corrige, devuelve otra vez el pedido completo ya corregido.
+- "order" tiene esta forma: { "lineas": [ { "nombre": string, "ref": string|null, "unidades": número entero, "nota": string|null } ], "nombre_cliente": string|null, "contacto": string|null }. "nombre" tal como aparece en la referencia; "ref" solo si la referencia la da.
+- Un presupuesto o un trabajo a medida no es un pedido.
+- Querer comprar o tener una necesidad no es motivo para pasar la conversación a una persona: "handoff.required" sigue las reglas del negocio.`;
+
 // Follow-up prompt: the visitor stopped answering about a day ago. It is a
 // chat message, not an email, and it must not guilt the lead into answering.
 const FOLLOWUP_INSTRUCTION =
@@ -389,6 +400,24 @@ async function requestCompletion({ apiKey, model, messages, maxTokens }) {
   return { data, raw };
 }
 
+// Pure, exported for tests. The one system message of the main reply: the
+// reference block in the middle and the rules last (see getAssistantReply).
+// The order rules ride with the rules, and only for accounts whose entry
+// carries written business rules.
+export function systemPromptContent({ knowledge, visitorMessage, siteUrl, matches = null, businessRules = null }) {
+  const orderRules = typeof businessRules === "string" && businessRules.trim() ? "\n\n" + ORDER_RULES : "";
+  return (
+    SYSTEM_PROMPT_PREAMBLE +
+    "\n\n" +
+    buildKnowledgeBlock(knowledge, visitorMessage, siteUrl, matches, businessRules) +
+    "\n\n" +
+    SYSTEM_PROMPT_HEADER +
+    orderRules +
+    "\n\n" +
+    SYSTEM_PROMPT_CLOSING
+  );
+}
+
 export async function getAssistantReply({ apiKey, knowledge, chatwootMessages, visitorMessage, siteUrl, matches = null, businessRules = null }) {
   if (!apiKey) throw new Error("this account has no openrouterApiKey in the registry");
   const model = process.env.VISITOR_AGENT_MODEL;
@@ -401,14 +430,7 @@ export async function getAssistantReply({ apiKey, knowledge, chatwootMessages, v
     // reminder repeats the two rules that failed.
     {
       role: "system",
-      content:
-        SYSTEM_PROMPT_PREAMBLE +
-        "\n\n" +
-        buildKnowledgeBlock(knowledge, visitorMessage, siteUrl, matches, businessRules) +
-        "\n\n" +
-        SYSTEM_PROMPT_HEADER +
-        "\n\n" +
-        SYSTEM_PROMPT_CLOSING,
+      content: systemPromptContent({ knowledge, visitorMessage, siteUrl, matches, businessRules }),
     },
     ...buildHistoryMessages(chatwootMessages),
   ];
@@ -490,6 +512,79 @@ export async function getFollowUpReply({ apiKey, knowledge, chatwootMessages, si
   }
 }
 
+// null/missing/empty -> null; a non-string or one over the cap is invalid.
+function orderText(value, max) {
+  if (value == null) return { value: null, error: false };
+  if (typeof value !== "string") return { value: null, error: true };
+  const text = value.trim();
+  if (!text) return { value: null, error: false };
+  if (text.length > max) return { value: null, error: true };
+  return { value: text, error: false };
+}
+
+const MAX_ORDER_LINES = 30;
+const MAX_ORDER_UNITS = 9999;
+const ORDER_REF_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+
+// An order that fails validation is dropped, never thrown: the reply is
+// still good. Returns the normalized order (every string trimmed,
+// `unidades` a number) or a short reason in English.
+function normalizeOrder(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { order: null, orderError: "order must be an object" };
+  }
+  const rawLines = raw.lineas;
+  if (!Array.isArray(rawLines) || rawLines.length < 1 || rawLines.length > MAX_ORDER_LINES) {
+    return { order: null, orderError: `order.lineas must have 1 to ${MAX_ORDER_LINES} items` };
+  }
+  const lineas = [];
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const rawLine = rawLines[i];
+    const at = `order line ${i + 1}`;
+    if (!rawLine || typeof rawLine !== "object" || Array.isArray(rawLine)) {
+      return { order: null, orderError: `${at} must be an object` };
+    }
+    const nombre = typeof rawLine.nombre === "string" ? rawLine.nombre.trim() : "";
+    if (!nombre || nombre.length > 120) {
+      return { order: null, orderError: `${at} has an invalid nombre` };
+    }
+    let unidades;
+    if (typeof rawLine.unidades === "number") unidades = rawLine.unidades;
+    else if (typeof rawLine.unidades === "string" && /^\d+$/.test(rawLine.unidades.trim())) unidades = Number(rawLine.unidades.trim());
+    else unidades = NaN;
+    if (!Number.isInteger(unidades) || unidades < 1 || unidades > MAX_ORDER_UNITS) {
+      return { order: null, orderError: `${at} has an invalid unidades` };
+    }
+    let ref = null;
+    if (rawLine.ref != null) {
+      if (typeof rawLine.ref !== "string") return { order: null, orderError: `${at} has an invalid ref` };
+      const trimmed = rawLine.ref.trim();
+      if (trimmed) {
+        if (!ORDER_REF_PATTERN.test(trimmed)) return { order: null, orderError: `${at} has an invalid ref` };
+        ref = trimmed;
+      }
+    }
+    let nota = null;
+    if (rawLine.nota != null) {
+      if (typeof rawLine.nota !== "string") return { order: null, orderError: `${at} has an invalid nota` };
+      const trimmed = rawLine.nota.trim();
+      if (trimmed) {
+        if (trimmed.length > 200) return { order: null, orderError: `${at} has an invalid nota` };
+        nota = trimmed;
+      }
+    }
+    lineas.push({ nombre, ref, unidades, nota });
+  }
+  const nombreCliente = orderText(raw.nombre_cliente, 100);
+  if (nombreCliente.error) return { order: null, orderError: "order.nombre_cliente is invalid" };
+  const contacto = orderText(raw.contacto, 120);
+  if (contacto.error) return { order: null, orderError: "order.contacto is invalid" };
+  return {
+    order: { lineas, nombre_cliente: nombreCliente.value, contacto: contacto.value },
+    orderError: null,
+  };
+}
+
 // Exported separately so tests can exercise validation without a network
 // call. Returns the parsed+validated object, or throws with a specific
 // reason -- never returns something partially shaped.
@@ -537,6 +632,9 @@ export function validateAssistantOutput(raw) {
     throw new Error("model output 'handoff.reason' must be string or null");
   }
 
+  // A bad order never throws and never loses the reply: it is dropped with
+  // a short reason, and the conversation carries on as a chat.
+  const orderResult = parsed.order == null ? { order: null, orderError: null } : normalizeOrder(parsed.order);
   return {
     reply: parsed.reply.trim(),
     answer_status: parsed.answer_status,
@@ -547,6 +645,8 @@ export function validateAssistantOutput(raw) {
       need: parsed.lead.need?.trim() || null,
     },
     handoff: { required: parsed.handoff.required, reason: parsed.handoff.reason || null },
+    order: orderResult.order,
+    orderError: orderResult.orderError,
   };
 }
 

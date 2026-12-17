@@ -244,6 +244,39 @@ test("small talk never hands off, whatever else this turn looks like", () => {
   }
 });
 
+test("with business rules a qualified lead does not hand off by itself", () => {
+  const result = decideHandoff({
+    ...baseInput,
+    turnCount: 2,
+    followsBusinessRules: true,
+    modelOutput: {
+      ...baseInput.modelOutput,
+      lead: { name: "Marta", email: null, need: "Reformar un baño de 4m2" },
+    },
+  });
+  assert.deepEqual(result, { required: false, reason: null });
+});
+
+test("with business rules the model's own handoff.required still hands off", () => {
+  const result = decideHandoff({
+    ...baseInput,
+    turnCount: 2,
+    followsBusinessRules: true,
+    modelOutput: {
+      ...baseInput.modelOutput,
+      lead: { name: null, email: null, need: "Reformar un baño de 4m2" },
+      handoff: { required: true, reason: "visitor wants a quote" },
+    },
+  });
+  assert.deepEqual(result, { required: true, reason: "visitor wants a quote" });
+});
+
+test("with business rules a sensitive topic and a human request still hand off", () => {
+  const rules = { ...baseInput, turnCount: 2, followsBusinessRules: true };
+  assert.equal(decideHandoff({ ...rules, visitorMessage: "¿Cuánto cuesta?" }).reason, "sensitive_topic");
+  assert.equal(decideHandoff({ ...rules, visitorRequestedHuman: true }).reason, "visitor_requested_human");
+});
+
 test("the same signals still hand off when the greeting comes with a real question", () => {
   const visitorMessage = "Hola, ¿hacéis envíos a Canarias?";
   const giveUp = { ...baseInput.modelOutput, answer_status: "cannot_answer", handoff: { required: true, reason: "no info" } };

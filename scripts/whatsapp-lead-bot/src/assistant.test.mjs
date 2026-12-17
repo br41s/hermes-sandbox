@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateAssistantOutput, getAssistantReply, buildKnowledgeBlock, knownSiteUrls, stripUnknownSiteLinks, PROVIDER_POLICY } from "./assistant.js";
+import { validateAssistantOutput, getAssistantReply, buildKnowledgeBlock, knownSiteUrls, stripUnknownSiteLinks, PROVIDER_POLICY, ORDER_RULES, systemPromptContent } from "./assistant.js";
 
 function validRaw(overrides = {}) {
   return JSON.stringify({
@@ -449,4 +449,66 @@ test("knowledge block caps the groups and offers like the products", () => {
   assert.ok(!block.includes("- Grupo 12: 1"), block);
   assert.ok(block.includes("- Oferta 2:"), block);
   assert.ok(!block.includes("- Oferta 3:"), block);
+});
+
+test("systemPromptContent adds the order rules only when the account has business rules", () => {
+  const base = { knowledge: { business: { name: "Shop" }, articles: [] }, visitorMessage: "hola", siteUrl: "https://shop.example", matches: null };
+  const withRules = systemPromptContent({ ...base, businessRules: "### Reglas\n\nToma pedidos." });
+  const without = systemPromptContent({ ...base, businessRules: null });
+  const blank = systemPromptContent({ ...base, businessRules: "   " });
+  assert.ok(withRules.includes(ORDER_RULES), "order rules must reach the model");
+  assert.ok(withRules.indexOf(ORDER_RULES) > withRules.indexOf("Reglas. Mensajes cortos"), "order rules ride with the rules");
+  assert.ok(withRules.indexOf(ORDER_RULES) < withRules.indexOf("RECUERDA, por encima de todo"), "order rules go before the closing reminder");
+  assert.ok(!without.includes(ORDER_RULES));
+  assert.ok(!blank.includes(ORDER_RULES));
+  assert.equal(without, blank);
+});
+
+test("a valid order is normalized: trimmed strings, numeric-string units, empty ref null", () => {
+  const result = validateAssistantOutput(
+    validRaw({
+      order: {
+        lineas: [
+          { nombre: "  Lamy Safari  ", ref: "  ", unidades: "2", nota: "  azul  " },
+          { nombre: "Cuaderno", ref: " REF-1 ", unidades: 3 },
+        ],
+        nombre_cliente: "  Marta  ",
+        contacto: " marta@example.com ",
+      },
+    }),
+  );
+  assert.equal(result.orderError, null);
+  assert.deepEqual(result.order, {
+    lineas: [
+      { nombre: "Lamy Safari", ref: null, unidades: 2, nota: "azul" },
+      { nombre: "Cuaderno", ref: "REF-1", unidades: 3, nota: null },
+    ],
+    nombre_cliente: "Marta",
+    contacto: "marta@example.com",
+  });
+});
+
+test("no order in the output is null with no error", () => {
+  for (const raw of [validRaw(), validRaw({ order: null })]) {
+    const result = validateAssistantOutput(raw);
+    assert.equal(result.order, null);
+    assert.equal(result.orderError, null);
+  }
+});
+
+test("invalid orders drop the order with a reason and never throw", () => {
+  const cases = [
+    { lineas: [{ nombre: "Pluma", unidades: 0 }] },
+    { lineas: Array.from({ length: 31 }, () => ({ nombre: "Pluma", unidades: 1 })) },
+    [],
+    { lineas: [{ nombre: "  ", unidades: 1 }] },
+  ];
+  for (const order of cases) {
+    let result;
+    assert.doesNotThrow(() => { result = validateAssistantOutput(validRaw({ order })); }, JSON.stringify(order));
+    assert.equal(result.order, null, JSON.stringify(order));
+    assert.equal(typeof result.orderError, "string", JSON.stringify(order));
+    assert.ok(result.orderError.length > 0, JSON.stringify(order));
+    assert.ok(result.reply.length > 0, "the reply survives an invalid order");
+  }
 });

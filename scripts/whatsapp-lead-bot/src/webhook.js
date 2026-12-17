@@ -15,13 +15,13 @@
  */
 
 import { Router, json } from "express";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHash } from "node:crypto";
 import { getRegistryEntry } from "./registry.js";
 import { businessRulesFor } from "./business.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { getAssistantReply } from "./assistant.js";
 import { decideHandoff, messageRequestsHuman, requestedHumanLanguage, smallTalkLanguage } from "./policy.js";
-import { notifyHandoff, conversationUrl } from "./notify.js";
+import { notifyHandoff, notifyChatOrder, notifyChatLead, conversationUrl } from "./notify.js";
 import { handoffExpired, handoffTtlMs } from "./handoff.js";
 import * as chatwoot from "./chatwoot.js";
 import { maskPhone, redactBody } from "./redact.js";
@@ -103,7 +103,58 @@ export function smallTalkOutput(modelOutput, lang) {
     detected_language: lang,
     lead: { name: null, email: null, need: null },
     handoff: { required: false, reason: null },
+    order: null,
+    orderError: null,
   };
+}
+
+// Pure, exported for testing: the one-line summary stored on the conversation
+// for the team. Capped so a long order cannot bloat the attribute.
+export function orderSummary(order) {
+  return (order?.lineas || [])
+    .map((line) => `${line.unidades} × ${line.nombre}`)
+    .join("; ")
+    .slice(0, 500);
+}
+
+const NOTICE_ATTRIBUTES = ["order_key", "order_at", "order_summary", "lead_notified_at"];
+
+// Returns { attributes, notice } where notice is null, { kind: "order", corrected } or { kind: "lead" }.
+// Accounts without written business rules get nothing here: their chats behave
+// exactly as before. For the rest, a new or corrected order is announced once
+// per distinct order, and an interested lead is announced once per conversation
+// without changing who owns it -- the assistant keeps the chat.
+export function chatNoticeUpdate({ followsBusinessRules, modelOutput, existingAttributes, now }) {
+  const attrs = existingAttributes || {};
+  if (!followsBusinessRules) return { attributes: {}, notice: null };
+  // Chatwoot's custom_attributes write REPLACES the whole hash (v4.17, unless
+  // `merge` is sent), so the keys that stop a repeat notice are carried on
+  // every write, or the next turn would wipe them and announce again.
+  const kept = {};
+  for (const name of NOTICE_ATTRIBUTES) {
+    if (attrs[name] != null) kept[name] = attrs[name];
+  }
+  if (modelOutput?.order) {
+    const key = createHash("sha256").update(JSON.stringify(modelOutput.order)).digest("hex").slice(0, 16);
+    if (attrs.order_key === key) return { attributes: kept, notice: null };
+    return {
+      attributes: {
+        ...kept,
+        order_key: key,
+        order_at: now.toISOString(),
+        order_summary: orderSummary(modelOutput.order),
+        lead_notified_at: attrs.lead_notified_at || now.toISOString(),
+      },
+      notice: { kind: "order", corrected: Boolean(attrs.order_key) },
+    };
+  }
+  if (modelOutput?.lead?.need && !attrs.lead_notified_at) {
+    return {
+      attributes: { ...kept, lead_notified_at: now.toISOString() },
+      notice: { kind: "lead" },
+    };
+  }
+  return { attributes: kept, notice: null };
 }
 
 // Pure, exported for testing: the single outbound message for an
@@ -340,6 +391,25 @@ const RECLAIM_NOTICE = {
   en: "I'll keep helping you while a person from the team joins.",
 };
 
+// A stored order is labelled and announced (email/Telegram, fire-and-forget);
+// the conversation stays with the bot. Phone travels only for WhatsApp, where
+// the channel itself supplies it.
+async function announceOrder({ entry, payload, accountId, conversationId, order, corrected }) {
+  const channel = channelLabel(payload);
+  const phone = channel === "WhatsApp" ? payload?.sender?.phone_number || null : null;
+  await chatwoot.addLabels(accountId, conversationId, ["pedido"]);
+  notifyChatOrder(entry, {
+    channel,
+    order,
+    phone,
+    conversationUrl: conversationUrl(accountId, conversationId),
+    corrected,
+  }).catch(() => {});
+  console.log(
+    `chat order stored in conversation ${conversationId} (account ${accountId}): ${order.lineas.length} lines`,
+  );
+}
+
 async function processTurn(payload, { reclaimed = false } = {}) {
   const accountId = payload.account.id;
   const conversationId = payload.conversation.id;
@@ -350,6 +420,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     console.error(`webhook for unknown/disabled account ${accountId}`);
     return;
   }
+  const followsBusinessRules = Boolean(entry.businessRules);
 
   const knowledge = await fetchKnowledge(entry);
 
@@ -362,7 +433,11 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     console.error(`could not read conversation ${conversationId}: ${err.message}`);
   }
   const turnCount = Number(existingAttributes.bot_turn_count || 0);
-  const turnCap = Number(process.env.BOT_TURN_CAP || 6);
+  // An order needs more turns than a lead question: accounts with written
+  // business rules get a higher cap.
+  const turnCap = followsBusinessRules
+    ? Number(process.env.BOT_TURN_CAP_RULES || 12)
+    : Number(process.env.BOT_TURN_CAP || 6);
 
   // "Talk to a person" is decided before the model is consulted (see the
   // order in decideHandoff), so calling it would only add ~10 s and a paid
@@ -402,6 +477,10 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     modelOutput = output;
   }
 
+  if (modelOutput?.orderError) {
+    console.log(`invalid order in conversation ${conversationId}: ${modelOutput.orderError}`);
+  }
+
   const decision = decideHandoff({
     visitorMessage,
     modelOutput,
@@ -412,6 +491,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     visitorRequestedHuman,
     repeatedUnresolvedQuestion: false, // requires history diffing -- left conservative for MVP, see report
     pricingIsPublic: entry.answersPricing === true, // registry flag: the site publishes prices
+    followsBusinessRules,
   });
 
   // Race check: re-read status right before sending. If a human took the
@@ -452,6 +532,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     await chatwoot.sendMessage(accountId, conversationId, outbound);
     await chatwoot.setStatus(accountId, conversationId, "open");
     await chatwoot.addLabels(accountId, conversationId, ["needs-attention"]);
+    const chatUpdate = chatNoticeUpdate({ followsBusinessRules, modelOutput, existingAttributes, now: new Date() });
     await chatwoot.setCustomAttributes(accountId, conversationId, {
       bot_turn_count: turnCount + 1,
       escalation_reason: decision.reason,
@@ -463,6 +544,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
       lead_need: modelOutput?.lead?.need || existingAttributes.lead_need || null,
       lead_name: modelOutput?.lead?.name || existingAttributes.lead_name || null,
       lead_email: modelOutput?.lead?.email || existingAttributes.lead_email || null,
+      ...chatUpdate.attributes,
     });
     console.log(
       `escalated conversation ${conversationId} (account ${accountId}, ${maskPhone(payload?.sender?.phone_number)}): ${decision.reason}`,
@@ -476,9 +558,20 @@ async function processTurn(payload, { reclaimed = false } = {}) {
       lead: modelOutput?.lead || null,
       conversationUrl: conversationUrl(accountId, conversationId),
     }).catch(() => {});
+    if (chatUpdate.notice?.kind === "order") {
+      await announceOrder({
+        entry,
+        payload,
+        accountId,
+        conversationId,
+        order: modelOutput.order,
+        corrected: chatUpdate.notice.corrected,
+      });
+    }
     return;
   }
 
+  const chatUpdate = chatNoticeUpdate({ followsBusinessRules, modelOutput, existingAttributes, now: new Date() });
   const notice = reclaimed ? RECLAIM_NOTICE[modelOutput.detected_language] || RECLAIM_NOTICE.es : null;
   const reply = withAiDisclosure(modelOutput.reply, modelOutput.detected_language, isFirstBotTurn(turnCount));
   await chatwoot.sendMessage(accountId, conversationId, notice ? `${notice}\n\n${reply}` : reply);
@@ -487,7 +580,25 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     lead_need: modelOutput.lead.need || existingAttributes.lead_need || null,
     lead_name: modelOutput.lead.name || existingAttributes.lead_name || null,
     lead_email: modelOutput.lead.email || existingAttributes.lead_email || null,
+    ...chatUpdate.attributes,
   });
+  if (chatUpdate.notice?.kind === "order") {
+    await announceOrder({
+      entry,
+      payload,
+      accountId,
+      conversationId,
+      order: modelOutput.order,
+      corrected: chatUpdate.notice.corrected,
+    });
+  } else if (chatUpdate.notice?.kind === "lead") {
+    notifyChatLead(entry, {
+      channel: channelLabel(payload),
+      visitorMessage,
+      lead: modelOutput.lead,
+      conversationUrl: conversationUrl(accountId, conversationId),
+    }).catch(() => {});
+  }
   console.log(
     `replied in conversation ${conversationId}: ${redactBody(modelOutput.reply)}`,
   );

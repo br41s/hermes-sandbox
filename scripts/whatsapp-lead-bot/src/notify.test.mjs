@@ -4,8 +4,13 @@ import {
   handoffAlertText,
   handoffAlertEmail,
   followUpAlertEmail,
+  chatOrderAlertEmail,
+  chatOrderAlertText,
+  chatLeadAlertEmail,
+  chatLeadAlertText,
   notifyHandoff,
   notifyFollowUp,
+  notifyChatOrder,
   conversationUrl,
   setMailTransportForTests,
 } from "./notify.js";
@@ -184,4 +189,130 @@ test("notifyFollowUp emails a subject that says it is a follow-up", async () => 
   }
   assert.equal(sent.length, 1);
   assert.ok(sent[0].subject.startsWith("Seguimiento"), sent[0].subject);
+});
+
+// --- chat order and lead alerts ---------------------------------------------
+
+const chatOrder = {
+  lineas: [
+    { nombre: "Lamy Safari", ref: "LAMY-1", unidades: 2, nota: "azul" },
+    { nombre: "Cuaderno A5", ref: null, unidades: 1, nota: null },
+  ],
+  nombre_cliente: "Marta",
+  contacto: "marta@example.com",
+};
+
+test("chat order email: first order wording, item lines and phone only when given", () => {
+  const base = {
+    companyName: "Shop",
+    channel: "WhatsApp",
+    order: chatOrder,
+    conversationUrl: "https://cw.example/app/accounts/2/conversations/7",
+    corrected: false,
+  };
+  const first = chatOrderAlertEmail({ ...base, phone: "+34600111222" });
+  assert.equal(first.subject, "Pedido por chat · Shop");
+  assert.match(first.text, /^El asistente de Shop ha tomado un pedido por chat\. Está por confirmar: confírmalo con el cliente y envíale cómo pagar\.\n\nCanal: WhatsApp\n\n/);
+  assert.ok(first.text.includes("- 2 × Lamy Safari (ref LAMY-1) · nota: azul"), first.text);
+  assert.ok(first.text.includes("- 1 × Cuaderno A5"), first.text);
+  assert.ok(first.text.includes("Cliente: Marta"), first.text);
+  assert.ok(first.text.includes("Contacto: marta@example.com"), first.text);
+  assert.ok(first.text.includes("Teléfono (WhatsApp): +34600111222"), first.text);
+  assert.ok(first.text.includes("Responder en Chatwoot: https://cw.example/app/accounts/2/conversations/7"), first.text);
+  const withoutPhone = chatOrderAlertEmail({ ...base, phone: null });
+  assert.ok(!withoutPhone.text.includes("Teléfono"), withoutPhone.text);
+});
+
+test("chat order email: corrected order wording", () => {
+  const { subject, text } = chatOrderAlertEmail({
+    companyName: "Shop",
+    channel: "web chat",
+    order: chatOrder,
+    phone: null,
+    conversationUrl: null,
+    corrected: true,
+  });
+  assert.equal(subject, "Pedido corregido por chat · Shop");
+  assert.ok(text.startsWith("El cliente ha corregido su pedido por chat. Este sustituye al anterior y está por confirmar."), text);
+  assert.ok(!text.includes("ha tomado un pedido por chat"), text);
+});
+
+test("chat order email: a newline in the company name never reaches the subject", () => {
+  const { subject } = chatOrderAlertEmail({ companyName: "Evil\r\nBcc: x@y.z", channel: "chat", order: chatOrder, corrected: false });
+  assert.ok(!subject.includes("\r") && !subject.includes("\n"), JSON.stringify(subject));
+});
+
+test("chat alert texts: company, channel, label and link; no visitor data", () => {
+  const details = {
+    companyName: "Shop",
+    channel: "WhatsApp",
+    conversationUrl: "https://cw.example/app/accounts/2/conversations/7",
+    visitorMessage: "Quiero 2 plumas Lamy Safari",
+    lead: { name: "Marta", email: "marta@example.com", need: "comprar plumas Lamy Safari" },
+    order: chatOrder,
+    phone: "+34600111222",
+    contacto: "marta@example.com",
+  };
+  const orderText = chatOrderAlertText({ ...details, corrected: false });
+  assert.equal(
+    orderText,
+    '🛒 <b>Shop</b> · WhatsApp · pedido por chat (por confirmar)\n' +
+      '➡️ <a href="https://cw.example/app/accounts/2/conversations/7">Responder en Chatwoot</a>',
+  );
+  assert.equal(
+    chatOrderAlertText({ ...details, corrected: true }),
+    '🛒 <b>Shop</b> · WhatsApp · pedido corregido (por confirmar)\n' +
+      '➡️ <a href="https://cw.example/app/accounts/2/conversations/7">Responder en Chatwoot</a>',
+  );
+  const leadText = chatLeadAlertText(details);
+  assert.equal(
+    leadText,
+    '👀 <b>Shop</b> · WhatsApp · cliente interesado (lo atiende el asistente)\n' +
+      '➡️ <a href="https://cw.example/app/accounts/2/conversations/7">Responder en Chatwoot</a>',
+  );
+  for (const text of [orderText, leadText]) {
+    for (const pii of ["Lamy Safari", "Cuaderno A5", "comprar plumas", "Marta", "+34600111222", "marta@example.com", "azul"]) {
+      assert.ok(!text.includes(pii), `${pii} leaked to Telegram`);
+    }
+  }
+});
+
+test("chat lead email: says the assistant keeps the conversation, with quote and lead", () => {
+  const { subject, text } = chatLeadAlertEmail({
+    companyName: "Shop",
+    channel: "web chat",
+    visitorMessage: "Hola, busco plumas para regalar",
+    lead: { name: "Marta", email: "marta@example.com", need: "plumas para regalar" },
+    conversationUrl: "https://cw.example/app/accounts/2/conversations/7",
+  });
+  assert.equal(subject, "Cliente interesado en el chat · Shop");
+  assert.match(
+    text,
+    /^El asistente de Shop está atendiendo a un cliente interesado\. La conversación sigue con el asistente: no hace falta que respondas, salvo que quieras\.\n\nCanal: web chat\nMensaje del visitante: «Hola, busco plumas para regalar»\nVisitante: Marta · marta@example\.com\nNecesita: plumas para regalar\n\nResponder en Chatwoot: https:\/\/cw\.example\/app\/accounts\/2\/conversations\/7\n\nAviso automático del asistente de chat\./,
+  );
+});
+
+test("notifyChatOrder sends email and Telegram, never throws", async () => {
+  const sent = [];
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+  process.env.TELEGRAM_BOT_TOKEN = "123:abc";
+  const calls = stubFetch(() => ({ ok: true, status: 200, json: { ok: true } }));
+  try {
+    const both = { ...entry, alertEmail: "equipo@shop.example" };
+    assert.equal(
+      await notifyChatOrder(both, {
+        channel: "WhatsApp",
+        order: chatOrder,
+        phone: "+34600111222",
+        conversationUrl: "https://cw.example/app/accounts/2/conversations/7",
+        corrected: false,
+      }),
+      true,
+    );
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].subject, "Pedido por chat · BigLobster");
+  assert.equal(calls.length, 1);
 });
