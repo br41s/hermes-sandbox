@@ -13,6 +13,7 @@ import {
   setFactsAlertSenderForTests,
   snapshotState,
 } from "./snapshot.js";
+import { loadRegistry } from "./registry.js";
 
 function tempFactsDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "facts-"));
@@ -275,4 +276,34 @@ test("refresher pass: a rejected feed counts as a failed pass", async (t) => {
 
   assert.equal(getSnapshot(entry).feed, big);
   assert.match(alerts[0].text, /products shrank from 10 to 3/);
+});
+
+test("refresher pass: a customer whose receptionist has no number never gets the alert; BigLobster does", async (t) => {
+  tempFactsDir(t);
+  resetSnapshotsForTests();
+  const savedJson = process.env.REGISTRY_JSON;
+  const savedB64 = process.env.REGISTRY_JSON_BASE64;
+  delete process.env.REGISTRY_JSON_BASE64;
+  process.env.REGISTRY_JSON = JSON.stringify({ 2: { chatwootAccountId: 2, companyName: "BigLobster", alertEmail: "equipo@biglobster.example" } });
+  loadRegistry();
+  const entry = shopEntry({ voiceLive: false });
+  const alerts = [];
+  setFactsAlertSenderForTests(async (target, mail) => alerts.push({ to: target.alertEmail, ...mail }));
+  try {
+    globalThis.fetch = async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:443");
+    };
+    await runRefreshPassForTests([entry]);
+    await runRefreshPassForTests([entry]);
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].to, "equipo@biglobster.example");
+    assert.equal(alerts[0].subject, "[Panadería] No se pueden leer los datos de la web");
+  } finally {
+    globalThis.fetch = realFetch;
+    setFactsAlertSenderForTests(undefined);
+    process.env.REGISTRY_JSON = savedJson ?? "{}";
+    loadRegistry();
+    if (savedJson === undefined) delete process.env.REGISTRY_JSON;
+    if (savedB64 !== undefined) process.env.REGISTRY_JSON_BASE64 = savedB64;
+  }
 });

@@ -837,3 +837,25 @@ test("site lookup: finds a saved FAQ answer, at most three, without fetching", a
     resetSnapshotsForTests();
   }
 });
+
+test("processCallEnded: before the receptionist has a number, the note goes to BigLobster, never the customer", async () => {
+  const savedPreview = process.env.DIGEST_PREVIEW_ACCOUNT;
+  delete process.env.DIGEST_PREVIEW_ACCOUNT;
+  setRegistry({
+    "2": { chatwootAccountId: 2, companyName: "BigLobster", alertEmail: "equipo@biglobster.example" },
+    "3": account({ chatwootAccountId: 3, voiceLive: false }),
+  });
+  resetVoiceStateForTests();
+  const sent = [];
+  setMailTransportForTests({ sendMail: async (m) => { sent.push(m); } });
+  try {
+    const result = await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+    assert.equal(result.status, 200);
+  } finally {
+    setMailTransportForTests(undefined);
+    if (savedPreview !== undefined) process.env.DIGEST_PREVIEW_ACCOUNT = savedPreview;
+  }
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "equipo@biglobster.example");
+  assert.equal(sent[0].subject, "Llamada · Panadería · pide que le llamen", "still named after the customer");
+});

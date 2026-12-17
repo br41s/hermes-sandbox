@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getSnapshot } from "./snapshot.js";
-import { getRegistryEntry } from "./registry.js";
+import { biglobsterNoticeEntry, voiceLive } from "./registry.js";
 import { notifyDigest } from "./notify.js";
 import { isShopMode, oneLine, productsOf } from "./facts.js";
 
@@ -454,6 +454,8 @@ function previewBlock(entry, snapshot, now) {
   let body;
   if (!baseline) {
     body = "Primera semana: se guarda la referencia, no recibe correo.";
+  } else if (!voiceLive(entry)) {
+    body = "No recibe correo: su recepcionista aún no tiene número (voiceLive: false).";
   } else if (entry.weeklyDigest === false) {
     body = "No recibe correo: weeklyDigest está desactivado.";
   } else if (!entry.alertEmail) {
@@ -500,7 +502,8 @@ async function runMonday({ now, entries, deps, log }) {
     const baseline = readBaseline(entry);
     if (baseline) {
       const changes = diffFeeds(baseline.feed, snapshot.feed);
-      const eligible = changes !== null && entry.weeklyDigest !== false && Boolean(entry.alertEmail);
+      const eligible =
+        changes !== null && voiceLive(entry) && entry.weeklyDigest !== false && Boolean(entry.alertEmail);
       if (eligible) {
         const email = renderDigest(entry, changes, { since: baseline.baselineAt, until: now });
         if (email) {
@@ -550,7 +553,7 @@ export async function runDigestTick({ now, entries, deps = {} } = {}) {
     const state = readState();
     if (state.previewWeek === weekKeyFor(now)) return;
     if (!merged.hasPreviewEntry) {
-      merged.previewEntry = getRegistryEntry(process.env.DIGEST_PREVIEW_ACCOUNT || "2");
+      merged.previewEntry = biglobsterNoticeEntry();
     }
     await runPreview({ now, entries: list, deps: merged, log });
     return;

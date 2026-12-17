@@ -313,3 +313,26 @@ test("renderDigest: business fields reach the customer with a readable label, nu
   });
   assert.match(email.text, /^- horario: pasa de Mo-Fr 9:30-14:00 a Mo-Fr 9:00-14:00$/m);
 });
+
+test("runDigestTick: a customer whose receptionist has no number gets no digest, only a preview line", async (t) => {
+  tempFactsDir(t);
+  const entry = { chatwootAccountId: 3, companyName: "Tienda C", siteUrl: "https://c.example", alertEmail: "c@example.com", voiceLive: false };
+  const feeds = { 3: baseFeed() };
+  const sent = [];
+  const previews = [];
+  const deps = {
+    getSnapshot: (e) => ({ feed: feeds[e.chatwootAccountId], fetchedAt: 1 }),
+    sendCustomer: async (e, mail) => (sent.push({ e, mail }), true),
+    sendPreview: async (e, mail) => (previews.push(mail), true),
+    previewEntry: { alertEmail: "biglobster@example.com" },
+    log: { log() {}, warn() {}, error() {} },
+  };
+  await runDigestTick({ now: new Date("2026-12-21T08:10:00Z"), entries: [entry], deps }); // first Monday: baseline
+  const changed = clone(feeds[3]);
+  changed.products[0].price_eur_year = 209.97;
+  feeds[3] = changed;
+  await runDigestTick({ now: new Date("2026-12-27T17:30:00Z"), entries: [entry], deps });
+  assert.ok(previews[0].text.includes("No recibe correo: su recepcionista aún no tiene número (voiceLive: false)."), previews[0].text);
+  await runDigestTick({ now: new Date("2026-12-28T08:10:00Z"), entries: [entry], deps });
+  assert.equal(sent.length, 0);
+});
