@@ -96,6 +96,11 @@ class NoSendInfoTest(unittest.TestCase):
 
     def test_payment_link_passes(self):
         self.assertEqual(checks.check_no_send_info([ali("Te envío el enlace de pago por correo.")]), [])
+        self.assertEqual(
+            checks.check_no_send_info([ali("El equipo te contactará para confirmarlo y enviarte los datos para la transferencia.")]), []
+        )
+        self.assertEqual(checks.check_no_send_info([ali("Se pondrá en contacto contigo y enviarte los datos del pago.")]), [])
+        self.assertTrue(checks.check_no_send_info([ali("Te envío los datos por correo.")]))
 
 
 class OrderToolTest(unittest.TestCase):

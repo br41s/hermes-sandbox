@@ -78,6 +78,8 @@ ORDER_TOOL = {
                             "nombre": {"type": "string"},
                             "unidades": {"type": "integer"},
                             "nota": {"type": "string"},
+                            # Production describes it in `lineas`; without the field Gemini drops it.
+                            "ref": {"type": "string", "description": "referencia que dio buscar_producto"},
                         },
                         "required": ["nombre", "unidades", "nota"],
                     },
