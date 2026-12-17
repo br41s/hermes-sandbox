@@ -415,7 +415,7 @@ export function renderDigest(entry, changes, { since, until }) {
   }
 
   const lines = [
-    `Del ${madridDateText(since)} al ${madridDateText(until)}, la web ${host} cambió esto en los datos que usan tu asistente de chat y tu recepcionista de voz:`,
+    `Del ${madridDateText(since)} al ${madridDateText(until)}, la web ${host} cambió esto en los datos que usan tus asistentes de IA:`,
   ];
   for (const section of kept) {
     lines.push("", section.title, ...section.items);

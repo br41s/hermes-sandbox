@@ -304,6 +304,23 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   `voiceWebhookSecret` de la entrada 3 del registro local) y sus propias copias de
   `buscar_producto`, `registrar_pedido` y `consultar_web`: el lead bot reconoce al cliente por la
   credencial, así que nunca se reutilizan las herramientas de BigLobster.
+- Creado el 17/12/2026: workflow 4 «Recepción Shoroban», publicado v4 (definición 41, «Shoroban
+  v1»), sin número (el +1 575 573 5553 sigue en el workflow 2). Credencial «Shoroban voz»
+  `fbea61c2-6236-4434-bb83-723b7235757d`; herramientas `buscar_producto`
+  `daee1a4e-301b-46d0-b981-ca66f360da84`, `registrar_pedido`
+  `1f309cda-4a01-4c6e-86e4-b47c70b3e78b` (descripción de `lineas` propia) y `consultar_web`
+  `36902eea-1f34-4abb-b966-1473fe4396e9`. Ajustes de llamada iguales a los del 2 salvo el
+  diccionario (marcas y palabras de Shoroban). Notas de la llamada (QA) reescritas para Shoroban.
+- Mientras no tenga número: el webhook de fin de llamada está apagado (si no, cada prueba manda el
+  resumen al correo de Shoroban), y en el Test Chat no se hacen pedidos (`registrar_pedido` avisa
+  por correo y Telegram al equipo de Shoroban). Al darle número: encender el webhook.
+- El pre-call de este flujo va en modo `always` (en los flujos 1 y 2, `inbound`): así el Test Chat
+  también recibe los datos de la web. Con `inbound` el Test Chat corre sin ellos y Ali dice que no
+  tiene el horario.
+- Prueba en el Test Chat por API (texto, herramientas reales, 17/12): horario de tarde correcto;
+  «cartucho HP 305 XL negro» trae primero Epson (la búsqueda de shoroban.com casa «305» con la
+  Epson XP-305 e ignora «HP»), Ali lo nota, busca «HP 305XL» y da el bueno (30,86 € con IVA,
+  disponible); envíos a Vigo: no está en la web, no lo inventa y ofrece una persona.
 - Simulador: `voz/sim/run.sh --agent shoroban --company Shoroban --tools
   buscar_producto,registrar_pedido,consultar_web --scenarios voz/sim/scenarios-shoroban.json
   --hechos <bloque>` (8 escenarios). 17/12/2026, con los hechos reales de shoroban.com (1,5 KB):
