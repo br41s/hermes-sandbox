@@ -65,7 +65,9 @@ def normalize_server_message(message):
         normalized = json.dumps(data)
         events.parse_server_event(normalized)
         return normalized
-    except Exception as e:
+    # pipecat's parse_server_event re-raises every failure as a bare Exception; the traceback
+    # would carry the message, i.e. what the caller said, so only its type is logged.
+    except Exception as e:  # health: allow BLE001 -- parse_server_event raises bare Exception
         if kind == "error":
             # Still an error, in a shape pipecat reads: the call ends through its error path.
             return UNREADABLE_ERROR_MESSAGE
