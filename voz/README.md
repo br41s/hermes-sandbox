@@ -283,6 +283,11 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   defecto la 2). La primera semana solo guarda la referencia (`account-<id>.digest.json` y
   `digest-state.json` en `FACTS_DIR`). `"weeklyDigest": false` en la entrada del registro lo apaga
   para un cliente; `WEEKLY_DIGEST=off` lo apaga entero. Estado en `/health` → `digest`.
+- `"voiceLive": false` en la entrada del registro: el cliente aún no tiene número y no se entera
+  de la recepcionista. No recibe el resumen semanal, y el aviso de que no se leen los datos de su
+  web y las notas de fin de llamada (con el pedido, si lo hay) van a BigLobster (la cuenta
+  `DIGEST_PREVIEW_ACCOUNT`) con el nombre del cliente. Los avisos del chat no cambian. Al darle
+  número se quita la línea (o `true`).
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).
@@ -311,9 +316,9 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   `1f309cda-4a01-4c6e-86e4-b47c70b3e78b` (descripción de `lineas` propia) y `consultar_web`
   `36902eea-1f34-4abb-b966-1473fe4396e9`. Ajustes de llamada iguales a los del 2 salvo el
   diccionario (marcas y palabras de Shoroban). Notas de la llamada (QA) reescritas para Shoroban.
-- Mientras no tenga número: el webhook de fin de llamada está apagado (si no, cada prueba manda el
-  resumen al correo de Shoroban), y en el Test Chat no se hacen pedidos (`registrar_pedido` avisa
-  por correo y Telegram al equipo de Shoroban). Al darle número: encender el webhook.
+- Mientras no tenga número: entrada 3 con `"voiceLive": false` (nada de la recepcionista llega a
+  Shoroban, ver arriba) y el webhook de fin de llamada apagado. Al darle número: quitar
+  `voiceLive`, encender el webhook y avisar a David.
 - El pre-call de este flujo va en modo `always` (en los flujos 1 y 2, `inbound`): así el Test Chat
   también recibe los datos de la web. Con `inbound` el Test Chat corre sin ellos y Ali dice que no
   tiene el horario.

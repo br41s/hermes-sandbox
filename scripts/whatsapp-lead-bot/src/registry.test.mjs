@@ -4,6 +4,7 @@ import { writeFileSync, unlinkSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import {
   _resetHermesRegistryForTests,
+  biglobsterNoticeEntry,
   getRegistryEntry,
   hermesRegistryState,
   loadRegistry,
@@ -247,4 +248,22 @@ test("hermes: off unless both the URL and the secret are set; refresh interval d
   assert.equal(refreshSeconds({ REGISTRY_REFRESH_SECONDS: "120" }), 120);
   assert.equal(refreshSeconds({ REGISTRY_REFRESH_SECONDS: "1" }), 60);
   assert.equal(refreshSeconds({ REGISTRY_REFRESH_SECONDS: "abc" }), 60);
+});
+
+test("biglobsterNoticeEntry: only the local registry; a Hermes entry with that id never gets BigLobster's notices", async () => {
+  const cap = captureLogs();
+  const saved = process.env.DIGEST_PREVIEW_ACCOUNT;
+  try {
+    await freshWithHermes(cap.log);
+    process.env.DIGEST_PREVIEW_ACCOUNT = "5"; // held only by Hermes
+    assert.ok(getRegistryEntry("5"), "Hermes's 5 is in the merged view");
+    assert.equal(biglobsterNoticeEntry(), null);
+    process.env.DIGEST_PREVIEW_ACCOUNT = "2"; // held locally
+    assert.equal(biglobsterNoticeEntry().siteUrl, "https://local.example");
+  } finally {
+    cap.restore();
+    if (saved === undefined) delete process.env.DIGEST_PREVIEW_ACCOUNT;
+    else process.env.DIGEST_PREVIEW_ACCOUNT = saved;
+    _resetHermesRegistryForTests();
+  }
 });

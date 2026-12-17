@@ -58,6 +58,12 @@
  * `weeklyDigest` (boolean, optional, default true): `false` stops the Monday
  * "what changed on your website" email for that customer.
  *
+ * `voiceLive` (boolean, optional, default true): `false` while the customer's
+ * receptionist has no phone number yet. The customer then gets no notice about
+ * it: no weekly digest, and the website-data failure alert and the end-of-call
+ * notes (with any order) go to BigLobster (`DIGEST_PREVIEW_ACCOUNT`, default "2")
+ * instead of the customer. Chat handoffs are not affected.
+ *
  * Two registries, merged into the one requests read:
  *
  * - The LOCAL registry (below), loaded once at startup: BigLobster's own
@@ -276,6 +282,28 @@ export function getRegistryEntry(chatwootAccountId) {
 export function registrySize() {
   if (registry === null) loadRegistry();
   return Object.values(registry).filter((e) => e.enabled !== false).length;
+}
+
+// False while the receptionist has no number: the customer is not told about it yet.
+export function voiceLive(entry) {
+  return entry?.voiceLive !== false;
+}
+
+// Where BigLobster's own notices go (the digest preview, alerts for customers not yet live).
+// Local registry only: an entry from Hermes (connect page) must never receive them.
+export function biglobsterNoticeEntry() {
+  if (registry === null) loadRegistry();
+  const entry = localRegistry?.[String(process.env.DIGEST_PREVIEW_ACCOUNT || "2")];
+  return entry && entry.enabled !== false ? entry : null;
+}
+
+// Who hears about the receptionist: the customer once live, BigLobster before. The customer's
+// name and settings stay; only the email and Telegram recipients change. Without a BigLobster
+// entry nobody is notified, never the customer.
+export function voiceNoticeTarget(entry) {
+  if (voiceLive(entry)) return entry;
+  const bl = biglobsterNoticeEntry();
+  return { ...entry, alertEmail: bl?.alertEmail ?? null, telegram: bl?.telegram ?? null };
 }
 
 // Enabled entries that have a voice receptionist (a valid voiceWebhookSecret).

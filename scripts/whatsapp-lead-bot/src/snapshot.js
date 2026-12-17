@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fetchFeed, knowledgeEndpoint } from "./knowledge.js";
 import { notifyFactsFailure } from "./notify.js";
+import { voiceNoticeTarget } from "./registry.js";
 
 const DEFAULT_FACTS_DIR = "/data/facts";
 const DEFAULT_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -196,7 +197,8 @@ async function markFailure(entry, reason) {
   const subject = `[${entry.companyName}] No se pueden leer los datos de la web`;
   const text = `Desde hace dos comprobaciones seguidas (cada 6 h) no se puede leer ${endpointHost(entry)}: ${reason}. Ali y el chat siguen usando la última copia buena${since}.`;
   try {
-    await alertSender(entry, { subject, text });
+    // Before the receptionist has a number, BigLobster gets this alert, not the customer.
+    await alertSender(voiceNoticeTarget(entry), { subject, text });
     console.log(`facts: refresh alert sent for account ${key}`);
   } catch (err) {
     console.error(`facts: refresh alert failed for account ${key}: ${err.message}`);

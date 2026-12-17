@@ -19,7 +19,7 @@
 
 import { createHash } from "node:crypto";
 import { Router, json } from "express";
-import { findEntryByVoiceSecret } from "./registry.js";
+import { findEntryByVoiceSecret, voiceNoticeTarget } from "./registry.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { parseCallNote, notifyCallEnded } from "./notify.js";
 import { lookupMemory, rememberCall, forgetCaller } from "./memory.js";
@@ -135,7 +135,7 @@ export async function processCallEnded({ authorization, body } = {}) {
   const note = parseCallNote(body?.note);
   // Read before the send: a sent order is cleared from the run below.
   const order = run?.order?.lineas ?? note.orderFromTranscript;
-  const result = await notifyCallEnded(entry, {
+  const result = await notifyCallEnded(voiceNoticeTarget(entry), {
     runId,
     callTime: body?.call_time,
     callerNumber: body?.caller_number,
