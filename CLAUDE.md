@@ -419,6 +419,11 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   model any more (free models train on prompts and `deny` excludes them), and a model with no
   provider left answers 404: check one with `tasks/openrouter_deny_probe.py` from the workspace
   before pointing a profile at it.
+- **The Webapp is the gateway's, the panel is the dashboard's.** `hermes.biglobster.top` stays
+  the dashboard (9119: the fork's routes, "Run now", the customers' connect page). The new
+  Desktop UI in the browser is served by the gateway on 9120 at `HERMES_WEBAPP_PUBLIC_URL`
+  (since 2026-12-17; setup in `ops/README.md`). It runs the default profile's gateway, so its
+  terminal and file panes act on production as `hermes`.
 - **`group_topics` belongs at top-level `telegram.extra`**, not `display.telegram.extra`,
   which is dead config the adapter never loads.
 - **rclone: always via PATH (the shim), never as root by full path

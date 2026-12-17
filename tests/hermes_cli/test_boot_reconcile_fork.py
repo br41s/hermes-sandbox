@@ -210,6 +210,34 @@ def test_langfuse_is_enabled_only_with_both_keys():
     assert br.reconcile_cfg(cfg, "main", both) is False
 
 
+def test_webapp_follows_its_env_switch_on_main_only():
+    url = "https://app.biglobster.top"
+    environ = {br.WEBAPP_PUBLIC_URL_ENV: url + "/"}
+    main: dict = {}
+    assert br.reconcile_cfg(main, "main", environ, profiles_src=Path("/nonexistent")) is True
+    assert main["webapp"] == {"enabled": True, "host": "0.0.0.0", "port": 9120, "public_url": url}
+    assert br.reconcile_cfg(main, "main", environ, profiles_src=Path("/nonexistent")) is False
+
+    # The served config is valid for the upstream listener: enabled, gated, callback fixed.
+    from gateway.webapp_listener import webapp_settings
+    settings = webapp_settings(Path("/nonexistent"), document=main)
+    assert (settings.enabled, settings.host, settings.port, settings.public_url, settings.reason) == (
+        True, "0.0.0.0", 9120, url, None)
+
+    # Unset turns it off and keeps the rest; a config that never had it gains nothing.
+    br.reconcile_cfg(main, "main", {}, profiles_src=Path("/nonexistent"))
+    assert main["webapp"]["enabled"] is False
+    assert br.reconcile_cfg(main, "main", {}, profiles_src=Path("/nonexistent")) is False
+    clean: dict = {}
+    br.reconcile_cfg(clean, "main", {}, profiles_src=Path("/nonexistent"))
+    assert "webapp" not in clean
+
+    # Profiles never serve it: the one gateway's listener belongs to main.
+    prof: dict = {}
+    br.reconcile_cfg(prof, "biglobster", environ)
+    assert "webapp" not in prof
+
+
 # ── phone-harness: off for cron unless a job names it ──────────────────────────
 
 
