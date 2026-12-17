@@ -90,11 +90,71 @@ class ToolResultTest(unittest.TestCase):
             simulate.tool_result("consultar_web", {"q": "x"}, {"consultar_web": answer}), answer
         )
 
+    def test_buscar_producto_without_scenario_answer_is_empty(self):
+        self.assertEqual(
+            simulate.tool_result("buscar_producto", {"q": "x"}, {}),
+            {"ok": True, "resultados": []},
+        )
+
+    def test_buscar_producto_returns_the_scenario_answer(self):
+        answer = {"ok": True, "resultados": [{"nombre": "Yerba", "precio": 9.9, "disponible": True, "url": "https://x"}]}
+        self.assertEqual(
+            simulate.tool_result("buscar_producto", {"q": "x"}, {"buscar_producto": answer}), answer
+        )
+
     def test_registrar_pedido_counts_the_lines(self):
         self.assertEqual(
             simulate.tool_result("registrar_pedido", {"lineas": [1, 2]}, {}),
             {"ok": True, "lineas": 2, "no_verificadas": []},
         )
+
+
+class CompanyTest(unittest.TestCase):
+    def test_spanish_greeting_uses_the_company(self):
+        self.assertIn("de Shoroban", simulate.spanish_greeting("Shoroban"))
+        self.assertIn("de BigLobster", simulate.SPANISH_GREETING)
+
+    def test_other_speaker_re_uses_the_company(self):
+        regex = simulate.other_speaker_re("Shoroban")
+        self.assertTrue(regex.match("Shoroban: hola"))
+        self.assertIsNone(regex.match("BigLobster: hola"))
+
+    def test_default_other_speaker_is_unchanged(self):
+        self.assertTrue(simulate.OTHER_SPEAKER.match("BigLobster: hola"))
+
+
+class ToolSelectionTest(unittest.TestCase):
+    def test_default_tools(self):
+        self.assertEqual(
+            simulate.select_tools(),
+            [simulate.ORDER_TOOL, simulate.WEB_TOOL, simulate.FAREWELL_TOOL],
+        )
+
+    def test_tools_follow_the_given_order_and_end_with_farewell(self):
+        self.assertEqual(
+            simulate.select_tools("buscar_producto,registrar_pedido"),
+            [simulate.CATALOG_TOOL, simulate.ORDER_TOOL, simulate.FAREWELL_TOOL],
+        )
+
+    def test_unknown_tool_raises(self):
+        with self.assertRaises(ValueError):
+            simulate.select_tools("registrar_pedido,desconocida")
+
+
+class OrderedTextTest(unittest.TestCase):
+    def test_call_placed_where_it_happened(self):
+        turn = {"text": "Un momento. Cuesta 27,90 euros.",
+                "tool_calls": [{"name": "buscar_producto", "arguments": {"q": "x"}, "at": 11}]}
+        self.assertEqual(simulate.ordered_text(turn),
+                         'Un momento. [buscar_producto {"q": "x"}] Cuesta 27,90 euros.')
+
+    def test_call_before_any_words(self):
+        turn = {"text": "Cuesta 27,90.", "tool_calls": [{"name": "buscar_producto", "arguments": {}, "at": 0}]}
+        self.assertEqual(simulate.ordered_text(turn), "[buscar_producto] Cuesta 27,90.")
+
+    def test_without_at_keeps_the_end(self):
+        turn = {"text": "Hecho.", "tool_calls": [{"name": "registrar_pedido", "arguments": {}}]}
+        self.assertEqual(simulate.ordered_text(turn), "Hecho. [registrar_pedido]")
 
 
 class ScenariosTest(unittest.TestCase):
