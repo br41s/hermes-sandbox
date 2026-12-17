@@ -55,6 +55,9 @@
  * receptionist and goes into every prompt for this account. A missing file
  * stops the service at startup (`src/business.js`).
  *
+ * `weeklyDigest` (boolean, optional, default true): `false` stops the Monday
+ * "what changed on your website" email for that customer.
+ *
  * Two registries, merged into the one requests read:
  *
  * - The LOCAL registry (below), loaded once at startup: BigLobster's own
