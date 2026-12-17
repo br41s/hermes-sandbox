@@ -16,7 +16,7 @@ OpenRouter translates the OpenAI events for Gemini Live, with gaps measured on 1
 - Every error event closes Dograh's connection; the refusals above are logged instead.
 - Some server events carry nulls pipecat's models refuse (``speech_started``); they are filled in,
   and any message pipecat still cannot read is skipped instead of ending the receive loop.
-- There is no transcript of the caller (OpenRouter refuses input transcription), only Ali's.
+- OpenRouter refuses an input transcription setting, but sends the caller's transcript anyway.
 """
 
 import json
@@ -40,6 +40,9 @@ SKIPPED_MESSAGE = '{"type": "openrouter.skipped"}'
 _NULL_DEFAULTS = {
     "input_audio_buffer.speech_started": {"audio_start_ms": 0, "item_id": ""},
     "input_audio_buffer.speech_stopped": {"audio_end_ms": 0, "item_id": ""},
+    # The caller's transcript does arrive (run 58), with a null item_id.
+    "conversation.item.input_audio_transcription.delta": {"item_id": "", "content_index": 0},
+    "conversation.item.input_audio_transcription.completed": {"item_id": "", "content_index": 0},
 }
 
 
@@ -48,16 +51,21 @@ def normalize_server_message(message):
 
     A message pipecat cannot parse ends its receive loop, and the call goes deaf.
     """
+    kind = "?"
     try:
         data = json.loads(message)
-        for field, default in _NULL_DEFAULTS.get(data.get("type"), {}).items():
+        kind = data.get("type", "?")
+        for field, default in _NULL_DEFAULTS.get(kind, {}).items():
             if data.get(field) is None:
                 data[field] = default
-        message = json.dumps(data)
-        events.parse_server_event(message)
-        return message
+        normalized = json.dumps(data)
+        events.parse_server_event(normalized)
+        return normalized
     except Exception as e:
-        logger.warning(f"OpenRouter: skipping a server message pipecat cannot read: {str(e)[:300]}")
+        if kind == "error":
+            return message  # an error stays fatal, as without this class
+        # Type and exception class only: the message can carry what the caller said.
+        logger.warning(f"OpenRouter: skipping a {kind} message pipecat cannot read ({type(e).__name__})")
         return SKIPPED_MESSAGE
 
 

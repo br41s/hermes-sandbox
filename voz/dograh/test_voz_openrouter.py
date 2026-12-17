@@ -55,10 +55,18 @@ class NormalizeServerMessageTest(unittest.TestCase):
         raw = '{"type":"input_audio_buffer.speech_stopped","event_id":"e","audio_end_ms":null,"item_id":null}'
         self.assertEqual(events.parse_server_event(normalize_server_message(raw)).audio_end_ms, 0)
 
+    def test_caller_transcript_nulls_are_filled(self):
+        raw = '{"type":"conversation.item.input_audio_transcription.completed","event_id":"e","item_id":null,"content_index":null,"transcript":"hola"}'
+        self.assertEqual(events.parse_server_event(normalize_server_message(raw)).transcript, "hola")
+
     def test_unreadable_message_is_skipped(self):
         raw = '{"type":"response.done","event_id":"e","response":null}'
         self.assertEqual(normalize_server_message(raw), SKIPPED_MESSAGE)
         self.assertIsNone(events.parse_server_event(SKIPPED_MESSAGE))
+
+    def test_unreadable_error_is_not_skipped(self):
+        raw = '{"type":"error","event_id":"e","error":null}'
+        self.assertEqual(normalize_server_message(raw), raw)
 
     def test_good_message_passes(self):
         raw = '{"type":"openrouter.keepalive"}'
