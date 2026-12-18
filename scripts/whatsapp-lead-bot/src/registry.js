@@ -51,9 +51,12 @@
  * «Olvida mis datos» clears the notes whether it is set or not.
  *
  * `businessRules` (optional): the stem of a file in `negocio/` (e.g.
- * "biglobster"); its text is the business rules shared with the voice
- * receptionist and goes into every prompt for this account. A missing file
- * stops the service at startup (`src/business.js`).
+ * "biglobster"), the fallback while BigLobster and Shoroban move to their
+ * panels: the account has business rules when its own site publishes them
+ * (`knowledge.business_rules`), or else from the `negocio/` file named here.
+ * The text is shared with the voice receptionist and goes into every prompt
+ * for this account. A missing file stops the service at startup
+ * (`src/business.js`).
  *
  * `weeklyDigest` (boolean, optional, default true): `false` stops the Monday
  * "what changed on your website" email for that customer.

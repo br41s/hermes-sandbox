@@ -46,9 +46,10 @@ const SYSTEM_PROMPT_HEADER = `Reglas. Mensajes cortos (esto es un chat, no un em
 - "answer_status" debe ser "unsupported" si la pregunta no está cubierta por la información de referencia, o "cannot_answer" si no puedes responder con seguridad. En esos casos, "handoff.required" debe ser true.
 - Un mensaje que solo saluda, agradece, se despide o da conversación ("hola", "gracias", "¿qué tal?") no es una pregunta sobre la empresa y no necesita la referencia: contesta con normalidad, con "answer_status": "answered" y "handoff.required": false, aunque el historial tenga un traspaso anterior a una persona o una pregunta antigua sin resolver. "unsupported" y "cannot_answer" son solo para preguntas reales.`;
 
-// Accounts whose registry entry has `businessRules` take orders in the chat:
-// the written rules say so, and the receptionist already follows them. Only
-// those accounts get this block, so every other account's prompt is unchanged.
+// Accounts whose rules say they take orders in the chat: the account's written
+// rules (its site's, or the `negocio/` file) say so, and the receptionist
+// already follows them. Only those accounts get this block, so every other
+// account's prompt is unchanged.
 export const ORDER_RULES = `Pedidos en el chat:
 - Si el visitante quiere pedir algo de la lista de precios o del catálogo, tómale tú el pedido, sin pasarlo a una persona: qué productos y cuántas unidades, su nombre y un correo o un teléfono de contacto si no lo tienes ya. Una pregunta por turno.
 - Antes de darlo por hecho, repítele el pedido entero y espera su «sí».
@@ -402,10 +403,11 @@ async function requestCompletion({ apiKey, model, messages, maxTokens }) {
 
 // Pure, exported for tests. The one system message of the main reply: the
 // reference block in the middle and the rules last (see getAssistantReply).
-// The order rules ride with the rules, and only for accounts whose entry
-// carries written business rules.
-export function systemPromptContent({ knowledge, visitorMessage, siteUrl, matches = null, businessRules = null }) {
-  const orderRules = typeof businessRules === "string" && businessRules.trim() ? "\n\n" + ORDER_RULES : "";
+// The order rules ride with the rules, and only for accounts whose rules carry
+// written business rules and whose `takesOrders` is not false.
+export function systemPromptContent({ knowledge, visitorMessage, siteUrl, matches = null, businessRules = null, takesOrders = true }) {
+  const orderRules =
+    typeof businessRules === "string" && businessRules.trim() && takesOrders !== false ? "\n\n" + ORDER_RULES : "";
   return (
     SYSTEM_PROMPT_PREAMBLE +
     "\n\n" +
@@ -418,7 +420,7 @@ export function systemPromptContent({ knowledge, visitorMessage, siteUrl, matche
   );
 }
 
-export async function getAssistantReply({ apiKey, knowledge, chatwootMessages, visitorMessage, siteUrl, matches = null, businessRules = null }) {
+export async function getAssistantReply({ apiKey, knowledge, chatwootMessages, visitorMessage, siteUrl, matches = null, businessRules = null, takesOrders = true }) {
   if (!apiKey) throw new Error("this account has no openrouterApiKey in the registry");
   const model = process.env.VISITOR_AGENT_MODEL;
   if (!model) throw new Error("VISITOR_AGENT_MODEL is not configured");
@@ -430,7 +432,7 @@ export async function getAssistantReply({ apiKey, knowledge, chatwootMessages, v
     // reminder repeats the two rules that failed.
     {
       role: "system",
-      content: systemPromptContent({ knowledge, visitorMessage, siteUrl, matches, businessRules }),
+      content: systemPromptContent({ knowledge, visitorMessage, siteUrl, matches, businessRules, takesOrders }),
     },
     ...buildHistoryMessages(chatwootMessages),
   ];

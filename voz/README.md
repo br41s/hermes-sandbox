@@ -402,6 +402,22 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   cliente interesado sin pedido avisa una vez por conversación y la conversación sigue con el
   asistente. Tope de turnos `BOT_TURN_CAP_RULES` (12; sin reglas, `BOT_TURN_CAP`, 6). Chatwoot
   sustituye todos los atributos en cada escritura, así que esas claves se arrastran en cada turno.
+- Reglas del cliente en su web (fase E1, 18/12/2026, `tasks/fase-e-autoservicio-plan.md`): el
+  cliente escribe las reglas de su asistente él mismo (qué vende, si toma pedidos y cómo, cómo se
+  paga, cuándo pasa a una persona, qué no se promete, notas). En bl-site, en su panel (Mi sitio →
+  Asistente de IA, bl-site-package 1.43.0); en WordPress, en `/conectar/reglas` (Hermes las guarda
+  en `bl_business_rules.json`). Las dos viajan como `business_rules` en su `/api/knowledge`. Una
+  sola plantilla (`scripts/whatsapp-lead-bot/src/rules.js`) las convierte en el texto de reglas;
+  mandan sobre `negocio/<cliente>.md`, que queda solo de respaldo mientras BigLobster y Shoroban
+  pasan a su panel. Con reglas de la web, la cuenta sigue reglas aunque su entrada no tenga
+  `businessRules`, y recibe el bloque de pedidos solo si marcó que toma pedidos (con el fichero,
+  siempre, como hasta ahora). El pre-call devuelve además `initial_context.reglas` en cada llamada
+  (de la copia guardada de la web, sin pedir nada; sin reglas en la web, el fichero; sin ninguno,
+  vacío). Ali lo lee solo cuando el prompt de su flujo dice `{{initial_context.reglas}}` en lugar
+  de `{{NEGOCIO}}`: `build_prompt.py` devuelve ese prompt sin incrustar nada, y un mismo flujo
+  sirve a todos los clientes. **Ningún flujo publicado lo usa todavía** (los flujos 2 y 4 llevan
+  las reglas incrustadas); cambiarlo es republicar el flujo, con el OK de Brais. El cambio de
+  reglas en la web llega a la llamada con el siguiente refresco de la copia (como mucho 6 h) y al chat en 5 min.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
   user has been quiet… ask if they're still there»; después vale `max_user_idle_timeout` (5 s).

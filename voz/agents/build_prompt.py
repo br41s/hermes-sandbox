@@ -5,6 +5,10 @@ Junta la capa de voz (``voz/agents/<agente>/prompt.md``) con las reglas del nego
 (``scripts/whatsapp-lead-bot/negocio/<agente>.md``), la fuente única que comparte con el
 asistente de chat, en la línea ``{{NEGOCIO}}``. ``prompt.md`` nunca se pega tal cual: en Dograh
 va la salida de este script (``python3 voz/agents/build_prompt.py biglobster``).
+
+Un prompt que lleva ``{{initial_context.reglas}}`` en lugar de ``{{NEGOCIO}}`` no incrusta nada:
+las reglas llegan en cada llamada con el pre-call (las de la web del cliente, o este mismo fichero
+de ``negocio/`` como respaldo), y el script lo devuelve tal cual.
 """
 import argparse
 import hashlib
@@ -14,6 +18,7 @@ from pathlib import Path
 
 _AGENTE = re.compile(r"^[a-z0-9-]+$")
 _MARCADOR = "{{NEGOCIO}}"
+_REGLAS_EN_LLAMADA = "{{initial_context.reglas}}"
 _ENCABEZADO_PROMPT = "## Prompt"
 
 
@@ -34,9 +39,13 @@ def build(agent: str, root: Path | None = None) -> str:
     root = repo_root() if root is None else Path(root)
     prompt_path, negocio_path = _rutas(agent, root)
     prompt = prompt_path.read_text(encoding="utf-8")
-    negocio = negocio_path.read_text(encoding="utf-8")
 
     indices = [i for i, linea in enumerate(prompt.splitlines()) if linea.strip() == _MARCADOR]
+    if not indices and _REGLAS_EN_LLAMADA in prompt:
+        # The rules arrive with every call (pre-call `reglas`, from the customer's site):
+        # nothing to bake in, and the same flow serves every customer.
+        return prompt
+    negocio = negocio_path.read_text(encoding="utf-8")
     if len(indices) != 1:
         raise ValueError(
             f"{prompt_path} debe tener exactamente una línea {_MARCADOR}: tiene {len(indices)}"

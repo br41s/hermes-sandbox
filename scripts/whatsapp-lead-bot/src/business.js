@@ -1,15 +1,17 @@
 /**
- * Business rules shared with the voice receptionist, one markdown file per
- * account: the registry entry names the file stem (`businessRules`, e.g.
- * "biglobster") and `negocio/<name>.md` travels at the top of every prompt of
- * that account. The same file feeds Ali, so prices, offers and what is never
- * promised are written and changed once.
+ * Business rules shared by the chat and Ali, the voice receptionist. The account's own
+ * site publishes them (`knowledge.business_rules`) and `src/rules.js` turns
+ * them into the one text every prompt carries. The hand-written
+ * `negocio/<name>.md` file, named by the registry entry's `businessRules`, is
+ * only the fallback while BigLobster and Shoroban move to their panels: prices,
+ * offers and what is never promised are written and changed once.
  *
  * Read once per process and cached: the files ship with the image, so a
  * change is a deploy, not a hot reload (same as registry.js).
  */
 
 import { readFileSync } from "node:fs";
+import { normalizeBusinessRules, renderBusinessRules } from "./rules.js";
 
 const cache = new Map();
 
@@ -30,8 +32,21 @@ export function loadBusinessRules(name, dir = new URL("../negocio/", import.meta
   return rules;
 }
 
-export function businessRulesFor(entry) {
-  return entry?.businessRules ? loadBusinessRules(entry.businessRules) : null;
+// The site's own rules first; the `negocio/` file only when the site sends
+// none (while BigLobster and Shoroban move to their panels).
+export function resolveBusinessRules(entry, knowledge) {
+  const site = normalizeBusinessRules(knowledge?.business_rules);
+  if (site) {
+    return {
+      text: renderBusinessRules(site, { companyName: entry?.companyName || knowledge?.business?.company_name || "" }),
+      takesOrders: site.takes_orders,
+      source: "site",
+    };
+  }
+  if (entry?.businessRules) {
+    return { text: loadBusinessRules(entry.businessRules), takesOrders: true, source: "file" };
+  }
+  return null;
 }
 
 // Called once at boot: an enabled account that names a file missing from the

@@ -21,7 +21,10 @@ Site Launch questionnaire and provisions a blank pool instance (``site_launch.py
 The prefix in the signed text keeps a connect token from ever verifying as a webhook body,
 or the other way round. The domain page's link (``/conectar/dominio?o=``, ``mint_domain``) is
 signed the same way under its own prefix, ``bl-domain.v1.``, and carries only the order id, the
-language and its expiry: it can never open ``/conectar``, nor a connect link the domain page. The page trusts nothing in the link it cannot check: the agents are
+language and its expiry: it can never open ``/conectar``, nor a connect link the domain page. The
+rules page's link (``/conectar/reglas?o=``, ``mint_rules``) is signed the same way under
+``bl-rules.v1.`` and carries the same three fields: it opens neither ``/conectar`` nor
+``/conectar/dominio``. The page trusts nothing in the link it cannot check: the agents are
 re-checked against what the platform offers, and the slug against existing profiles.
 """
 
@@ -38,6 +41,7 @@ from typing import Any, Optional
 SECRET_ENV_VAR = "BL_RENTAL_WEBHOOK_SECRET"
 _SIGNED_PREFIX = b"bl-connect.v1."
 _DOMAIN_PREFIX = b"bl-domain.v1."
+_RULES_PREFIX = b"bl-rules.v1."
 _REQUIRED = ("order_id", "slug", "client_name", "agents", "exp")
 
 
@@ -105,6 +109,23 @@ def mint_domain(order_id: str, lang: str, exp: int, secret: Optional[bytes] = No
 def verify_domain(token: Any, now: Optional[float] = None) -> Optional[dict[str, Any]]:
     """``{"order_id", "lang", "exp"}`` of a genuine, unexpired domain token; None for anything else."""
     payload = _payload(token, _DOMAIN_PREFIX, now)
+    if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"]:
+        return None
+    return payload
+
+
+def mint_rules(order_id: str, lang: str, exp: int, secret: Optional[bytes] = None) -> str:
+    """The rules page's token for one provisioned order (``rules.link_for``)."""
+    secret = secret or _secret()
+    if not secret:
+        raise RuntimeError(f"{SECRET_ENV_VAR} is not set.")
+    return _sign({"order_id": order_id, "lang": "en" if lang == "en" else "es", "exp": int(exp)}, secret,
+                 _RULES_PREFIX)
+
+
+def verify_rules(token: Any, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """``{"order_id", "lang", "exp"}`` of a genuine, unexpired rules token; None for anything else."""
+    payload = _payload(token, _RULES_PREFIX, now)
     if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"]:
         return None
     return payload

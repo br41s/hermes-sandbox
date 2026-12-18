@@ -32,8 +32,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, sessions, site_launch, voice,
-                                   voice_page)
+from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, rules, sessions, site_launch,
+                                   voice, voice_page)
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -123,8 +123,10 @@ async def connect_page(request: Request, o: Optional[str] = None):
         async with rental._state_lock:
             info = chat.facts(str(session["order"]["order_id"]))
         platform = "bl-site" if session.get("site_launch") else str((session.get("site") or {}).get("platform") or "")
-        chat_html = chat.page_html(info, str(pages.lang_of(session["order"])), platform,
-                                   pending=session.get("step") == "pending")
+        lang = str(pages.lang_of(session["order"]))
+        chat_html = chat.page_html(info, lang, platform, pending=session.get("step") == "pending")
+        if session.get("step") == "done":  # the assistant's rules, next (rules.py)
+            chat_html += rules.done_html(rules.link_for(str(session["order"]["order_id"]), lang), lang)
         session = {**session, "done": {**done, "chat_html": chat_html}}
     if session.get("voice") and session.get("step") in ("done", "pending"):  # the receptionist, read fresh too
         async with rental._state_lock:

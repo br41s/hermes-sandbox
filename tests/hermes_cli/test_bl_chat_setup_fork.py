@@ -211,6 +211,7 @@ def test_a_wordpress_order_gets_its_inbox_bot_entry_snippet_and_reminders(client
     [ready] = env["mails"]
     assert ready["to"] == "ana@tienda.example" and "WPCode" in ready["body"]
     assert f"websiteToken: '{WEBSITE_TOKEN}'" in ready["body"] and f'BASE_URL="{CHATWOOT}"' in ready["body"]
+    assert "/conectar/reglas?o=" in ready["body"] and "escríbele sus reglas aquí" in ready["body"]
     page = client.get("/conectar").text
     assert "Tu chat está listo" in page and WEBSITE_TOKEN in page and "WPCode" in page
 
@@ -219,6 +220,7 @@ def test_a_wordpress_order_gets_its_inbox_bot_entry_snippet_and_reminders(client
     _sweep(now + 3 * DAY + 60)
     _sweep(now + 3 * DAY + 600)  # once
     assert len(env["mails"]) == 2 and "Falta pegar" in env["mails"][1]["subject"]
+    assert "/conectar/reglas?o=" not in env["mails"][1]["body"]
     _sweep(now + 10 * DAY + 60)
     assert len(env["mails"]) == 3 and _record()["reminded"] == [3, 10]
 
