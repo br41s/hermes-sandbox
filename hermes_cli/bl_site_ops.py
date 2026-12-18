@@ -63,9 +63,11 @@ _RESULT_FIELDS = {"create_chat_inbox": {
     # The receptionist (bl_connect/voice.py): its Chatwoot account, its Dograh flow, its number, its test call.
     "create_phone_inbox": {"account_id": re.compile(r"^[1-9][0-9]{0,11}$"), "inbox_id": re.compile(r"^[1-9][0-9]{0,11}$")},
     "create_voice_flow": {"workflow_id": re.compile(r"^[1-9][0-9]{0,11}$")},
-    "set_voice_number": {"phone_number_id": re.compile(r"^[1-9][0-9]{0,11}$")},
+    "set_voice_number": {"phone_number_id": re.compile(r"^[1-9][0-9]{0,11}$"),
+                         "sip_user": re.compile(r"^ali[a-z0-9]{8,40}$")},  # E3's sip_clientes.py
     "check_voice_test": {"calls": re.compile(r"^[0-9]{1,6}$")}}
-_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token"}  # kept in ``secrets``, never in the task
+# Kept in ``secrets``, never in the task: the chat's Agent Bot token, the receptionist's SIP password.
+_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token", "set_voice_number": "sip_password"}
 _SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 FINISHED_KEPT = 50  # finished queued tasks kept for their owner to read
 # A queued task's secrets (the bot URL carries one; the receptionist's task carries the customer's
@@ -150,6 +152,7 @@ def _record_result(ops: dict, task: dict, body: dict) -> None:
     if ok and (any(k not in task for k in _RESULT_FIELDS.get(task["type"], {}))
                or (secret_key and task["id"] not in ops.get("secrets", {}))):
         task.update(status="failed", error="the report lacked a field this task returns")
+        (ops.get("secrets") or {}).pop(task["id"], None)  # a failed task keeps no secret
 
 
 def task_secret(ops: dict, task_id: str) -> Optional[str]:
