@@ -13,7 +13,8 @@ Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP d
 
 1. Dos líneas entrantes independientes, cada una opcional: Zadarma (número SIP, registramos
    contra él) y Twilio (nos llama con `<Dial><Sip>`, identificado por IP). Asterisk, en red de
-   host: señalización **5060/udp**, RTP **10000-10199/udp**.
+   host: señalización **5060/udp**, RTP **10000-10199/udp**. Además, desde la fase E3, un
+   usuario SIP por cliente para su propio número («Números de los clientes»).
 2. Asterisk expone ARI en **10.250.250.1:8088** (gateway del bridge `br-voz`).
 3. Dograh `api` (contenedor en la red `voz`) habla con ARI por ese 10.250.250.1:8088.
 4. Asterisk abre la media hacia Dograh con un WebSocket a **ws://127.0.0.1:18000**.
@@ -101,6 +102,85 @@ fails* → TwiML Bin `voicemail`. **Volver atrás** = seleccionar otra vez el Tw
 
 Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de los CIDR), cae en
 `Stasis(voz_unconfigured)`, falla, cuelga y Twilio reproduce el buzón.
+
+## Números de los clientes (fase E3, 18/12/2026)
+
+Cada cliente contrata su número a su nombre (Twilio o Zadarma) y lo manda por SIP a este Asterisk
+con un usuario SIP propio. La guía para el cliente es `guia-cliente-numero.md`.
+
+- **Un fichero por cliente** en `/opt/voz/clientes-sip/<cliente>.conf`, montado en solo lectura
+  en `/etc/asterisk/clientes/`; `pjsip.conf` los incluye con `#tryinclude clientes/*.conf`.
+  Los escribe `sip_clientes.py` (copiado a `/opt/voz/sip_clientes.py`, como root), que recarga
+  con `module reload res_pjsip.so`: **sin reiniciar Asterisk ni cortar llamadas**.
+- **Identificación por el usuario de la Request-URI** (`identify` con `match_request_uri`), y en
+  `[global]` `endpoint_identifier_order=request_uri,ip,…`: la llamada de un cliente por Twilio
+  sale de las mismas IPs que la de BigLobster, y sin ese orden caería en el endpoint `twilio`
+  sin pedir contraseña. Solo los clientes tienen `match_request_uri`; todo lo demás sigue como
+  antes.
+- **Twilio**: el número del cliente ejecuta un TwiML Bin con `<Dial><Sip username password>`;
+  Asterisk pide la contraseña (digest, realm `biglobster-voz`) y solo guarda su resumen MD5
+  (`password_digest`), no la contraseña. **Zadarma**: su desvío «SIP URI» no se autentica, así
+  que el usuario (24 caracteres al azar) es el secreto.
+- **Ruta**: el contexto `from-cliente` comprueba que la extensión es el endpoint autenticado y
+  entra en Stasis; Dograh busca un número del proveedor `ari` cuya dirección sea el usuario SIP
+  (`dograh_direccion`) y abre su flujo. Ese número y el flujo los crea el alta (E2).
+- **Cortafuegos**: las llamadas por Twilio usan los rangos que ya están abiertos (señalización y
+  RTP de Twilio): nada que abrir. **Zadarma no funciona todavía**: no publica sus IPs, y abrir
+  5060/udp y el RTP a sus rangos es una decisión pendiente de Brais.
+
+```bash
+python3 /opt/voz/sip_clientes.py alta <cliente> [--proveedor twilio|zadarma]
+python3 /opt/voz/sip_clientes.py clave-nueva <cliente>   # solo twilio; la anterior deja de valer
+python3 /opt/voz/sip_clientes.py baja <cliente>          # aparta el fichero (.baja-<fecha>)
+python3 /opt/voz/sip_clientes.py lista
+```
+
+Cada orden escribe un JSON en stdout; salida 0 bien, 2 datos mal, 3 existe / no existe, 4
+Asterisk no lo cargó (el fichero queda apartado como `.fallo-<fecha>` o se restaura el anterior).
+`alta` y `clave-nueva` devuelven la contraseña y el `twiml` **una sola vez**: el que llama
+(E2) los entrega al cliente y no los guarda en ningún log. Tests: `python3 voz/test_sip_clientes.py`.
+
+Probado el 18/12/2026 en un Asterisk desechable con esta configuración (`--network none`): sin
+contraseña o con la mala, 401; con la buena, `from-cliente` → Stasis con la extensión = usuario;
+desde un rango «de Twilio», el usuario del cliente sigue pidiendo contraseña y el número de
+BigLobster sigue entrando por `twilio` → `from-pstn`; `alta`/`clave-nueva`/`baja`/`lista` contra
+Asterisk real, con recarga en caliente.
+
+## TURN (fase E3)
+
+Las llamadas de prueba desde el navegador (SmallWebRTC de Dograh) fallaban unas 2 de cada 3: el
+servidor no tenía TURN y algunas redes no dejan pasar el audio directo. El servicio `coturn`
+(`coturn/coturn:4.8.0`, perfil `turn`) lo arregla, endurecido así:
+
+- **Red de host**, como Asterisk, para que UFW lo filtre (un puerto publicado por Docker sería
+  público). Escucha solo en `VOZ_PUBLIC_IP`: **3478 udp/tcp** y relay **49152-49200/udp**; sin
+  TLS ni DTLS (5349 cerrado), sin relays TCP.
+- **Credenciales temporales** (`use-auth-secret`): Dograh las firma con `TURN_SECRET`
+  (`/api/v1/turn/credentials` y las ICE de su propio lado) y duran `TURN_CREDENTIAL_TTL` (3600 s
+  en el compose; el defecto de Dograh era un día). `TURN_TLS_PORT=0` para que Dograh no anuncie
+  `turns:`.
+- **El relay solo llega a Dograh**: `denied-peer-ip` para todas las direcciones (IPv4 e IPv6,
+  privadas y públicas) y `allowed-peer-ip=10.250.250.5` (el contenedor de Dograh) como única
+  excepción. Así no sirve para llegar a Postgres, Redis, MinIO, ARI, al propio servidor ni a
+  internet. Funciona porque Dograh anuncia su candidato privado mientras `ENVIRONMENT=local`;
+  con otro `ENVIRONMENT` lo quita y TURN dejaría de servir. (En coturn 4.8.0 un rango IPv6 como
+  `::-::ffff` también bloquea todas las IPv4: probado el 18/12/2026.)
+- **Cuotas**: 4 asignaciones por credencial, 20 en total, 32 KB/s por sesión y ~10 Mbit/s en
+  total (`coturn/turnserver.conf`).
+- El secreto no está en ningún fichero del host ni en la línea de órdenes: el compose añade las
+  líneas que dependen del `.env` dentro del contenedor, en `/tmp`.
+
+Prueba obligatoria después de arrancarlo (con el secreto cargado del `.env`, sin mostrarlo):
+
+```bash
+cd /opt/voz && set -a && . ./.env && set +a && python3 coturn/probar_relay.py --server 62.83.91.62
+```
+
+Debe decir `PASS` en cada línea: `10.250.250.5` permitido; Postgres (`.3`), Redis (`.4`), MinIO
+(`.2`), la UI (`.6`), el gateway con ARI (`.1`), bucle local, otras redes privadas y la propia IP
+pública, **rechazados** (403 Forbidden IP). Probado el 18/12/2026 contra un coturn desechable con
+esta misma configuración (`--network none`): todo PASS, y con un secreto equivocado la asignación
+falla (401).
 
 ## Primer acceso
 
