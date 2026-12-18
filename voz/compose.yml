@@ -235,6 +235,9 @@ services:
       # Voicemail/recordings spool only; configuration is rendered into the
       # image's /etc/asterisk at container start.
       - asterisk_spool:/var/spool/asterisk
+      # One file per customer SIP user, written by /opt/voz/sip_clientes.py on
+      # the host and picked up with `module reload res_pjsip.so` (no restart).
+      - ./clientes-sip:/etc/asterisk/clientes:ro
 
 volumes:
   postgres_data:
