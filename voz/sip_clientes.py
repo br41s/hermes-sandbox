@@ -13,7 +13,7 @@ reload pjsip. The files hold the Twilio digest (HA1, which authenticates on
 its own) and the Zadarma user (the line's only secret), so they are 0640 and
 the directory is ``root:999`` 2750: setgid hands every new file the group of
 the container's ``asterisk`` user (gid 999), and nobody else on the host reads
-them. Create it that way before the first ``alta``.
+them. Run as root, the script enforces that mode on every call.
 
 Exit codes: 0 ok, 2 invalid input, 3 the file exists or does not exist,
 4 Asterisk did not load or unload the endpoint.
@@ -36,6 +36,7 @@ DIR = os.environ.get("VOZ_SIP_CLIENTES_DIR", "/opt/voz/clientes-sip")
 SIP_HOST = os.environ.get("VOZ_SIP_HOST", "62.83.91.62")
 REALM = "biglobster-voz"
 CONTAINER = "voz-asterisk-1"
+ASTERISK_GID = 999  # the asterisk user inside voz-asterisk:22.12.0
 CLIENTE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 PROVEEDORES = ("twilio", "zadarma")
 
@@ -140,9 +141,10 @@ def leer_texto(ruta: str) -> str:
 def escribir_conf(ruta: str, texto: str) -> None:
     """Escribe y renombra: nunca queda un .conf a medio escribir."""
     temporal = os.path.join(DIR, f".{os.path.basename(ruta)}.tmp")
-    with open(temporal, "w", encoding="utf-8") as fichero:
+    descriptor = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descriptor, 0o640)  # never readable beyond the group, not even for an instant
+    with os.fdopen(descriptor, "w", encoding="utf-8") as fichero:
         fichero.write(texto)
-    os.chmod(temporal, 0o640)
     os.replace(temporal, ruta)
 
 
@@ -161,6 +163,9 @@ def apartar(ruta: str, motivo: str) -> str:
 def bloqueo():
     """Un flock por directorio: dos altas a la vez se serializan."""
     os.makedirs(DIR, mode=0o750, exist_ok=True)
+    if os.geteuid() == 0:  # production: enforce root:999 2750 on every run, not just at creation
+        os.chown(DIR, 0, ASTERISK_GID)
+        os.chmod(DIR, 0o2750)
     with open(os.path.join(DIR, ".lock"), "a", encoding="utf-8") as cerrojo:
         fcntl.flock(cerrojo, fcntl.LOCK_EX)
         try:
