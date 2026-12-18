@@ -3,11 +3,14 @@
 Coolify and the new site are faked: the test pins the calls (app from the GitHub App, auto-deploy
 off, /app/data, the two env vars, deploy) and the report Hermes receives in each outcome.
 """
+import base64
 import importlib.util
 import io
+import json
 import re
 import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -409,3 +412,177 @@ def test_a_coolify_error_before_the_deploy_is_untouched_and_after_it_is_not(rede
     monkeypatch.setattr(runner, "coolify", deploy_then_down)
     report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
     assert not report["ok"] and "untouched" not in report and report["coolify_uuid"] == "app1"
+
+
+# ── the phone receptionist: Dograh and the «Teléfono» inbox ─────────────────
+
+VOICE_KEY = "sk-or-v1-customer-key-123"
+VOICE_SECRET = "V" * 40
+
+
+def _fake_run(monkeypatch, stdout="", stderr="", returncode=0):
+    seen = {}
+
+    def run(argv, **kwargs):
+        seen["argv"], seen["kwargs"] = argv, kwargs
+        return SimpleNamespace(stdout=stdout, stderr=stderr, returncode=returncode)
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    return seen
+
+
+def test_dograh_sends_the_payload_on_stdin_only_and_keeps_the_last_result_line(monkeypatch):
+    seen = _fake_run(monkeypatch, stdout='noise\nRESULT {"ok": false}\nmore\nRESULT {"ok": true, "workflow_id": 5}\n')
+    payload = {"action": "create_flow", "openrouter_key": VOICE_KEY, "voice_webhook_secret": VOICE_SECRET}
+    assert runner.dograh({}, payload) == {"ok": True, "workflow_id": 5}
+    assert seen["argv"] == ["docker", "exec", "-i", "voz-api-1", "sh", "-c", "cd /app && python -"]
+    assert VOICE_KEY not in " ".join(seen["argv"]) and VOICE_SECRET not in " ".join(seen["argv"])
+    encoded = base64.b64encode(json.dumps(payload).encode()).decode()
+    assert f'b64decode("{encoded}")' in seen["kwargs"]["input"] and runner.PAYLOAD_MARKER not in seen["kwargs"]["input"]
+    assert VOICE_KEY not in seen["kwargs"]["input"]  # base64, not plain text
+    assert runner.dograh({"DOGRAH_CONTAINER": "other-api"}, payload) and seen["argv"][3] == "other-api"
+
+
+def test_dograh_without_a_result_line_reports_failure_and_forwards_none_of_the_output(monkeypatch):
+    _fake_run(monkeypatch, stdout=f"Traceback ... {VOICE_KEY}\n", stderr=f"boom {VOICE_SECRET}", returncode=1)
+    report = runner.dograh({}, {"action": "check_test"})
+    assert report["ok"] is False and "exit 1" in report["error"]
+    assert VOICE_KEY not in repr(report) and VOICE_SECRET not in repr(report)
+    _fake_run(monkeypatch, stdout="RESULT not json\n")
+    assert runner.dograh({}, {})["ok"] is False
+    _fake_run(monkeypatch, stdout='RESULT {"workflow_id": 5}\n')  # no boolean ok
+    assert runner.dograh({}, {})["ok"] is False
+
+
+def test_dograh_reports_a_docker_failure_by_class_only(monkeypatch):
+    def run(argv, **kwargs):
+        raise runner.subprocess.TimeoutExpired(argv, 180, output=VOICE_KEY)
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    report = runner.dograh({}, {"openrouter_key": VOICE_KEY})
+    assert report["ok"] is False and "TimeoutExpired" in report["error"] and VOICE_KEY not in repr(report)
+
+
+def _voice_task(**overrides):
+    return {"order_id": "ord_v1", "company_name": "Tienda Ejemplo", "lang": "en", "openrouter_key": VOICE_KEY,
+            "voice_webhook_secret": VOICE_SECRET, **overrides}
+
+
+def test_create_voice_flow_passes_a_checked_payload_to_dograh(monkeypatch):
+    sent = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "workflow_id": 9})
+    assert runner.create_voice_flow({"DOGRAH_TEMPLATE_WORKFLOW_ID": "6"}, _voice_task()) == {"ok": True, "workflow_id": 9}
+    assert sent == [{"action": "create_flow", "template_id": 6, "order_id": "ord_v1", "company_name": "Tienda Ejemplo",
+                     "lang": "en", "openrouter_key": VOICE_KEY, "voice_webhook_secret": VOICE_SECRET}]
+
+
+def test_create_voice_flow_refuses_bad_input_without_calling_dograh_or_echoing_secrets(monkeypatch):
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    config = {"DOGRAH_TEMPLATE_WORKFLOW_ID": "6"}
+    assert "DOGRAH_TEMPLATE_WORKFLOW_ID" in runner.create_voice_flow({}, _voice_task())["error"]
+    assert runner.create_voice_flow({"DOGRAH_TEMPLATE_WORKFLOW_ID": "abc"}, _voice_task())["ok"] is False
+    bad_key = "sk-ant-api03-supersecretvalue"
+    report = runner.create_voice_flow(config, _voice_task(openrouter_key=bad_key))
+    assert report["ok"] is False and "sk-or-" in report["error"] and bad_key not in repr(report)
+    short = "short-secret"
+    report = runner.create_voice_flow(config, _voice_task(voice_webhook_secret=short))
+    assert report["ok"] is False and short not in repr(report) and VOICE_KEY not in repr(report)
+    assert runner.create_voice_flow(config, _voice_task(order_id="a b"))["ok"] is False
+    assert runner.create_voice_flow(config, _voice_task(company_name=" "))["ok"] is False
+
+
+@pytest.mark.parametrize("number", ["34986123456", "+0123456789", "+34 986 123 456", "+1234567", "", "+34986123456789012"])
+def test_set_voice_number_refuses_what_is_not_e164_and_says_nothing_changed(monkeypatch, number):
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    report = runner.set_voice_number({}, {"workflow_id": "5", "number": number})
+    assert report["ok"] is False and report["untouched"] is True
+
+
+def test_set_voice_number_passes_the_telephony_config_and_label_to_dograh(monkeypatch):
+    sent = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "phone_number_id": 3})
+    assert runner.set_voice_number({}, {"workflow_id": "5", "number": "+34986123456", "label": "Tienda"})["ok"]
+    assert runner.set_voice_number({"DOGRAH_TELEPHONY_CONFIG_ID": "4"}, {"workflow_id": "5", "number": "+34986123456"})["ok"]
+    assert sent[0] == {"action": "set_number", "workflow_id": 5, "number": "+34986123456", "telephony_config_id": 2,
+                       "label": "Tienda"}
+    assert sent[1]["telephony_config_id"] == 4
+    bad = runner.set_voice_number({"DOGRAH_TELEPHONY_CONFIG_ID": "x"}, {"workflow_id": "5", "number": "+34986123456"})
+    assert bad["ok"] is False and bad["untouched"] is True
+
+
+def test_check_voice_test_checks_its_ids_and_asks_dograh(monkeypatch):
+    sent = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "calls": 0})
+    assert runner.check_voice_test({}, {"workflow_id": "5", "since": 1_764_000_000}) == {"ok": True, "calls": 0}
+    assert sent == [{"action": "check_test", "workflow_id": 5, "since": 1_764_000_000}]
+    assert runner.check_voice_test({}, {"workflow_id": "5", "since": "soon"})["ok"] is False
+    assert runner.check_voice_test({}, {"workflow_id": "0", "since": 1_764_000_000})["ok"] is False
+
+
+def test_every_config_task_is_dispatched_by_name():
+    assert set(runner.CONFIG_TASKS) == {"create_chat_inbox", "create_phone_inbox", "create_voice_flow",
+                                        "set_voice_number", "check_voice_test"}
+    assert all(callable(fn) for fn in runner.CONFIG_TASKS.values())
+
+
+class PhoneChatwoot:
+    """A Chatwoot that remembers what it was asked to create."""
+
+    def __init__(self):
+        self.accounts, self.inboxes, self.agents, self.calls = [], [], [], []
+
+    def __call__(self, base, method, path, token, body=None):
+        self.calls.append((method, path, body))
+        if path == "/platform/api/v1/accounts":
+            if method == "POST":
+                self.accounts.append({"id": 7, "custom_attributes": body["custom_attributes"]})
+                return {"id": 7}
+            return {"payload": self.accounts}
+        if path == "/platform/api/v1/users":
+            return {"id": 3}
+        if path.endswith("/account_users"):
+            return {}
+        if path == "/platform/api/v1/users/3/token":
+            return {"access_token": "service-user-token-xyz"}
+        if path == "/api/v1/accounts/7/inboxes":
+            if method == "POST":
+                self.inboxes.append({"id": 12, "name": body["name"], "channel_type": "Channel::Api"})
+                return self.inboxes[-1]
+            return {"payload": self.inboxes}
+        if path == "/api/v1/accounts/7/agents":
+            if method == "POST":
+                self.agents.append({"email": body["agent"]["email"]})
+                return {}
+            return self.agents
+        raise AssertionError(f"unexpected Chatwoot call {method} {path}")
+
+
+def _phone_task(**overrides):
+    return {"order_id": "ord_p1", "company_name": "Tienda Ejemplo", "customer_email": "Ana@Tienda.example",
+            "site_url": "https://tienda.example", **overrides}
+
+
+def test_a_phone_inbox_is_an_api_inbox_called_telefono_with_the_customer_invited_and_a_repeat_finds_it(monkeypatch):
+    fake = PhoneChatwoot()
+    monkeypatch.setattr(runner, "chatwoot", fake)
+    config = {"CHATWOOT_URL": "https://chat.example", "CHATWOOT_PLATFORM_TOKEN": "p" * 12}
+    assert runner.create_phone_inbox(config, _phone_task()) == {"ok": True, "account_id": 7, "inbox_id": 12}
+    created = [(m, p) for m, p, _ in fake.calls if m == "POST" and p.endswith(("/inboxes", "/agents", "/accounts"))]
+    assert created == [("POST", "/platform/api/v1/accounts"), ("POST", "/api/v1/accounts/7/inboxes"),
+                       ("POST", "/api/v1/accounts/7/agents")]
+    inbox_body = next(b for m, p, b in fake.calls if m == "POST" and p.endswith("/inboxes"))
+    assert inbox_body == {"name": "Teléfono", "channel": {"type": "api"}}
+    assert fake.agents == [{"email": "ana@tienda.example"}] and not any("agent_bots" in p for _m, p, _b in fake.calls)
+
+    fake.calls.clear()
+    assert runner.create_phone_inbox(config, _phone_task()) == {"ok": True, "account_id": 7, "inbox_id": 12}
+    assert not [c for c in fake.calls if c[0] == "POST" and c[1].endswith(("/inboxes", "/agents", "/accounts"))]
+    assert len(fake.accounts) == len(fake.inboxes) == len(fake.agents) == 1
+
+
+def test_a_phone_inbox_without_config_or_a_valid_task_calls_nothing(monkeypatch):
+    fake = PhoneChatwoot()
+    monkeypatch.setattr(runner, "chatwoot", fake)
+    config = {"CHATWOOT_URL": "https://chat.example", "CHATWOOT_PLATFORM_TOKEN": "p" * 12}
+    assert runner.create_phone_inbox({}, _phone_task())["ok"] is False
+    assert runner.create_phone_inbox(config, _phone_task(customer_email="nope"))["ok"] is False
+    assert runner.create_phone_inbox(config, _phone_task(site_url="http://x.example"))["ok"] is False
+    assert fake.calls == []

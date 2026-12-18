@@ -33,6 +33,13 @@ blank before the deploy: a customer's site, and the reference itself, follow the
 Chatwoot account, its Agent Bot and its website inbox (see ``create_chat_inbox``). It holds
 Chatwoot's platform-app token, which reaches every customer account, so that token lives here too.
 
+The phone receptionist (``hermes_cli/bl_connect/voice.py``): ``create_phone_inbox`` makes a
+receptionist-only customer's Chatwoot account with only the «Teléfono» inbox; ``create_voice_flow``,
+``set_voice_number`` and ``check_voice_test`` run ``dograh_voice.py`` (copied next to this file) inside
+Dograh's container with the task on stdin: the customer's OpenRouter key and the receptionist's
+webhook secret never touch argv, a file or this log. ``DOGRAH_TEMPLATE_WORKFLOW_ID=`` in the config
+names the template flow (optional: ``DOGRAH_TELEPHONY_CONFIG_ID=``, default 2; ``DOGRAH_CONTAINER=``).
+
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
 ``COOLIFY_TOKEN=``, and for the Chat Assistant ``CHATWOOT_URL=`` (the public origin, e.g.
 ``https://chat.example.com``) and ``CHATWOOT_PLATFORM_TOKEN=`` (Chatwoot super admin → Platform Apps). Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
@@ -41,6 +48,7 @@ checking in. ``--dry-run`` asks for work and prints it without doing it.
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import hashlib
 import hmac
@@ -54,6 +62,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 CONFIG = "/etc/bl-sites-runner.env"
 LOCK = "/run/bl-sites-runner.lock"
@@ -510,6 +519,126 @@ def create_chat_inbox(config: dict, task: dict) -> dict:
             "agent_bot_token": bot_token, "base_url": base}
 
 
+PHONE_INBOX_NAME = "Teléfono"
+
+
+def _phone_inbox(base: str, admin: str, account_id: int) -> int:
+    """The account's «Teléfono» inbox (an API channel: the receptionist's calls, no widget, no bot)."""
+    path = f"/api/v1/accounts/{account_id}/inboxes"
+    inbox = next((i for i in _items(chatwoot(base, "GET", path, admin))
+                  if i.get("channel_type") == "Channel::Api" and i.get("name") == PHONE_INBOX_NAME), None)
+    if inbox is None:
+        inbox = chatwoot(base, "POST", path, admin, {"name": PHONE_INBOX_NAME, "channel": {"type": "api"}})
+    return int(inbox["id"])
+
+
+def create_phone_inbox(config: dict, task: dict) -> dict:
+    """A receptionist-only customer's Chatwoot account with only the «Teléfono» inbox, and the
+    customer invited; the report ``{ok, account_id, inbox_id}``."""
+    base = config.get("CHATWOOT_URL", "").rstrip("/")
+    platform = config.get("CHATWOOT_PLATFORM_TOKEN", "")
+    if not ORIGIN_RE.match(base) or len(platform) < 10:
+        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    fields, problem = _chat_task({**task, "bot_webhook_url": BOT_WEBHOOK_PREFIX + "x" * 32})  # no bot here
+    if problem:
+        return {"ok": False, "error": problem}
+    account_id = 0
+    try:
+        account_id = _chat_account(base, platform, fields)
+        admin = _chat_admin_token(base, platform, account_id)
+        inbox_id = _phone_inbox(base, admin, account_id)
+        _chat_invite(base, admin, account_id, fields)
+    except (ChatwootError, KeyError, TypeError, ValueError) as exc:
+        where = f" (account {account_id})" if account_id else ""
+        detail = str(exc) if isinstance(exc, ChatwootError) else f"Chatwoot answered an unexpected shape ({type(exc).__name__})"
+        return {"ok": False, "error": detail + where}
+    return {"ok": True, "account_id": account_id, "inbox_id": inbox_id}
+
+
+# ── the receptionist in Dograh (ops/dograh_voice.py, run inside its container) ──
+
+DOGRAH_CONTAINER = "voz-api-1"
+DOGRAH_TELEPHONY_CONFIG = "2"  # «Asterisk netcup» (ARI), where BigLobster's own number lives
+DOGRAH_TIMEOUT = 180
+DOGRAH_SCRIPT = Path(__file__).with_name("dograh_voice.py")  # copied next to the runner
+PAYLOAD_MARKER = 'b64decode("__PAYLOAD__")'
+OPENROUTER_KEY_RE = re.compile(r"^sk-or-[A-Za-z0-9_-]{10,200}$")
+VOICE_SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+E164_RE = re.compile(r"^\+[1-9][0-9]{7,14}$")
+ID_RE = re.compile(r"^[1-9][0-9]{0,11}$")
+
+
+def dograh(config: dict, payload: dict) -> dict:
+    """Run ``dograh_voice.py`` in Dograh's container with ``payload`` inside it, on stdin only; its
+    ``RESULT``. Nothing else it prints is kept or forwarded: the payload carries the customer's secrets."""
+    try:
+        script = DOGRAH_SCRIPT.read_text(encoding="utf-8")
+    except OSError:
+        return {"ok": False, "error": f"{DOGRAH_SCRIPT} is missing next to the runner"}
+    if script.count(PAYLOAD_MARKER) != 1:
+        return {"ok": False, "error": f"{DOGRAH_SCRIPT} lacks its payload marker"}
+    encoded = base64.b64encode(json.dumps(payload).encode()).decode()
+    script = script.replace(PAYLOAD_MARKER, f'b64decode("{encoded}")')
+    container = config.get("DOGRAH_CONTAINER") or DOGRAH_CONTAINER
+    try:
+        done = subprocess.run(["docker", "exec", "-i", container, "sh", "-c", "cd /app && python -"],
+                              input=script, capture_output=True, text=True, timeout=DOGRAH_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": f"docker exec into {container} failed ({type(exc).__name__})"}
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    try:
+        result = json.loads(lines[-1][len("RESULT "):]) if lines else None
+    except ValueError:
+        result = None
+    if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
+        return {"ok": False, "error": f"Dograh gave no result (exit {done.returncode})"}
+    return result
+
+
+def create_voice_flow(config: dict, task: dict) -> dict:
+    """The customer's credential, OpenRouter connection, tools and flow, cloned from the template."""
+    template = config.get("DOGRAH_TEMPLATE_WORKFLOW_ID", "")
+    if not ID_RE.match(template):
+        return {"ok": False, "error": f"{CONFIG} lacks DOGRAH_TEMPLATE_WORKFLOW_ID (the receptionist's template flow)"}
+    order_id, company = str(task.get("order_id") or ""), str(task.get("company_name") or "").strip()
+    if not CHAT_ORDER_RE.match(order_id) or not company or len(company) > 120:
+        return {"ok": False, "error": "the task carries no valid order_id or company name"}
+    if not OPENROUTER_KEY_RE.match(str(task.get("openrouter_key") or "")):
+        return {"ok": False, "error": "the task's OpenRouter key is not an sk-or- key"}  # never echoed
+    if not VOICE_SECRET_RE.match(str(task.get("voice_webhook_secret") or "")):
+        return {"ok": False, "error": "the task carries no valid voice webhook secret"}
+    report = dograh(config, {"action": "create_flow", "template_id": int(template), "order_id": order_id,
+                             "company_name": company, "lang": "en" if task.get("lang") == "en" else "es",
+                             "openrouter_key": task["openrouter_key"],
+                             "voice_webhook_secret": task["voice_webhook_secret"]})
+    if report.get("ok"):
+        log(f"voice {order_id}: flow {report.get('workflow_id')} ready")
+    return report
+
+
+def set_voice_number(config: dict, task: dict) -> dict:
+    """The customer's number routed to their flow; refused when Dograh routes it elsewhere."""
+    workflow_id, number = str(task.get("workflow_id") or ""), str(task.get("number") or "")
+    if not ID_RE.match(workflow_id) or not E164_RE.match(number):
+        return {"ok": False, "error": "the task carries no valid workflow_id or E.164 number", "untouched": True}
+    telephony = str(config.get("DOGRAH_TELEPHONY_CONFIG_ID") or DOGRAH_TELEPHONY_CONFIG)
+    if not ID_RE.match(telephony):
+        return {"ok": False, "error": f"{CONFIG} has an invalid DOGRAH_TELEPHONY_CONFIG_ID", "untouched": True}
+    return dograh(config, {"action": "set_number", "workflow_id": int(workflow_id), "number": number,
+                           "telephony_config_id": int(telephony), "label": str(task.get("label") or "")[:80]})
+
+
+def check_voice_test(config: dict, task: dict) -> dict:
+    """How many phone calls of 10 s or more the customer's flow answered since ``since``."""
+    workflow_id, since = str(task.get("workflow_id") or ""), str(task.get("since") or "")
+    if not ID_RE.match(workflow_id) or not re.match(r"^[0-9]{9,11}$", since):
+        return {"ok": False, "error": "the task carries no valid workflow_id or since"}
+    return dograh(config, {"action": "check_test", "workflow_id": int(workflow_id), "since": int(since)})
+
+
+CONFIG_TASKS = {"create_chat_inbox": create_chat_inbox, "create_phone_inbox": create_phone_inbox,
+                "create_voice_flow": create_voice_flow, "set_voice_number": set_voice_number,
+                "check_voice_test": check_voice_test}
 TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile, "redeploy_app": redeploy_app}
 
 
@@ -532,8 +661,8 @@ def main() -> int:
                 continue
             if task.get("type") == "create_instance":
                 report = create_instance(config["COOLIFY_TOKEN"])
-            elif task.get("type") == "create_chat_inbox":
-                report = create_chat_inbox(config, task)
+            elif task.get("type") in CONFIG_TASKS:
+                report = CONFIG_TASKS[task["type"]](config, task)
             elif task.get("type") in TASKS:
                 report = TASKS[task["type"]](config["COOLIFY_TOKEN"], task)
             else:
