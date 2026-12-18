@@ -14,9 +14,14 @@ no BigLobster intervention. An order whose link names ``ai-receptionist`` (in ``
    the «Teléfono» inbox.
 3. The lead bot's registry entry with ``voiceWebhookSecret`` and ``voiceLive: false``: notes and
    notices go to BigLobster, not to the customer, until the test call passes.
-4. The number, typed by the customer on the page (``set_number``): ``set_voice_number`` routes it
-   to the flow, refused when Dograh routes it elsewhere. The customer buys it themselves (Twilio
-   or Zadarma, in their name); BigLobster never buys numbers for customers.
+4. The number, typed by the customer on the page (``set_number``): ``set_voice_number`` gives the
+   customer a Twilio SIP user of their own (E3's ``/opt/voz/sip_clientes.py``) and routes that user
+   in Dograh to the flow. Their public digits never route anything: Asterisk trusts Twilio by IP,
+   so any Twilio account could dial them. The SIP password comes back once, through
+   ``bl_site_ops``'s task secrets, and stays on the record only until the line is live: the page
+   shows the TwiML with it while the customer sets up Twilio. The customer buys the number
+   themselves, in their name; BigLobster never buys numbers for customers. Twilio only until
+   Zadarma's IPs are open on the firewall (E3).
 5. The test call: ``check_voice_test`` counts phone calls of 10 s or more on the flow since the
    number was set, when the customer presses the button and every 30 minutes. One is enough:
    ``voiceLive`` goes, the customer gets an e-mail and the CEO hears it.
@@ -47,7 +52,7 @@ _log = logging.getLogger(__name__)
 
 KEY = "ai-receptionist"
 VOICE_FILENAME = "bl_voice_setup.json"
-NUMBER_KINDS = ("forward", "twilio", "sip")
+NUMBER_KINDS = ("forward", "twilio")  # Zadarma / SIP once its IPs are open on the firewall (E3)
 SIP_HOST = "62.83.91.62"  # netcup-nue, Asterisk (voz/README.md)
 MAX_ATTEMPTS = 3
 ERRORS_TO_ALERT = 2
@@ -109,7 +114,10 @@ def facts(order_id: str) -> Optional[dict]:
     return {"status": rec.get("status", ""), "number": rec.get("number", ""), "number_kind": rec.get("number_kind", ""),
             "number_error": rec.get("number_error", ""), "test_checked_at": int(rec.get("test_checked_at") or 0),
             "test_pending": bool(rec.get("task_id")) and rec.get("task_kind") == "check_voice_test",
-            "test_seen": bool(rec.get("test_seen"))}
+            "test_seen": bool(rec.get("test_seen")),
+            # Shown while the customer sets up Twilio; dropped once the line is live.
+            "sip_user": rec.get("sip_user", "") if rec.get("status") == "testing" else "",
+            "sip_password": rec.get("sip_password", "") if rec.get("status") == "testing" else ""}
 
 
 async def set_number(order_id: str, kind: str, number: str) -> Optional[str]:
@@ -178,8 +186,30 @@ def _task_params(rec: dict, order_id: str, task_type: str, now: int) -> Optional
         return {"order_id": order_id, "company_name": rec["company_name"] or rec["profile"],
                 "customer_email": rec["email"], "site_url": chat._site_url(rec)}
     if task_type == "set_voice_number":
-        return {"workflow_id": rec["workflow_id"], "number": rec["number"], "label": rec["company_name"] or rec["profile"]}
+        return {"workflow_id": rec["workflow_id"], "number": rec["number"], "profile": rec["profile"],
+                "label": rec["company_name"] or rec["profile"]}
     return {"workflow_id": rec["workflow_id"], "since": rec["number_set_at"]}  # check_voice_test
+
+
+def _flow_made(rec: dict, outcome: dict, _now: int) -> None:
+    rec.update(workflow_id=outcome["workflow_id"], status="waiting_chat")  # _account decides
+
+
+def _inbox_made(rec: dict, outcome: dict, _now: int) -> None:
+    rec.update(account_id=outcome["account_id"], inbox_id=outcome["inbox_id"])
+
+
+def _number_set(rec: dict, outcome: dict, now: int) -> None:
+    rec.update(status="testing", number_set_at=now, phone_number_id=outcome["phone_number_id"],
+               sip_user=outcome["sip_user"], sip_password=outcome["sip_password"])
+
+
+def _test_checked(rec: dict, outcome: dict, now: int) -> None:
+    rec.update(test_checked_at=now, test_seen=int(outcome.get("calls") or 0) > 0)
+
+
+_ON_DONE = {"create_voice_flow": _flow_made, "create_phone_inbox": _inbox_made,
+            "set_voice_number": _number_set, "check_voice_test": _test_checked}
 
 
 def _settle(rec: dict, outcome: Optional[dict], now: int) -> None:
@@ -189,18 +219,14 @@ def _settle(rec: dict, outcome: Optional[dict], now: int) -> None:
         return
     kind = rec.pop("task_kind", None)
     rec.pop("task_id", None)
-    if outcome.get("status") == "done":
-        if kind == "create_voice_flow":
-            rec.update(workflow_id=outcome["workflow_id"], status="waiting_chat")  # _account decides
-        elif kind == "create_phone_inbox":
-            rec.update(account_id=outcome["account_id"], inbox_id=outcome["inbox_id"])
-        elif kind == "set_voice_number":
-            rec.update(status="testing", number_set_at=now, phone_number_id=outcome["phone_number_id"])
-        elif kind == "check_voice_test":
-            rec.update(test_checked_at=now, test_seen=int(outcome.get("calls") or 0) > 0)
+    if outcome.get("status") == "done" and not (kind == "set_voice_number" and not outcome.get("sip_password")):
+        if kind in _ON_DONE:
+            _ON_DONE[kind](rec, outcome, now)
         _ok(rec)
         return
     error = str(outcome.get("error") or "the runner's task was lost")
+    if outcome.get("status") == "done":
+        error = "the SIP password was not kept for this order"
     _failed(rec, f"{kind}: {error}")
     if kind == "check_voice_test":
         return  # asked again in 30 minutes; never blocks the record
@@ -240,6 +266,7 @@ async def _account(order_id: str, rec: dict, chat_rec: Optional[dict]) -> None:
 
 async def _go_live(rec: dict, now: int) -> list[str]:
     await bl_chat_registry.set_voice(rec["profile"], rec["account_id"], {"voiceLive": True})
+    rec.pop("sip_password", None)  # in the customer's Twilio now; sip_clientes.py clave-nueva makes another
     rec.update(status="live", live_at=now)
     sent = await asyncio.to_thread(_mail_live, rec)
     if not sent.get("sent"):
@@ -320,9 +347,6 @@ def _alerts(order_id: str, rec: dict, now: int) -> list[str]:
     once("blocked", rec.get("status") == "blocked",
          f"⚠️ {who}: step {rec.get('blocked_status')} failed {MAX_ATTEMPTS} times; left alone. Once fixed: "
          f"scripts/bl_voice_retry.py {order_id} in the pod.")
-    once("sip", rec.get("number_kind") == "sip" and rec.get("status") in ("testing", "adding_number"),
-         f"📞 {who}: the customer sends {rec.get('number')} by SIP (Zadarma or a PBX). Send them the SIP "
-         f"details (phase E3) at {rec.get('email') or 'their address'}.")
     once("stuck", rec.get("status") != "live" and now - rec.get("requested_at", now) > STUCK_DAYS * 86400,
          f"⚠️ {who}: not live {STUCK_DAYS} days after the order ({rec.get('status')}). "
          f"Write to {rec.get('email') or 'the customer'}.")
@@ -350,8 +374,10 @@ async def _sweep(now: int, only: Optional[str]) -> list[str]:
             if rec.get("status") in _DONE or (only and order_id != only):
                 continue
             task_id = rec.get("task_id")
-            todo.append((order_id, copy.deepcopy(rec), chat._order_profile(order_id),
-                         bl_site_ops.task_outcome(ops, task_id) if task_id else None,
+            outcome = copy.deepcopy(bl_site_ops.task_outcome(ops, task_id)) if task_id else None
+            if outcome and outcome.get("status") == "done" and bl_site_ops.task_secret(ops, task_id):
+                outcome["sip_password"] = bl_site_ops.task_secret(ops, task_id)  # set_voice_number's
+            todo.append((order_id, copy.deepcopy(rec), chat._order_profile(order_id), outcome,
                          copy.deepcopy(chats.get(order_id))))
     results = await asyncio.gather(*(_advance(*args, now) for args in todo), return_exceptions=True)
     alerts = []
@@ -370,6 +396,8 @@ async def _sweep(now: int, only: Optional[str]) -> list[str]:
             current = voices.get(order_id) or {}
             if current.get("status") != before.get("status") or current.get("number") != before.get("number"):
                 continue  # the page moved it meanwhile (a number, a test): its own sweep takes it
+            if before.get("task_id") and rec.get("task_id") != before["task_id"]:
+                bl_site_ops.drop_task_secret(ops, before["task_id"])  # settled: on the record now, if anywhere
             if current.get("test_requested") and rec.get("status") == "testing" and not queue:
                 rec["test_requested"] = True  # pressed during this round: kept for the next
             for task_type, params in queue:

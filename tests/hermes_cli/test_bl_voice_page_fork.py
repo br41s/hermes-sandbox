@@ -21,7 +21,7 @@ class _Voice:
     """The fake ``voice`` module: its interface, with the state the tests set."""
 
     KEY = "ai-receptionist"
-    NUMBER_KINDS = ("forward", "twilio", "sip")
+    NUMBER_KINDS = ("forward", "twilio")
     SIP_HOST = "62.83.91.62"
 
     def __init__(self) -> None:
@@ -98,7 +98,12 @@ def client(env):
 
 def _info(status, **overrides):
     return {"status": status, "number": "", "number_kind": "", "number_error": "", "test_checked_at": 0,
-            "test_pending": False, "test_seen": False, **overrides}
+            "test_pending": False, "test_seen": False, "sip_user": "", "sip_password": "", **overrides}
+
+SIP_USER = "ali3fk29dm4x"
+SIP_PASSWORD = "Pw" + "x9" * 15
+SIP = {"sip_user": SIP_USER, "sip_password": SIP_PASSWORD}
+SIP_URI = f"sip:{SIP_USER}@62.83.91.62:5060;transport=udp;edge=frankfurt"
 
 
 def _order(**overrides):
@@ -168,13 +173,14 @@ def test_a_blocked_receptionist_is_told_plainly(lang, text):
     ("es", "Elige cómo llegan las llamadas a tu recepcionista.", "Guardar el número"),
     ("en", "Choose how calls reach your receptionist.", "Save the number"),
 ])
-def test_the_number_form_offers_three_kinds_and_the_csrf(lang, intro, save):
+def test_the_number_form_offers_two_kinds_and_the_csrf(lang, intro, save):
     html = voice_page.page_html(_info("needs_number"), lang, "csrf-token")
     assert intro in html and save in html
     assert 'name="csrf" value="csrf-token"' in html and 'name="action" value="voice_number"' in html
-    assert html.count('name="number_kind"') == 3 and html.count(" checked") == 1
-    for kind in ("forward", "twilio", "sip"):
+    assert html.count('name="number_kind"') == 2 and html.count(" checked") == 1
+    for kind in ("forward", "twilio"):
         assert f'name="number_kind" value="{kind}"' in html
+    assert 'value="sip"' not in html and "Zadarma" not in html
     assert 'name="number_kind" value="forward" checked' in html
     assert 'name="number" type="tel" required maxlength="20"' in html
 
@@ -197,20 +203,25 @@ def test_adding_number_names_it(lang, text):
 
 
 @pytest.mark.parametrize("lang", ["es", "en"])
-def test_the_twilio_test_call_shows_the_twiml(lang):
-    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="twilio"), lang, "tok")
-    assert "sip:34986123456@62.83.91.62:5060;transport=udp;edge=frankfurt" in html
+def test_the_twilio_test_call_shows_the_twiml_with_the_customers_own_sip_user_and_password(lang):
+    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="twilio", **SIP), lang, "tok")
     assert "&lt;Response&gt;&lt;Dial answerOnBridge=&quot;true&quot;&gt;" in html
+    assert f"&lt;Sip username=&quot;{SIP_USER}&quot; password=&quot;{SIP_PASSWORD}&quot;&gt;{SIP_URI}&lt;/Sip&gt;" in html
+    assert "sip:34986123456@" not in html and "Zadarma" not in html
+    assert ("no lo compartas" if lang == "es" else "don't share it") in html
 
 
-def test_the_forward_test_call_gives_the_dial_code_and_twiml():
-    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="forward"), "es", "tok")
-    assert "**21*+34986123456#" in html and "sip:34986123456@62.83.91.62:5060" in html
+def test_the_forward_test_call_gives_the_dial_code_with_the_number_and_the_twiml():
+    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="forward", **SIP), "es", "tok")
+    assert "**21*+34986123456#" in html and "**61*+34986123456#" in html and SIP_URI in html
 
 
-def test_the_sip_test_call_has_no_twiml():
-    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="sip"), "es", "tok")
-    assert "Te enviamos por correo el servidor" in html and "<pre" not in html
+@pytest.mark.parametrize("missing", [{}, {"sip_user": SIP_USER}, {"sip_password": SIP_PASSWORD}])
+@pytest.mark.parametrize("kind", ["twilio", "forward"])
+def test_without_both_the_sip_user_and_password_there_is_no_twiml(kind, missing):
+    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind=kind, **missing), "es", "tok")
+    assert "<pre" not in html and "Sip" not in html and "no lo compartas" not in html
+    assert "Ya he hecho la llamada de prueba" in html
 
 
 @pytest.mark.parametrize(("lang", "text"), [
@@ -243,10 +254,13 @@ def test_a_seen_test_call_just_offers_the_button():
 def test_every_shown_value_is_escaped():
     evil = "<script>alert(1)</script>"
     for status, kind in (("live", ""), ("adding_number", ""), ("needs_number", ""), ("testing", "twilio"),
-                         ("testing", "forward"), ("testing", "sip")):
+                         ("testing", "forward")):
         assert "<script>" not in voice_page.page_html(_info(status, number=evil, number_kind=kind), "es", "tok")
     html = voice_page.page_html(_info("testing", number=evil, number_kind="twilio"), "es", "<script>csrf</script>")
     assert "<script>" not in html and "&lt;script&gt;csrf&lt;/script&gt;" in html
+    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="twilio", sip_user='a"<b>',
+                                      sip_password="p'&<x>"), "es", "tok")
+    assert "<b>" not in html and "<x>" not in html and "&lt;b&gt;" in html
 
 
 def test_an_unknown_status_renders_nothing():

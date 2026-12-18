@@ -66,19 +66,16 @@ def _number_form(info: dict, t: dict, csrf: str) -> str:
 
 
 def _testing(info: dict, t: dict, csrf: str) -> str:
-    """How to point the customer's own number at the receptionist, and the test call."""
-    kind = str(info.get("number_kind") or "")
+    """How to point the customer's Twilio number at the receptionist, and the test call."""
     number = str(info.get("number") or "")
-    digits = number.removeprefix("+")
     parts = []
-    if kind == "forward":
-        parts.append(f'<p>{t["forward_steps"].format(number=escape(number), digits_plus=escape(number))}</p>')
-        parts.append(_twiml(digits))
-    elif kind == "twilio":
+    if info.get("number_kind") == "forward":
+        parts.append(f'<p>{t["forward_steps"].format(number=escape(number))}</p>')
+    else:
         parts.append(f'<p>{t["twilio_steps"].format(number=escape(number))}</p>')
-        parts.append(_twiml(digits))
-    elif kind == "sip":
-        parts.append(f'<p>{t["sip_steps"]}</p>')
+    if info.get("sip_user") and info.get("sip_password"):
+        parts.append(_twiml(str(info["sip_user"]), str(info["sip_password"])))
+        parts.append(f'<p class="muted">{t["twiml_secret"]}</p>')
     parts.append(f'<p>{t["call_then"].format(number=escape(number))}</p>')
     if info.get("test_pending"):
         parts.append(f'<p class="notice">{t["checking"]}</p>')
@@ -92,10 +89,11 @@ def _testing(info: dict, t: dict, csrf: str) -> str:
     return "".join(parts)
 
 
-def _twiml(digits: str) -> str:
-    """The TwiML a Twilio number answers with: the call goes to the receptionist over SIP."""
-    code = (f'<Response><Dial answerOnBridge="true"><Sip>sip:{digits}@{voice.SIP_HOST}:5060;'
-            "transport=udp;edge=frankfurt</Sip></Dial></Response>")
+def _twiml(user: str, password: str) -> str:
+    """The TwiML the customer's Twilio number answers with: the call goes to their own SIP user,
+    which Asterisk only lets in with this password (E3)."""
+    code = (f'<Response><Dial answerOnBridge="true"><Sip username="{user}" password="{password}">'
+            f"sip:{user}@{voice.SIP_HOST}:5060;transport=udp;edge=frankfurt</Sip></Dial></Response>")
     return f'<pre style="white-space:pre-wrap;user-select:all;font-size:.85em">{escape(code)}</pre>'
 
 
@@ -108,26 +106,24 @@ _PAGE = {
                       "un número."),
         "blocked": "Algo ha fallado al preparar tu recepcionista. Ya lo sabemos y te escribimos.",
         "intro": ("Elige cómo llegan las llamadas a tu recepcionista. El número lo contratas tú, a tu nombre, en "
-                  "Twilio o Zadarma."),
+                  "Twilio."),
         "number_taken": "Ese número ya lo usa otra recepcionista. Escribe otro.",
-        "forward": "Conservo mi número de siempre y lo desvío a un número nuevo de Twilio o Zadarma",
+        "forward": "Conservo mi número de siempre y lo desvío a un número nuevo de Twilio",
         "forward_hint": "Escribe abajo el número nuevo (al que desvías).",
         "twilio": "Mi número de Twilio manda las llamadas a la recepcionista",
         "twilio_hint": "Escribe abajo ese número de Twilio.",
-        "sip": "Mi número de Zadarma o mi centralita VoIP las manda por SIP",
-        "sip_hint": ("Escribe abajo el número que marcan tus clientes. Te enviamos los datos SIP por correo."),
         "number_label": "Número, con el prefijo del país",
         "save": "Guardar el número",
         "adding": "Estamos conectando el {number}. Vuelve a abrir este enlace en unos minutos.",
         "forward_steps": (
-            "1. En tu cuenta de Twilio o Zadarma, apunta el {number} a nuestra recepcionista (en Twilio: el "
-            "número → «A call comes in» → TwiML con el código de abajo). 2. Desvía tu número de siempre al "
-            "{number}: desde tu móvil marca **21*{digits_plus}# (siempre) o **61*{digits_plus}# (si no "
-            "contestas) y pulsa llamar; ##21# lo quita. En un fijo o una centralita, pídelo a tu operador."),
+            "1. En Twilio: Phone Numbers → el {number} → «A call comes in» → TwiML Bin con el código de abajo, y "
+            "guarda. 2. Desvía tu número de siempre al {number}: desde tu móvil marca **21*{number}# (siempre) "
+            "o **61*{number}# (si no contestas) y pulsa llamar; ##21# lo quita. En un fijo o una centralita, "
+            "pídelo a tu operador."),
         "twilio_steps": ("En Twilio: Phone Numbers → el {number} → «A call comes in» → TwiML Bin con este código, "
                          "y guarda:"),
-        "sip_steps": ("Te enviamos por correo el servidor, el usuario y la contraseña SIP para tu Zadarma o tu "
-                      "centralita. Cuando los tengas puestos, haz la llamada de prueba."),
+        "twiml_secret": ("El código lleva la contraseña de tu línea: no lo compartas. Sale aquí hasta que tu "
+                         "recepcionista esté en marcha."),
         "call_then": ("Después llama al {number} desde otro teléfono, habla un poco con la recepcionista (más de "
                       "10 segundos) y cuelga. Luego pulsa el botón."),
         "checking": "Comprobando tu llamada de prueba… vuelve a abrir este enlace en unos minutos.",
@@ -142,26 +138,24 @@ _PAGE = {
                       "number."),
         "blocked": "Something failed while preparing your receptionist. We know and we'll write to you.",
         "intro": ("Choose how calls reach your receptionist. You buy the number yourself, in your name, from "
-                  "Twilio or Zadarma."),
+                  "Twilio."),
         "number_taken": "That number is already used by another receptionist. Enter another one.",
-        "forward": "I keep my usual number and forward it to a new Twilio or Zadarma number",
+        "forward": "I keep my usual number and forward it to a new Twilio number",
         "forward_hint": "Enter the new number (the one you forward to) below.",
         "twilio": "My Twilio number sends calls to the receptionist",
         "twilio_hint": "Enter that Twilio number below.",
-        "sip": "My Zadarma number or my VoIP PBX sends them by SIP",
-        "sip_hint": "Enter the number your customers dial below. We'll e-mail you the SIP details.",
         "number_label": "Number, with the country code",
         "save": "Save the number",
         "adding": "We're connecting {number}. Open this link again in a few minutes.",
         "forward_steps": (
-            "1. In your Twilio or Zadarma account, point {number} at our receptionist (in Twilio: the number → "
-            "“A call comes in” → TwiML with the code below). 2. Forward your usual number to {number}: from "
-            "your mobile dial **21*{digits_plus}# (always) or **61*{digits_plus}# (when you don't answer) and "
-            "press call; ##21# removes it. On a landline or a PBX, ask your operator."),
+            "1. In Twilio: Phone Numbers → {number} → “A call comes in” → a TwiML Bin with the code below, then "
+            "save. 2. Forward your usual number to {number}: from your mobile dial **21*{number}# (always) or "
+            "**61*{number}# (when you don't answer) and press call; ##21# removes it. On a landline or a PBX, "
+            "ask your operator."),
         "twilio_steps": ("In Twilio: Phone Numbers → {number} → “A call comes in” → a TwiML Bin with this code, "
                          "then save:"),
-        "sip_steps": ("We'll e-mail you the SIP server, user and password for your Zadarma or your PBX. Once "
-                      "they're in place, make the test call."),
+        "twiml_secret": ("The code carries your line's password: don't share it. It shows here until your "
+                         "receptionist is live."),
         "call_then": ("Then call {number} from another phone, talk to the receptionist for a bit (over 10 "
                       "seconds) and hang up. Then press the button."),
         "checking": "Checking your test call… open this link again in a few minutes.",

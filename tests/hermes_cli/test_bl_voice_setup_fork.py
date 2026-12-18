@@ -26,6 +26,9 @@ PROFILE = "bl-tienda"
 EMAIL = "ana@tienda.example"
 KEY = "sk-or-v1-customer"
 NUMBER = "+34986123456"
+SIP_USER = "ali3fk29dm4x"
+SIP_PASSWORD = "Pw" + "x9" * 15  # 32 alnum
+SIP = {"sip_user": SIP_USER, "sip_password": SIP_PASSWORD}
 CHAT_ENTRY = {"siteUrl": BL, "openrouterApiKey": KEY, "alertEmail": EMAIL, "companyName": "Tienda Ejemplo",
               "enabled": True, "webhookSecret": "w" * 40, "agentBotToken": "bot-token-test"}
 
@@ -126,7 +129,7 @@ def _to_needs_number(client, env, now=None, **order):
 def _to_testing(client, env, now):
     _to_needs_number(client, env, now)
     assert asyncio.run(voice.set_number(OID, "forward", "0034 986-123-456")) is None
-    _runner(client, "set_voice_number", phone_number_id="9")
+    _runner(client, "set_voice_number", phone_number_id="9", **SIP)
     _sweep(now)
     assert _rec()["status"] == "testing"
 
@@ -173,7 +176,7 @@ def test_a_voice_only_order_goes_from_the_request_to_a_registry_entry_without_le
 def test_a_number_is_checked_normalised_and_sent_to_the_runner(client, env):
     assert asyncio.run(voice.set_number(OID, "forward", NUMBER)) == "not_ready"  # no such order
     _to_needs_number(client, env)
-    for kind, number in (("fax", NUMBER), ("forward", "12345"), ("forward", "abc"), ("sip", "")):
+    for kind, number in (("fax", NUMBER), ("forward", "12345"), ("forward", "abc"), ("sip", ""), ("sip", NUMBER)):
         assert asyncio.run(voice.set_number(OID, kind, number)) == "bad_number"
     assert _rec()["status"] == "needs_number"
     assert voice.normalize_number("0034 986-123-456") == NUMBER
@@ -189,7 +192,7 @@ def test_a_number_is_checked_normalised_and_sent_to_the_runner(client, env):
     assert asyncio.run(voice.set_number(OID, "twilio", "0034 986-123-456")) is None
     assert _rec()["status"] == "adding_number" and _rec()["number"] == NUMBER and _rec()["number_kind"] == "twilio"
     task = _take(client, "set_voice_number")
-    assert task["number"] == NUMBER and task["workflow_id"] == "5"
+    assert task["number"] == NUMBER and task["workflow_id"] == "5" and task["profile"] == PROFILE
     assert asyncio.run(voice.set_number(OID, "twilio", NUMBER)) == "not_ready"  # no longer waiting for one
 
 
@@ -199,10 +202,11 @@ def test_a_number_set_goes_to_testing_and_a_taken_one_back_to_asking(client, env
     now = int(time.time())
     _to_needs_number(client, env, now)
     asyncio.run(voice.set_number(OID, "forward", NUMBER))
-    _runner(client, "set_voice_number", phone_number_id="9")
+    _runner(client, "set_voice_number", phone_number_id="9", **SIP)
     _sweep(now + 5)
     rec = _rec()
     assert rec["status"] == "testing" and rec["number_set_at"] == now + 5 and rec["phone_number_id"] == "9"
+    assert rec["sip_user"] == SIP_USER and rec["sip_password"] == SIP_PASSWORD
 
     state = rental._load_state(voice.VOICE_FILENAME)  # the customer starts over with another number
     state["voices"][OID].update(status="needs_number", number="")
@@ -344,10 +348,22 @@ def test_facts_are_none_for_an_unknown_order_and_show_a_pending_check(client, en
     now = int(time.time())
     _to_testing(client, env, now)
     assert voice.facts(OID) == {"status": "testing", "number": NUMBER, "number_kind": "forward", "number_error": "",
-                                "test_checked_at": 0, "test_pending": False, "test_seen": False}
+                                "test_checked_at": 0, "test_pending": False, "test_seen": False,
+                                "sip_user": SIP_USER, "sip_password": SIP_PASSWORD}
     asyncio.run(voice.request_test(OID))
     assert voice.facts(OID)["test_pending"] is True
     assert asyncio.run(voice.request_test("ord_nope")) == "not_ready"
+
+
+def test_facts_expose_the_sip_password_only_while_testing(client, env):
+    _to_testing(client, env, int(time.time()))
+    assert voice.facts(OID)["sip_user"] == SIP_USER and voice.facts(OID)["sip_password"] == SIP_PASSWORD
+    state = rental._load_state(voice.VOICE_FILENAME)
+    for status in ("needs_number", "adding_number", "live", "blocked"):
+        state["voices"][OID]["status"] = status
+        rental._save_state(voice.VOICE_FILENAME, state)
+        facts = voice.facts(OID)
+        assert facts["sip_user"] == "" and facts["sip_password"] == "" and SIP_PASSWORD not in repr(facts)
 
 
 def test_split_takes_the_receptionist_off_the_order_from_either_list():
@@ -355,3 +371,50 @@ def test_split_takes_the_receptionist_off_the_order_from_either_list():
     assert voice.split({"agents": [], "manual": ["ai-receptionist", "x"]}) == ({"agents": [], "manual": ["x"]}, True)
     order = {"agents": ["seo"]}
     assert voice.split(order) == (order, False)
+
+
+# ── i) the SIP password's way through the state files ───────────────────────
+
+def test_the_sip_password_waits_in_the_ops_secrets_then_on_the_record_while_testing_and_nowhere_after_live(client, env):
+    now = int(time.time())
+    _to_needs_number(client, env, now)
+    asyncio.run(voice.set_number(OID, "twilio", NUMBER))
+    task = _take(client, "set_voice_number")
+    _report(client, task, phone_number_id="9", **SIP)
+    ops_file, voice_file = env["tmp"] / bl_site_ops.OPS_FILENAME, env["tmp"] / voice.VOICE_FILENAME
+    # reported, not yet swept: only the ops secrets hold it, never the task itself or the record
+    assert _ops()["secrets"][task["id"]] == SIP_PASSWORD
+    assert SIP_PASSWORD not in json.dumps(_ops()["task"]) and _ops()["task"]["sip_user"] == SIP_USER
+    assert SIP_PASSWORD not in voice_file.read_text()
+
+    _sweep(now + 5)  # the record settles it: the secret leaves the ops file, the record keeps it
+    assert _rec()["sip_password"] == SIP_PASSWORD and _rec()["sip_user"] == SIP_USER
+    assert SIP_PASSWORD not in ops_file.read_text() and task["id"] not in _ops().get("secrets", {})
+    assert voice.facts(OID)["sip_password"] == SIP_PASSWORD
+
+    asyncio.run(voice.request_test(OID))
+    _runner(client, "check_voice_test", calls=1)
+    _sweep(now + 60)
+    assert _rec()["status"] == "live" and "sip_password" not in _rec()
+    assert SIP_PASSWORD not in voice_file.read_text() and SIP_PASSWORD not in ops_file.read_text()
+    assert voice.facts(OID)["sip_password"] == "" and SIP_PASSWORD not in repr(_registry())
+    assert all(SIP_PASSWORD not in m["body"] for m in env["mails"]) and not any(SIP_PASSWORD in c for c in env["ceo"])
+
+
+def test_a_set_number_report_without_a_password_is_a_failure_not_a_testing_record(client, env):
+    now = int(time.time())
+    _to_needs_number(client, env, now)
+    asyncio.run(voice.set_number(OID, "forward", NUMBER))
+    _runner(client, "set_voice_number", phone_number_id="9", sip_user=SIP_USER)
+    _sweep(now + 5)
+    rec = _rec()
+    assert rec["status"] != "testing" and rec["errors"] == 1 and "sip_password" not in rec
+    assert "set_voice_number" in rec["last_error"] and SIP_PASSWORD not in rec["last_error"]
+
+
+def test_the_ceo_is_no_longer_told_to_send_sip_details(client, env):
+    now = int(time.time())
+    _to_needs_number(client, env, now)
+    assert asyncio.run(voice.set_number(OID, "sip", NUMBER)) == "bad_number"
+    alerts = _sweep(now + 5)
+    assert not any("SIP" in a for a in alerts) and not any("SIP" in a for a in env["ceo"])
