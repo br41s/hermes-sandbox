@@ -240,40 +240,48 @@ def _flow(db):
     return db.workflows[0]
 
 
-def test_set_number_routes_a_new_number_to_the_flow_and_a_repeat_finds_it(db):
-    payload = {"action": "set_number", "workflow_id": TEMPLATE, "number": "+34986123456", "telephony_config_id": 2,
-               "label": "Tienda"}
+SIP = "ali3fk29dm4x8q"
+
+
+def test_set_number_routes_a_new_sip_user_to_the_flow_and_a_repeat_finds_it(db):
+    payload = {"action": "set_number", "workflow_id": TEMPLATE, "address": SIP, "telephony_config_id": 2,
+               "label": "Tienda +34986123456"}
     first = _run(db, payload)
     [number] = db.numbers
     assert first == {"ok": True, "phone_number_id": number.id}
-    assert number.address == "34986123456" and number.inbound_workflow_id == TEMPLATE and number.label == "Tienda"
+    assert number.address == SIP and number.inbound_workflow_id == TEMPLATE and number.label == "Tienda +34986123456"
     assert _run(db, payload) == first and len(db.numbers) == 1
 
 
-def test_set_number_reactivates_an_inactive_number_of_the_same_flow(db):
-    db.numbers.append(NS(id=7, config_id=2, address="+34 986 123 456", is_active=False, inbound_workflow_id=TEMPLATE))
-    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "number": "+34986123456",
-                       "telephony_config_id": 2})
+def test_set_number_reactivates_an_inactive_sip_user_of_the_same_flow(db):
+    db.numbers.append(NS(id=7, config_id=2, address=SIP.upper(), is_active=False, inbound_workflow_id=TEMPLATE))
+    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "address": SIP, "telephony_config_id": 2})
     assert report == {"ok": True, "phone_number_id": 7} and db.numbers[0].is_active is True
 
 
-def test_set_number_refuses_a_number_routed_to_another_flow_and_says_it_changed_nothing(db):
+def test_set_number_refuses_a_sip_user_routed_to_another_flow_and_says_it_changed_nothing(db):
     db.workflows.append(NS(id=2, name="Other", status="active", organization_id=ORG, user_id=USER))
-    db.numbers.append(NS(id=7, config_id=2, address="34986123456", is_active=True, inbound_workflow_id=2))
-    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "number": "+34986123456",
-                       "telephony_config_id": 2})
+    db.numbers.append(NS(id=7, config_id=2, address=SIP, is_active=True, inbound_workflow_id=2))
+    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "address": SIP, "telephony_config_id": 2})
     assert report["ok"] is False and report["untouched"] is True and report["error"].startswith("number_taken")
     assert len(db.numbers) == 1 and db.numbers[0].inbound_workflow_id == 2
 
 
-@pytest.mark.parametrize("number", ["+1234567", "+1234567890123456", "", "abc"])
-def test_set_number_refuses_what_is_not_e164(db, number):
-    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "number": number, "telephony_config_id": 2})
-    assert report["ok"] is False and not report.get("untouched") and db.numbers == []
+@pytest.mark.parametrize("address", ["+34986123456", "34986123456", "ali123", "bob3fk29dm4x8q", "", "ali3fk29dm4x8q!",
+                                     "ali" + "a" * 41])
+def test_set_number_refuses_an_address_that_is_not_a_sip_user(db, address):
+    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "address": address, "telephony_config_id": 2})
+    assert report["ok"] is False and "not a SIP user" in report["error"] and db.numbers == []
+
+
+def test_set_number_ignores_a_public_number_even_when_it_is_sent(db):
+    report = _run(db, {"action": "set_number", "workflow_id": TEMPLATE, "number": "+34986123456",
+                       "telephony_config_id": 2})
+    assert report["ok"] is False and db.numbers == []
 
 
 def test_set_number_refuses_a_missing_or_archived_flow(db):
-    payload = {"action": "set_number", "workflow_id": 99, "number": "+34986123456", "telephony_config_id": 2}
+    payload = {"action": "set_number", "workflow_id": 99, "address": SIP, "telephony_config_id": 2}
     assert _run(db, payload)["ok"] is False
     _flow(db).status = "archived"
     assert _run(db, {**payload, "workflow_id": TEMPLATE})["ok"] is False and db.numbers == []

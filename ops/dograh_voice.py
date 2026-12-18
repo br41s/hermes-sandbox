@@ -19,9 +19,11 @@ changes nothing that is already right:
   name, the call-ended webhook on, and the realtime override (``MODEL``, voice ``Kore``, the order's
   language) on that connection.
 
-``set_number``: the number (E.164 digits) on the telephony configuration, routed to the order's
-flow. A number Dograh already routes to another flow is refused (``number_taken``): a customer can
-never take BigLobster's line or another customer's. ``check_test``: how many phone calls (``ari``,
+``set_number``: the customer's SIP user (``address``, made by E3's ``/opt/voz/sip_clientes.py`` on
+the host) on the telephony configuration, routed to the order's flow; Dograh stores it as a
+``sip_extension``. A customer's line is never their public digits: Asterisk trusts Twilio by IP, so
+digits would let any Twilio account reach the flow. A SIP user Dograh already routes to another flow
+is refused (``number_taken``). ``check_test``: how many phone calls (``ari``,
 inbound, 10 s or more) the flow answered since ``since``.
 
 Errors name the step and the exception's class only: a database error can quote the values sent.
@@ -40,6 +42,7 @@ MODEL = "google/gemini-3.8-live"
 VOICE = "Kore"
 COMPANY_TOKEN = "__EMPRESA__"
 MIN_TEST_SECONDS = 10
+SIP_USER_RE = re.compile(r"^ali[a-z0-9]{8,40}$")  # sip_clientes.py: «ali» and 12 (Twilio) or 24 (Zadarma)
 _CREDENTIAL_KEYS = ("credential_uuid", "pre_call_fetch_credential_uuid")
 
 
@@ -157,28 +160,26 @@ async def create_flow(db, p: dict) -> dict:
     return {"workflow_id": flow.id}
 
 
-def _digits(number: str) -> str:
-    return re.sub(r"\D", "", number or "")
-
-
 async def set_number(db, p: dict) -> dict:
-    digits = _digits(p["number"])
-    if not 8 <= len(digits) <= 15:
-        raise Refused("not an E.164 number")
+    """The customer's SIP user (E3's ``sip_clientes.py``) routed to their flow: Asterisk hands the
+    call over with that user as the extension, never with the customer's public digits."""
+    address = str(p.get("address") or "")
+    if not SIP_USER_RE.match(address):
+        raise Refused("not a SIP user from sip_clientes.py")
     flow = await db.get_workflow_by_id(int(p["workflow_id"]))
     if flow is None or flow.status != "active":
         raise Refused(f"flow {p['workflow_id']} is missing or archived")
     org = flow.organization_id
     for config in await db.list_telephony_configurations(org):
         for number in await db.list_phone_numbers_for_config(config.id):
-            if _digits(number.address) != digits:
+            if str(number.address).lower() != address:
                 continue
             if number.inbound_workflow_id != flow.id:
-                raise Refused("number_taken: Dograh routes this number to another flow")
+                raise Refused("number_taken: Dograh routes this SIP user to another flow")
             if not number.is_active:
                 await db.update_phone_number(number.id, config.id, is_active=True)
             return {"phone_number_id": number.id}
-    made = await db.create_phone_number(org, int(p["telephony_config_id"]), digits,
+    made = await db.create_phone_number(org, int(p["telephony_config_id"]), address,
                                         label=str(p.get("label") or "")[:80], inbound_workflow_id=flow.id)
     return {"phone_number_id": made.id}
 
@@ -206,7 +207,7 @@ async def run(db, payload: dict) -> dict:
         return {"ok": True, **await action(db, payload)}
     except Refused as exc:
         return {"ok": False, "error": str(exc)[:200], "untouched": str(exc).startswith("number_taken")}
-    except Exception as exc:
+    except Exception as exc:  # health: allow BLE001 -- the class only: a database error can quote the secrets sent
         return {"ok": False, "error": f"{payload.get('action')} failed in Dograh ({type(exc).__name__})"}
 
 

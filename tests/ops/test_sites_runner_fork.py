@@ -489,23 +489,144 @@ def test_create_voice_flow_refuses_bad_input_without_calling_dograh_or_echoing_s
     assert runner.create_voice_flow(config, _voice_task(company_name=" "))["ok"] is False
 
 
+SIP_USER = "ali3fk29dm4x"
+SIP_PASSWORD = "Pw" + "x9" * 15  # 32 alnum
+
+
+def _alta_json(**overrides):
+    return json.dumps({"usuario": SIP_USER, "password": SIP_PASSWORD, "dograh_direccion": SIP_USER,
+                       "twiml": "<Response/>", "sip_uri": f"sip:{SIP_USER}@62.83.91.62", **overrides})
+
+
+def _sip_script(monkeypatch, *replies):
+    """subprocess.run answers each sip_clientes.py call from ``replies`` (returncode, stdout, stderr)."""
+    argvs = []
+    queue = list(replies)
+
+    def run(argv, **kwargs):
+        argvs.append(argv)
+        code, out, err = queue.pop(0)
+        return SimpleNamespace(stdout=out, stderr=err, returncode=code)
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    return argvs
+
+
+def _voice_number_task(**overrides):
+    return {"workflow_id": "5", "number": "+34986123456", "profile": "tienda-ejemplo", "label": "Tienda", **overrides}
+
+
 @pytest.mark.parametrize("number", ["34986123456", "+0123456789", "+34 986 123 456", "+1234567", "", "+34986123456789012"])
 def test_set_voice_number_refuses_what_is_not_e164_and_says_nothing_changed(monkeypatch, number):
     monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
-    report = runner.set_voice_number({}, {"workflow_id": "5", "number": number})
+    monkeypatch.setattr(runner, "sip_line", lambda *a: pytest.fail("sip_clientes must not be called"))
+    report = runner.set_voice_number({}, _voice_number_task(number=number))
     assert report["ok"] is False and report["untouched"] is True
 
 
-def test_set_voice_number_passes_the_telephony_config_and_label_to_dograh(monkeypatch):
+@pytest.mark.parametrize("profile", ["", "Tienda", "a", "-tienda", "tienda ejemplo", "t;rm", "a" * 50, None])
+def test_set_voice_number_without_a_valid_profile_touches_nothing(monkeypatch, profile):
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    monkeypatch.setattr(runner, "sip_line", lambda *a: pytest.fail("sip_clientes must not be called"))
+    report = runner.set_voice_number({}, _voice_number_task(profile=profile))
+    assert report["ok"] is False and report["untouched"] is True
+    task = _voice_number_task()
+    del task["profile"]
+    assert runner.set_voice_number({}, task)["untouched"] is True
+
+
+def test_set_voice_number_gives_dograh_the_sip_user_and_reports_it_with_its_password(monkeypatch):
+    argvs = _sip_script(monkeypatch, (0, f"noise\n{_alta_json()}\n", ""))
     sent = []
     monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "phone_number_id": 3})
-    assert runner.set_voice_number({}, {"workflow_id": "5", "number": "+34986123456", "label": "Tienda"})["ok"]
-    assert runner.set_voice_number({"DOGRAH_TELEPHONY_CONFIG_ID": "4"}, {"workflow_id": "5", "number": "+34986123456"})["ok"]
-    assert sent[0] == {"action": "set_number", "workflow_id": 5, "number": "+34986123456", "telephony_config_id": 2,
-                       "label": "Tienda"}
-    assert sent[1]["telephony_config_id"] == 4
-    bad = runner.set_voice_number({"DOGRAH_TELEPHONY_CONFIG_ID": "x"}, {"workflow_id": "5", "number": "+34986123456"})
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report == {"ok": True, "phone_number_id": 3, "sip_user": SIP_USER, "sip_password": SIP_PASSWORD}
+    assert argvs == [[runner.sys.executable, runner.SIP_CLIENTES, "alta", "tienda-ejemplo", "--proveedor", "twilio"]]
+    assert sent == [{"action": "set_number", "workflow_id": 5, "address": SIP_USER, "telephony_config_id": 2,
+                     "label": "Tienda +34986123456"}]
+    assert SIP_PASSWORD not in repr(sent) and "number" not in sent[0]  # digits never route; the password never reaches Dograh
+
+
+def test_set_voice_number_passes_the_telephony_config_and_the_script_path_from_the_config(monkeypatch):
+    argvs = _sip_script(monkeypatch, (0, _alta_json(), ""), (0, _alta_json(), ""))
+    sent = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "phone_number_id": 3})
+    assert runner.set_voice_number({"DOGRAH_TELEPHONY_CONFIG_ID": "4", "VOZ_SIP_CLIENTES": "/x/sip.py"},
+                                   _voice_number_task())["ok"]
+    assert sent[0]["telephony_config_id"] == 4 and argvs[0][1] == "/x/sip.py"
+    assert runner.set_voice_number({}, _voice_number_task(label=""))["ok"] and sent[1]["label"] == "+34986123456"
+    bad = runner.set_voice_number({"DOGRAH_TELEPHONY_CONFIG_ID": "x"}, _voice_number_task())
     assert bad["ok"] is False and bad["untouched"] is True
+
+
+def test_set_voice_number_does_not_report_a_sip_user_when_dograh_refuses(monkeypatch):
+    _sip_script(monkeypatch, (0, _alta_json(), ""))
+    monkeypatch.setattr(runner, "dograh", lambda *a: {"ok": False, "error": "number_taken: x", "untouched": True})
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report["ok"] is False and "sip_password" not in report and SIP_PASSWORD not in repr(report)
+
+
+def test_a_line_that_already_exists_gets_a_new_password_with_clave_nueva(monkeypatch):
+    argvs = _sip_script(monkeypatch, (3, '{"error": "ya_existe", "detalle": "x"}', ""), (0, _alta_json(), ""))
+    sent = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "phone_number_id": 3})
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report["ok"] and report["sip_password"] == SIP_PASSWORD
+    assert [a[2] for a in argvs] == ["alta", "clave-nueva"] and argvs[1][3] == "tienda-ejemplo"
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("code", [2, 4, 1])
+def test_a_failing_sip_clientes_stops_before_dograh_and_leaks_nothing(monkeypatch, code):
+    out = json.dumps({"error": "twilio_caido", "detalle": f"secret detail {SIP_PASSWORD}", "password": SIP_PASSWORD})
+    argvs = _sip_script(monkeypatch, (code, out, f"trace {SIP_PASSWORD}"))
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report["ok"] is False and f"exit {code}" in report["error"] and "twilio_caido" in report["error"]
+    assert "secret detail" not in repr(report) and SIP_PASSWORD not in repr(report) and len(argvs) == 1
+
+
+def test_clave_nueva_failing_after_exit_3_is_an_error_with_its_exit_code(monkeypatch):
+    _sip_script(monkeypatch, (3, "{}", ""), (4, json.dumps({"error": "sin_linea", "detalle": "zzz"}), ""))
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report["ok"] is False and "clave-nueva" in report["error"] and "exit 4" in report["error"]
+    assert "zzz" not in repr(report)
+
+
+def test_sip_clientes_that_cannot_run_is_reported_by_class_only(monkeypatch):
+    def run(argv, **kwargs):
+        raise FileNotFoundError(f"/opt/voz/sip_clientes.py {SIP_PASSWORD}")
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report["ok"] is False and "FileNotFoundError" in report["error"] and SIP_PASSWORD not in repr(report)
+
+
+@pytest.mark.parametrize("stdout", [
+    _alta_json(password=""), _alta_json(password="short"), _alta_json(password="has space " * 3),
+    _alta_json(dograh_direccion="ali999999999999"), _alta_json(dograh_direccion=None),
+    _alta_json(usuario="bob3fk29dm4x", dograh_direccion="bob3fk29dm4x"), "not json", "", "[1, 2]"])
+def test_a_reply_without_a_valid_user_and_password_is_an_error_and_never_reaches_dograh(monkeypatch, stdout):
+    _sip_script(monkeypatch, (0, stdout, ""))
+    monkeypatch.setattr(runner, "dograh", lambda *a: pytest.fail("Dograh must not be called"))
+    report = runner.set_voice_number({}, _voice_number_task())
+    assert report["ok"] is False and "answered without" in report["error"]
+
+
+def test_the_sip_password_is_reported_to_hermes_but_never_logged(monkeypatch, capsys, tmp_path):
+    _sip_script(monkeypatch, (0, _alta_json(), ""))
+    monkeypatch.setattr(runner, "dograh", lambda *a: {"ok": True, "phone_number_id": 3})
+    posted = []
+    monkeypatch.setattr(runner, "LOCK", str(tmp_path / "lock"))
+    monkeypatch.setattr(runner, "load_config", lambda: {"BL_OPS_RUNNER_SECRET": "s" * 32, "COOLIFY_TOKEN": "c"})
+    monkeypatch.setattr(runner, "hermes", lambda path, body, secret: posted.append((path, body)) or (
+        {"tasks": [{"id": "t1", "type": "set_voice_number", **_voice_number_task()}]} if path.endswith("pending") else {}))
+    monkeypatch.setattr(runner.sys, "argv", ["sites-runner.py"])
+    assert runner.main() == 0
+    result = next(body for path, body in posted if path.endswith("result"))
+    assert result["sip_password"] == SIP_PASSWORD and result["sip_user"] == SIP_USER
+    seen = capsys.readouterr()
+    assert SIP_PASSWORD not in seen.out + seen.err and "task t1: ok" in seen.out
 
 
 def test_check_voice_test_checks_its_ids_and_asks_dograh(monkeypatch):

@@ -39,6 +39,9 @@ receptionist-only customer's Chatwoot account with only the «Teléfono» inbox;
 Dograh's container with the task on stdin: the customer's OpenRouter key and the receptionist's
 webhook secret never touch argv, a file or this log. ``DOGRAH_TEMPLATE_WORKFLOW_ID=`` in the config
 names the template flow (optional: ``DOGRAH_TELEPHONY_CONFIG_ID=``, default 2; ``DOGRAH_CONTAINER=``).
+``set_voice_number`` first gives the customer a Twilio SIP user of their own with E3's
+``/opt/voz/sip_clientes.py`` (``VOZ_SIP_CLIENTES=`` to move it), and routes that user, never the
+customer's public digits, to their flow; the user and its password go back to Hermes in the report.
 
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
 ``COOLIFY_TOKEN=``, and for the Chat Assistant ``CHATWOOT_URL=`` (the public origin, e.g.
@@ -565,6 +568,7 @@ PAYLOAD_MARKER = 'b64decode("__PAYLOAD__")'
 OPENROUTER_KEY_RE = re.compile(r"^sk-or-[A-Za-z0-9_-]{10,200}$")
 VOICE_SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 E164_RE = re.compile(r"^\+[1-9][0-9]{7,14}$")
+SIP_USER_RE = re.compile(r"^ali[a-z0-9]{8,40}$")
 ID_RE = re.compile(r"^[1-9][0-9]{0,11}$")
 
 
@@ -616,16 +620,59 @@ def create_voice_flow(config: dict, task: dict) -> dict:
     return report
 
 
+SIP_CLIENTES = "/opt/voz/sip_clientes.py"  # E3: one SIP user per customer in the voice Asterisk
+SIP_EXISTS = 3  # its exit code for «already has a line» (and «has none» for clave-nueva)
+PROFILE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")  # sip_clientes.py's own rule for the customer
+SIP_PASSWORD_RE = re.compile(r"^[A-Za-z0-9]{16,128}$")
+
+
+def sip_line(config: dict, profile: str) -> dict:
+    """The customer's Twilio SIP user and a fresh password: ``alta``, or ``clave-nueva`` for a line
+    a retry already made (the old password stops working). The password is in the reply only;
+    stdout is never logged or forwarded, errors carry the exit code and sip_clientes' error code."""
+    script = str(config.get("VOZ_SIP_CLIENTES") or SIP_CLIENTES)
+    reply: dict = {}
+    for order in (["alta", profile, "--proveedor", "twilio"], ["clave-nueva", profile]):
+        try:
+            done = subprocess.run([sys.executable, script, *order], capture_output=True, text=True,
+                                  timeout=DOGRAH_TIMEOUT, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return {"ok": False, "error": f"sip_clientes.py {order[0]} did not run ({type(exc).__name__})"}
+        try:
+            reply = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+        except ValueError:
+            reply = {}
+        reply = reply if isinstance(reply, dict) else {}
+        if done.returncode == 0:
+            break
+        if not (order[0] == "alta" and done.returncode == SIP_EXISTS):
+            code = str(reply.get("error") or "")[:20]
+            return {"ok": False, "error": f"sip_clientes.py {order[0]} failed (exit {done.returncode} {code})"}
+    user, password = str(reply.get("usuario") or ""), str(reply.get("password") or "")
+    if reply.get("dograh_direccion") != user or not SIP_USER_RE.match(user) or not SIP_PASSWORD_RE.match(password):
+        return {"ok": False, "error": "sip_clientes.py answered without a Twilio user and password"}
+    return {"ok": True, "user": user, "password": password}
+
+
 def set_voice_number(config: dict, task: dict) -> dict:
-    """The customer's number routed to their flow; refused when Dograh routes it elsewhere."""
+    """The customer's line: their own SIP user (E3), routed in Dograh to their flow. The user and its
+    password go back to Hermes, which shows the customer the TwiML for their Twilio number."""
     workflow_id, number = str(task.get("workflow_id") or ""), str(task.get("number") or "")
-    if not ID_RE.match(workflow_id) or not E164_RE.match(number):
-        return {"ok": False, "error": "the task carries no valid workflow_id or E.164 number", "untouched": True}
+    profile = str(task.get("profile") or "")
+    if not ID_RE.match(workflow_id) or not E164_RE.match(number) or not PROFILE_RE.match(profile):
+        return {"ok": False, "error": "the task carries no valid workflow_id, E.164 number or profile", "untouched": True}
     telephony = str(config.get("DOGRAH_TELEPHONY_CONFIG_ID") or DOGRAH_TELEPHONY_CONFIG)
     if not ID_RE.match(telephony):
         return {"ok": False, "error": f"{CONFIG} has an invalid DOGRAH_TELEPHONY_CONFIG_ID", "untouched": True}
-    return dograh(config, {"action": "set_number", "workflow_id": int(workflow_id), "number": number,
-                           "telephony_config_id": int(telephony), "label": str(task.get("label") or "")[:80]})
+    line = sip_line(config, profile)
+    if not line["ok"]:
+        return line
+    label = f"{str(task.get('label') or '')[:60]} {number}".strip()
+    report = dograh(config, {"action": "set_number", "workflow_id": int(workflow_id), "address": line["user"],
+                             "telephony_config_id": int(telephony), "label": label})
+    if report.get("ok"):
+        report.update(sip_user=line["user"], sip_password=line["password"])
+    return report
 
 
 def check_voice_test(config: dict, task: dict) -> dict:

@@ -189,8 +189,11 @@ The phone receptionist's tasks (`voice.py`, E2 of the self-service plan): `creat
 makes a receptionist-only customer's Chatwoot account with only the «Teléfono» inbox;
 `create_voice_flow` makes, in Dograh, the customer's Bearer credential, their OpenRouter provider
 connection, copies of the template's tools and their flow, cloned from the template and published;
-`set_voice_number` routes the customer's number to that flow (refused, untouched, when Dograh
-already routes it to another flow); `check_voice_test` counts the flow's phone calls of 10 s or
+`set_voice_number` gives the customer a Twilio SIP user with `/opt/voz/sip_clientes.py alta
+<profile>` (E3; `clave-nueva` when a retry finds the line made; `VOZ_SIP_CLIENTES=` moves the
+script) and routes that user to the flow (refused, untouched, when Dograh already routes it to
+another flow); the user and its password go back in the report, the password into Hermes's task
+secrets only, and the log line says only ok or the error; `check_voice_test` counts the flow's phone calls of 10 s or
 more since the number was set. All four find what an earlier attempt made and create only what is
 missing.
 
