@@ -1454,6 +1454,7 @@ def _run_check(site_url: str, token: str) -> dict:
     seen_links: dict[str, list[str]] = {}
     root_headers: dict = {}
     sitemap_body = ""
+    robots_body = ""
     # HTML of every page that answered 200, kept for the checks that read the
     # document rather than its status: duplicate titles/descriptions, JSON-LD,
     # and the mailto:/tel:/wa.me links the link sweep deliberately skips.
@@ -1462,7 +1463,7 @@ def _run_check(site_url: str, token: str) -> dict:
     descriptions: dict[str, str] = {}
 
     def visit(path: str) -> None:
-        nonlocal root_headers, sitemap_body
+        nonlocal root_headers, sitemap_body, robots_body
         res = _fetch(site_url + path)
         record = {
             "path": path,
@@ -1475,6 +1476,8 @@ def _run_check(site_url: str, token: str) -> dict:
             root_headers = res["headers"]
         if path == "/sitemap.xml":
             sitemap_body = res["body"]
+        if path == "/robots.txt":
+            robots_body = res["body"]
         if res["status"] != 200:
             record["error"] = res.get("error")
             down.append(record)
@@ -1526,6 +1529,12 @@ def _run_check(site_url: str, token: str) -> dict:
     # Sitemap emptiness: Eleventy renders zero <loc> entries when the site_url
     # config key is blank, which silently makes the whole site uncrawlable.
     sitemap_urls = len(_LOC_RE.findall(sitemap_body))
+    # A site built with STAGING=true (the reference instance, a pre-launch
+    # site) sends X-Robots-Tag noindex, disallows everything in robots.txt and
+    # lists no URL in its sitemap, on purpose: its empty sitemap is that
+    # setting, not a broken site_url.
+    not_indexable = "noindex" in str(root_headers.get("x-robots-tag") or "").lower() or bool(
+        re.search(r"(?im)^\s*disallow:\s*/\s*$", robots_body))
 
     # Link sweep. Each unique target is checked once; internal ones we already
     # fetched are answered from the page results instead of being re-fetched.
@@ -1627,6 +1636,7 @@ def _run_check(site_url: str, token: str) -> dict:
         "sitemap": {
             "urls": sitemap_urls,
             "site_url_config": (config.get("site_url") or "").strip(),
+            "not_indexable": not_indexable,
         },
         "image_issues": image_issues,
         "social_contact_issues": social_contact_issues,

@@ -80,10 +80,17 @@ los 5 más graves y di en el informe cuántos quedan; el resto caen mañana.
    con `bl_site_publish` `action: "upload_image"` (el sitio la reoptimiza a
    WebP) y sustituye la URL antigua por la `/uploads/...webp` que te devuelve.
    Esto arregla peso y evita que la imagen desaparezca si el otro dominio cae.
-5. **Sitemap vacío** (`sitemap.urls` == 0 y `sitemap.site_url_config` vacío).
+5. **Sitemap vacío** (`sitemap.urls` == 0, `sitemap.site_url_config` vacío y
+   `sitemap.not_indexable` `false`).
    Escribe `update_page_text` con `field: "site_url"` y `value: <BL_SITE_URL>`,
    exactamente el valor de la variable de entorno, sin barra final. Es el único
    campo de configuración no textual que puedes tocar, y solo en este caso.
+   Si `sitemap.not_indexable` es `true`, la web está marcada como no indexable
+   (modo staging: robots.txt bloquea todo y la cabecera dice `noindex`) y el
+   sitemap vacío es consecuencia de eso, no un fallo: no toques nada y dilo así,
+   «web marcada como no indexable (staging)». En la web de referencia o una web
+   aún sin lanzar es lo esperado; en la web pública de un cliente es una
+   INCIDENCIA para BigLobster, porque Google no la ve.
 
 ## LO QUE NO PUEDES HACER (aunque parezca obvio)
 
