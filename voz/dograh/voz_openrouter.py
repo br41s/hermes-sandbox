@@ -17,12 +17,16 @@ OpenRouter translates the OpenAI events for Gemini Live, with gaps measured on 1
 - Some server events carry nulls pipecat's models refuse (``speech_started``); they are filled in,
   and any message pipecat still cannot read is skipped instead of ending the receive loop.
 - OpenRouter refuses an input transcription setting, but sends the caller's transcript anyway.
+- OpenRouter takes 2-4 s to accept the socket. It is opened as soon as the service exists, and
+  the call start rings (``event_handlers.py``, patched) until it is open, instead of silence.
 """
 
+import asyncio
 import json
 import re
 
 from loguru import logger
+from websockets.asyncio.client import connect as websocket_connect
 
 from api.services.pipecat.realtime.openai_realtime import DograhOpenAIRealtimeLLMService
 from pipecat.processors.frame_processor import FrameDirection
@@ -117,6 +121,56 @@ class OpenRouterRealtimeLLMService(DograhOpenAIRealtimeLLMService):
         super().__init__(base_url=OPENROUTER_REALTIME_URL, **kwargs)
         self._or_session_configured = False
         self._or_session_update_owed = False
+        self._or_socket_open = asyncio.Event()
+        self._or_early_socket = None
+        try:
+            # OpenRouter takes 2-4 s to accept the socket (17/12/2026): start now, not at StartFrame.
+            self._or_early_socket = asyncio.get_running_loop().create_task(
+                websocket_connect(uri=self.base_url, additional_headers={"Authorization": f"Bearer {self.api_key}"})
+            )
+        except RuntimeError:
+            pass  # no running loop (tests): pipecat connects at StartFrame as usual
+
+    @property
+    def socket_open(self) -> bool:
+        return self._or_socket_open.is_set()
+
+    async def wait_until_socket_open(self, timeout: float) -> bool:
+        """True once the socket is open; False if ``timeout`` seconds pass first."""
+        try:
+            await asyncio.wait_for(self._or_socket_open.wait(), timeout)
+            return True
+        except TimeoutError:
+            return False
+
+    async def _connect(self):
+        early, self._or_early_socket = self._or_early_socket, None
+        if early is not None and not self._websocket:
+            try:
+                self._websocket = await early
+                self._receive_task = self.create_task(self._receive_task_handler())
+            except Exception as e:  # health: allow BLE001 -- falls back to pipecat's connect, which reports errors
+                logger.warning(f"{self} OpenRouter: early socket failed ({type(e).__name__}), connecting now")
+                self._websocket = None
+        if not self._websocket:
+            await super()._connect()
+        if self._websocket:
+            self._or_socket_open.set()
+
+    async def _disconnect(self):
+        self._or_socket_open.clear()
+        await super()._disconnect()
+
+    async def cleanup(self):
+        # A call that ends before StartFrame never claims the early socket: close it.
+        early, self._or_early_socket = self._or_early_socket, None
+        if early is not None:
+            if not early.done():
+                early.cancel()
+            done = await asyncio.gather(early, return_exceptions=True)
+            if done and not isinstance(done[0], BaseException):
+                await done[0].close()
+        await super().cleanup()
 
     async def send_client_event(self, event):
         outgoing = outgoing_event(event, self._or_session_configured)

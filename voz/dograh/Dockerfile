@@ -8,11 +8,12 @@ USER root
 COPY voz_langdetect.py voz_language.py voz_region.py voz_openrouter.py /app/api/services/pipecat/
 COPY patch_factory.py /tmp/patch_factory.py
 RUN python3 /tmp/patch_factory.py /app/api/services/pipecat/service_factory.py /app/api/services/pipecat/run_pipeline.py \
+    /app/api/services/pipecat/event_handlers.py \
  && python3 -m py_compile /app/api/services/pipecat/service_factory.py \
-    /app/api/services/pipecat/run_pipeline.py /app/api/services/pipecat/voz_region.py \
+    /app/api/services/pipecat/run_pipeline.py /app/api/services/pipecat/event_handlers.py /app/api/services/pipecat/voz_region.py \
     /app/api/services/pipecat/voz_language.py /app/api/services/pipecat/voz_langdetect.py \
     /app/api/services/pipecat/voz_openrouter.py \
  && chown 999:999 /app/api/services/pipecat/voz_openrouter.py /app/api/services/pipecat/voz_langdetect.py /app/api/services/pipecat/voz_language.py \
     /app/api/services/pipecat/voz_region.py /app/api/services/pipecat/service_factory.py \
-    /app/api/services/pipecat/run_pipeline.py
+    /app/api/services/pipecat/run_pipeline.py /app/api/services/pipecat/event_handlers.py
 USER dograh

@@ -1,10 +1,11 @@
 """Tests for voz_openrouter's event filter. Run inside the Dograh image (needs pipecat):
 docker exec -i voz-api-1 sh -c "cd /app && python -" < test_voz_openrouter.py"""
 
+import asyncio
+import json
 import unittest
 
-import json
-
+from api.services.pipecat import voz_openrouter
 from api.services.pipecat.voz_openrouter import (
     SKIPPED_MESSAGE,
     is_openrouter_model,
@@ -72,6 +73,47 @@ class NormalizeServerMessageTest(unittest.TestCase):
     def test_good_message_passes(self):
         raw = '{"type":"openrouter.keepalive"}'
         self.assertEqual(json.loads(normalize_server_message(raw)), json.loads(raw))
+
+
+class EarlySocketTest(unittest.IsolatedAsyncioTestCase):
+    """The socket opens when the service is built; an unclaimed one is closed at cleanup."""
+
+    async def asyncSetUp(self):
+        self.opened = []
+
+        class FakeSocket:
+            closed = False
+
+            async def close(self):
+                self.closed = True
+
+        async def fake_connect(**kwargs):
+            sock = FakeSocket()
+            self.opened.append((kwargs, sock))
+            return sock
+
+        voz_openrouter.websocket_connect = fake_connect
+        self.service = voz_openrouter.OpenRouterRealtimeLLMService(api_key="sk-or-test")
+
+    async def test_socket_starts_opening_at_construction(self):
+        await asyncio.sleep(0)
+        self.assertEqual(len(self.opened), 1)
+        kwargs, _ = self.opened[0]
+        self.assertTrue(kwargs["uri"].startswith(voz_openrouter.OPENROUTER_REALTIME_URL))
+        self.assertEqual(kwargs["additional_headers"], {"Authorization": "Bearer sk-or-test"})
+
+    async def test_wait_until_socket_open(self):
+        self.assertFalse(self.service.socket_open)
+        self.assertFalse(await self.service.wait_until_socket_open(timeout=0.01))
+        self.service._or_socket_open.set()
+        self.assertTrue(await self.service.wait_until_socket_open(timeout=0.01))
+
+    async def test_unclaimed_socket_is_closed_at_cleanup(self):
+        await asyncio.sleep(0)
+        await self.service.cleanup()
+        _, sock = self.opened[0]
+        self.assertTrue(sock.closed)
+        self.assertIsNone(self.service._or_early_socket)
 
 
 unittest.main(argv=["x", "-v"], exit=False)
