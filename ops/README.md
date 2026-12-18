@@ -133,8 +133,8 @@ runs as root from host cron because it holds a **Coolify API token**, which must
 hand recipe (app from `br41s/bl-site-package` through the GitHub App, project `sites`, auto-deploy
 off, `/app/data`, `TRUST_PROXY_HOPS=1`, `RENTAL_AUTOMATION_KEY` and the shared Turnstile widget's
 `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`, the secrets read from the Hermes container's
-`BL_SITE_AUTOMATION_KEY` and `BL_SITES_TURNSTILE_SECRET`),
-waits until `/api/setup/status` answers `configured: false`, and reports
+`BL_SITE_AUTOMATION_KEY` and `BL_SITES_TURNSTILE_SECRET`, and the shared SMTP relay
+`RELAY_SMTP_*` from the runner's own config), waits until `/api/setup/status` answers `configured: false`, and reports
 (`POST .../api/bl/ops/result`). Both calls are signed with `BL_OPS_RUNNER_SECRET`, which lives in
 the Hermes app's Coolify env and in the runner's config only. It never deletes: a failed instance
 is reported with its app uuid and left for a look. Hermes decides and registers
@@ -207,7 +207,16 @@ Install by hand on the host:
    `COOLIFY_TOKEN=<a Coolify API token>`, and for the Chat Assistant `CHATWOOT_URL=<Chatwoot's
    public origin, https>` and `CHATWOOT_PLATFORM_TOKEN=<a Platform App's token>` (Chatwoot super
    admin → Platform Apps → New). Without the two Chatwoot lines every `create_chat_inbox` fails
-   with a message naming them, and the order sweep retries and alerts.
+   with a message naming them, and the order sweep retries and alerts. And the SMTP relay every
+   new site sends through until its owner sets their own SMTP (bl-site-package `mailer.js`):
+   `RELAY_SMTP_HOST=smtp-relay.brevo.com`, `RELAY_SMTP_PORT=2525` (this server drops 587 and
+   465), `RELAY_SMTP_USER=<Brevo SMTP login>`, `RELAY_SMTP_PASS=<a Brevo SMTP key used for nothing
+   else, so it can be revoked alone>`, `RELAY_SMTP_FROM=<an address on a domain authenticated in
+   Brevo>`. All five or none: with some, `create_instance` fails naming the missing ones; with
+   none, it logs that the new site has no mail. The relay is not in Hermes's env on purpose.
+   Sites made before it get it by hand, the reference first:
+   `python3 /root/sites-runner.py --add-relay https://cliente.biglobster.top`, then the pool
+   addresses (it restarts each app; any bl-site-package app, and the site's own SMTP still wins).
 2. Copy `ops/sites-runner.py` to `/root/`, `chmod 700`.
 3. `/etc/cron.d/bl-sites-runner` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes`
    plus `*/5 * * * * root /usr/bin/python3 /root/sites-runner.py >> /var/log/bl-sites-runner.log 2>&1`.

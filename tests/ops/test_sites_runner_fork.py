@@ -409,3 +409,74 @@ def test_a_coolify_error_before_the_deploy_is_untouched_and_after_it_is_not(rede
     monkeypatch.setattr(runner, "coolify", deploy_then_down)
     report = runner.redeploy_app("token", {"site_url": POOL, "version": "1.39.0"})
     assert not report["ok"] and "untouched" not in report and report["coolify_uuid"] == "app1"
+
+
+RELAY = {"RELAY_SMTP_HOST": "smtp-relay.example.com", "RELAY_SMTP_PORT": "2525",
+         "RELAY_SMTP_USER": "login@relay.example.com", "RELAY_SMTP_PASS": "p" * 40,
+         "RELAY_SMTP_FROM": "web@pool.example.com"}
+
+
+def test_relay_env_is_all_five_or_none_and_never_names_a_value():
+    assert runner.relay_env({"COOLIFY_TOKEN": "x", **RELAY}) == RELAY
+    assert runner.relay_env({"COOLIFY_TOKEN": "x"}) == {}
+    partial = {k: v for k, v in RELAY.items() if k != "RELAY_SMTP_FROM"}
+    with pytest.raises(RuntimeError) as exc:
+        runner.relay_env(partial)
+    assert "RELAY_SMTP_FROM" in str(exc.value) and RELAY["RELAY_SMTP_PASS"] not in str(exc.value)
+
+
+def test_a_new_instance_gets_the_relay_with_the_other_secrets(fake, monkeypatch):
+    monkeypatch.setattr(runner, "site_json", lambda url: {"configured": False})
+    assert runner.create_instance("token", RELAY)["ok"]
+    envs = {body["key"]: body["value"] for method, path, body in fake if path == "/applications/app123/envs"}
+    assert {k: envs[k] for k in RELAY} == RELAY
+
+
+def test_a_refused_relay_password_is_withheld(fake, monkeypatch):
+    def refuse(method, path, token, body=None):
+        if body and body.get("key") == "RELAY_SMTP_PASS":
+            raise urllib.error.HTTPError(path, 422, f"bad {body['value']}", None, io.BytesIO(body["value"].encode()))
+        return {"uuid": "app123"} if path == "/applications/private-github-app" else {}
+    monkeypatch.setattr(runner, "coolify", refuse)
+    report = runner.create_instance("token", RELAY)
+    assert report["error"] == "Coolify refused RELAY_SMTP_PASS (detail withheld)"
+    assert RELAY["RELAY_SMTP_PASS"] not in str(report)
+
+
+@pytest.fixture
+def sites(monkeypatch):
+    calls = []
+    listed = [{"uuid": "ref", "fqdn": "https://cliente.biglobster.top", "git_repository": "br41s/bl-site-package"},
+              {"uuid": "hermes", "fqdn": "https://hermes.biglobster.top", "git_repository": "br41s/hermes-sandbox"}]
+
+    def coolify(method, path, token, body=None):
+        calls.append((method, path, body))
+        if method == "POST" and path == "/applications/ref/envs" and body["key"] == "RELAY_SMTP_HOST":
+            raise urllib.error.HTTPError(path, 409, "exists", None, io.BytesIO(b"exists"))
+        return listed if path == "/applications" else {}
+    monkeypatch.setattr(runner, "coolify", coolify)
+    return calls
+
+
+def test_add_relay_sets_the_five_updates_an_existing_one_and_restarts(sites):
+    result = runner.add_relay("token", RELAY, "https://cliente.biglobster.top")
+    assert result == "https://cliente.biglobster.top (ref): relay set, restarting"
+    assert ("PATCH", "/applications/ref/envs") in [(m, p) for m, p, _ in sites]
+    written = {b["key"] for m, p, b in sites if p == "/applications/ref/envs"}
+    assert written == set(RELAY)
+    assert sites[-1][:2] == ("POST", "/applications/ref/restart")
+
+
+def test_add_relay_touches_only_a_bl_site_app(sites):
+    assert "found 0" in runner.add_relay("token", RELAY, "https://hermes.biglobster.top")
+    assert all(p == "/applications" for _m, p, _b in sites)
+
+
+def test_add_relay_withholds_a_refusal(monkeypatch):
+    def refuse(method, path, token, body=None):
+        if path == "/applications":
+            return [{"uuid": "ref", "fqdn": "https://cliente.biglobster.top", "git_repository": "br41s/bl-site-package"}]
+        raise urllib.error.HTTPError(path, 422, f"bad {body['value']}", None, io.BytesIO(body["value"].encode()))
+    monkeypatch.setattr(runner, "coolify", refuse)
+    result = runner.add_relay("token", RELAY, "https://cliente.biglobster.top")
+    assert "withheld" in result and RELAY["RELAY_SMTP_PASS"] not in result
