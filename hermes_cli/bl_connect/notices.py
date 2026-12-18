@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
-from hermes_cli.bl_connect import chat, domain, order_link
+from hermes_cli.bl_connect import chat, domain, order_link, voice
 from hermes_cli.bl_connect.flow import base_url
 
 _log = logging.getLogger(__name__)
@@ -217,6 +217,12 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
     except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
         _log.exception("chat set-up sweep failed")
         alerts.append(f"⚠️ The Chat Assistant set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
+    try:  # the phone receptionist's set-up, likewise
+        alerts += await voice.sweep(now)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("receptionist set-up sweep failed")
+        alerts.append(f"⚠️ The phone receptionist set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
                       "the rest of the order sweep ran. Details in agent.log.")
     try:  # and the free pool's redeploy once a release passed on the reference
         alerts += await bl_site_ops.redeploy_sweep(now)
