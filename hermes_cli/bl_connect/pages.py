@@ -56,7 +56,8 @@ MESSAGES = {
     "panel_rate_limited": "Tu panel ha bloqueado los intentos durante unos minutos. Espera un poco y vuelve a probar.",
     "panel_check_failed": ("No hemos podido comprobar la contraseña en tu panel. Ya nos ha llegado el aviso: "
                            "te escribimos hoy mismo para terminarlo contigo."),
-    "questionnaire_missing": "Faltan datos: el nombre de tu empresa, el sector y el correo son obligatorios.",
+    "questionnaire_missing": ("Faltan datos: el nombre de tu empresa, el sector, el correo y los datos legales "
+                              "(razón social, NIF o CIF y domicilio fiscal) son obligatorios."),
     "questionnaire_email": "Ese correo no parece válido. Escribe una sola dirección, por ejemplo hola@tuempresa.es.",
     "questionnaire_url": "La dirección del logo o de tu web anterior debe empezar por https:// y abrirse desde internet.",
     "questionnaire_invalid": "Algún dato no es válido. Revisa el sector y el tipo de negocio y vuelve a intentarlo.",
@@ -91,7 +92,8 @@ MESSAGES_EN = {
     "panel_rate_limited": "Your panel has blocked sign-in attempts for a few minutes. Wait a little and try again.",
     "panel_check_failed": ("We couldn't check the password on your panel. We've been notified and will write to you "
                            "today to finish it with you."),
-    "questionnaire_missing": "Some details are missing: your company's name, the sector and the e-mail are required.",
+    "questionnaire_missing": ("Some details are missing: your company's name, the sector, the e-mail and the legal "
+                              "details (registered name, tax ID and registered address) are required."),
     "questionnaire_email": "That e-mail doesn't look valid. Type one address, for example hello@yourcompany.com.",
     "questionnaire_url": "The address of the logo or of your old site must start with https:// and open from the internet.",
     "questionnaire_invalid": "Some detail isn't valid. Check the sector and the type of business and try again.",
@@ -128,6 +130,9 @@ _T = {
         "questionnaire_intro": ("<p>Con estos datos montamos tu web: inicio, quiénes somos, servicios, contacto y blog. "
                                 "Los datos de tu empresa salen tal cual los escribas; los textos de las páginas los "
                                 "escribe tu agente a partir de ellos.</p>"),
+        "legal_title": "Datos legales de tu empresa",
+        "legal_hint": ("Salen en el aviso legal de tu web, que la ley exige: quién es el titular, su NIF o CIF "
+                       "y su domicilio. El correo legal y el teléfono son opcionales."),
         "optional_summary": "Más datos para tu web (opcional)",
         "optional_hint": "Todo lo que rellenes aquí aparece en tu web tal cual. Lo puedes cambiar más tarde en tu panel.",
         "choose": "Elige…",
@@ -248,6 +253,9 @@ _T = {
         "questionnaire_intro": ("<p>We build your website from these details: home, about us, services, contact and "
                                 "blog. Your company's details appear exactly as you type them; your agent writes "
                                 "the text of the pages from them.</p>"),
+        "legal_title": "Your company's legal details",
+        "legal_hint": ("They appear in your site's legal notice, which Spanish law requires: who owns the site, "
+                       "its tax ID and its registered address. The legal e-mail and the phone are optional."),
         "optional_summary": "More details for your site (optional)",
         "optional_hint": "Everything you fill in here appears on your site as typed. You can change it later in your panel.",
         "choose": "Choose…",
@@ -576,7 +584,7 @@ def _options(names: dict[str, str], chosen: str, placeholder: str) -> str:
 
 def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
     """The free website: the Site Launch questionnaire, ``notify_email`` prefilled from the order."""
-    from hermes_cli.bl_connect.site_launch import OPTIONAL_FIELDS  # health: allow PLC0415 -- site_launch imports flow and the webhook; pages stays importable alone
+    from hermes_cli.bl_connect.site_launch import LEGAL_FIELDS, OPTIONAL_FIELDS, SHOWN_OPTIONAL  # health: allow PLC0415 -- site_launch imports flow and the webhook; pages stays importable alone
     from scripts.bl_site_setup import BIZ_TYPES, SECTORS  # health: allow PLC0415 -- the schema module, only for this step
 
     lang = _lang(session)
@@ -590,7 +598,9 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
     optional = "".join(
         _field(fields, key, answers.get(key, ""),
                options=_options(biz_types, answers.get(key, ""), t["choose"]) if key == "biz_type" else "")
-        for key in OPTIONAL_FIELDS)
+        for key in OPTIONAL_FIELDS if key not in SHOWN_OPTIONAL)
+    legal = "".join(_field(fields, key, answers.get(key, ""), required=True) for key in LEGAL_FIELDS) + "".join(
+        _field(fields, key, answers.get(key, "")) for key in SHOWN_OPTIONAL)
     count = t["count_4"] if needs_pexels(session) else t["count_3"]
     body = (
         f"<p>{t['hello_launch_alone' if site_alone(session) else 'hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
@@ -600,6 +610,8 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         + _field(fields, "sector", "", required=True,
                  options=_options(sectors, answers.get("sector", ""), t["choose"]))
         + _field(fields, "notify_email", answers.get("notify_email", ""), required=True)
+        + f'<p style="margin-top:1.25rem"><strong>{t["legal_title"]}</strong></p>'
+        f'<p class="muted">{t["legal_hint"]}</p>{legal}'
         + f'<details style="margin-top:1.25rem"><summary><strong>{t["optional_summary"]}</strong></summary>'
         f'<p class="muted">{t["optional_hint"]}</p>{optional}</details>'
         f'<button class="button" type="submit">{t["continue"]}</button></form></div>'

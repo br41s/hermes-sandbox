@@ -654,8 +654,11 @@ yearly agents to get the website free, `biglobster/src/offer.js` `isFreeWebsiteP
 link with `site_launch: true` and bl-site agent keys in `agents` (`hermes_cli/bl_connect/site_launch.py`).
 The page then has no site step: **the Site Launch questionnaire** comes first
 (`scripts/bl_site_setup.py`'s schema, the same `validate_answers`; company name, sector as a
-select of `SECTORS`, `notify_email` prefilled from the link's `email`, every other field
-optional under «Más datos para tu web»; a logo or old-site address must be a public https
+select of `SECTORS`, `notify_email` prefilled from the link's `email`; then «Datos legales de tu
+empresa», where `legal_name`, `legal_id` and `legal_address` are required by the page (the aviso
+legal needs them, LSSI art. 10; the schema itself still requires only the first three, so a stored
+retry provisions) and `legal_email` and `biz_phone` are optional; every other field optional
+under «Más datos para tu web»; a logo or old-site address must be a public https
 host, since this server downloads the logo), then OpenRouter, Pexels when Shorts is ordered,
 and the choices step. «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed

@@ -976,6 +976,7 @@ def test_a_second_browser_finishing_after_the_order_provisioned_lands_on_done_si
 
 POOL_SITE = "https://bl-blank-01.example"
 ANSWERS = {"company_name": "Tienda Ejemplo SL", "sector": "Distribución", "notify_email": "dueno@tienda.example",
+           "legal_name": "Tienda Ejemplo SL", "legal_id": "B12345678", "legal_address": "Rúa Nova 1, 27001 Lugo",
            "biz_city": "Lugo"}
 
 
@@ -1027,12 +1028,18 @@ def test_a_site_launch_link_asks_the_questionnaire_not_the_site(client, launch):
     assert 'name="notify_email" type="email" maxlength="300" required value="dueno@tienda.example"' in page
     for sector in bl_site_setup.SECTORS:
         assert f'<option value="{sector}">' in page
-    assert "<details" in page and 'name="legal_id"' in page and 'name="logo_url"' in page
+    assert "<details" in page and 'name="logo_url"' in page
+    shown, collapsed = page.split("<details", 1)
+    for key in site_launch.LEGAL_FIELDS:
+        assert f'name="{key}" type="text" maxlength="300" required' in shown
+    assert 'name="biz_phone"' in shown and 'name="biz_phone"' not in collapsed
+    assert "Datos legales de tu empresa" in shown
     assert ">Tu web</li>" in page and "Autorizar" not in page
 
 
 @pytest.mark.parametrize(("answers", "code_text"), [
-    ({"company_name": ""}, "el nombre de tu empresa, el sector y el correo son obligatorios"),
+    ({"company_name": ""}, "el sector, el correo y los datos legales"),
+    ({"legal_id": ""}, "razón social, NIF o CIF y domicilio fiscal"),
     ({"notify_email": "dos@a.example, tres@b.example"}, "Ese correo no parece válido"),
     ({"sector": "Astronáutica"}, "Revisa el sector"),
     ({"biz_type": "Castle"}, "Revisa el sector y el tipo de negocio"),
@@ -1050,7 +1057,9 @@ def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, laun
 def test_the_questionnaire_asks_exactly_the_schema_and_labels_it_in_both_languages():
     asked = set(site_launch.REQUIRED_FIELDS) | set(site_launch.OPTIONAL_FIELDS)
     schema = set(bl_site_setup.REQUIRED_ANSWERS) | set(bl_site_setup.VERBATIM_FIELDS) | {"logo_url", "old_site_url"}
-    assert asked == schema and set(site_launch.REQUIRED_FIELDS) == set(bl_site_setup.REQUIRED_ANSWERS)
+    assert asked == schema and set(bl_site_setup.REQUIRED_ANSWERS) <= set(site_launch.REQUIRED_FIELDS)
+    assert set(site_launch.REQUIRED_FIELDS) - set(bl_site_setup.REQUIRED_ANSWERS) == set(site_launch.LEGAL_FIELDS)
+    assert set(site_launch.SHOWN_OPTIONAL) <= set(site_launch.OPTIONAL_FIELDS)
     assert set(pages.FIELD_LABELS["es"]) == set(pages.FIELD_LABELS["en"]) == schema
     assert set(pages.SECTOR_NAMES_EN) == set(bl_site_setup.SECTORS)
     assert set(pages.BIZ_TYPE_NAMES["es"]) == set(pages.BIZ_TYPE_NAMES["en"]) == set(bl_site_setup.BIZ_TYPES)
