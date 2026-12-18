@@ -163,7 +163,7 @@ class TurnClient:
     """The UDP transaction: allocate, one permission per peer, release."""
 
     def __init__(self, host, port, username):
-        self.address = (host, port)
+        self.address = (socket.gethostbyname(host), port)
         self.username = username
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.realm = ""
@@ -241,9 +241,11 @@ class TurnClient:
                     break
                 self.sock.settimeout(remaining)
                 try:
-                    data, _ = self.sock.recvfrom(2048)
+                    data, origen = self.sock.recvfrom(2048)
                 except (TimeoutError, ConnectionRefusedError):
                     break
+                if origen[:2] != self.address[:2]:
+                    continue  # only the TURN server's own answers count
                 try:
                     resp_type, resp_txid, resp_attrs = parse_message(data)
                 except ValueError:

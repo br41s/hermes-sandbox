@@ -67,7 +67,7 @@ class AltaTwilioTest(Base):
         usuario, clave = documento["usuario"], documento["password"]
         self.assertRegex(usuario, r"^ali[a-z0-9]{12}$")
         self.assertEqual(len(clave), 32)
-        self.assertEqual(stat.S_IMODE(os.stat(self.ruta("shoroban")).st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(os.stat(self.ruta("shoroban")).st_mode), 0o640)
         texto = leer(self.ruta("shoroban"))
         self.assertIn(f"password_digest=MD5:{digest(usuario, clave)}", texto)
         self.assertNotIn(clave, texto)

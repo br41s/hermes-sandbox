@@ -9,7 +9,11 @@ on stdout.
 
 Runs as root on the voz host: it writes ``/opt/voz/clientes-sip`` (mounted
 read-only in the Asterisk container) and shells out to ``docker exec`` to
-reload pjsip.
+reload pjsip. The files hold the Twilio digest (HA1, which authenticates on
+its own) and the Zadarma user (the line's only secret), so they are 0640 and
+the directory is ``root:999`` 2750: setgid hands every new file the group of
+the container's ``asterisk`` user (gid 999), and nobody else on the host reads
+them. Create it that way before the first ``alta``.
 
 Exit codes: 0 ok, 2 invalid input, 3 the file exists or does not exist,
 4 Asterisk did not load or unload the endpoint.
@@ -138,7 +142,7 @@ def escribir_conf(ruta: str, texto: str) -> None:
     temporal = os.path.join(DIR, f".{os.path.basename(ruta)}.tmp")
     with open(temporal, "w", encoding="utf-8") as fichero:
         fichero.write(texto)
-    os.chmod(temporal, 0o644)
+    os.chmod(temporal, 0o640)
     os.replace(temporal, ruta)
 
 
@@ -156,7 +160,7 @@ def apartar(ruta: str, motivo: str) -> str:
 @contextlib.contextmanager
 def bloqueo():
     """Un flock por directorio: dos altas a la vez se serializan."""
-    os.makedirs(DIR, mode=0o755, exist_ok=True)
+    os.makedirs(DIR, mode=0o750, exist_ok=True)
     with open(os.path.join(DIR, ".lock"), "a", encoding="utf-8") as cerrojo:
         fcntl.flock(cerrojo, fcntl.LOCK_EX)
         try:

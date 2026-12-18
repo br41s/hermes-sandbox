@@ -188,7 +188,11 @@ services:
       retries: 3
       start_period: 60s
     networks:
-      - voz
+      voz:
+        # Fixed: coturn's only allowed-peer-ip (coturn/turnserver.conf) and
+        # coturn/probar_relay.py's default name this address. Left dynamic, a
+        # recreate could hand it to postgres or redis, opening them to TURN.
+        ipv4_address: 10.250.250.5
 
   ui:
     image: dograhai/dograh-ui:1.53.0

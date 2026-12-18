@@ -112,6 +112,10 @@ con un usuario SIP propio. La guía para el cliente es `guia-cliente-numero.md`.
   en `/etc/asterisk/clientes/`; `pjsip.conf` los incluye con `#tryinclude clientes/*.conf`.
   Los escribe `sip_clientes.py` (copiado a `/opt/voz/sip_clientes.py`, como root), que recarga
   con `module reload res_pjsip.so`: **sin reiniciar Asterisk ni cortar llamadas**.
+- **Permisos:** el directorio es `root:999` con modo `2750` (999 es el grupo del usuario `asterisk`
+  del contenedor; en el host se llama `systemd-journal` y no tiene miembros) y cada fichero `0640`.
+  Guardan el digest de Twilio, que autentica por sí solo, y el usuario de Zadarma, que es el único
+  secreto de esa línea. Se crea con `install -d -m 2750 -o root -g 999 /opt/voz/clientes-sip`.
 - **Identificación por el usuario de la Request-URI** (`identify` con `match_request_uri`), y en
   `[global]` `endpoint_identifier_order=request_uri,ip,…`: la llamada de un cliente por Twilio
   sale de las mismas IPs que la de BigLobster, y sin ese orden caería en el endpoint `twilio`
