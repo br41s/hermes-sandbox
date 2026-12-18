@@ -654,7 +654,7 @@ the chat, the page sets it up itself (`hermes_cli/bl_connect/voice.py`, rendered
 `voice_page.py`); the shop does not send the key yet, so links are minted by hand with
 `scripts/bl_connect_link.py --agents ai-receptionist`. The customer pays the calls on their own
 OpenRouter key (model `google/gemini-3.8-live`, voice Kore) and buys their own number in Twilio
-or Zadarma: BigLobster never buys one. «Poner en marcha» records the order in
+(Zadarma once its IPs are open on the voice firewall): BigLobster never buys one. «Poner en marcha» records the order in
 `bl_voice_setup.json` (0600) and the 10-minute order sweep moves it through the sites runner
 (`ops/sites-runner.py` + `ops/dograh_voice.py`, `ops/README.md`):
 `create_voice_flow` makes the customer's Dograh credential, provider connection, tool copies and
@@ -662,10 +662,14 @@ flow «Recepción <empresa> (<order>)», cloned from `DOGRAH_TEMPLATE_WORKFLOW_I
 registry entry then gets `voiceWebhookSecret` and `voiceLive: false`, and a receptionist-only
 customer gets a Chatwoot account with only the «Teléfono» inbox (`create_phone_inbox`) and a
 fresh entry. The OpenRouter key leaves the record once the flow exists. The done page then asks
-for the number and how it reaches us (forwarding to a new Twilio/Zadarma number, a Twilio number
-with the TwiML shown, or SIP, whose details we send by hand until E3), `set_voice_number` adds it
-in Dograh (a number another flow already has is refused, BigLobster's included), and the page
-shows the steps and «Ya he hecho la llamada de prueba». `check_voice_test` looks for a phone call
+for the number and how it reaches us (their usual number forwarded to a new Twilio number, or a
+Twilio number of their own). `set_voice_number` gives the customer a Twilio SIP user of their own
+(`/opt/voz/sip_clientes.py alta <profile>` on the host, `voz/README.md`) and routes that user, never
+the public digits, to their flow: Asterisk trusts Twilio by IP, so digits would let any Twilio
+account reach the receptionist. The SIP password comes back once through the ops task's secrets and
+stays in the voice record only until the line is live; the page shows the TwiML with it, the
+forwarding codes and «Ya he hecho la llamada de prueba». A customer who loses the TwiML after that:
+`sip_clientes.py clave-nueva <profile>` on the host, and give them the new TwiML by hand. `check_voice_test` looks for a phone call
 of 10 s or more since the number was set; one found sets `voiceLive` (call notes go to the
 customer instead of BigLobster), e-mails the customer and tells the CEO. A step that fails three
 times blocks and alerts; fix it, then `scripts/bl_voice_retry.py <order_id>` as hermes. Shoroban's

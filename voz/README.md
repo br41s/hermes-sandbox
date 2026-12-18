@@ -377,14 +377,18 @@ runner de sitios del host (`ops/sites-runner.py`), que pasa `ops/dograh_voice.py
   `{mode: realtime, realtime: {settings: {model: google/gemini-3.8-live, voice: Kore,
   language}, provider_connection_uuid}}`, el webhook de fin de llamada encendido y `__EMPRESA__`
   cambiado por el nombre. Repetirlo no duplica nada: busca por nombre antes de crear.
-- `set_voice_number`: el número del cliente en la configuración de telefonía 2 («Asterisk
-  netcup»), apuntando a su flujo. Rechaza uno que ya lleve a otro flujo (el 15755735553 de
-  BigLobster incluido).
+- `set_voice_number`: primero el usuario SIP del cliente con `sip_clientes.py alta <perfil>
+  --proveedor twilio` (`clave-nueva` si un reintento ya lo creó), luego ese usuario (no sus
+  dígitos) como número `ari` en la configuración de telefonía 2 («Asterisk netcup»), apuntando a
+  su flujo. Rechaza uno que ya lleve a otro flujo. La contraseña vuelve a Hermes una vez y la
+  página la enseña en el TwiML hasta que la línea está en marcha.
 - `check_voice_test`: cuenta llamadas `ari` entrantes de 10 s o más desde que se puso el número.
 - Mientras `voiceLive` es `false` en el registro de Hermes, las notas de llamada van a BigLobster.
-- Falta: la plantilla genérica (con `__EMPRESA__` y las reglas por `initial_context`, E1), y el
-  usuario SIP por cliente (E3). Hasta E3, cualquier cuenta de Twilio puede marcar a nuestro SIP
-  con cualquier extensión: Asterisk acepta a Twilio por IP.
+- Los dígitos del cliente nunca enrutan nada: Asterisk acepta a Twilio por IP, así que cualquier
+  cuenta de Twilio podría llamar a su Ali. Por dígitos solo va el 15755735553 de BigLobster
+  (riesgo aceptado para esa línea). Zadarma no se ofrece hasta abrir el cortafuegos a sus IPs.
+- Falta: la plantilla genérica (con `__EMPRESA__` y las reglas por `initial_context`, E1).
+  `sip_clientes.py` (E3) tiene que estar en `/opt/voz/` antes de poner `DOGRAH_TEMPLATE_WORKFLOW_ID`.
 
 ## Memoria por teléfono (desde el 13/12/2026, prompt v19)
 
