@@ -129,7 +129,7 @@ async def connect_page(request: Request, o: Optional[str] = None):
     if session.get("voice") and session.get("step") in ("done", "pending"):  # the receptionist, read fresh too
         async with rental._state_lock:
             voice_info = voice.facts(str(session["order"]["order_id"]))
-        voice_html = voice_page.page_html(voice_info, str(pages.lang_of(session["order"])), session["csrf"],
+        voice_html = voice_page.page_html(voice_info, str(pages.lang_of(session["order"])), str(session["csrf"]),
                                           pending=session.get("step") == "pending")
         session = {**session, "done": {**(session.get("done") or {}), "voice_html": voice_html}}
     return _html(pages.render(session, notice))
