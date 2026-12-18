@@ -361,9 +361,30 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (`out/20261217-033225`, `-034019`, `-034435`).
 - Al crear su `registrar_pedido` en Dograh, la descripción de `lineas` es la de Shoroban (nombre
   del catálogo, unidades, nota, `ref`), no la de BigLobster, que habla de planes anuales y mensuales.
-- El aprovisionamiento de voz para clientes nuevos (que el registro de Hermes acepte
-  `voiceWebhookSecret` y que se genere el secreto) queda para la fase de alta del plan de
-  backoffice (decisión de Brais, 17/12/2026).
+- Shoroban no pasa por el alta automática: su flujo 4 se conecta a mano cuando tenga número.
+
+## Alta de un cliente sin nosotros (fase E2, 18/12/2026)
+
+El cliente pide la recepcionista (`ai-receptionist`) en la página de conexión de Hermes y lo
+hace todo él (`AGENT_RENTAL_SETUP.md`, «`ai-receptionist`»). Lo que toca a Dograh lo hace el
+runner de sitios del host (`ops/sites-runner.py`), que pasa `ops/dograh_voice.py` por stdin a
+`docker exec -i voz-api-1` con los datos en base64 y solo lee su última línea `RESULT`:
+
+- `create_voice_flow`: credencial `voz <pedido>` (bearer, el secreto del webhook), conexión
+  `OpenRouter <pedido>` (proveedor `openai`, la clave `sk-or-` del cliente), copias de las
+  herramientas de la plantilla sobre esa credencial y el flujo «Recepción <empresa> (<pedido>)»:
+  la plantilla (`DOGRAH_TEMPLATE_WORKFLOW_ID` en `/etc/bl-sites-runner.env`) con
+  `{mode: realtime, realtime: {settings: {model: google/gemini-3.8-live, voice: Kore,
+  language}, provider_connection_uuid}}`, el webhook de fin de llamada encendido y `__EMPRESA__`
+  cambiado por el nombre. Repetirlo no duplica nada: busca por nombre antes de crear.
+- `set_voice_number`: el número del cliente en la configuración de telefonía 2 («Asterisk
+  netcup»), apuntando a su flujo. Rechaza uno que ya lleve a otro flujo (el 15755735553 de
+  BigLobster incluido).
+- `check_voice_test`: cuenta llamadas `ari` entrantes de 10 s o más desde que se puso el número.
+- Mientras `voiceLive` es `false` en el registro de Hermes, las notas de llamada van a BigLobster.
+- Falta: la plantilla genérica (con `__EMPRESA__` y las reglas por `initial_context`, E1), y el
+  usuario SIP por cliente (E3). Hasta E3, cualquier cuenta de Twilio puede marcar a nuestro SIP
+  con cualquier extensión: Asterisk acepta a Twilio por IP.
 
 ## Memoria por teléfono (desde el 13/12/2026, prompt v19)
 
