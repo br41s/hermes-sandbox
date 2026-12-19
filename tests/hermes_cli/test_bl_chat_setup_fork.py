@@ -329,7 +329,7 @@ def test_the_chat_alone_for_a_site_with_no_profile_is_handed_to_us(client, env, 
     assert session["step"] == "pending" and session["chat_by_hand"]
     assert "activamos tu Chat Assistant nosotros" in client.get("/conectar").text
     assert rental._load_state(rental.ORDERS_FILENAME)["ord_c"]["code"] == "chat_alone_new_site"
-    assert any("Chat Assistant alone" in n for n in env["ceo"])
+    assert any("Chat Assistant / AI receptionist alone" in n for n in env["ceo"])
     assert "ord_c" not in rental._load_state(chat.CHAT_FILENAME).get("chats", {})
 
 

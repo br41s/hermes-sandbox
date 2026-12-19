@@ -53,16 +53,26 @@ TASK_TIMEOUT_SECONDS = 1800  # a task handed out and never reported counts as on
 RUNNER_SILENT_SECONDS = 1800
 POOL_EMPTY_ALERT_SECONDS = 3600
 MAX_BODY_BYTES = 8192
-QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox", "redeploy_app")
+QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox", "redeploy_app", "create_phone_inbox",
+                "create_voice_flow", "set_voice_number", "check_voice_test")
 # What a queued task's report may add to the task, by type, each checked; anything else is dropped.
 _RESULT_FIELDS = {"create_chat_inbox": {
     "account_id": re.compile(r"^[1-9][0-9]{0,11}$"), "inbox_id": re.compile(r"^[1-9][0-9]{0,11}$"),
     "website_token": re.compile(r"^[A-Za-z0-9]{10,64}$"),
-    "base_url": re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")}}  # Chatwoot's public origin, for the widget
-_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token"}  # kept in ``secrets``, never in the task
+    "base_url": re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")},  # Chatwoot's public origin, for the widget
+    # The receptionist (bl_connect/voice.py): its Chatwoot account, its Dograh flow, its number, its test call.
+    "create_phone_inbox": {"account_id": re.compile(r"^[1-9][0-9]{0,11}$"), "inbox_id": re.compile(r"^[1-9][0-9]{0,11}$")},
+    "create_voice_flow": {"workflow_id": re.compile(r"^[1-9][0-9]{0,11}$")},
+    "set_voice_number": {"phone_number_id": re.compile(r"^[1-9][0-9]{0,11}$"),
+                         "sip_user": re.compile(r"^ali[a-z0-9]{8,40}$")},  # E3's sip_clientes.py
+    "check_voice_test": {"calls": re.compile(r"^[0-9]{1,6}$")}}
+# Kept in ``secrets``, never in the task: the chat's Agent Bot token, the receptionist's SIP password.
+_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token", "set_voice_number": "sip_password"}
 _SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 FINISHED_KEPT = 50  # finished queued tasks kept for their owner to read
-_NEVER_STORED = ("secret", "bot_webhook_url")  # a queued task's secret (the bot URL carries one) waits in the queue, goes to the runner once, then is dropped
+# A queued task's secrets (the bot URL carries one; the receptionist's task carries the customer's
+# OpenRouter key and its webhook secret) wait in the queue, go to the runner once, then are dropped.
+_NEVER_STORED = ("secret", "bot_webhook_url", "openrouter_key", "voice_webhook_secret")
 # Only an address of the pool's own shape is registered, whatever the report says (D2).
 POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
 # The release gate: bl-site-package's RELEASE.md tests every change on the canary first.
@@ -132,7 +142,7 @@ def _record_result(ops: dict, task: dict, body: dict) -> None:
     """A queued task's report: its own checked fields on the task, its one secret apart."""
     ok = body.get("ok") is True
     for key, pattern in _RESULT_FIELDS.get(task["type"], {}).items():
-        value = str(body.get(key) or "")
+        value = "" if body.get(key) is None else str(body.get(key))  # a count of 0 is a value
         if ok and pattern.match(value):
             task[key] = value
     secret_key = _SECRET_RESULT.get(task["type"])
@@ -142,6 +152,7 @@ def _record_result(ops: dict, task: dict, body: dict) -> None:
     if ok and (any(k not in task for k in _RESULT_FIELDS.get(task["type"], {}))
                or (secret_key and task["id"] not in ops.get("secrets", {}))):
         task.update(status="failed", error="the report lacked a field this task returns")
+        (ops.get("secrets") or {}).pop(task["id"], None)  # a failed task keeps no secret
 
 
 def task_secret(ops: dict, task_id: str) -> Optional[str]:

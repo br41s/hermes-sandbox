@@ -29,15 +29,17 @@ from urllib.parse import urlencode
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
-from hermes_cli.bl_connect import chat, flow, order_link, pages
+from hermes_cli.bl_connect import chat, flow, order_link, pages, voice
 
 
 def build_link(order_id: str, slug: str, client_name: str, agents: list[str], runs_per_week: int,
                days: int, email: str | None = None, lang: str = "es", manual: list[str] | None = None,
                site_launch: bool = False) -> str:
-    # chat-assistant is set up by the page itself (chat.py), not by the provisioner: the page splits
-    # it out before this same check (routes.py), and the shop sends it under ``agents``.
-    unknown = flow.unsupported_agents([a for a in agents if a != chat.KEY], "bl-site" if site_launch else None)
+    # chat-assistant and ai-receptionist are set up by the page itself (chat.py, voice.py), not by the
+    # provisioner: the page splits them out before this same check (routes.py), and the shop sends them
+    # under ``agents``.
+    unknown = flow.unsupported_agents([a for a in agents if a not in (chat.KEY, voice.KEY)],
+                                      "bl-site" if site_launch else None)
     if unknown:
         raise ValueError(f"{unknown} cannot be set up on the connect page")
     if lang not in pages.LANGS:

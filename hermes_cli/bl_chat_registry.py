@@ -47,9 +47,12 @@ REGISTRY_FILENAME = "bl_chat_registry.json"
 # account id is the map key, never a field: the bot fills chatwootAccountId in from the key.
 _STRING_KEYS = frozenset({
     "siteUrl", "knowledgeUrl", "knowledgeToken", "openrouterApiKey", "alertEmail", "companyName",
-    "webhookSecret", "agentBotToken", "businessRules",
+    "webhookSecret", "agentBotToken", "businessRules", "voiceWebhookSecret",
 })
-_BOOL_KEYS = frozenset({"enabled", "answersPricing"})
+_BOOL_KEYS = frozenset({"enabled", "answersPricing", "voiceLive"})
+# The receptionist's keys belong to ``bl_connect/voice.py``: the chat's ``upsert`` keeps them.
+VOICE_KEYS = ("voiceWebhookSecret", "voiceLive")
+MIN_VOICE_SECRET_LENGTH = 32  # registry.js refuses a shorter one
 ALLOWED_KEYS = _STRING_KEYS | _BOOL_KEYS
 _HTTPS_KEYS = ("siteUrl", "knowledgeUrl")
 
@@ -99,6 +102,8 @@ def validate_entry(entry: Any) -> dict:
             raise ValueError(f"{key} must be an https URL")
     if not entry.get("openrouterApiKey", "").strip():
         raise ValueError("openrouterApiKey is required")
+    if "voiceWebhookSecret" in entry and len(entry["voiceWebhookSecret"]) < MIN_VOICE_SECRET_LENGTH:
+        raise ValueError(f"voiceWebhookSecret must be at least {MIN_VOICE_SECRET_LENGTH} characters")
     return dict(entry)
 
 
@@ -115,14 +120,37 @@ def _load_registry() -> dict:
 
 async def upsert(profile: str, account_id: Any, entry: dict) -> None:
     """Record or replace the bot's entry for one Chatwoot account. Await it; never call it while
-    already holding ``rental._state_lock`` (asyncio locks are not reentrant)."""
+    already holding ``rental._state_lock`` (asyncio locks are not reentrant). The receptionist's
+    keys (``VOICE_KEYS``) already on the entry stay unless ``entry`` sets them itself."""
     if not isinstance(profile, str) or not profile.strip():
         raise ValueError("profile is required")
     key = _account_key(account_id)
     clean = validate_entry(entry)
     async with rental._state_lock:
         state = _load_registry()
+        old = (state["entries"].get(key) or {}).get("entry")
+        if isinstance(old, dict):
+            clean = {**{k: old[k] for k in VOICE_KEYS if k in old}, **clean}
         state["entries"][key] = {"profile": profile.strip(), "entry": clean, "updated_at": int(time.time())}
+        rental._save_state(REGISTRY_FILENAME, state)
+
+
+async def set_voice(profile: str, account_id: Any, fields: dict) -> None:
+    """Set the receptionist's keys (``VOICE_KEYS`` only) on the existing entry of ``profile``'s
+    account. ``voiceLive: True`` removes the key (the bot reads a missing one as live). ValueError
+    when there is no such entry, or it belongs to another profile."""
+    if set(fields) - set(VOICE_KEYS):
+        raise ValueError(f"only {', '.join(VOICE_KEYS)} can be set here")
+    key = _account_key(account_id)
+    async with rental._state_lock:
+        state = _load_registry()
+        item = state["entries"].get(key)
+        if not isinstance(item, dict) or not isinstance(item.get("entry"), dict) or item.get("profile") != profile:
+            raise ValueError(f"no registry entry of {profile} for account {key}")
+        entry = {**item["entry"], **fields}
+        if entry.get("voiceLive") is True:
+            entry.pop("voiceLive")
+        item.update(entry=validate_entry(entry), updated_at=int(time.time()))
         rental._save_state(REGISTRY_FILENAME, state)
 
 
