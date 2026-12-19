@@ -42,6 +42,7 @@ const OFFER_FIELDS = [
   "refund",
   "open",
   "eligible_skus",
+  "required_skus",
   "condition",
   "monthly_quota",
 ];
