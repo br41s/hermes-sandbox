@@ -19,7 +19,6 @@ the pod, so it must never grow a way to name another file.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -28,6 +27,11 @@ import unicodedata
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix: no cross-process lock, like plugins/social/inbox.py
+    fcntl = None
 from typing import Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -149,10 +153,12 @@ def _estado(args: dict, *, required: bool) -> str:
 def _locked(path: Path, key: str, defaults: dict):
     """Load ``path`` under an exclusive lock, yield it, write it back atomically if changed."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.with_name(path.name + ".lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock_path = path.with_name(path.name + ".lock")
+    with open(lock_path, "ab") as lock:
+        if fcntl is not None:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
             if not isinstance(data, dict) or not isinstance(data.get(key), list):
                 raise RegistroError(f"{path.name} has no '{key}' list; fix the file by hand")
         else:

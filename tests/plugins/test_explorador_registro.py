@@ -26,7 +26,7 @@ def test_dir_add_then_check_and_refuse_duplicate(home):
     assert call(action="dir_check", texto="Product Hunt")["exists"] is False
     dup = call(action="dir_add", sitio="kribaia", url="https://www.kribaia.com/alta", estado="registrado")
     assert dup["success"] is False and "already listed" in dup["error"]
-    data = json.loads((home / "workspace/directories/registro.json").read_text())
+    data = json.loads((home / "workspace/directories/registro.json").read_text(encoding="utf-8-sig"))
     assert [s["sitio"] for s in data["sitios"]] == ["Kribaia"]
     assert set(data["sitios"][0]) == {"sitio", "url", "email", "estado", "notas", "fecha"}
 
@@ -69,11 +69,11 @@ def test_caso_add_numbers_after_the_highest_id_and_keeps_the_shape(home):
          "fuente": "https://gigabit.agency/es/proof/x", "estado": "nuevo", "video_id": ""},
         {"id": "CE-119", "titulo": "Aitomatik: 24 reels al mes", "ciudad": "", "resumen": "",
          "fuente": "https://aitomatik.com/es/caso", "estado": "usado", "video_id": "v1"},
-    ]}))
+    ]}), encoding="utf-8")
     out = call(action="caso_add", titulo="Oryzo: respuesta de 2,7 h a 4 min",
                fuente="https://oryzo.example/case", resumen="ROI 5:1")
     assert out == {"success": True, "added": "CE-120", "titulo": "Oryzo: respuesta de 2,7 h a 4 min"}
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     assert data["_note"] == "nota" and data["actualizado"]
     assert data["casos"][-1] == {"id": "CE-120", "titulo": "Oryzo: respuesta de 2,7 h a 4 min",
                                  "ciudad": "", "resumen": "ROI 5:1", "fuente": "https://oryzo.example/case",
@@ -94,9 +94,9 @@ def test_a_refusal_writes_nothing(home):
 def test_a_broken_file_is_reported_not_overwritten(home):
     path = home / "workspace/directories/registro.json"
     path.parent.mkdir(parents=True)
-    path.write_text("[]")
+    path.write_text("[]", encoding="utf-8")
     out = call(action="dir_add", sitio="Kribaia", url="https://kribaia.com/", estado="pendiente")
-    assert out["success"] is False and path.read_text() == "[]"
+    assert out["success"] is False and path.read_text(encoding="utf-8-sig") == "[]"
 
 
 def test_plugin_registers_only_this_tool_in_its_toolset():
@@ -128,7 +128,9 @@ def test_loaded_for_real_and_only_a_job_that_names_it_gets_it(tmp_path, monkeypa
     loaded = mgr._plugins["explorador"]
     assert loaded.manifest.source == "bundled"
     assert loaded.enabled, loaded.error
-    assert registry.get_entry("explorador_registro", scope=mgr.scope_key).toolset == "explorador"
+    entry = registry.get_entry("explorador_registro", scope=mgr.scope_key)
+    assert entry is not None
+    assert entry.toolset == "explorador"
 
     scoped = pmod.get_plugin_toolset_default_platforms()
     assert scoped["explorador"] == frozenset({"explicit-only"})
