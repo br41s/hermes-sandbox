@@ -463,8 +463,8 @@ goes in `INJECT`. Ledger: `/opt/data/workspace/social/ledger.json`.
 
 One cron job in the default store, no workdir, prompt
 `explorador/explorador.prompt`, created by `scripts/setup_explorador_job.py`
-(run as `hermes`; `--dry-run` first). Schedule `0 9,13,17,21 * * *` Bangkok
-time, delivered to Telegram. Each run picks its own mix of three missions:
+(run as `hermes`; `--dry-run` first). Schedule `0 9 * * *` Bangkok time (four
+runs a day until 2026-12-19), delivered to Telegram. Each run picks its own mix of three missions:
 presence (find directories, marketplaces, communities and groups where
 BigLobster's clients are, and register or join as BigLobster), success cases
 (similar businesses that grew with agents, automation or content, and what is
@@ -493,12 +493,24 @@ to `explorador`, which is not a profile, so the dispatcher never spawns a
 worker for them; its "ready with no worker" diagnostic on these cards is
 expected.
 
-Toolsets: `web`, `browser`, `vision`, `memory`, `kanban`, `skills`, `todo` and
-the `phone-harness` plugin toolset, plus `no_mcp`: a per-job list is an
-allowlist and cron otherwise merges every enabled MCP server into it. The phone
-is scoped out of every profile's cron default on boot
-(`known_plugin_toolsets.cron`), so only a job that names `phone-harness` in its
-own `enabled_toolsets` gets `phone_exec` — today only the Explorador.
+Toolsets: `web`, `browser`, `vision`, `memory`, `kanban`, `skills`, `todo`,
+the `phone-harness` and `explorador` plugin toolsets, plus `no_mcp`: a per-job
+list is an allowlist and cron otherwise merges every enabled MCP server into it.
+Neither is on by default: boot scopes the phone out of every profile's cron
+default (`known_plugin_toolsets.cron`) and `explorador` registers as
+explicit-only, so only a job that names them in its own `enabled_toolsets` gets
+them — today only the Explorador.
+
+**Registries go through `explorador_registro`, never through the phone**
+(`plugins/explorador/`, since 2026-12-19). The do-not-repeat list
+(`workspace/directories/registro.json`) and the success-case catalogue
+(`workspace/social/casos-exito.json`, read by the content team) are written only
+by that tool: fixed paths, bounded fields, no duplicates. Until then the job kept
+them by running free-form Python through `phone_exec`, which runs as `hermes`
+with no sandbox and can read every secret in the pod; the job reads untrusted web
+pages every run. `ops/phone.md` "Approvals" has why that route is closed. After a
+deploy that changes the toolsets, re-run the setup script (it re-points the
+existing job's prompt and toolsets and keeps its schedule).
 
 ```sh
 .venv/bin/python3 scripts/setup_explorador_job.py --dry-run

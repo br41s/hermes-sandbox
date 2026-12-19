@@ -38,11 +38,11 @@ os.environ.setdefault("HERMES_HOME", os.path.join(os.path.expanduser("~"), ".her
 
 JOB_NAME = "Explorador — BigLobster"
 PROMPT_SOURCE = "explorador/explorador.prompt"
-DEFAULT_SCHEDULE = "0 9,13,17,21 * * *"
+DEFAULT_SCHEDULE = "0 9 * * *"  # once a day since 2026-12-19 (Brais)
 BOARD_SLUG = "explorador"
 BOARD_NAME = "Explorador"
 TOOLSETS = ["web", "browser", "vision", "memory", "kanban", "skills", "todo",
-            "phone-harness", "no_mcp"]
+            "phone-harness", "explorador", "no_mcp"]
 
 
 def ensure_board(dry_run: bool) -> None:
