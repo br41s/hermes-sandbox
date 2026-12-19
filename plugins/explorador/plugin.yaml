@@ -1,0 +1,7 @@
+name: explorador
+version: 1.0.0
+description: "The Explorador's two registries (directory sign-ups and success cases) as one narrow tool, so the job needs no Python escape to keep them."
+author: BigLobster
+kind: backend
+provides_tools:
+  - explorador_registro

@@ -67,7 +67,8 @@ class TestBlSitePlugin:
 
         pmod.get_plugin_manager().discover_and_load()  # the manager the toolset view reads
         scoped = pmod.get_plugin_toolset_default_platforms()
-        assert scoped == {ts: frozenset({"explicit-only"}) for ts in EXPECTED_TOOLSETS.values()}
+        assert ({ts: scoped.get(ts) for ts in EXPECTED_TOOLSETS.values()}
+                == {ts: frozenset({"explicit-only"}) for ts in EXPECTED_TOOLSETS.values()})
         keys = set(EXPECTED_TOOLSETS.values())
         for platform in ("cli", "telegram", "cron"):
             assert not keys & _enabled_plugin_toolsets({}, platform, [], keys, scoped), platform
