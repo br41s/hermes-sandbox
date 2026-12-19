@@ -10,14 +10,20 @@ biglobster.top (se relee cada 6 horas), y si la web cambia, Ali lo sabe sin publ
 
 En Dograh: el bloque «Saludo» va en el mensaje inicial del nodo de inicio; el resto, en el
 prompt del agente (o el prompt global si el flujo tiene varios nodos), tal como lo imprime
-`python3 voz/agents/build_prompt.py biglobster`, que pone las reglas del negocio en el lugar de
-`{{NEGOCIO}}`. Nunca se pega este fichero tal cual. El nodo de inicio lleva las herramientas
-`registrar_pedido` (POST a `/voice/order` del lead bot) y `consultar_web` (POST a
-`/voice/site-lookup`, 4 s).
+`python3 voz/agents/build_prompt.py biglobster`. Las reglas del negocio no van incrustadas: llegan
+en cada llamada con el pre-call, en la variable `reglas` de `initial_context` (las de la web del
+cliente, o `negocio/biglobster.md` como respaldo). Nunca se pega este fichero tal cual. El nodo de
+inicio lleva las herramientas `registrar_pedido` (POST a `/voice/order` del lead bot) y
+`consultar_web` (POST a `/voice/site-lookup`, 4 s).
 
 Versión 8 (12/12/2026): tutea, se presenta como Ali, pregunta si quieres información o hacer un
 pedido, y toma pedidos por teléfono (decisión de Brais del 12/12: una persona los confirma y envía
 el enlace de pago). Varía las frases para no sonar a guion.
+
+Versión 25 (19/12/2026): las reglas del negocio llegan con el pre-call en vez de ir incrustadas
+(fase E1, `tasks/fase-e-autoservicio-plan.md`). Mientras la web de BigLobster no tenga reglas, el
+pre-call manda `negocio/biglobster.md`, así que Ali lee el mismo texto que en la versión 24; un
+cambio en ese fichero llega a la llamada con el despliegue del lead bot, sin publicar en Dograh.
 
 Versión 24 (16/12/2026): los datos salen de la web. El bloque «DATOS DE LA WEB» llega con el
 pre-call (`{{initial_context.hechos}}`) y las reglas del negocio pierden lo que el bloque ya da: la
@@ -254,7 +260,7 @@ y di si quedan más. Si ya sabes a qué se dedica, puedes añadir cuál de los g
   lo sabes con seguridad y ofrece que una persona se lo confirme, tomando su nombre y su número como
   en «Cuándo pasas el tema a una persona».
 
-{{NEGOCIO}}
+{{initial_context.reglas}}
 
 ### Cómo dices los totales de la oferta de web gratis
 Por teléfono, las cifras se dicen. Antes de decir el total de una combinación de la oferta, busca

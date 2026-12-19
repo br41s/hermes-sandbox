@@ -319,6 +319,22 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
+- **Prompt v25 preparado el 19/12/2026, sin publicar.** Las reglas llegan con el pre-call
+  (`{{initial_context.reglas}}`, fase E1) en vez de ir incrustadas. La sección publicada baja de
+  32,5 KB a 19,3 KB, y `build_prompt.py biglobster --con-reglas` (lo que ve la llamada mientras la
+  web de BigLobster no tenga reglas) es idéntico byte a byte a la sección del v24: por eso no se
+  repitió el simulador. Para publicarlo, con el OK de Brais:
+  1. Antes, una llamada al número (aún con el v24) y en el log del lead bot la línea
+     `voice pre-call for BigLobster: … rules file 13243 bytes` (13243 = `negocio/biglobster.md`
+     sin espacios al principio y al final; otra cifra = el fichero cambió). Sin esa línea, no publicar.
+  2. Pegar la salida de `python3 voz/agents/build_prompt.py biglobster` en el prompt del agente
+     de los flujos 2 y 1, como «prompt v25»; el saludo y las herramientas no cambian.
+  3. Llamar y preguntar «¿tenéis algún código de descuento?»: la respuesta («no hay códigos»,
+     plan anual con dos meses gratis, 30 días de reembolso) solo está en las reglas. Si Ali no la
+     sabe, las reglas no llegan: volver atrás.
+  Volver atrás = publicar desde el historial de Dograh la versión 11 del flujo 2 y la 24 del
+  flujo 1 (el v24). Publicarlo poco después de fusionar: hasta entonces el informe semanal del
+  bucle de aprendizaje marca deriva entre el prompt publicado y el construido.
 - **Publicado el prompt v24** (`build_prompt.py biglobster` sobre main `ec24d64524`, sha
   `59891cc952d2…`) el 17/12/2026 en los dos flujos: versión 24 del flujo 1 (definición 36) y
   versión 11 del flujo 2 (definición 37), ambas «prompt v24». El nodo de inicio lleva
@@ -416,7 +432,7 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   vacío). Ali lo lee solo cuando el prompt de su flujo dice `{{initial_context.reglas}}` en lugar
   de `{{NEGOCIO}}`: `build_prompt.py` devuelve ese prompt sin incrustar nada, y un mismo flujo
   sirve a todos los clientes. **Ningún flujo publicado lo usa todavía** (los flujos 2 y 4 llevan
-  las reglas incrustadas); cambiarlo es republicar el flujo, con el OK de Brais. El cambio de
+  las reglas incrustadas; el prompt v25 de BigLobster ya lo usa, preparado sin publicar); cambiarlo es republicar el flujo, con el OK de Brais. El cambio de
   reglas en la web llega a la llamada con el siguiente refresco de la copia (como mucho 6 h) y al chat en 5 min.
 - Aviso de silencio: si quien llama no habla en los 3 s siguientes al saludo, Dograh (código
   propio, no configurable: `call_monitor_processor.py`, `min(timeout, 3.0)`) mete en inglés «The
