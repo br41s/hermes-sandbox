@@ -326,22 +326,18 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- **Prompt v25 preparado el 19/12/2026, sin publicar.** Las reglas llegan con el pre-call
-  (`{{initial_context.reglas}}`, fase E1) en vez de ir incrustadas. La sección publicada baja de
-  32,5 KB a 19,3 KB, y `build_prompt.py biglobster --con-reglas` (lo que ve la llamada mientras la
-  web de BigLobster no tenga reglas) es idéntico byte a byte a la sección del v24: por eso no se
-  repitió el simulador. Para publicarlo, con el OK de Brais:
-  1. Antes, una llamada al número (aún con el v24) y en el log del lead bot la línea
-     `voice pre-call for BigLobster: … rules file 13243 bytes` (13243 = `negocio/biglobster.md`
-     sin espacios al principio y al final; otra cifra = el fichero cambió). Sin esa línea, no publicar.
-  2. Pegar la salida de `python3 voz/agents/build_prompt.py biglobster` en el prompt del agente
-     de los flujos 2 y 1, como «prompt v25»; el saludo y las herramientas no cambian.
-  3. Llamar y preguntar «¿tenéis algún código de descuento?»: la respuesta («no hay códigos»,
-     plan anual con dos meses gratis, 30 días de reembolso) solo está en las reglas. Si Ali no la
-     sabe, las reglas no llegan: volver atrás.
-  Volver atrás = publicar desde el historial de Dograh la versión 11 del flujo 2 y la 24 del
-  flujo 1 (el v24). Publicarlo poco después de fusionar: hasta entonces el informe semanal del
-  bucle de aprendizaje marca deriva entre el prompt publicado y el construido.
+- **Publicado el prompt v25** (`build_prompt.py biglobster` sobre main `cbc75c8cc8`, sha
+  `1c9d308a27cf…`) el 19/12/2026 a las 14:13 UTC en los dos flujos: versión 12 del flujo 2
+  (definición 47) y versión 25 del flujo 1 (definición 48), ambas «prompt v25». Las reglas llegan
+  con el pre-call (`{{initial_context.reglas}}`, fase E1) en vez de ir incrustadas: la sección
+  publicada baja de 32,5 KB a 19,3 KB, y `build_prompt.py biglobster --con-reglas` es idéntico byte
+  a byte a la sección del v24, por eso no se repitió el simulador. El saludo y las herramientas no
+  cambiaron. Prueba: llamada 67 (14:15 UTC), el lead bot registró
+  `voice pre-call for BigLobster: … rules file 13243 bytes` y a «¿tienes algún código de descuento?»
+  Ali contestó con las reglas («no tenemos códigos», plan anual con dos meses gratis); precios,
+  oferta de la web gratis y pedido registrado, todo bien. Si la cifra de `rules file` cambia, cambió
+  `negocio/biglobster.md`. Volver atrás = publicar desde el historial de Dograh la versión 11 del
+  flujo 2 y la 24 del flujo 1 (el v24).
 - **Publicado el prompt v24** (`build_prompt.py biglobster` sobre main `ec24d64524`, sha
   `59891cc952d2…`) el 17/12/2026 en los dos flujos: versión 24 del flujo 1 (definición 36) y
   versión 11 del flujo 2 (definición 37), ambas «prompt v24». El nodo de inicio lleva
