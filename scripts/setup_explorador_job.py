@@ -41,11 +41,8 @@ PROMPT_SOURCE = "explorador/explorador.prompt"
 DEFAULT_SCHEDULE = "0 9 * * *"  # once a day since 2026-12-19 (Brais)
 BOARD_SLUG = "explorador"
 BOARD_NAME = "Explorador"
-# No phone-harness since 2026-12-19: a phone_exec script runs as hermes with every
-# secret readable, and this job reads untrusted pages. It comes back once phone_exec
-# runs sandboxed (ops/phone.md).
 TOOLSETS = ["web", "browser", "vision", "memory", "kanban", "skills", "todo",
-            "explorador", "no_mcp"]
+            "phone-harness", "explorador", "no_mcp"]
 
 
 def ensure_board(dry_run: bool) -> None:

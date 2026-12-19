@@ -826,7 +826,7 @@ it writes from. Sold to a client without one it goes quiet on every run.
 - `ops/upstream-decoupling.md` — the plan for removing our patches in upstream files (plugins, upstream PRs, hooks to request); update its rows as items land
 - `ops/model-watch.md` — weekly model check (OpenRouter + OpenCode chains); upgrades queue until the next deploy
 - `ops/chat-assistant-wordpress.md` — the Chat Assistant on WordPress: Hermes serves the bot's knowledge from the customer's site (`/api/bl/knowledge`), per-customer setup (automatic from the connect page since Site Launch step 8, by hand as the fallback), the widget snippet
-- `ops/phone.md` — the BigLobster Android phone: Tailscale + adb path, approvals policy, reconnect runbook
+- `ops/phone.md` — the BigLobster Android phone: Tailscale + adb path, approvals policy, the Landlock sandbox every `phone_exec` runs in (`plugins/phone_sandbox/`), reconnect runbook
 - `ops/local-tests.md` — the local test command, why not `.venv` or one process, the one known failure left on this Mac (the Linux-assuming tests are fixed)
 
 ## Before you build
