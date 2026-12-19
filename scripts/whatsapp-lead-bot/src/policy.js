@@ -138,11 +138,11 @@ export function smallTalkLanguage(text) {
  * @param {boolean} [input.pricingIsPublic] - the site publishes its prices
  *   and the knowledge payload carries them (registry `answersPricing`), so
  *   a pricing question is answerable and does not escalate by itself
- * @param {boolean} [input.followsBusinessRules] - the account's registry
- *   entry has `businessRules`, and those written rules say when a person
- *   takes over and that orders are taken in the chat: a qualified lead is
- *   not a handoff by itself there, only the model's own signal or the
- *   deterministic triggers above still are
+ * @param {boolean} [input.followsBusinessRules] - the account has business
+ *   rules (its site's, or the `negocio/` file named by `businessRules`), and
+ *   those written rules say when a person takes over and that orders are
+ *   taken in the chat: a qualified lead is not a handoff by itself there,
+ *   only the model's own signal or the deterministic triggers above still are
  * @returns {{ required: boolean, reason: string|null }}
  */
 export function decideHandoff({

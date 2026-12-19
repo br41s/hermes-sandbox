@@ -57,6 +57,31 @@ Any step failing twice in a row alerts once; a chat not live 14 days after the o
 An order of the Chat Assistant alone, for a site with no profile yet, is handed to us (CEO notice):
 create the profile, then follow the manual steps.
 
+## The customer's business rules (phase E1, 2026-12-18)
+
+What the site does not say (what the business sells, whether the assistant takes orders and how,
+how customers pay, when to hand over to a person, what is never promised, free notes) the customer
+writes themselves. They travel as `business_rules` in the knowledge payload, next to `business`,
+and the lead bot turns them into its rules text with one template
+(`scripts/whatsapp-lead-bot/src/rules.js`); the phone receptionist gets the same text in its
+pre-call (`initial_context.reglas`, `voz/README.md`).
+
+- **WordPress:** the questionnaire at `/conectar/reglas?o=<signed token>`
+  (`hermes_cli/bl_connect/rules.py`). The done page links it once the chat is set up, and so does
+  the «ready» e-mail; the link is valid a year and the customer comes back to it to change the
+  rules. Answers go to `bl_business_rules.json` under HERMES_HOME (0600, one record per profile,
+  `hermes_cli/bl_business_rules.py`; an all-empty form clears it), and `/api/bl/knowledge` adds
+  them to every answer outside its 5-minute cache, so a change shows on the bot's next fetch.
+- **bl-site:** the same page writes them to the site's panel (`POST /api/site/texts`, keys
+  `rules_*`, bl-site-package 1.43.0 or newer, logged in with the profile's panel password); the
+  customer can also edit them in Mi sitio → Asistente de IA. Hermes keeps no copy: the site is
+  the source of truth. A site too old, or a refused save, tells the customer and pings the CEO.
+- Limits (characters): sells 500, orders_how 500, payment 300, handoff 500, never_promise 300,
+  notes 1500. Rule text is never logged.
+- Precedence in the bot: the site's rules → the `negocio/<name>.md` file its registry entry names
+  (`businessRules`, kept only for BigLobster and Shoroban until they move to their panels) → none
+  (the chat then hands over at the first qualified lead).
+
 ## Per customer: by hand (fallback)
 
 For a customer outside the connect page, or one the automatic path handed over. The customer is

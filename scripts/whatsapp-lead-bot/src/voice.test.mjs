@@ -731,9 +731,60 @@ test("pre-call: without a snapshot hechos is empty, not an error", async () => {
     assert.equal(result.status, 200);
     assert.equal(result.json.initial_context.hechos, "");
     assert.equal(result.json.initial_context.memoria, "");
+    assert.equal(result.json.initial_context.reglas, "");
     assert.equal(calls, 0);
   } finally {
     restoreFetch();
+  }
+});
+
+test("pre-call: reglas come from the snapshot's business rules, with no fetch", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  factsDir();
+  const entry = findEntryByVoiceSecret(SECRET);
+  acceptFeed(entry, {
+    business: { name: "Panadería" },
+    business_rules: { sells: "Tartas por encargo", takes_orders: true, handoff: "Solo por la mañana" },
+  });
+
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("pre-call must not fetch");
+  };
+  try {
+    const result = await processPreCall({
+      authorization: `Bearer ${SECRET}`,
+      body: { call_inbound: { from_number: "+34600000000" } },
+    });
+    assert.equal(result.status, 200);
+    assert.match(result.json.initial_context.reglas, /### Reglas del negocio/);
+    assert.ok(result.json.initial_context.reglas.includes("Tartas por encargo"), result.json.initial_context.reglas);
+    assert.ok(result.json.initial_context.reglas.includes("Solo por la mañana"), result.json.initial_context.reglas);
+    assert.equal(calls, 0);
+  } finally {
+    restoreFetch();
+    delete process.env.FACTS_DIR;
+    resetSnapshotsForTests();
+  }
+});
+
+test("pre-call: a snapshot without business rules leaves reglas empty", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  factsDir();
+  acceptFeed(findEntryByVoiceSecret(SECRET), { business: { name: "Panadería" } });
+  try {
+    const result = await processPreCall({
+      authorization: `Bearer ${SECRET}`,
+      body: { call_inbound: { from_number: "+34600000000" } },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.json.initial_context.reglas, "");
+  } finally {
+    delete process.env.FACTS_DIR;
+    resetSnapshotsForTests();
   }
 });
 

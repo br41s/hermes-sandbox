@@ -316,7 +316,7 @@ def test_a_failed_provision_is_recorded_and_can_be_retried(client, monkeypatch, 
 # ── 4. Public on purpose ────────────────────────────────────────────────────
 
 def test_the_connect_paths_are_public_and_the_eval_agrees():
-    connect = {"/conectar", "/conectar/wp", "/conectar/openrouter"}
+    connect = {"/conectar", "/conectar/wp", "/conectar/openrouter", "/conectar/reglas"}
     assert connect <= set(PUBLIC_API_PATHS) and connect <= set(EXPECTED_PUBLIC)
 
 

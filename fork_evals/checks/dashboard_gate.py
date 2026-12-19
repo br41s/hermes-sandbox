@@ -68,6 +68,13 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # gets the "link no longer valid" page. A valid one only records the typed domain for the sweep;
     # nothing is returned but the DNS records to create. If it grows an unauthenticated write, remove it.
     "/conectar/dominio",
+    # The customer's own business rules for their Chat Assistant (fork-specific;
+    # hermes_cli/bl_connect/rules.py). Fails closed: without a rules token that
+    # order_link.verify_rules accepts (HMAC keyed on BL_RENTAL_WEBHOOK_SECRET under the
+    # "bl-rules.v1." prefix, refused while unset) every request gets the "link no longer valid"
+    # page. A valid one only stores that order's own rules for its own assistant; nothing is
+    # read back to the page but what the customer typed. If it grows another write, remove it.
+    "/conectar/reglas",
     # What happens to a paid order before /conectar ends (fork-specific; hermes_cli/bl_connect/notices.py).
     # The notice records an order only for a connect token that order_link.verify accepts (HMAC keyed
     # on BL_RENTAL_WEBHOOK_SECRET, refused while unset); the sweep sends customer reminders and needs

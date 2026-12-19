@@ -17,7 +17,7 @@
 import { Router, json } from "express";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { getRegistryEntry } from "./registry.js";
-import { businessRulesFor } from "./business.js";
+import { resolveBusinessRules } from "./business.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { getAssistantReply } from "./assistant.js";
 import { decideHandoff, messageRequestsHuman, requestedHumanLanguage, smallTalkLanguage } from "./policy.js";
@@ -430,10 +430,11 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     console.error(`webhook for unknown/disabled account ${accountId}`);
     return;
   }
-  const followsBusinessRules = Boolean(entry.businessRules);
-
   const knowledge = await fetchKnowledge(entry);
-
+  // The account follows business rules when it has any: its site's, or the
+  // `negocio/` file named by its registry entry.
+  const rules = resolveBusinessRules(entry, knowledge);
+  const followsBusinessRules = Boolean(rules);
   let existingAttributes = {};
   let conversationSnapshot = null;
   try {
@@ -468,7 +469,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
         chatwoot.getMessages(accountId, conversationId),
         smallTalkLang ? null : searchCatalogue(entry, knowledge, visitorMessage),
       ]);
-      modelOutput = await getAssistantReply({ apiKey: entry.openrouterApiKey, knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches, businessRules: businessRulesFor(entry) });
+      modelOutput = await getAssistantReply({ apiKey: entry.openrouterApiKey, knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches, businessRules: rules?.text ?? null, takesOrders: rules?.takesOrders ?? false });
     } catch (err) {
       modelError = err;
       console.error(

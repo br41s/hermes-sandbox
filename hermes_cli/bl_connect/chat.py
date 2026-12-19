@@ -216,7 +216,7 @@ _READY_MAIL = {
            "2. Code Snippets → Header & Footer → en «Footer», pega el código y guarda.\n\n"
            "Si usas un plugin de caché que retrasa el JavaScript (WP Rocket, LiteSpeed), excluye «sdk.js».\n"
            "Comprueba en una ventana privada que aparece la burbuja abajo a la derecha.\n\n"
-           "También te llega un correo de Chatwoot para entrar en tu bandeja de conversaciones.\n\nBigLobster\n"),
+           "También te llega un correo de Chatwoot para entrar en tu bandeja de conversaciones.\n\n{rules}BigLobster\n"),
     "en": ("Your chat is ready: paste this code into your website",
            "Hi,\n\nYour chat assistant is ready. To show it on {site}, paste this code into your WordPress:\n\n"
            "{snippet}\n\nThe easiest way, which survives theme updates:\n"
@@ -224,7 +224,7 @@ _READY_MAIL = {
            "2. Code Snippets → Header & Footer → paste the code under “Footer” and save.\n\n"
            "If a cache plugin delays JavaScript (WP Rocket, LiteSpeed), exclude “sdk.js”.\n"
            "Check in a private window that the bubble shows bottom right.\n\n"
-           "You'll also get an e-mail from Chatwoot to open your conversations inbox.\n\nBigLobster\n"),
+           "You'll also get an e-mail from Chatwoot to open your conversations inbox.\n\n{rules}BigLobster\n"),
 }
 _REMINDER_MAIL = {
     "es": ("Falta pegar el código del chat en tu web",
@@ -236,14 +236,31 @@ _REMINDER_MAIL = {
            "Snippets → Header & Footer → Footer):\n\n{snippet}\n\nIf anything does not work for you, reply to "
            "this e-mail and we'll do it with you.\n\nBigLobster\n"),
 }
+# The one paragraph the ready e-mail adds before «BigLobster»: the assistant's rules, written by the
+# customer. Left out entirely when there is no link (``rules.link_for`` returns None without the secret).
+_RULES_LINE = {
+    "es": ("Para que tu asistente sepa lo que tu web no dice (qué vendes, si toma pedidos, cuándo pasa a una "
+           "persona), escríbele sus reglas aquí: {rules}"),
+    "en": ("To tell your assistant what your website doesn't say (what you sell, whether it takes orders, when "
+           "to hand over to a person), write its rules here: {rules}"),
+}
 
 
-def _mail(rec: dict, which: dict) -> dict:
+def _rules_paragraph(rec: dict, order_id: str) -> str:
+    from hermes_cli.bl_connect import rules  # health: allow PLC0415 -- rules imports chat
+
+    link = rules.link_for(order_id, rec.get("lang") or "es")
+    if link is None:
+        return ""
+    return _RULES_LINE["en" if rec.get("lang") == "en" else "es"].format(rules=link) + "\n\n"
+
+
+def _mail(rec: dict, which: dict, **fields: str) -> dict:
     from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
 
     subject, body = which["en" if rec.get("lang") == "en" else "es"]
     return maintenance_mail.send(rec.get("email"), subject, body.format(
-        site=_site_url(rec), snippet=snippet(rec["base_url"], rec["website_token"])))
+        site=_site_url(rec), snippet=snippet(rec["base_url"], rec["website_token"]), **fields))
 
 
 # ── the sweep ───────────────────────────────────────────────────────────────
@@ -299,7 +316,7 @@ async def _registry(order_id: str, rec: dict, bot_token: Optional[str]) -> bool:
     return True
 
 
-def _install(rec: dict, remind: bool, panel_password: str, now: int) -> None:
+def _install(rec: dict, remind: bool, panel_password: str, now: int, order_id: str) -> None:
     """``created`` → ``live``: the widget (bl-site: set; WordPress: e-mailed), then the home page."""
     done = rec["done"]
     if rec["platform"] == "bl-site" and not done.get("widget"):
@@ -313,7 +330,7 @@ def _install(rec: dict, remind: bool, panel_password: str, now: int) -> None:
         rec.update(status="live", live_at=now)
         return
     if rec["platform"] == "wordpress" and not done.get("emailed"):
-        sent = _mail(rec, _READY_MAIL)
+        sent = _mail(rec, _READY_MAIL, rules=_rules_paragraph(rec, order_id))
         done["emailed"] = True  # once: a failure is the CEO's to hear, never a mail an hour
         if not sent.get("sent"):
             _failed(rec, f"ready e-mail: {sent.get('error')}")
@@ -332,7 +349,8 @@ async def _advance(order_id: str, rec: dict, site: Optional[dict], outcome: Opti
     if rec["status"] == "creating":
         _created(rec, outcome, now)
     if rec["status"] == "created" and await _registry(order_id, rec, bot_token):
-        await asyncio.to_thread(_install, rec, remind, (site or {}).get("panel_password", ""), now)
+        await asyncio.to_thread(_install, rec, remind, (site or {}).get("panel_password", ""), now,
+                                order_id=order_id)
     if rec["status"] == "requested":
         await asyncio.to_thread(_queue, rec, order_id, queue)
     return {"record": rec, "queue": queue}

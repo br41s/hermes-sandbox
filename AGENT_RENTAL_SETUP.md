@@ -643,7 +643,10 @@ up (`hermes_cli/bl_connect/chat.py`): a Chatwoot account and inbox through the s
 the bot's registry entry in Hermes (`hermes_cli/bl_chat_registry.py`, picked up within a
 minute, no restart), and the widget (bl-site through its panel from 1.39.0; WordPress by the
 snippet on the done page and by e-mail). A profile with no OpenRouter key is asked for one;
-the chat alone for a site with no profile is handed to us. Details and the manual fallback:
+the chat alone for a site with no profile is handed to us. The done page and the WordPress
+«ready» e-mail also link the assistant's rules questionnaire (`/conectar/reglas`,
+`hermes_cli/bl_connect/rules.py`, a signed link valid a year): what the business sells, orders,
+payment, hand-over, what is never promised. Details and the manual fallback:
 `ops/chat-assistant-wordpress.md`. The Off-Site GEO Scout left that set on
 2026-12-14: BigLobster puts `geo-scout` in `agents`, and the page sets it up like any other
 ("Off-Site GEO Scout — the customer's weekly e-mail"). A link without either field works

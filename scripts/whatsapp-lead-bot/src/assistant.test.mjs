@@ -464,6 +464,15 @@ test("systemPromptContent adds the order rules only when the account has busines
   assert.equal(without, blank);
 });
 
+test("systemPromptContent drops the order rules when the rules say the account takes no orders", () => {
+  const base = { knowledge: { business: { name: "Shop" }, articles: [] }, visitorMessage: "hola", siteUrl: "https://shop.example", matches: null };
+  const rules = "### Reglas\n\nEn la conversación no se toman pedidos.";
+  const noOrders = systemPromptContent({ ...base, businessRules: rules, takesOrders: false });
+  const omitted = systemPromptContent({ ...base, businessRules: rules });
+  assert.ok(!noOrders.includes(ORDER_RULES));
+  assert.ok(omitted.includes(ORDER_RULES), "omitting takesOrders keeps today's behaviour");
+});
+
 test("a valid order is normalized: trimmed strings, numeric-string units, empty ref null", () => {
   const result = validateAssistantOutput(
     validRaw({

@@ -39,13 +39,13 @@ class Clock:
 @pytest.fixture
 def world(monkeypatch):
     """A service whose only profile is ``bl-tienda`` on a fake WordPress shop."""
-    state = {"envs": {CLIENT: {**ENV, svc.TOKEN_ENV: TOKEN}}, "fake": shop_site(), "clock": Clock()}
+    state = {"envs": {CLIENT: {**ENV, svc.TOKEN_ENV: TOKEN}}, "fake": shop_site(), "clock": Clock(), "rules": {}}
 
     def transport(*args):
         return state["fake"](*args)
 
     service = svc.KnowledgeService(env_for=lambda name: state["envs"].get(name), transport=transport,
-                                   clock=state["clock"])
+                                   clock=state["clock"], rules_for=lambda name: state.get("rules", {}).get(name))
     monkeypatch.setattr(routes, "service", service)
     app = FastAPI()
     app.include_router(routes.router)
@@ -201,6 +201,62 @@ def test_a_failure_logs_the_profile_and_error_class_only(world, caplog):
         get(world)
     text = caplog.text
     assert CLIENT in text and "WordPressError 500" in text
+    assert "Secreta" not in text and "600123456" not in text and TOKEN not in text
+
+
+# ── 6. Business rules ───────────────────────────────────────────────────────
+
+RULES = {"sells": "Café de especialidad", "takes_orders": True, "orders_how": "Por WhatsApp",
+         "payment": "Transferencia", "handoff": "A una persona", "never_promise": "Envío en 1 hora",
+         "notes": "Sin gluten"}
+
+
+def test_no_rules_means_no_business_rules_key(world):
+    answer = get(world)
+    assert answer.status_code == 200
+    assert "business_rules" not in answer.json()
+
+
+def test_rules_for_the_client_are_served_as_business_rules(world):
+    world["rules"][CLIENT] = dict(RULES)
+    payload = get(world).json()
+    assert payload["business_rules"] == RULES
+
+
+def test_a_rules_change_shows_on_the_next_request_without_a_rebuild(world):
+    world["rules"][CLIENT] = dict(RULES)
+    first = get(world)
+    built = len(world["fake"].calls)
+    world["rules"][CLIENT] = {**RULES, "payment": "Efectivo"}
+    second = get(world)
+    assert second.json()["business_rules"]["payment"] == "Efectivo"
+    assert second.headers["etag"] != first.headers["etag"]
+    assert second.headers["etag"] == second.json()["etag"]
+    assert len(world["fake"].calls) == built
+
+
+def test_a_failed_rebuild_serving_the_last_good_payload_still_carries_current_rules(world):
+    world["rules"][CLIENT] = dict(RULES)
+    assert get(world).status_code == 200
+    world["fake"] = lambda *a: (500, {}, b'{"code":"oops","message":"down"}')
+    world["clock"].now += svc.KNOWLEDGE_TTL + 1
+    world["rules"][CLIENT] = {**RULES, "notes": "Nuevas notas"}
+    answer = get(world)
+    assert answer.status_code == 200
+    assert answer.json()["business_rules"]["notes"] == "Nuevas notas"
+
+
+def test_a_rules_read_that_raises_serves_the_payload_without_rules_and_logs_only_profile_and_class(world, caplog):
+    class Broken:
+        def get(self, name):
+            raise RuntimeError("Calle Secreta 7, 600123456")
+
+    world["rules"] = Broken()
+    with caplog.at_level(logging.WARNING, logger="hermes_cli.bl_knowledge.service"):
+        answer = get(world)
+    assert answer.status_code == 200 and "business_rules" not in answer.json()
+    text = caplog.text
+    assert f"chat knowledge: rules unreadable for {CLIENT} (RuntimeError)" in text
     assert "Secreta" not in text and "600123456" not in text and TOKEN not in text
 
 

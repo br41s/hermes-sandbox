@@ -25,6 +25,7 @@ import { parseCallNote, notifyCallEnded } from "./notify.js";
 import { lookupMemory, rememberCall, forgetCaller } from "./memory.js";
 import { getSnapshot } from "./snapshot.js";
 import { renderFacts } from "./facts.js";
+import { resolveBusinessRules } from "./business.js";
 import { searchSite } from "./sitelookup.js";
 
 const router = Router();
@@ -331,22 +332,37 @@ export async function processOrder({ authorization, body } = {}) {
 
 // Pure, exported for tests. Dograh's pre-call fetch: it POSTs
 // {event, call_inbound: {from_number, ...}} before the greeting and merges
-// `initial_context` into the call. Always 200 once authenticated: no memory
-// is an ordinary call, never an error the caller could hear.
+// `initial_context` into the call. Always 200 once authenticated: no memory, no
+// facts and no rules is an ordinary call, never an error the caller could hear.
+// `reglas` is the account's business rules as text (`src/rules.js`).
 export async function processPreCall({ authorization, body } = {}) {
   const entry = findEntryByVoiceSecret(bearerSecret(authorization));
   if (!entry) return { status: 401, json: { ok: false } };
-  // Synchronous and from memory: the call starts on the facts block, never on
-  // a site round-trip. No snapshot yet is an ordinary call without facts.
+  // Synchronous and from memory: the call starts on the facts block and the
+  // business rules, never on a site round-trip. No snapshot yet is an ordinary
+  // call without facts or rules.
   const snapshot = getSnapshot(entry);
   const hechos = snapshot
     ? renderFacts(snapshot.feed, { answersPricing: entry.answersPricing === true, fetchedAt: snapshot.fetchedAt })
     : "";
+  let reglas = "";
+  let rulesSource = "none";
+  try {
+    const rules = resolveBusinessRules(entry, snapshot?.feed ?? null);
+    if (rules) {
+      reglas = rules.text;
+      rulesSource = rules.source;
+    }
+  } catch (err) {
+    // The rules are a bonus for the call: a broken payload must never fail it.
+    reglas = "";
+    console.error(`voice pre-call rules failed for ${entry.companyName}: ${err.message}`);
+  }
   const memory = await lookupMemory(entry, body?.call_inbound?.from_number);
   console.log(
-    `voice pre-call for ${entry.companyName}: ${memory.memoria ? "memory" : "none"}, facts ${hechos ? `${Buffer.byteLength(hechos, "utf8")} bytes` : "none"}`,
+    `voice pre-call for ${entry.companyName}: ${memory.memoria ? "memory" : "none"}, facts ${hechos ? `${Buffer.byteLength(hechos, "utf8")} bytes` : "none"}, rules ${reglas ? `${rulesSource} ${Buffer.byteLength(reglas, "utf8")} bytes` : "none"}`,
   );
-  return { status: 200, json: { initial_context: { ...memory, hechos } } };
+  return { status: 200, json: { initial_context: { ...memory, hechos, reglas } } };
 }
 
 // --- routes -----------------------------------------------------------------
