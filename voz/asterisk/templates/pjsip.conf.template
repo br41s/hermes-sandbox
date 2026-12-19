@@ -5,6 +5,18 @@
 ;     ranges of its SIP signalling (see pjsip_twilio.conf).
 ; entrypoint.sh always writes both included files; for a disabled line it
 ; writes a single comment instead, so these #include lines always resolve.
+;
+; A third kind of line: each customer's own number (Twilio <Dial><Sip>, or a
+; Zadarma SIP URI forward) dials a SIP user of its own, one file per customer
+; in clientes/ (written by /opt/voz/sip_clientes.py, mounted read-only).
+
+[global]
+type=global
+; request_uri first: a customer's call also comes from Twilio's IP ranges, so
+; the ip identifier would hand it to the BigLobster [twilio] endpoint, with no
+; password asked. Only the customers' identify objects set match_request_uri,
+; so every other call falls through to ip, as before.
+endpoint_identifier_order=request_uri,ip,username,anonymous
 
 [transport-udp]
 type=transport
@@ -17,3 +29,5 @@ local_net=127.0.0.0/8
 
 #include pjsip_zadarma.conf
 #include pjsip_twilio.conf
+; No customer yet, or no mount: #tryinclude matches nothing and is skipped.
+#tryinclude clientes/*.conf
