@@ -1,7 +1,9 @@
-"""Build-time patch of Dograh's service_factory.py, run_pipeline.py and event_handlers.py.
+"""Build-time patch of Dograh's service_factory.py, run_pipeline.py, event_handlers.py,
+call_opening.py and pipecat_engine.py.
 
 Run during `docker build`:
-`python3 patch_factory.py <service_factory.py> <run_pipeline.py> <event_handlers.py>`.
+`python3 patch_factory.py <service_factory.py> <run_pipeline.py> <event_handlers.py>
+<call_opening.py> <pipecat_engine.py>`.
 Every `old` must occur exactly once; otherwise the build fails loudly, so a
 Dograh upgrade that changes this code cannot silently undo the patch.
 """
@@ -166,6 +168,52 @@ EVENT_HANDLERS_REPLACEMENTS = [
 ]
 
 
+# Seconds of held caller audio replayed once a protected greeting has played.
+OPENING_AUDIO_KEEP_SECONDS = 1.0
+
+CALL_OPENING_REPLACEMENTS = [
+    (
+        "opening replay keeps recent audio",
+        """    async def release(self) -> None:
+        async with self._lock:
+            while self._frames and not self._closed:""",
+        """    async def release(self, keep_audio_seconds: float | None = None) -> None:
+        async with self._lock:
+            if keep_audio_seconds is not None:
+                # voz: keep only the newest audio; every held frame was recorded on arrival.
+                kept, budget = deque(), keep_audio_seconds
+                for frame, direction in reversed(self._frames):
+                    if isinstance(frame, InputAudioRawFrame):
+                        if budget <= 0:
+                            continue
+                        budget -= len(frame.audio) / (
+                            frame.sample_rate * frame.num_channels * 2
+                        )
+                    kept.appendleft((frame, direction))
+                self._frames = kept
+            while self._frames and not self._closed:""",
+    ),
+]
+
+PIPECAT_ENGINE_REPLACEMENTS = [
+    (
+        "protected greeting replays recent audio only",
+        """            if speech is not None and not speech.allow_interrupt:
+                await speech.wait()
+            if not self.is_call_disposed():
+                await gate.release()""",
+        f"""            keep_audio_seconds = None
+            if speech is not None and not speech.allow_interrupt:
+                await speech.wait()
+                # voz: replaying the whole protected greeting (~12 s of caller audio) held the
+                # caller's first words 2-8 s behind it (calls 52-65, 2026-12-19).
+                keep_audio_seconds = {OPENING_AUDIO_KEEP_SECONDS}
+            if not self.is_call_disposed():
+                await gate.release(keep_audio_seconds=keep_audio_seconds)""",
+    ),
+]
+
+
 def apply(path: str, replacements, label: str) -> None:
     with open(path, encoding="utf-8") as f:
         source = f.read()
@@ -184,6 +232,8 @@ def main() -> None:
     apply(sys.argv[1], REPLACEMENTS, "service_factory.py")
     apply(sys.argv[2], RUN_PIPELINE_REPLACEMENTS, "run_pipeline.py")
     apply(sys.argv[3], EVENT_HANDLERS_REPLACEMENTS, "event_handlers.py")
+    apply(sys.argv[4], CALL_OPENING_REPLACEMENTS, "call_opening.py")
+    apply(sys.argv[5], PIPECAT_ENGINE_REPLACEMENTS, "pipecat_engine.py")
 
 
 if __name__ == "__main__":

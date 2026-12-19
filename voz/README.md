@@ -262,6 +262,13 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
+- Tras un saludo que no se puede interrumpir, Dograh reenvía a Gemini solo el último segundo del
+  audio retenido de quien llama (imagen `voz-dograh-api:1.53.0-lid6-or5`, parche de
+  `call_opening.py` y `pipecat_engine.py` en `dograh/patch_factory.py`). Dograh retiene el audio
+  desde que se descuelga hasta el final del saludo y lo reenviaba todo, unos 12 s: lo que se decía
+  al acabar el saludo esperaba detrás 2-3,5 s, y hasta 8 s con el servidor cargado. El temporizador
+  de inactividad saltaba a la vez y el «¿Sigues ahí?» pisaba a quien llamaba (llamadas 52-65,
+  19/12/2026). La grabación no cambia: cada trozo retenido se graba al llegar.
 - Voz por OpenRouter con la clave del cliente (imagen `voz-dograh-api:1.53.0-lid6-or4`, desde el
   17/12/2026, `dograh/voz_openrouter.py`): un modelo realtime de OpenAI cuyo id lleva «/»
   (`google/gemini-3.8-live`) va a `wss://openrouter.ai/api/alpha/realtime` con la clave de la
