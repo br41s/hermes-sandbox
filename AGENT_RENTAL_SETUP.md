@@ -678,8 +678,9 @@ customer instead of BigLobster), e-mails the customer and tells the CEO. A step 
 times blocks and alerts; fix it, then `scripts/bl_voice_retry.py <order_id>` as hermes. Shoroban's
 flow 4 and BigLobster's flow 2 are never touched: only orders from the connect page get a record.
 
-**`site_launch: true` — the free website, self-serve.** BigLobster's pack offer (enough
-yearly agents to get the website free, `biglobster/src/offer.js` `isFreeWebsitePack`) sends a
+**`site_launch: true` — the free website, self-serve.** BigLobster's pack offer (Website
+Maintenance, mandatory since 2026-12-19 because it hosts the site, plus two more yearly agents,
+`biglobster/src/offer.js` `isFreeWebsitePack`) sends a
 link with `site_launch: true` and bl-site agent keys in `agents` (`hermes_cli/bl_connect/site_launch.py`).
 The page then has no site step: **the Site Launch questionnaire** comes first
 (`scripts/bl_site_setup.py`'s schema, the same `validate_answers`; company name, sector as a

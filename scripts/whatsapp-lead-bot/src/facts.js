@@ -127,20 +127,31 @@ function offerCondition(offer) {
   return `con ${offer.min_items} o más en pago ${offer.billing === "year" ? "anual" : "mensual"}`;
 }
 
-// Cheapest annual total that actually satisfies the offer, or "".
+// Cheapest annual total that actually satisfies the offer, or "". The
+// offer's `required_skus` (BigLobster's Website Maintenance, mandatory since
+// 2026-12-19 because it hosts the free website) are always in it; the
+// cheapest of the rest fill it up to `min_items`.
 function cheapestTotal(offer, eligible, answersPricing) {
   if (!answersPricing) return "";
   const minItems = offer.min_items;
   const byYear = offer.billing === "year";
+  const required = new Set(
+    (Array.isArray(offer.required_skus) ? offer.required_skus : []).filter((sku) => typeof sku === "string"),
+  );
   const priced = eligible
     .map((product) => ({
+      sku: product.sku,
       name: oneLine(product.name),
       eur: byYear ? product.price_eur_year : product.price_eur,
       usd: byYear ? product.price_usd_year : product.price_usd,
     }))
     .filter((p) => p.name && Number.isFinite(p.eur));
   if (!Number.isFinite(minItems) || priced.length < minItems || minItems < 1) return "";
-  const chosen = priced.sort((a, b) => a.eur - b.eur).slice(0, minItems);
+  const must = priced.filter((p) => required.has(p.sku));
+  if (must.length < required.size) return "";
+  const rest = priced.filter((p) => !required.has(p.sku)).sort((a, b) => a.eur - b.eur);
+  const chosen = [...must, ...rest.slice(0, Math.max(minItems - must.length, 0))];
+  if (chosen.length < minItems) return "";
   const eur = Math.round(chosen.reduce((sum, p) => sum + p.eur, 0) * 100) / 100;
   const usd = chosen.every((p) => Number.isFinite(p.usd))
     ? Math.round(chosen.reduce((sum, p) => sum + p.usd, 0) * 100) / 100
@@ -170,6 +181,9 @@ function offerLines(feed, answersPricing) {
     const segments = [];
     const condition = offerCondition(offer);
     if (condition) segments.push(condition);
+    const requiredSkus = Array.isArray(offer.required_skus) ? offer.required_skus : [];
+    const required = eligible.filter((p) => requiredSkus.includes(p.sku));
+    if (required.length) segments.push(`Obligatorio: ${required.map((p) => oneLine(p.name)).join(", ")}`);
     if (eligible.length) segments.push(`Cuentan: ${eligible.map((p) => oneLine(p.name)).join(", ")}`);
     const includes = Array.isArray(offer.includes)
       ? offer.includes.map(oneLine).filter(Boolean).join(", ")

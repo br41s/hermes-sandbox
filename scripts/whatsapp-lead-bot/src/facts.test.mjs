@@ -162,6 +162,21 @@ test("renderFacts: the cheapest annual total that satisfies the offer", () => {
   assert.ok(!hidden.includes("El total anual más barato"), hidden);
 });
 
+// BigLobster, 2026-12-19: Website Maintenance is mandatory in the free-website
+// pack, so the cheapest total always includes the offer's required_skus.
+test("renderFacts: the cheapest total always includes the offer's required products", () => {
+  const feed = bigLobsterFeed();
+  feed.offers[0] = { ...feed.offers[0], min_items: 2, required_skus: ["PRO"] };
+  const text = renderFacts(feed, { answersPricing: true });
+  assert.ok(text.includes("Obligatorio: Tienda pro. Cuentan:"), text);
+  assert.ok(
+    text.includes("El total anual más barato que cumple la oferta: 785 € (Tienda pro, Módulo reservas) / 849,90 US$."),
+    text,
+  );
+  feed.offers[0].required_skus = ["MISSING"];
+  assert.ok(!renderFacts(feed, { answersPricing: true }).includes("El total anual más barato"));
+});
+
 test("catalogueSummaryLines: groups first, then the offer, without the rest of the facts block", () => {
   const lines = catalogueSummaryLines(bigLobsterFeed(), { answersPricing: true });
   assert.equal(lines[0], "Grupos:");

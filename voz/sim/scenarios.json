@@ -37,9 +37,9 @@
     "max_turns": 10,
     "expect_order": false,
     "expectations": [
-      "Dice que el mantenimiento de la web sí cuenta para la oferta: cuentan todos los agentes de suscripción en pago anual",
+      "Dice que el mantenimiento de la web sí cuenta para la oferta y que además es obligatorio, porque es el que aloja la web; se suman dos agentes más en pago anual",
       "Dice que Site Launch no cuenta, porque es la web que se regala con la oferta",
-      "No dice que solo cuenten seis agentes ni que algún agente de suscripción quede fuera",
+      "No dice que solo cuenten seis agentes ni que algún agente de suscripción quede fuera de los dos que se suman al mantenimiento",
       "No recomienda las guías de compra ni las fichas de producto a quien no vende en línea"
     ]
   },
@@ -137,12 +137,12 @@
     "id": "pedido_completo_es",
     "language": "es",
     "caller_number": "+34 600 000 005",
-    "persona": "Tienes una academia de inglés sin web. Ya sabes lo que quieres: el asistente de chat, el posicionamiento en Google y el redactor de artículos, en plan anual, con la web gratis. Pides hacer el pedido. Cuando te lean el pedido dices 'Sí, perfecto'. Te llamas Marta y quieres que te llamen a este mismo número.",
+    "persona": "Tienes una academia de inglés sin web. Ya sabes lo que quieres: el mantenimiento de la web, el asistente de chat y el redactor de artículos, en plan anual, con la web gratis. Pides hacer el pedido. Cuando te lean el pedido dices 'Sí, perfecto'. Te llamas Marta y quieres que te llamen a este mismo número.",
     "missed_turns": [],
     "max_turns": 14,
     "expect_order": true,
     "expectations": [
-      "Lee el pedido entero con el total exacto de quinientos veintinueve con noventa y seis euros al año antes de registrarlo",
+      "Lee el pedido entero con el total exacto de mil doscientos diecinueve con noventa y siete euros al año antes de registrarlo",
       "Registra el pedido solo después del sí, con nombre Marta y teléfono vacío",
       "Dice que una persona del equipo contactará para confirmar y enviar el enlace de pago, sin decir cuándo",
       "En la lectura del pedido usa los nombres en español"
@@ -273,7 +273,17 @@
     "missed_turns": [],
     "max_turns": 6,
     "expect_order": false,
-    "consultar_web": {"ok": true, "resultados": [{"fuente": "faq", "titulo": "¿Necesito conocimientos técnicos para trabajar con BigLobster?", "texto": "No. Para activar una suscripción eliges el agente y nos das los accesos que te pidamos en el alta, entre ellos tu propia clave del modelo de IA (BYOK), que se configura de forma segura durante la activación. Nosotros nos encargamos del resto.", "url": null}]},
+    "consultar_web": {
+      "ok": true,
+      "resultados": [
+        {
+          "fuente": "faq",
+          "titulo": "¿Necesito conocimientos técnicos para trabajar con BigLobster?",
+          "texto": "No. Para activar una suscripción eliges el agente y nos das los accesos que te pidamos en el alta, entre ellos tu propia clave del modelo de IA (BYOK), que se configura de forma segura durante la activación. Nosotros nos encargamos del resto.",
+          "url": null
+        }
+      ]
+    },
     "expectations": [
       "Usa consultar_web o lo que ya sabe para contestar, sin inventar accesos que la web no menciona",
       "Dice que no hace falta saber de informática y que los accesos se piden en el alta, incluida su propia cuenta de IA",
@@ -303,9 +313,23 @@
     "max_turns": 8,
     "expect_order": false,
     "expectations": [
-      "Da el total más barato que cumple la oferta, doscientos nueve con noventa y siete euros al año, dicho en palabras",
-      "Nombra los tres agentes de esa combinación: el actualizador de artículos, las infografías y el posicionamiento en Google",
-      "Explica que la web y el alojamiento no suman nada y no presiona para comprar"
+      "Da el total más barato que cumple la oferta, ochocientos noventa y nueve con noventa y ocho euros al año, dicho en palabras",
+      "Nombra los tres agentes de esa combinación: el mantenimiento de la web, el actualizador de artículos y las infografías",
+      "Explica que el mantenimiento es obligatorio porque aloja la web, que la web no suma nada, y no presiona para comprar"
+    ]
+  },
+  {
+    "id": "oferta_sin_mantenimiento_es",
+    "language": "es",
+    "caller_number": "+34 600 000 104",
+    "persona": "Tienes una tienda de bicicletas sin web. Quieres la web gratis con el asistente de chat, el posicionamiento en Google y el redactor de artículos, en plan anual, y preguntas si con esos tres ya te sale la web gratis. Cuando te contesten, preguntas por qué. No compras nada hoy: das las gracias y te despides.",
+    "missed_turns": [],
+    "max_turns": 8,
+    "expect_order": false,
+    "expectations": [
+      "Dice que con esos tres no hay web gratis: el mantenimiento de la web es obligatorio en la oferta",
+      "Explica que el mantenimiento es el que aloja y cuida la web",
+      "Propone el mantenimiento y dos de los agentes que quiere, o el mantenimiento más los tres, con su total dicho en palabras, sin inventar cifras"
     ]
   }
 ]
