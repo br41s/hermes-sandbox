@@ -29,7 +29,13 @@ exactly one tool, `phone_exec`.
 
 ## Approvals
 
-Every `phone_exec` asks through the plugin's `pre_tool_call` hook. Answer **"this session"**.
+A `phone_exec` asks through the plugin's `pre_tool_call` hook unless its script only uses
+`phone_harness.helpers`: Coolify sets `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=1`, so those (a
+screenshot, taps, typing) run without a prompt, from Telegram as from cron. Brais kept it on
+2026-12-19 once the sandbox below shipped: a script that fools the classifier can drive the
+phone, not read the server. Removing the variable (Coolify + `deploy.sh`) makes every call ask,
+and takes the phone away from the Explorador, since nobody can approve a cron run. When it asks,
+answer **"this session"**.
 
 Never pick "always": it writes `plugin_rule:phone_exec` into `command_allowlist`. A permanent
 approval is checked before `approvals.cron_mode: deny` (`approval/gate.py::_run_approval_gate`),
@@ -37,11 +43,11 @@ so from then on every cron job with the toolset runs ANY script unattended. To r
 "always", delete that line from `/opt/data/config.yaml`; the gateway re-reads the allowlist on
 every check, so no restart is needed.
 
-**A `phone_exec` script is code execution in the pod, not just phone control.** The plugin runs
-`python -m phone_harness.run` as `hermes`, with no filesystem sandbox and an open network. Checked
-2026-12-19 (yes/no only): it can read `/opt/data/.env`, every profile's `.env` (rented tenants
-included), all of `/run/s6/container_environment`, the gateway's `/proc/<pid>/environ`,
-`auth.json`, `.git-credentials`, `state.db` and the client site backups, and its own env keeps
+**Before the sandbox, a `phone_exec` script was code execution in the pod, not just phone
+control.** The plugin runs `python -m phone_harness.run` as `hermes`, with no filesystem sandbox
+and an open network. Checked 2026-12-19 (yes/no only), before `plugins/phone_sandbox/`: it could
+read `/opt/data/.env`, every profile's `.env` (rented tenants included), all of `/run/s6/container_environment`, the gateway's `/proc/<pid>/environ`,
+`auth.json`, `.git-credentials`, `state.db` and the client site backups, and its own env kept
 28 secret-named variables (`hermes_subprocess_env` strips only `_ALWAYS_STRIP_KEYS`). That
 "always" line had been in the main config since at least 2026-12-01, and the Explorador used it
 to edit its registry JSON with free-form Python while reading untrusted pages every run. The line
