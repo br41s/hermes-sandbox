@@ -58,7 +58,10 @@ so an unattended job without its own list does not get `phone_exec`. An unattend
 scripts that only use `phone_harness.helpers` without the approval prompt because Coolify sets
 `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=1`, the plugin's classifier auto-run (a heuristic, bypassable
 check — see `plugin-catalog/phone-harness.yaml`; the variable belongs to the external plugin, so it
-is not in this repo). Any other script reaches the approval gate, which cron denies.
+is not in this repo). Any other script reaches the approval gate, which cron denies. That leaves one
+residual path: a script crafted to pass the classifier still runs with everything listed under
+"Approvals". Closing it means `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=0` (no unattended phone at all) or a
+sandbox in the plugin.
 
 ## Runbook
 

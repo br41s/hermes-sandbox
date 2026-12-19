@@ -51,6 +51,9 @@ def test_dir_update_changes_state_of_one_exact_site(home):
     {"action": "dir_add", "sitio": "X site", "url": "https://x.example", "estado": "hecho"},
     {"action": "dir_add", "sitio": "X" * 121, "url": "https://x.example", "estado": "pendiente"},
     {"action": "caso_add", "titulo": "Caso", "fuente": "not a url"},
+    {"action": "caso_add", "titulo": "Caso", "fuente": "https://user:pw@x.example/a"},
+    {"action": "caso_add", "titulo": "Caso", "fuente": "javascript://x.example/%0aalert(1)"},
+    {"action": "dir_add", "sitio": "X site", "url": "https://localhost/", "estado": "pendiente"},
     {"action": "caso_add", "titulo": "", "fuente": "https://x.example/a"},
     {"action": "borrar"},
 ])

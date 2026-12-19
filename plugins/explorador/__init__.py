@@ -3,9 +3,12 @@
 Registers one tool, ``explorador_registro``, into the ``explorador`` toolset. Until
 2026-12-19 the Explorador kept these files by running free-form Python through
 ``phone_exec``, which can read every secret in the pod; that route is closed (the
-``plugin_rule:phone_exec`` always-approval is gone), and this tool is the only way
-the job writes anything on the server. It touches exactly two files in the
-profile's workspace and nothing else (``plugins/explorador/registry.py``).
+``plugin_rule:phone_exec`` always-approval is gone), and this tool is the job's only
+sanctioned way to write on the server. It touches exactly two files in the
+profile's workspace and nothing else (``plugins/explorador/registry.py``). The job
+still has ``phone_exec`` for the phone itself; a helpers-only script runs unattended
+under the plugin's bypassable classifier, so that residual path is documented in
+``ops/phone.md``, not closed by this tool.
 
 The toolset is explicit-only, like ``plugins/bl_site``: no platform turns it on by
 itself, so only a job that names ``explorador`` in its own ``enabled_toolsets`` gets it.

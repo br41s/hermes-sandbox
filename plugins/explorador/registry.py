@@ -29,6 +29,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Bangkok")  # registro.py's clock; the dates already in the files use it
@@ -124,8 +125,16 @@ def _field(args: dict, name: str, *, required: bool = False) -> str:
 
 def _http_url(args: dict, name: str, *, required: bool) -> str:
     value = _field(args, name, required=required)
-    if value and not re.match(r"^https?://[^\s/]+\.[^\s]+$", value):
-        raise RegistroError(f"{name} must be an http(s) URL")
+    if not value:
+        return value
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname or ""
+    except ValueError:
+        host, parts = "", None
+    if (parts is None or parts.scheme not in ("http", "https") or "." not in host
+            or parts.username or parts.password or re.search(r"\s", value)):
+        raise RegistroError(f"{name} must be an http(s) URL with a host and no credentials")
     return value
 
 
