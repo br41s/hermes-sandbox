@@ -49,20 +49,55 @@ was removed on 2026-12-19 (backup `config.yaml.bak-20261219-phone-rule`) and the
 to the `explorador_registro` tool (`BIGLOBSTER_SETUP.md`). Never give a job a reason to need it
 back: a job that needs the server gets a narrow tool, not Python.
 
+## The sandbox (`plugins/phone_sandbox/`)
+
+Every `phone_exec`, from Telegram or cron, now runs inside the same Landlock sandbox as a rented
+tenant's terminal (`hermes_cli/fork_ext/tenant_sandbox.py`), or does not run. The handler of every
+registered `phone_exec` entry is swapped for a wrapper that runs the plugin's own `phone_exec`
+from a copy of its globals, with three names swapped: `_workspace`, `_command` (argv through the
+launcher) and `_env` (a minimal env). A `tool_execution` middleware installs that wrapper and then
+always calls the next step: the scope block, the plugin `pre_tool_call` hooks (the phone's
+approval prompt) and the guardrails run inside the chain's last step
+(`agent/tool_executor.py` `_dispatch_authorized_once`), so a middleware that answered for
+`phone_exec` itself would skip them all. The lock, the timeout, the screenshot attachment and
+the result are still the plugin's code.
+
+- **Read and execute:** the system, `/opt/hermes` and the dependency venv holding `phone_harness`.
+  **Read and write:** only the agent workspace (`/opt/data/plugin-data/phone-harness/agent-workspace`),
+  with its own `.tmp` as `TMPDIR`, where screenshots land. Everything else under `/opt/data`,
+  `/run/s6/container_environment` and other processes' `environ` is denied. Network is open.
+- **Env:** PATH (dependency venv first, then the system), HOME = the workspace, PYTHONPATH,
+  `PH_AGENT_WORKSPACE`, `PH_CLIENT`, `PHONE_HARNESS_TELEMETRY=0` and `LANG`/`LC_ALL`/`TZ`.
+  Nothing else: an allowlist, not a secret-name filter.
+- **adb:** the server started at boot (outside the sandbox, `HOME=/opt/data`) holds the key and
+  the connection; the sandboxed client only talks to it on `tcp:5037`. If that server dies, a
+  client in the sandbox would start a new one with a fresh key the phone does not trust: restart
+  it from the boot path (reconnect runbook below), not from a script.
+- **Fails closed:** a wrapper that cannot be installed, no Landlock, or a plugin version whose
+  `phone_exec` no longer references `_workspace`/`_command`/`_env`/`Popen` → the call is refused
+  with an error naming why. Neither the middleware nor the wrapper raises, because Hermes falls
+  through to the next step when a middleware does. Another plugin calling
+  `ctx.dispatch_tool("phone_exec", …)` before any agent call installed the wrapper would reach the
+  unwrapped handler; no plugin does. A plugin update (new pin in `plugin-catalog/phone-harness.yaml`) means
+  re-checking `plugins/phone_sandbox/` against its `phone_exec`.
+- Verified 2026-12-19 in the pod against the real plugin, through `registry.dispatch`: a script
+  saw 9 env vars; `/opt/data/.env`, `/proc/1/environ`, `.git-credentials` and the gateway's own
+  `/proc/<pid>/environ`, `mem`, `maps`, `cwd` and `root` were `PermissionError` (its `cmdline`
+  and fd numbers stay visible).
+
 ## Who may drive the phone
 
-Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (none
-since 2026-12-19, when the Explorador lost it until `phone_exec` runs sandboxed; see
-`BIGLOBSTER_SETUP.md`). Boot scopes the plugin out of every profile's
+Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (today
+only the Explorador, see `BIGLOBSTER_SETUP.md`; it was off from 2026-12-19 until the sandbox
+above shipped). Boot scopes the plugin out of every profile's
 cron default by listing it in `known_plugin_toolsets.cron` and never in `platform_toolsets.cron`,
 so an unattended job without its own list does not get `phone_exec`. An unattended job runs phone
 scripts that only use `phone_harness.helpers` without the approval prompt because Coolify sets
 `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=1`, the plugin's classifier auto-run (a heuristic, bypassable
 check — see `plugin-catalog/phone-harness.yaml`; the variable belongs to the external plugin, so it
-is not in this repo). Any other script reaches the approval gate, which cron denies. That leaves one
-residual path: a script crafted to pass the classifier still runs with everything listed under
-"Approvals". Closing it means `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=0` (no unattended phone at all) or a
-sandbox in the plugin.
+is not in this repo). Any other script reaches the approval gate, which cron denies. A script
+crafted to pass the classifier still runs, but inside the sandbox above: it can drive the phone,
+not read the server.
 
 ## Runbook
 
