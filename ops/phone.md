@@ -51,8 +51,9 @@ back: a job that needs the server gets a narrow tool, not Python.
 
 ## Who may drive the phone
 
-Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (today
-only the Explorador, see `BIGLOBSTER_SETUP.md`). Boot scopes the plugin out of every profile's
+Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (none
+since 2026-12-19, when the Explorador lost it until `phone_exec` runs sandboxed; see
+`BIGLOBSTER_SETUP.md`). Boot scopes the plugin out of every profile's
 cron default by listing it in `known_plugin_toolsets.cron` and never in `platform_toolsets.cron`,
 so an unattended job without its own list does not get `phone_exec`. An unattended job runs phone
 scripts that only use `phone_harness.helpers` without the approval prompt because Coolify sets

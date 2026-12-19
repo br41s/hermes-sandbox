@@ -494,12 +494,17 @@ worker for them; its "ready with no worker" diagnostic on these cards is
 expected.
 
 Toolsets: `web`, `browser`, `vision`, `memory`, `kanban`, `skills`, `todo`,
-the `phone-harness` and `explorador` plugin toolsets, plus `no_mcp`: a per-job
-list is an allowlist and cron otherwise merges every enabled MCP server into it.
-Neither is on by default: boot scopes the phone out of every profile's cron
-default (`known_plugin_toolsets.cron`) and `explorador` registers as
-explicit-only, so only a job that names them in its own `enabled_toolsets` gets
-them — today only the Explorador.
+the `explorador` plugin toolset, plus `no_mcp`: a per-job list is an allowlist
+and cron otherwise merges every enabled MCP server into it. `explorador`
+registers as explicit-only, so only a job that names it gets it.
+
+**No phone since 2026-12-19 (Brais).** `phone-harness` was taken off the job:
+a `phone_exec` script runs as `hermes` with every secret readable, the plugin's
+classifier lets helpers-only scripts run unattended and can be fooled, and this
+job reads untrusted pages every run. Work that only lives in the apps (Facebook
+groups, Reels, Gmail verification) becomes a `blocked` card for Brais. The phone
+comes back when `phone_exec` runs sandboxed; boot still scopes `phone-harness`
+out of every profile's cron default (`known_plugin_toolsets.cron`).
 
 **Registries go through `explorador_registro`, never through the phone**
 (`plugins/explorador/`, since 2026-12-19). The do-not-repeat list
