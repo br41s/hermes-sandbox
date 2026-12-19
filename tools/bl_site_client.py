@@ -24,7 +24,9 @@ automation key.
 
 from __future__ import annotations
 
+import base64
 import json
+import time
 import urllib.error
 import urllib.request
 from typing import Callable, Optional
@@ -41,15 +43,37 @@ USER_AGENT = "hermes-bl-site/1"
 _IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 
 
+# A cached token with less life than this is replaced before it is handed out. A tool run
+# holds the token it got at the start for every call it makes (bl_site_health sends POSTs
+# and the backup download with it, and a POST is never retried), so the token has to
+# outlive the run: cron runs are capped at HERMES_CRON_MAX_RUNTIME, 1800s by default.
+# The site signs 24h tokens, and a daily job at a fixed time got one ~24h old: on
+# 2026-12-19 the canary's maintenance run started 40s before its token expired and its
+# form test, failure alert and backup all got 401.
+MIN_TOKEN_LIFE = 3600
+
+
+def _expires_soon(token: str) -> bool:
+    """True when the JWT's ``exp`` is less than MIN_TOKEN_LIFE away. Unreadable: False,
+    so a token in another format keeps the old behaviour (replaced on its first 401)."""
+    try:
+        payload = token.split(".")[1]
+        exp = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"]
+        return float(exp) - time.time() < MIN_TOKEN_LIFE
+    except (IndexError, ValueError, KeyError, TypeError):
+        return False
+
+
 def cached_token(site_url: str, login: Callable[[], str]) -> str:
-    """The cached JWT for ``site_url``, logging in through ``login`` when there is none.
+    """The cached JWT for ``site_url``, logging in through ``login`` when there is none,
+    or when the cached one would expire within MIN_TOKEN_LIFE.
 
     ``login`` is remembered on every call, cache hit included: it closes over the
     caller's current password, and a re-login after a rotation must use that one.
     """
     _relogin[site_url] = login
     token = _jwt_cache.get(site_url)
-    if token:
+    if token and not _expires_soon(token):
         return token
     token = login()
     _jwt_cache[site_url] = token
