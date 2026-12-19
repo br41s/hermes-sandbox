@@ -175,7 +175,7 @@ def phone_sandbox_middleware(tool_name: str = "", args: dict | None = None,
 
             install(registry)
         except Exception as exc:  # never raise: Hermes would fall through to the next step
-            logger.warning("phone_exec refused: %s", exc)
+            logger.exception("phone_exec refused: the sandbox could not be installed")
             return refusal(f"the sandbox could not be installed ({exc})")
     return next_call() if next_call is not None else None
 
