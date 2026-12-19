@@ -56,12 +56,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Sin --prompt se construye el fichero que se publica en Dograh: prompt.md lleva la línea
-# {{NEGOCIO}} y build_prompt.py la sustituye por las reglas del negocio.
+# Sin --prompt se construye lo que ve la llamada: build_prompt.py pone las reglas del negocio en la
+# línea {{NEGOCIO}}, o, si el prompt las recibe en llamada ({{initial_context.reglas}}), el mismo
+# fichero de negocio/ que manda el pre-call cuando la web del cliente no tiene reglas.
 if [[ -z "$PROMPT" ]]; then
   PROMPT="$(mktemp)"
   PROMPT_TMP="$PROMPT"
-  if ! python3 "$REPO_ROOT/voz/agents/build_prompt.py" "$AGENT" --full > "$PROMPT"; then
+  if ! python3 "$REPO_ROOT/voz/agents/build_prompt.py" "$AGENT" --full --con-reglas > "$PROMPT"; then
     echo "no se pudo construir el prompt: voz/agents/build_prompt.py $AGENT falló" >&2
     exit 2
   fi

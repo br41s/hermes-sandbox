@@ -36,6 +36,21 @@ def test_marcador_sustituido_y_resto_igual(tmp_path):
     )
 
 
+def test_reglas_en_llamada_no_incrusta_y_con_reglas_es_el_mismo_texto(tmp_path):
+    en_llamada = PROMPT.replace("{{NEGOCIO}}", "{{initial_context.reglas}}")
+    raiz = _arbol(tmp_path, prompt=en_llamada)
+    assert build_prompt.build("demo", raiz) == en_llamada
+    # The simulator's prompt: what the call reads when the site has no rules, i.e. the very
+    # text the {{NEGOCIO}} build bakes in.
+    otra = _arbol(tmp_path / "otra")
+    assert build_prompt.build("demo", raiz, con_reglas=True) == build_prompt.build("demo", otra)
+
+
+def test_con_reglas_no_cambia_un_prompt_con_negocio(tmp_path):
+    raiz = _arbol(tmp_path)
+    assert build_prompt.build("demo", raiz, con_reglas=True) == build_prompt.build("demo", raiz)
+
+
 def test_sin_marcador_es_error(tmp_path):
     raiz = _arbol(tmp_path, prompt="# Título\n\n## Prompt\n\nEres Ali.\n")
     with pytest.raises(ValueError, match="0"):
@@ -60,14 +75,17 @@ def test_nombre_de_agente_invalido_es_error(tmp_path):
 
 
 def test_el_repo_real_construye_el_prompt_de_biglobster():
-    texto = build_prompt.build("biglobster")
-    assert "#### Precios" in texto
-    # prompt.md's header mentions the placeholder in prose ("...en el lugar de
-    # `{{NEGOCIO}}`"): the contract is that the marker LINE is gone and the
-    # published section carries no placeholder at all.
-    assert not any(linea.strip() == "{{NEGOCIO}}" for linea in texto.splitlines())
-    assert "{{NEGOCIO}}" not in build_prompt.prompt_section(texto)
-    assert build_prompt.prompt_section(texto).startswith("Eres Ali")
+    # Since v25 BigLobster's rules arrive with the pre-call: the published section keeps the
+    # placeholder line and bakes nothing in.
+    seccion = build_prompt.prompt_section(build_prompt.build("biglobster"))
+    assert seccion.startswith("Eres Ali")
+    assert "{{initial_context.reglas}}" in seccion
+    assert "#### Precios" not in seccion
+    assert "{{NEGOCIO}}" not in seccion
+    # What the call reads (and the simulator runs on): the rules file in that line.
+    llamada = build_prompt.prompt_section(build_prompt.build("biglobster", con_reglas=True))
+    assert "#### Precios" in llamada
+    assert "{{initial_context.reglas}}" not in llamada
 
 
 def test_sha_de_la_seccion(tmp_path):

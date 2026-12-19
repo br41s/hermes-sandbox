@@ -24,8 +24,10 @@ La empresa y las herramientas se eligen con `--company` (por defecto `BigLobster
 defecto `registrar_pedido,consultar_web`). Las herramientas se declaran en el orden dado y
 `despedida` va siempre al final; un nombre desconocido es un error. `--company` cambia el saludo
 en español, los prompts de quien llama y la etiqueta que se reconoce como Ali en sus respuestas.
-Sin `--prompt`, el prompt se construye con `voz/agents/build_prompt.py <agente>` (`--agent`,
-`biglobster` por defecto). `--scenarios FILE` usa un JSON de escenarios local en vez del
+Sin `--prompt`, el prompt se construye con `voz/agents/build_prompt.py <agente> --con-reglas`
+(`--agent`, `biglobster` por defecto): si el prompt recibe las reglas en llamada
+(`{{initial_context.reglas}}`), lleva en su lugar `negocio/<agente>.md`, lo que manda el pre-call
+cuando la web del cliente no tiene reglas. `--scenarios FILE` usa un JSON de escenarios local en vez del
 `scenarios.json` del repo; se copia al servidor como los demás ficheros.
 
 Los datos de la web viajan en `{{initial_context.hechos}}` (el bloque de hechos del bot de chat,

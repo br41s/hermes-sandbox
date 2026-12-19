@@ -8,7 +8,9 @@ va la salida de este script (``python3 voz/agents/build_prompt.py biglobster``).
 
 Un prompt que lleva ``{{initial_context.reglas}}`` en lugar de ``{{NEGOCIO}}`` no incrusta nada:
 las reglas llegan en cada llamada con el pre-call (las de la web del cliente, o este mismo fichero
-de ``negocio/`` como respaldo), y el script lo devuelve tal cual.
+de ``negocio/`` como respaldo), y el script lo devuelve tal cual. ``--con-reglas`` pone en esa
+línea el fichero de ``negocio/``, lo que la llamada recibe cuando la web no tiene reglas: es el
+prompt que usa el simulador.
 """
 import argparse
 import hashlib
@@ -35,20 +37,25 @@ def _rutas(agent: str, root: Path) -> tuple[Path, Path]:
     )
 
 
-def build(agent: str, root: Path | None = None) -> str:
+def build(agent: str, root: Path | None = None, con_reglas: bool = False) -> str:
     root = repo_root() if root is None else Path(root)
     prompt_path, negocio_path = _rutas(agent, root)
     prompt = prompt_path.read_text(encoding="utf-8")
 
+    marcador = _MARCADOR
     indices = [i for i, linea in enumerate(prompt.splitlines()) if linea.strip() == _MARCADOR]
     if not indices and _REGLAS_EN_LLAMADA in prompt:
         # The rules arrive with every call (pre-call `reglas`, from the customer's site):
         # nothing to bake in, and the same flow serves every customer.
-        return prompt
+        if not con_reglas:
+            return prompt
+        # What a call gets when the site has no rules: the pre-call sends this same file.
+        marcador = _REGLAS_EN_LLAMADA
+        indices = [i for i, linea in enumerate(prompt.splitlines()) if linea.strip() == marcador]
     negocio = negocio_path.read_text(encoding="utf-8")
     if len(indices) != 1:
         raise ValueError(
-            f"{prompt_path} debe tener exactamente una línea {_MARCADOR}: tiene {len(indices)}"
+            f"{prompt_path} debe tener exactamente una línea {marcador}: tiene {len(indices)}"
         )
     if _MARCADOR in negocio:
         raise ValueError(f"{negocio_path} no puede contener {_MARCADOR}")
@@ -96,9 +103,14 @@ def main(argv=None):
     grupo = parser.add_mutually_exclusive_group()
     grupo.add_argument("--full", action="store_true", help="imprime el fichero construido entero")
     grupo.add_argument("--sha", action="store_true", help="imprime el sha256 de la sección «## Prompt»")
+    parser.add_argument(
+        "--con-reglas",
+        action="store_true",
+        help="pone negocio/<agente>.md en la línea de las reglas en llamada (lo que usa el simulador)",
+    )
     args = parser.parse_args(argv)
     try:
-        texto = build(args.agent)
+        texto = build(args.agent, con_reglas=args.con_reglas)
         if args.sha:
             print(prompt_sha256(texto))
         elif args.full:
