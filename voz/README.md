@@ -326,6 +326,13 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
+- **Publicado el prompt v26** (`build_prompt.py biglobster` sobre main `72c1dbb8`) el 19/12/2026
+  hacia las 15:00 UTC en los dos flujos: versión 13 del flujo 2 (definición 50) y versión 26 del
+  flujo 1 (definición 49), ambas «prompt v26». Cambia solo el prompt del nodo de inicio: Website
+  Maintenance es obligatorio en la oferta de la web gratis y los totales en palabras lo incluyen.
+  Antes de publicar, los dos flujos tenían exactamente el v25. Se publica la salida del script sin
+  el salto de línea final, como el v25 (19.716 bytes, sha `f6b17065…`; con el salto, `d67c433e…`).
+  Volver atrás = publicar desde el historial de Dograh la versión 12 del flujo 2 y la 25 del flujo 1.
 - **Publicado el prompt v25** (`build_prompt.py biglobster` sobre main `cbc75c8cc8`, sha
   `1c9d308a27cf…`) el 19/12/2026 a las 14:13 UTC en los dos flujos: versión 12 del flujo 2
   (definición 47) y versión 25 del flujo 1 (definición 48), ambas «prompt v25». Las reglas llegan
