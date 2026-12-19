@@ -7,18 +7,25 @@ subprocess env, so a script could read every ``.env`` in the pod, the service en
 gateway's ``/proc/<pid>/environ``, the client site backups and ``state.db`` (checked
 2026-12-19, ``ops/phone.md``).
 
-This plugin registers one ``tool_execution`` middleware. For ``phone_exec`` it never calls
-the next step: it runs the plugin's own ``phone_exec`` function, copied with three globals
-replaced (``_workspace``, ``_command``, ``_env``), so the script runs through
+This plugin swaps the handler of every registered ``phone_exec`` entry for a wrapper that
+runs the plugin's own ``phone_exec`` function, copied with three globals replaced
+(``_workspace``, ``_command``, ``_env``), so the script runs through
 ``hermes_cli.fork_ext.tenant_sandbox``'s launcher with a minimal environment. Everything
-else is the plugin's code: the approval hook before it, the one-phone-at-a-time lock, the
-timeout and process-group kill, the screenshot attached to the result. The copy has its own
-globals dict, so the plugin module itself is never changed.
+else is the plugin's code: the one-phone-at-a-time lock, the timeout and process-group kill,
+the screenshot attached to the result. The copy has its own globals dict, so the plugin
+module itself is never changed.
 
-It fails closed. If Landlock is missing, the plugin is not loaded, or the plugin's
-``phone_exec`` no longer uses the names this relies on, the call is refused with an error and
-the unsandboxed path never runs. A middleware that raises would make Hermes fall through to
-the next step, so this one catches everything and returns a refusal instead.
+The swap happens at the handler, not in the middleware, on purpose: on the agent path the
+scope block, the plugin ``pre_tool_call`` hooks (phone-harness's own approval prompt) and the
+guardrails run inside the middleware chain's last step (``agent/tool_executor.py``
+``_dispatch_authorized_once``). A middleware that answered for ``phone_exec`` itself would skip
+all of them. So the ``tool_execution`` middleware only installs the wrapper on every
+``phone_exec`` entry (global and per-scope, idempotent) and then always calls ``next_call``.
+
+It fails closed. If the wrapper cannot be installed the call is refused before dispatch; if
+Landlock is missing or the plugin's ``phone_exec`` no longer uses the names this relies on, the
+wrapper refuses. Neither the middleware nor the wrapper raises: a raising middleware makes
+Hermes fall through to the next step.
 
 The sandbox grants read and execute on the system, ``/opt/hermes`` and the dependency venv
 that holds ``phone_harness``; read and write only on the phone's agent workspace. ``adb``
@@ -29,7 +36,6 @@ keeps working because the adb server (started at boot, outside the sandbox, with
 
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 import os
@@ -45,7 +51,8 @@ TOOL = "phone_exec"
 REQUIRED_NAMES = frozenset({"_workspace", "_command", "_env", "Popen"})
 SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 PASS_THROUGH = ("LANG", "LC_ALL", "TZ", "DO_NOT_TRACK")
-SECRET_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
+# Marks a wrapped handler and holds the plugin's original one.
+ORIGINAL = "_phone_sandbox_original"
 
 
 class Refused(Exception):
@@ -69,8 +76,6 @@ def child_env(workspace: Path, package_dir: Path, hermes_root: Path, environ: di
     by default. The dependency venv's ``bin`` leads PATH because the launcher grants read on
     every venv whose ``bin`` is on PATH (``tenant_sandbox._path_venv_roots``)."""
     env = {key: environ[key] for key in PASS_THROUGH if key in environ}
-    env.update({key: value for key, value in environ.items()
-                if key.startswith("PHONE_HARNESS_") and not key.upper().endswith(SECRET_SUFFIXES)})
     env.update({
         "PATH": f"{dependency_venv(package_dir) / 'bin'}{os.pathsep}{SYSTEM_PATH}",
         "HOME": str(workspace),
@@ -107,17 +112,12 @@ def sandboxed_copy(handler: Callable, workspace: Path, argv: list[str], env: dic
     return copy
 
 
-def run_sandboxed(args: dict[str, Any]) -> Any:
+def run_sandboxed(original: Callable, args: dict[str, Any]) -> Any:
     from hermes_cli.fork_ext.tenant_sandbox import landlock_abi
-    from tools.registry import registry
 
     if landlock_abi() < 1:
         raise Refused("Landlock is unavailable here, and phone_exec never runs outside the sandbox")
-    entry = registry.get_entry(TOOL)
-    if entry is None:
-        raise Refused("the phone-harness plugin is not loaded")
-    handler = inspect.unwrap(entry.handler)
-    plugin = getattr(handler, "__globals__", {})
+    plugin = getattr(original, "__globals__", {})
     if not callable(plugin.get("_workspace")) or not callable(plugin.get("_package_dir")):
         raise Refused("phone-harness no longer exposes _workspace/_package_dir")
     package = plugin["_package_dir"]()
@@ -130,25 +130,54 @@ def run_sandboxed(args: dict[str, Any]) -> Any:
 
     hermes_root = Path(hermes_cli.__file__).resolve().parents[1]
     env = child_env(workspace, Path(package).resolve(), hermes_root, dict(os.environ))
-    phone_exec = sandboxed_copy(handler, workspace, launcher_argv(workspace, tmp), env)
+    phone_exec = sandboxed_copy(original, workspace, launcher_argv(workspace, tmp), env)
     logger.info("phone_exec: running sandboxed (read-write only %s)", workspace)
     return phone_exec(args)
 
 
+def sandboxed_handler(original: Callable) -> Callable:
+    """The handler the registry calls for ``phone_exec``: sandboxed, or a refusal."""
+
+    def phone_exec_sandboxed(args: dict | None = None, **_: Any) -> Any:
+        try:
+            return run_sandboxed(original, args if isinstance(args, dict) else {})
+        except Refused as exc:
+            logger.warning("phone_exec refused: %s", exc)
+            return refusal(str(exc))
+        except Exception as exc:
+            logger.exception("phone_exec sandbox failed")
+            return refusal(f"the sandbox could not start ({type(exc).__name__}: {exc})")
+
+    setattr(phone_exec_sandboxed, ORIGINAL, original)
+    return phone_exec_sandboxed
+
+
+def install(registry: Any) -> None:
+    """Wrap the handler of every ``phone_exec`` entry, global and per scope; idempotent.
+    Raises Refused when an entry still carries an unwrapped handler afterwards."""
+    with registry._lock:
+        entries = [registry._tools.get(TOOL), *(slot.get(TOOL) for slot in registry._scoped_tools.values())]
+        for entry in entries:
+            if entry is not None and not hasattr(entry.handler, ORIGINAL):
+                entry.handler = sandboxed_handler(entry.handler)
+    current = registry.get_entry(TOOL)
+    if current is not None and not hasattr(current.handler, ORIGINAL):
+        raise Refused("could not wrap phone_exec's handler")
+
+
 def phone_sandbox_middleware(tool_name: str = "", args: dict | None = None,
                              next_call: Callable | None = None, **_: Any) -> Any:
-    """Every tool but ``phone_exec`` passes through untouched; ``phone_exec`` runs sandboxed
-    or not at all. ``next_call`` is never reached for it: that would run it unsandboxed."""
-    if tool_name != TOOL:
-        return next_call() if next_call is not None else None
-    try:
-        return run_sandboxed(args if isinstance(args, dict) else {})
-    except Refused as exc:
-        logger.warning("phone_exec refused: %s", exc)
-        return refusal(str(exc))
-    except Exception as exc:  # never raise: Hermes would fall through to the unsandboxed tool
-        logger.exception("phone_exec sandbox failed")
-        return refusal(f"the sandbox could not start ({type(exc).__name__}: {exc})")
+    """Make sure ``phone_exec`` will dispatch to the sandboxed handler, then let the chain run:
+    the scope block, approval hooks and guardrails live in its last step."""
+    if tool_name == TOOL:
+        try:
+            from tools.registry import registry
+
+            install(registry)
+        except Exception as exc:  # never raise: Hermes would fall through to the next step
+            logger.warning("phone_exec refused: %s", exc)
+            return refusal(f"the sandbox could not be installed ({exc})")
+    return next_call() if next_call is not None else None
 
 
 def register(ctx) -> None:

@@ -73,7 +73,7 @@ def test_child_env_carries_no_secret_and_leads_path_with_the_dependency_venv(tmp
                "PHONE_HARNESS_CLOUD_TOKEN": "x", "PHONE_HARNESS_CLASSIFIER_AUTO_RUN": "1",
                "HERMES_HOME": "/opt/data", "PATH": "/opt/data/scripts/bin:/usr/bin", "LANG": "C.UTF-8"}
     env = sb.child_env(tmp_path / "ws", package, tmp_path / "hermes", environ)
-    assert set(env) == {"LANG", "PHONE_HARNESS_CLASSIFIER_AUTO_RUN", "PATH", "HOME", "PYTHONPATH",
+    assert set(env) == {"LANG", "PATH", "HOME", "PYTHONPATH",
                         "PYTHONDONTWRITEBYTECODE", "PH_AGENT_WORKSPACE", "PH_CLIENT",
                         "PHONE_HARNESS_TELEMETRY"}
     assert env["PATH"].startswith(f"{tmp_path / 'venv' / 'bin'}:")
@@ -112,34 +112,86 @@ def test_a_plugin_that_stops_using_the_swapped_names_is_refused(tmp_path):
         sb.sandboxed_copy(module.phone_exec, tmp_path, [], {})
 
 
-def test_other_tools_pass_through_and_phone_exec_never_reaches_next_call(monkeypatch):
-    seen = []
-    assert sb.phone_sandbox_middleware("web_search", {"q": 1}, lambda: seen.append("next") or "ok") == "ok"
-    assert seen == ["next"]
+SCHEMA = {"name": "phone_exec", "description": "x",
+          "parameters": {"type": "object", "properties": {"code": {"type": "string"}}}}
 
-    def explode(_args):
+
+@pytest.fixture
+def fresh_registry(monkeypatch):
+    from tools.registry import ToolRegistry
+
+    reg = ToolRegistry()
+    monkeypatch.setattr("tools.registry.registry", reg)
+    return reg
+
+
+def dispatch_through_chain(reg, args):
+    """The real middleware chain with the registry dispatch as its last step, the way
+    tools/calls.py runs it (gates live in that last step on the agent path)."""
+    from hermes_cli.middleware import run_tool_execution_middleware
+
+    return run_tool_execution_middleware("phone_exec", args, lambda a: reg.dispatch("phone_exec", a))
+
+
+def test_other_tools_pass_through_untouched():
+    assert sb.phone_sandbox_middleware("web_search", {"q": 1}, lambda: "ok") == "ok"
+
+
+def test_phone_exec_still_runs_the_whole_chain_after_installing_the_wrapper(tmp_path, fresh_registry):
+    module, _ = fake_plugin(tmp_path)
+    fresh_registry.register(name="phone_exec", toolset="phone-harness", schema=SCHEMA, handler=module.phone_exec)
+    seen = []
+    assert sb.phone_sandbox_middleware("phone_exec", {"code": "x"}, lambda: seen.append("next") or "gated") == "gated"
+    assert seen == ["next"]
+    handler = fresh_registry.get_entry("phone_exec").handler
+    assert getattr(handler, sb.ORIGINAL) is module.phone_exec
+    sb.install(fresh_registry)  # idempotent: no double wrap
+    assert fresh_registry.get_entry("phone_exec").handler is handler
+
+
+def test_an_install_failure_is_refused_before_dispatch(monkeypatch):
+    def explode(_registry):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(sb, "run_sandboxed", explode)
+    monkeypatch.setattr(sb, "install", explode)
+    seen = []
     out = json.loads(sb.phone_sandbox_middleware("phone_exec", {"code": "x"}, lambda: seen.append("leak")))
-    assert out["success"] is False and "boom" in out["error"]
-    assert seen == ["next"]
+    assert out["success"] is False and "boom" in out["error"] and seen == []
 
 
-def test_no_landlock_means_refused(monkeypatch):
+def test_no_landlock_means_the_dispatch_is_refused_and_the_plugin_never_runs(tmp_path, fresh_registry, popen,
+                                                                             monkeypatch):
     monkeypatch.setattr("hermes_cli.fork_ext.tenant_sandbox.landlock_abi", lambda: 0)
-    out = json.loads(sb.phone_sandbox_middleware("phone_exec", {"code": "x"}, lambda: "unsandboxed"))
+    module, _ = fake_plugin(tmp_path)
+    fresh_registry.register(name="phone_exec", toolset="phone-harness", schema=SCHEMA, handler=module.phone_exec)
+    sb.install(fresh_registry)
+    out = json.loads(fresh_registry.dispatch("phone_exec", {"code": "x"}))
     assert out["success"] is False and "Landlock" in out["error"]
+    assert popen.calls == []
 
 
-def test_loaded_for_real_and_the_chain_never_runs_the_unsandboxed_tool(tmp_path, monkeypatch):
+def test_the_registry_dispatch_launches_through_the_sandbox(tmp_path, fresh_registry, popen, monkeypatch):
+    monkeypatch.setattr("hermes_cli.fork_ext.tenant_sandbox.landlock_abi", lambda: 6)
+    module, _ = fake_plugin(tmp_path)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    module.__dict__["_workspace"] = lambda: str(workspace)
+    fresh_registry.register(name="phone_exec", toolset="phone-harness", schema=SCHEMA, handler=module.phone_exec)
+    sb.install(fresh_registry)
+    assert fresh_registry.dispatch("phone_exec", {"code": "print(1)"}) == "ran"
+    call = popen.calls[-1]
+    assert call["argv"][1:3] == ["-m", "hermes_cli.fork_ext.tenant_sandbox"]
+    assert "OPENROUTER_API_KEY" not in call["env"] and call["env"]["HOME"] == str(workspace.resolve())
+
+
+def test_loaded_for_real_and_the_chain_dispatches_to_the_sandboxed_handler(tmp_path, monkeypatch, fresh_registry,
+                                                                           popen):
     home = tmp_path / ".hermes"
     home.mkdir()
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.setattr("hermes_cli.fork_ext.tenant_sandbox.landlock_abi", lambda: 0)
 
     from hermes_cli import plugins as pmod
-    from hermes_cli.middleware import run_tool_execution_middleware
 
     mgr = pmod.get_plugin_manager()
     mgr.discover_and_load()
@@ -148,7 +200,8 @@ def test_loaded_for_real_and_the_chain_never_runs_the_unsandboxed_tool(tmp_path,
     assert loaded.enabled, loaded.error
     assert [getattr(m, "__name__", "") for m in mgr._middleware["tool_execution"]] == ["phone_sandbox_middleware"]
 
-    ran = []
-    out = run_tool_execution_middleware("phone_exec", {"code": "x"}, lambda a: ran.append(a) or "unsandboxed")
-    assert ran == [] and json.loads(out)["success"] is False
-    assert run_tool_execution_middleware("todo", {"a": 1}, lambda a: "todo ran") == "todo ran"
+    module, _ = fake_plugin(tmp_path)
+    fresh_registry.register(name="phone_exec", toolset="phone-harness", schema=SCHEMA, handler=module.phone_exec)
+    out = json.loads(dispatch_through_chain(fresh_registry, {"code": "x"}))
+    assert out["success"] is False and "Landlock" in out["error"]
+    assert popen.calls == []
