@@ -77,7 +77,7 @@ services:
 
   api:
     build: ./dograh
-    image: voz-dograh-api:1.53.0-lid6-or3
+    image: voz-dograh-api:1.53.0-lid6-or4
     restart: unless-stopped
     mem_limit: 1536m
     # Same as mem_limit = no swap. Idle between calls, the server swapped this process out and
@@ -147,10 +147,14 @@ services:
 
       LANGFUSE_TRACES_PUBLIC: "${LANGFUSE_TRACES_PUBLIC:-false}"
 
-      # No TURN server in Phase 0.
-      ENABLE_COTURN: "false"
+      # TURN (service `coturn`, phase E3) for browser test calls. Off until .env
+      # says ENABLE_COTURN=true with TURN_HOST and TURN_SECRET (README, "TURN").
+      ENABLE_COTURN: "${ENABLE_COTURN:-false}"
       TURN_HOST: "${TURN_HOST:-}"
       TURN_SECRET: "${TURN_SECRET:-}"
+      # No turns: URIs (5349 stays closed) and credentials that last an hour, not a day.
+      TURN_TLS_PORT: "0"
+      TURN_CREDENTIAL_TTL: "${TURN_CREDENTIAL_TTL:-3600}"
       FORCE_TURN_RELAY: "${FORCE_TURN_RELAY:-false}"
       SERVER_IP: "${SERVER_IP:-}"
 
@@ -184,7 +188,11 @@ services:
       retries: 3
       start_period: 60s
     networks:
-      - voz
+      voz:
+        # Fixed: coturn's only allowed-peer-ip (coturn/turnserver.conf) and
+        # coturn/probar_relay.py's default name this address. Left dynamic, a
+        # recreate could hand it to postgres or redis, opening them to TURN.
+        ipv4_address: 10.250.250.5
 
   ui:
     image: dograhai/dograh-ui:1.53.0
@@ -235,6 +243,45 @@ services:
       # Voicemail/recordings spool only; configuration is rendered into the
       # image's /etc/asterisk at container start.
       - asterisk_spool:/var/spool/asterisk
+      # One file per customer SIP user, written by /opt/voz/sip_clientes.py on
+      # the host and picked up with `module reload res_pjsip.so` (no restart).
+      - ./clientes-sip:/etc/asterisk/clientes:ro
+
+  coturn:
+    # TURN for Dograh's browser test calls (phase E3). Host networking, like
+    # Asterisk, so UFW filters it: a published Docker port would bypass UFW and
+    # be public. Opened: 3478 udp/tcp and the relay range 49152-49200/udp.
+    # Started only on purpose: `docker compose --profile turn up -d coturn`.
+    image: coturn/coturn:4.8.0
+    profiles: ["turn"]
+    restart: unless-stopped
+    mem_limit: 128m
+    network_mode: host
+    environment:
+      # No `:?` here: compose interpolates every service, profile or not, and a
+      # required TURN_SECRET would stop the whole stack from starting. The
+      # script below refuses to start coturn without them instead.
+      TURN_SECRET: "${TURN_SECRET:-}"
+      VOZ_PUBLIC_IP: "${VOZ_PUBLIC_IP:-}"
+    volumes:
+      - ./coturn/turnserver.conf:/etc/voz-coturn/turnserver.conf:ro
+    # The .env-dependent lines are appended here, in the container, so the
+    # secret is never in a file on the host nor on a command line (`ps`).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        umask 077
+        if [ -z "$$TURN_SECRET" ] || [ -z "$$VOZ_PUBLIC_IP" ]; then
+          echo "voz-coturn: TURN_SECRET and VOZ_PUBLIC_IP must be set in .env" >&2
+          exit 1
+        fi
+        conf=/tmp/turnserver.conf
+        cp /etc/voz-coturn/turnserver.conf "$$conf"
+        printf 'listening-ip=%s\nrelay-ip=%s\n' "$$VOZ_PUBLIC_IP" "$$VOZ_PUBLIC_IP" >> "$$conf"
+        printf 'static-auth-secret=%s\n' "$$TURN_SECRET" >> "$$conf"
+        unset TURN_SECRET
+        exec turnserver -c "$$conf"
 
 volumes:
   postgres_data:
