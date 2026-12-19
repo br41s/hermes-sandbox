@@ -24,8 +24,8 @@ Versión 27 (19/12/2026): precios para empresas (decisión de Brais). Cuando la 
 precios, Ali da el precio con IVA y pregunta con naturalidad si es para una empresa; si lo es, le dice
 que lo más probable es que le apliquen precios sin IVA y desde ahí da los precios sin IVA, que llegan
 calculados en los datos de la web (`price_eur_net`, el neto que cobra Stripe). Cada total de la oferta
-tiene su frase sin IVA, y `registrar_pedido` lleva `empresa`. Nunca calcula un neto ella misma. Se
-publica junto con la 26.
+tiene su frase sin IVA, y `registrar_pedido` lleva `empresa`. Nunca calcula un neto ella misma.
+Parte del v26 publicado.
 
 Versión 26 (19/12/2026): en la oferta de web gratis el mantenimiento de la web es obligatorio,
 porque es el que aloja la web (decisión de Brais). La oferta es el mantenimiento y dos agentes más,
