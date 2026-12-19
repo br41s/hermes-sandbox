@@ -552,6 +552,74 @@ test("order: a second call replaces the first", async () => {
   assert.equal(stored.lineas[0].nombre, "Nueva");
 });
 
+test("catalog search: precio_sin_iva_eur only with answersPricing and a lower net", async () => {
+  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: {
+      products: [
+        { sku: "P1", name: "Lámpara LED", in_stock: true, price_eur: 12.5, price_eur_net: 10.33 },
+        { sku: "P2", name: "Lampara sin descuento", in_stock: true, price_eur: 20, price_eur_net: 20 },
+      ],
+    },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+    assert.equal(json.resultados[0].precio_sin_iva_eur, 10.33);
+    assert.equal(Object.prototype.hasOwnProperty.call(json.resultados[1], "precio_sin_iva_eur"), false);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("catalog search: precio_sin_iva_eur stays hidden unless the customer publishes prices", async () => {
+  setRegistry({ "2": shopAccount() }); // no answersPricing
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: [{ sku: "P1", name: "Lámpara LED", in_stock: true, price_eur: 12.5, price_eur_net: 10.33 }] },
+  });
+  try {
+    const { json } = await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+    assert.equal(Object.prototype.hasOwnProperty.call(json.resultados[0], "precio_sin_iva_eur"), false);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("order: empresa true is stored and adds total_sin_iva_eur", async () => {
+  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  resetVoice();
+  stubSite({
+    knowledge: { catalogue: { search_path: "/api/search" } },
+    search: { products: [{ sku: "P1", name: "Lámpara LED 600W", in_stock: true, price_eur: 12.5, price_eur_net: 10.33 }] },
+  });
+  try {
+    await processCatalogSearch({ authorization: `Bearer ${SECRET}`, body: { run_id: "11", q: "lampara" } });
+  } finally {
+    restoreFetch();
+  }
+  const result = await processOrder({
+    authorization: `Bearer ${SECRET}`,
+    body: orderBody({ lineas: [{ ref: "P1", nombre: "lampara", unidades: 2 }], empresa: true }),
+  });
+  assert.deepEqual(result, {
+    status: 200,
+    json: { ok: true, lineas: 1, sin_verificar: [], total_eur: 25, total_sin_iva_eur: 20.66 },
+  });
+  const stored = voiceOrderForTests(findEntryByVoiceSecret(SECRET), "11");
+  assert.equal(stored.empresa, true);
+  assert.equal(stored.lineas[0].precio_sin_iva_eur, 10.33);
+});
+
+test("order: empresa must be a boolean or null", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const result = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ empresa: "maybe" }) });
+  assert.deepEqual(result, { status: 400, json: { ok: false, error: "empresa no válida" } });
+});
+
 // --- call-ended with an order -----------------------------------------------
 
 test("call-ended: the email carries the order subject, table and CSV", async () => {

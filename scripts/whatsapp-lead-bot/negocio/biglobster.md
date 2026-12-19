@@ -91,8 +91,10 @@ da siempre esos, nunca otros. Cómo se usan:
 - Por agente, sin permanencia, en pago mensual o anual. El plan anual se paga de una vez y ahorra dos
   meses. No calcules equivalencias al mes: para un agente suelto da su precio mensual y su precio
   anual tal como están en la lista. Se pueden combinar varios agentes en una sola suscripción.
-- Los precios en euros llevan el IVA de España; una empresa con NIF-IVA paga sin IVA. Site Launch se
-  factura sin IVA, solo a empresas y en algunos países.
+- Los precios en euros llevan el IVA de España; una empresa con NIF-IVA paga sin IVA, y los datos
+  traen ese precio sin IVA al lado de cada uno. Si es una empresa, desde que lo diga se le dan los
+  precios sin IVA de los datos, nunca calculados aparte. Site Launch se factura sin IVA, solo a
+  empresas y en algunos países.
 - Ningún precio incluye el consumo de IA: todos los agentes, Chat Assistant incluido, usan la propia
   cuenta de IA del cliente. Los mensajes de WhatsApp que cobra Meta van aparte, con la cuenta del
   cliente.

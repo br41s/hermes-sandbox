@@ -326,6 +326,16 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
+- **Prompt v27, preparado sin publicar** (19/12/2026): precios para empresas. Ali da el precio con
+  IVA y pregunta si es para una empresa; si lo es, dice «lo más probable es que te apliquen precios
+  sin IVA» y desde ahí da los netos que trae `{{initial_context.hechos}}` (`sin IVA …`, calculados
+  por la web: biglobster.top con `eurNetAmount`, bl-site-package ≥ 1.44.0 con el `vat_rate` de cada
+  producto). Los totales de la oferta llevan su frase sin IVA. Parte del v26 publicado (abajo). Al
+  publicarlo, la herramienta
+  `registrar_pedido` (`f5f82a36-…`, y la de Shoroban `1f309cda-…` cuando se publique su v3) necesita
+  un parámetro opcional `empresa` (booleano): el lead bot lo guarda en el pedido y el correo dice
+  «Empresa: sí» con el total sin IVA. Con una web anterior a 1.44.0 no hay netos y Ali da los precios
+  con IVA.
 - **Publicado el prompt v26** (`build_prompt.py biglobster` sobre main `72c1dbb8`) el 19/12/2026
   hacia las 15:00 UTC en los dos flujos: versión 13 del flujo 2 (definición 50) y versión 26 del
   flujo 1 (definición 49), ambas «prompt v26». Cambia solo el prompt del nodo de inicio: Website
