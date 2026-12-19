@@ -1,0 +1,5 @@
+name: phone_sandbox
+version: 1.0.0
+description: "Runs every phone_exec from the phone-harness plugin inside the Landlock sandbox with no secret in its environment, or refuses it."
+author: BigLobster
+kind: backend
