@@ -11,6 +11,18 @@ exten => s,1,NoOp(Inbound ${CALLERID(num)} -> s)
  same => n,Stasis(${DOGRAH_STASIS_APP})
  same => n,Goto(voz-fallback,s,1)
 
+[from-cliente]
+; A customer's own number (clientes/*.conf, /opt/voz/sip_clientes.py). The
+; SIP user in the Request-URI picked the endpoint, and is also the customer's
+; "phone number" in Dograh (provider ari), so Stasis routes on ${EXTEN}. The
+; check makes that explicit: the extension must be the endpoint that answered
+; the password challenge, never another customer's.
+exten => _[a-z0-9].,1,NoOp(Cliente ${CHANNEL(endpoint)}: ${CALLERID(num)} -> ${EXTEN})
+ same => n,GotoIf($["${EXTEN}" = "${CHANNEL(endpoint)}"]?dograh)
+ same => n,Hangup(21)
+ same => n(dograh),Stasis(${DOGRAH_STASIS_APP})
+ same => n,Hangup()
+
 [voz-fallback]
 exten => s,1,NoOp(Dograh unavailable or call returned from Stasis: ${STASISSTATUS})
 ; ===== TODO(Brais): fallback when Dograh is down =====

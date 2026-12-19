@@ -196,3 +196,72 @@ def test_set_site_url_leaves_a_malformed_entry_alone(home):
     reg.rental._save_state(reg.REGISTRY_FILENAME, state)
     assert asyncio.run(reg.set_site_url("bl-tienda", "https://tienda.es")) == 1
     assert reg._load_registry()["entries"]["9"] == "oops"
+
+
+# ── the phone receptionist's keys ───────────────────────────────────────────
+
+VOICE_SECRET = "v" * 40
+
+
+def test_a_voice_webhook_secret_shorter_than_32_characters_is_refused(home):
+    with pytest.raises(ValueError, match="voiceWebhookSecret"):
+        _upsert(7, {**ENTRY, "voiceWebhookSecret": "v" * 31})
+    _upsert(7, {**ENTRY, "voiceWebhookSecret": "v" * 32, "voiceLive": False})
+    assert reg._load_registry()["entries"]["7"]["entry"]["voiceLive"] is False
+
+
+def test_set_voice_needs_an_entry_of_that_profile(home):
+    fields = {"voiceWebhookSecret": VOICE_SECRET, "voiceLive": False}
+    with pytest.raises(ValueError):
+        asyncio.run(reg.set_voice("bl-cliente", 7, fields))  # no entry yet
+    _upsert(7)
+    with pytest.raises(ValueError):
+        asyncio.run(reg.set_voice("bl-otro", 7, fields))  # another profile's
+    with pytest.raises(ValueError):
+        asyncio.run(reg.set_voice("bl-cliente", "not-an-id", fields))
+    assert "voiceWebhookSecret" not in reg._load_registry()["entries"]["7"]["entry"]
+
+
+@pytest.mark.parametrize("fields", [{"enabled": False}, {"openrouterApiKey": "sk-or-x"},
+                                    {"voiceWebhookSecret": VOICE_SECRET, "agentBotToken": "x"}])
+def test_set_voice_refuses_a_key_that_is_not_the_receptionists(home, fields):
+    _upsert(7)
+    before = reg._load_registry()["entries"]["7"]["entry"]
+    with pytest.raises(ValueError, match="only"):
+        asyncio.run(reg.set_voice("bl-cliente", 7, fields))
+    assert reg._load_registry()["entries"]["7"]["entry"] == before
+
+
+def test_set_voice_sets_the_keys_and_voice_live_true_removes_its_key(home):
+    _upsert(7)
+    asyncio.run(reg.set_voice("bl-cliente", 7, {"voiceWebhookSecret": VOICE_SECRET, "voiceLive": False}))
+    entry = reg._load_registry()["entries"]["7"]["entry"]
+    assert entry["voiceWebhookSecret"] == VOICE_SECRET and entry["voiceLive"] is False
+    assert entry["openrouterApiKey"] == ENTRY["openrouterApiKey"]  # the rest is as it was
+    asyncio.run(reg.set_voice("bl-cliente", "7", {"voiceLive": True}))
+    entry = reg._load_registry()["entries"]["7"]["entry"]
+    assert "voiceLive" not in entry and entry["voiceWebhookSecret"] == VOICE_SECRET
+    with pytest.raises(ValueError, match="voiceWebhookSecret"):
+        asyncio.run(reg.set_voice("bl-cliente", 7, {"voiceWebhookSecret": "short"}))
+    assert reg._load_registry()["entries"]["7"]["entry"]["voiceWebhookSecret"] == VOICE_SECRET
+
+
+def test_the_chats_upsert_keeps_the_voice_keys_unless_it_sets_them(home):
+    _upsert(7)
+    asyncio.run(reg.set_voice("bl-cliente", 7, {"voiceWebhookSecret": VOICE_SECRET, "voiceLive": False}))
+    _upsert(7, {**ENTRY, "companyName": "Otro S.L."})
+    entry = reg._load_registry()["entries"]["7"]["entry"]
+    assert entry["companyName"] == "Otro S.L." and entry["voiceWebhookSecret"] == VOICE_SECRET and entry["voiceLive"] is False
+    _upsert(7, {**ENTRY, "voiceLive": True})  # an entry that says it itself wins
+    assert reg._load_registry()["entries"]["7"]["entry"]["voiceLive"] is True
+    _upsert(8)  # a new account has none to keep
+    assert "voiceWebhookSecret" not in reg._load_registry()["entries"]["8"]["entry"]
+
+
+def test_the_bot_is_served_the_voice_keys(client, home):
+    _upsert(7)
+    asyncio.run(reg.set_voice("bl-cliente", 7, {"voiceWebhookSecret": VOICE_SECRET, "voiceLive": False}))
+    served = reg.served_entries(reg._load_registry())["7"]
+    assert served["voiceWebhookSecret"] == VOICE_SECRET and served["voiceLive"] is False
+    body = client.get(PATH, headers=_sig()).json()
+    assert body["entries"]["7"]["voiceWebhookSecret"] == VOICE_SECRET and body["entries"]["7"]["voiceLive"] is False

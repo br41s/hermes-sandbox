@@ -61,6 +61,10 @@ MESSAGES = {
     "questionnaire_email": "Ese correo no parece válido. Escribe una sola dirección, por ejemplo hola@tuempresa.es.",
     "questionnaire_url": "La dirección del logo o de tu web anterior debe empezar por https:// y abrirse desde internet.",
     "questionnaire_invalid": "Algún dato no es válido. Revisa el sector y el tipo de negocio y vuelve a intentarlo.",
+    "voice_bad_number": ("Ese número no parece válido. Escríbelo con el prefijo del país, por ejemplo +34 986 123 "
+                         "456."),
+    "voice_number_taken": "Ese número ya lo usa otra recepcionista. Escribe otro.",
+    "voice_not_ready": ("Tu recepcionista aún no está lista para eso. Vuelve a abrir este enlace en unos minutos."),
 }
 
 MESSAGES_EN = {
@@ -97,6 +101,9 @@ MESSAGES_EN = {
     "questionnaire_email": "That e-mail doesn't look valid. Type one address, for example hello@yourcompany.com.",
     "questionnaire_url": "The address of the logo or of your old site must start with https:// and open from the internet.",
     "questionnaire_invalid": "Some detail isn't valid. Check the sector and the type of business and try again.",
+    "voice_bad_number": ("That number doesn't look valid. Write it with the country code, e.g. +34 986 123 456."),
+    "voice_number_taken": "That number is already used by another receptionist. Enter another one.",
+    "voice_not_ready": "Your receptionist isn't ready for that yet. Open this link again in a few minutes.",
 }
 
 _MESSAGES = {"es": MESSAGES, "en": MESSAGES_EN}
@@ -149,6 +156,7 @@ _T = {
         "pending_chat_text": ("Tu pedido está pagado y no tienes que hacer nada más: activamos tu Chat Assistant "
                               "nosotros y te escribimos en menos de 24 horas laborables para ponerlo en marcha."),
         "chat_only_text": "Tu Chat Assistant ya está en marcha para {url}.",
+        "voice_only_text": "Tu recepcionista telefónica se está preparando para {url}.",
         "pending_text": ("Tu pedido está pagado y no tienes que hacer nada más: terminamos de preparar tu web y te "
                          "escribimos en menos de 24 horas laborables con ella lista."),
         "step_site": "Tu web", "step_authorize": "Autorizar", "step_openrouter": "OpenRouter",
@@ -272,6 +280,7 @@ _T = {
         "pending_chat_text": ("Your order is paid and there's nothing else you need to do: we set up your Chat "
                               "Assistant ourselves and write to you within 24 business hours to get it running."),
         "chat_only_text": "Your Chat Assistant is being set up for {url}.",
+        "voice_only_text": "Your phone receptionist is being set up for {url}.",
         "pending_text": ("Your order is paid and there's nothing else you need to do: we'll finish preparing your "
                          "website and write to you within 24 business hours with it ready."),
         "step_site": "Your site", "step_authorize": "Authorize", "step_openrouter": "OpenRouter",
@@ -755,7 +764,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
-        + f"{agents}{done.get('chat_html', '')}{_manual(session)}"
+        + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
@@ -766,7 +775,8 @@ def _pending_step(session: dict, notice: Optional[str]) -> str:
     lang = _lang(session)
     key = "pending_chat_text" if session.get("chat_by_hand") else "pending_text"
     chat = (session.get("done") or {}).get("chat_html", "")
-    body = f'<div class="card"><p>{escape(text(lang, key))}</p>{chat}{_manual(session)}</div>'
+    voice = (session.get("done") or {}).get("voice_html", "")
+    body = f'<div class="card"><p>{escape(text(lang, key))}</p>{chat}{voice}{_manual(session)}</div>'
     return _page(text(lang, "pending_title"), body, notice=notice, session=session)
 
 
@@ -777,15 +787,17 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
     t = _T[lang]
     done = session.get("done") or {}
     bl_site = _bl_site(session)
-    if done.get("chat_only"):  # no agent was added: only the chat
-        body = (f'<div class="card"><p>{escape(t["chat_only_text"].format(url=done.get("site_url", "")))}</p>'
-                f'{done.get("chat_html", "")}<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>')
+    if done.get("chat_only"):  # no agent was added: only the chat or the receptionist
+        key = "voice_only_text" if done.get("voice_only") else "chat_only_text"
+        body = (f'<div class="card"><p>{escape(t[key].format(url=done.get("site_url", "")))}</p>'
+                f'{done.get("chat_html", "")}{done.get("voice_html", "")}'
+                f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>')
         return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
     pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
     mode = (t["mode_draft_bl" if bl_site else "mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"])
     body = (
         f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
-        f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{_manual(session)}"
+        f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>'
     )
     return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)

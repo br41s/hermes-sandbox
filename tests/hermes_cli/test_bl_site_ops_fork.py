@@ -212,6 +212,45 @@ def test_a_finished_tasks_secret_leaves_with_it(client, home):
     assert task_id not in state["finished"] and ops.task_secret(state, task_id) is None
 
 
+VOICE_NUMBER = {"workflow_id": "5", "number": "+34986123456", "profile": "bl-tienda", "label": "Tienda"}
+SIP_PASSWORD = "Pw" + "x9" * 15
+VOICE_REPORT = {"ok": True, "phone_number_id": "9", "sip_user": "ali3fk29dm4x", "sip_password": SIP_PASSWORD}
+
+
+def _run_voice_number(client, report):
+    task_id = _queue("set_voice_number", VOICE_NUMBER)
+    [task] = _pending(client).json()["tasks"]
+    assert task["profile"] == "bl-tienda"
+    assert client.post("/api/bl/ops/result", **_signed({"id": task_id, **report})).status_code == 200
+    return task_id
+
+
+def test_a_set_voice_number_report_keeps_the_sip_password_in_secrets_not_on_the_task(client, home):
+    task_id = _run_voice_number(client, VOICE_REPORT)
+    state = rental._load_state(ops.OPS_FILENAME)
+    outcome = ops.task_outcome(state, task_id)
+    assert outcome["status"] == "done" and outcome["sip_user"] == "ali3fk29dm4x" and outcome["phone_number_id"] == "9"
+    assert SIP_PASSWORD not in json.dumps(outcome) and ops.task_secret(state, task_id) == SIP_PASSWORD
+    assert SIP_PASSWORD not in json.dumps(state["task"]) + json.dumps(ops.status())
+    ops.drop_task_secret(state, task_id)
+    assert ops.task_secret(state, task_id) is None
+
+
+@pytest.mark.parametrize("change", [{"sip_password": None}, {"sip_password": "short"}, {"sip_user": "bob3fk29dm4x"},
+                                    {"sip_user": None}, {"phone_number_id": "0"}])
+def test_a_set_voice_number_report_without_a_valid_user_password_or_id_fails(client, home, change):
+    report = {k: v for k, v in {**VOICE_REPORT, **change}.items() if v is not None}
+    task_id = _run_voice_number(client, report)
+    state = rental._load_state(ops.OPS_FILENAME)
+    assert ops.task_outcome(state, task_id)["status"] == "failed"
+    assert SIP_PASSWORD not in json.dumps(state["finished"]) + json.dumps(state["task"])
+
+
+def test_a_failed_set_voice_number_report_keeps_no_secret(client, home):
+    task_id = _run_voice_number(client, {**VOICE_REPORT, "sip_user": "bob3fk29dm4x"})
+    assert ops.task_secret(rental._load_state(ops.OPS_FILENAME), task_id) is None
+
+
 # ── the free pool follows a release that passed on the reference ──────────
 OLD, NEW = "a" * 40, "b" * 40
 VERSIONS = {"main": "1.39.0", OLD: "1.38.1", NEW: "1.39.0"}

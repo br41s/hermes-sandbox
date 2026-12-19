@@ -13,7 +13,8 @@ Dograh v1.53.0 autoalojado más un Asterisk 22.12.0 que atiende un número SIP d
 
 1. Dos líneas entrantes independientes, cada una opcional: Zadarma (número SIP, registramos
    contra él) y Twilio (nos llama con `<Dial><Sip>`, identificado por IP). Asterisk, en red de
-   host: señalización **5060/udp**, RTP **10000-10199/udp**.
+   host: señalización **5060/udp**, RTP **10000-10199/udp**. Además, desde la fase E3, un
+   usuario SIP por cliente para su propio número («Números de los clientes»).
 2. Asterisk expone ARI en **10.250.250.1:8088** (gateway del bridge `br-voz`).
 3. Dograh `api` (contenedor en la red `voz`) habla con ARI por ese 10.250.250.1:8088.
 4. Asterisk abre la media hacia Dograh con un WebSocket a **ws://127.0.0.1:18000**.
@@ -102,6 +103,90 @@ fails* → TwiML Bin `voicemail`. **Volver atrás** = seleccionar otra vez el Tw
 Probado el 11/12/2026: la llamada entra como `PJSIP/twilio-…` (IP dentro de los CIDR), cae en
 `Stasis(voz_unconfigured)`, falla, cuelga y Twilio reproduce el buzón.
 
+## Números de los clientes (fase E3, 18/12/2026)
+
+Cada cliente contrata su número a su nombre (Twilio o Zadarma) y lo manda por SIP a este Asterisk
+con un usuario SIP propio. La guía para el cliente es `guia-cliente-numero.md`.
+
+- **Un fichero por cliente** en `/opt/voz/clientes-sip/<cliente>.conf`, montado en solo lectura
+  en `/etc/asterisk/clientes/`; `pjsip.conf` los incluye con `#tryinclude clientes/*.conf`.
+  Los escribe `sip_clientes.py` (copiado a `/opt/voz/sip_clientes.py`, como root), que recarga
+  con `module reload res_pjsip.so`: **sin reiniciar Asterisk ni cortar llamadas**.
+- **Permisos:** el directorio es `root:999` con modo `2750` (999 es el grupo del usuario `asterisk`
+  del contenedor; en el host se llama `systemd-journal` y no tiene miembros) y cada fichero `0640`.
+  Guardan el digest de Twilio, que autentica por sí solo, y el usuario de Zadarma, que es el único
+  secreto de esa línea. Se crea con `install -d -m 2750 -o root -g 999 /opt/voz/clientes-sip`, y
+  el script (como root) reimpone dueño y modo en cada ejecución.
+- **Identificación por el usuario de la Request-URI** (`identify` con `match_request_uri`), y en
+  `[global]` `endpoint_identifier_order=request_uri,ip,…`: la llamada de un cliente por Twilio
+  sale de las mismas IPs que la de BigLobster, y sin ese orden caería en el endpoint `twilio`
+  sin pedir contraseña. Solo los clientes tienen `match_request_uri`; todo lo demás sigue como
+  antes.
+- **Twilio**: el número del cliente ejecuta un TwiML Bin con `<Dial><Sip username password>`;
+  Asterisk pide la contraseña (digest, realm `biglobster-voz`) y solo guarda su resumen MD5
+  (`password_digest`), no la contraseña. **Zadarma**: su desvío «SIP URI» no se autentica, así
+  que el usuario (24 caracteres al azar) es el secreto.
+- **Ruta**: el contexto `from-cliente` comprueba que la extensión es el endpoint autenticado y
+  entra en Stasis; Dograh busca un número del proveedor `ari` cuya dirección sea el usuario SIP
+  (`dograh_direccion`) y abre su flujo. Ese número y el flujo los crea el alta (E2).
+- **Cortafuegos**: las llamadas por Twilio usan los rangos que ya están abiertos (señalización y
+  RTP de Twilio): nada que abrir. **Zadarma no funciona todavía**: no publica sus IPs, y abrir
+  5060/udp y el RTP a sus rangos es una decisión pendiente de Brais.
+
+```bash
+python3 /opt/voz/sip_clientes.py alta <cliente> [--proveedor twilio|zadarma]
+python3 /opt/voz/sip_clientes.py clave-nueva <cliente>   # solo twilio; la anterior deja de valer
+python3 /opt/voz/sip_clientes.py baja <cliente>          # aparta el fichero (.baja-<fecha>)
+python3 /opt/voz/sip_clientes.py lista
+```
+
+Cada orden escribe un JSON en stdout; salida 0 bien, 2 datos mal, 3 existe / no existe, 4
+Asterisk no lo cargó (el fichero queda apartado como `.fallo-<fecha>` o se restaura el anterior).
+`alta` y `clave-nueva` devuelven la contraseña y el `twiml` **una sola vez**: el que llama
+(E2) los entrega al cliente y no los guarda en ningún log. Tests: `python3 voz/test_sip_clientes.py`.
+
+Probado el 18/12/2026 en un Asterisk desechable con esta configuración (`--network none`): sin
+contraseña o con la mala, 401; con la buena, `from-cliente` → Stasis con la extensión = usuario;
+desde un rango «de Twilio», el usuario del cliente sigue pidiendo contraseña y el número de
+BigLobster sigue entrando por `twilio` → `from-pstn`; `alta`/`clave-nueva`/`baja`/`lista` contra
+Asterisk real, con recarga en caliente.
+
+## TURN (fase E3)
+
+Las llamadas de prueba desde el navegador (SmallWebRTC de Dograh) fallaban unas 2 de cada 3: el
+servidor no tenía TURN y algunas redes no dejan pasar el audio directo. El servicio `coturn`
+(`coturn/coturn:4.8.0`, perfil `turn`) lo arregla, endurecido así:
+
+- **Red de host**, como Asterisk, para que UFW lo filtre (un puerto publicado por Docker sería
+  público). Escucha solo en `VOZ_PUBLIC_IP`: **3478 udp/tcp** y relay **49152-49200/udp**; sin
+  TLS ni DTLS (5349 cerrado), sin relays TCP.
+- **Credenciales temporales** (`use-auth-secret`): Dograh las firma con `TURN_SECRET`
+  (`/api/v1/turn/credentials` y las ICE de su propio lado) y duran `TURN_CREDENTIAL_TTL` (3600 s
+  en el compose; el defecto de Dograh era un día). `TURN_TLS_PORT=0` para que Dograh no anuncie
+  `turns:`.
+- **El relay solo llega a Dograh**: `denied-peer-ip` para todas las direcciones (IPv4 e IPv6,
+  privadas y públicas) y `allowed-peer-ip=10.250.250.5` (el contenedor de Dograh) como única
+  excepción. Así no sirve para llegar a Postgres, Redis, MinIO, ARI, al propio servidor ni a
+  internet. Funciona porque Dograh anuncia su candidato privado mientras `ENVIRONMENT=local`;
+  con otro `ENVIRONMENT` lo quita y TURN dejaría de servir. (En coturn 4.8.0 un rango IPv6 como
+  `::-::ffff` también bloquea todas las IPv4: probado el 18/12/2026.)
+- **Cuotas**: 4 asignaciones por credencial, 20 en total, 32 KB/s por sesión y ~10 Mbit/s en
+  total (`coturn/turnserver.conf`).
+- El secreto no está en ningún fichero del host ni en la línea de órdenes: el compose añade las
+  líneas que dependen del `.env` dentro del contenedor, en `/tmp`.
+
+Prueba obligatoria después de arrancarlo (con el secreto cargado del `.env`, sin mostrarlo):
+
+```bash
+cd /opt/voz && set -a && . ./.env && set +a && python3 coturn/probar_relay.py --server 62.83.91.62
+```
+
+Debe decir `PASS` en cada línea: `10.250.250.5` permitido; Postgres (`.3`), Redis (`.4`), MinIO
+(`.2`), la UI (`.6`), el gateway con ARI (`.1`), bucle local, otras redes privadas y la propia IP
+pública, **rechazados** (403 Forbidden IP). Probado el 18/12/2026 contra un coturn desechable con
+esta misma configuración (`--network none`): todo PASS, y con un secreto equivocado la asignación
+falla (401).
+
 ## Primer acceso
 
 1. Túnel SSH (los tres puertos están en loopback del servidor):
@@ -177,7 +262,7 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   llama a `global-texttospeech.googleapis.com`, que no existe, y la llamada queda muda (run 18).
   Con Azure (STT y TTS) la respuesta tardaba 3,25 s de mediana (run 16); con la voz de Google,
   2,0 s (run 19).
-- Voz por OpenRouter con la clave del cliente (imagen `voz-dograh-api:1.53.0-lid6-or3`, desde el
+- Voz por OpenRouter con la clave del cliente (imagen `voz-dograh-api:1.53.0-lid6-or4`, desde el
   17/12/2026, `dograh/voz_openrouter.py`): un modelo realtime de OpenAI cuyo id lleva «/»
   (`google/gemini-3.8-live`) va a `wss://openrouter.ai/api/alpha/realtime` con la clave de la
   conexión. OpenRouter traduce para Gemini Live con huecos que el parche evita: configura la sesión
@@ -188,7 +273,13 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   que pipecat no acepta (`speech_started`, la transcripción de quien llama): se rellenan, y un mensaje
   que siga sin leerse se salta (salvo `error`). La transcripción de quien llama sí llega. La conexión del flujo tiene que llevar una clave de
   OpenRouter (`sk-or-`): con otra, Dograh no crea la llamada en vez de mandarla a openrouter.ai. La cuenta de BigLobster no sirve (403 de Google y la protección ZDR); la de
-  Shoroban sí. Prueba: flujo 6 «Prueba OpenRouter (Shoroban)», copia del 4 con la conexión
+  Shoroban sí. OpenRouter tarda 2-4 s en aceptar el socket: se abre en cuanto se crea el servicio y
+  el inicio de la llamada suena con el tono de espera hasta que está abierto (parche de
+  `event_handlers.py`), en vez de silencio. Protección de datos: la conexión en tiempo real no admite
+  `data_collection` ni `zdr` (400; solo `order`, `only`, `ignore`, `allow_fallbacks`, `sort`), y Gemini
+  Live solo lo sirve Google AI Studio, que no está en la lista ZDR de OpenRouter. Manda la cuenta del
+  cliente: con ZDR obligatorio Gemini Live no conecta (como en la de BigLobster).
+  Prueba: flujo 6 «Prueba OpenRouter (Shoroban)», copia del 4 con la conexión
   «Shoroban OpenRouter (prueba E0)», sin número. Tests: `dograh/test_voz_openrouter.py` dentro de
   la imagen. Plan y medidas: `tasks/fase-e-autoservicio-plan.md` (E0).
 - Cambio automático de idioma (imagen `voz-dograh-api:1.53.0-lid6`, carpeta `dograh/`): una
@@ -361,9 +452,34 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (`out/20261217-033225`, `-034019`, `-034435`).
 - Al crear su `registrar_pedido` en Dograh, la descripción de `lineas` es la de Shoroban (nombre
   del catálogo, unidades, nota, `ref`), no la de BigLobster, que habla de planes anuales y mensuales.
-- El aprovisionamiento de voz para clientes nuevos (que el registro de Hermes acepte
-  `voiceWebhookSecret` y que se genere el secreto) queda para la fase de alta del plan de
-  backoffice (decisión de Brais, 17/12/2026).
+- Shoroban no pasa por el alta automática: su flujo 4 se conecta a mano cuando tenga número.
+
+## Alta de un cliente sin nosotros (fase E2, 18/12/2026)
+
+El cliente pide la recepcionista (`ai-receptionist`) en la página de conexión de Hermes y lo
+hace todo él (`AGENT_RENTAL_SETUP.md`, «`ai-receptionist`»). Lo que toca a Dograh lo hace el
+runner de sitios del host (`ops/sites-runner.py`), que pasa `ops/dograh_voice.py` por stdin a
+`docker exec -i voz-api-1` con los datos en base64 y solo lee su última línea `RESULT`:
+
+- `create_voice_flow`: credencial `voz <pedido>` (bearer, el secreto del webhook), conexión
+  `OpenRouter <pedido>` (proveedor `openai`, la clave `sk-or-` del cliente), copias de las
+  herramientas de la plantilla sobre esa credencial y el flujo «Recepción <empresa> (<pedido>)»:
+  la plantilla (`DOGRAH_TEMPLATE_WORKFLOW_ID` en `/etc/bl-sites-runner.env`) con
+  `{mode: realtime, realtime: {settings: {model: google/gemini-3.8-live, voice: Kore,
+  language}, provider_connection_uuid}}`, el webhook de fin de llamada encendido y `__EMPRESA__`
+  cambiado por el nombre. Repetirlo no duplica nada: busca por nombre antes de crear.
+- `set_voice_number`: primero el usuario SIP del cliente con `sip_clientes.py alta <perfil>
+  --proveedor twilio` (`clave-nueva` si un reintento ya lo creó), luego ese usuario (no sus
+  dígitos) como número `ari` en la configuración de telefonía 2 («Asterisk netcup»), apuntando a
+  su flujo. Rechaza uno que ya lleve a otro flujo. La contraseña vuelve a Hermes una vez y la
+  página la enseña en el TwiML hasta que la línea está en marcha.
+- `check_voice_test`: cuenta llamadas `ari` entrantes de 10 s o más desde que se puso el número.
+- Mientras `voiceLive` es `false` en el registro de Hermes, las notas de llamada van a BigLobster.
+- Los dígitos del cliente nunca enrutan nada: Asterisk acepta a Twilio por IP, así que cualquier
+  cuenta de Twilio podría llamar a su Ali. Por dígitos solo va el 15755735553 de BigLobster
+  (riesgo aceptado para esa línea). Zadarma no se ofrece hasta abrir el cortafuegos a sus IPs.
+- Falta: la plantilla genérica (con `__EMPRESA__` y las reglas por `initial_context`, E1).
+  `sip_clientes.py` (E3) tiene que estar en `/opt/voz/` antes de poner `DOGRAH_TEMPLATE_WORKFLOW_ID`.
 
 ## Memoria por teléfono (desde el 13/12/2026, prompt v19)
 

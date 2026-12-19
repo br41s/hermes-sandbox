@@ -185,8 +185,20 @@ queued by Hermes and handed out before any restock, still one task at a time:
   pollers), but a pool instance holds no bot and no customer. A refusal before the deploy call is
   reported `untouched`.
 
-None of them deletes anything. Updating the runner means copying `ops/sites-runner.py` to
-`/root/` again (step 2 below); the cron entry stays.
+The phone receptionist's tasks (`voice.py`, E2 of the self-service plan): `create_phone_inbox`
+makes a receptionist-only customer's Chatwoot account with only the «Teléfono» inbox;
+`create_voice_flow` makes, in Dograh, the customer's Bearer credential, their OpenRouter provider
+connection, copies of the template's tools and their flow, cloned from the template and published;
+`set_voice_number` gives the customer a Twilio SIP user with `/opt/voz/sip_clientes.py alta
+<profile>` (E3; `clave-nueva` when a retry finds the line made; `VOZ_SIP_CLIENTES=` moves the
+script) and routes that user to the flow (refused, untouched, when Dograh already routes it to
+another flow); the user and its password go back in the report, the password into Hermes's task
+secrets only, and the log line says only ok or the error; `check_voice_test` counts the flow's phone calls of 10 s or
+more since the number was set. All four find what an earlier attempt made and create only what is
+missing.
+
+None of them deletes anything. Updating the runner means copying `ops/sites-runner.py` and
+`ops/dograh_voice.py` to `/root/` again (step 2 below); the cron entry stays.
 
 **The free pool follows each release** (since 2026-12-16; pool apps have auto-deploy off, and on
 2026-12-16 they sat on 1.38.1 while the chat widget needed 1.39.0). On the "Pedidos — barrido" job,
@@ -217,7 +229,12 @@ Install by hand on the host:
    Sites made before it get it by hand, the reference first:
    `python3 /root/sites-runner.py --add-relay https://cliente.biglobster.top`, then the pool
    addresses (it restarts each app; any bl-site-package app, and the site's own SMTP still wins).
-2. Copy `ops/sites-runner.py` to `/root/`, `chmod 700`.
+   For the phone receptionist (`hermes_cli/bl_connect/voice.py`) also
+   `DOGRAH_TEMPLATE_WORKFLOW_ID=<the template flow's id in Dograh>` (without it every
+   `create_voice_flow` fails naming it); optional `DOGRAH_TELEPHONY_CONFIG_ID` (default `2`,
+   «Asterisk netcup») and `DOGRAH_CONTAINER` (default `voz-api-1`).
+2. Copy `ops/sites-runner.py` and `ops/dograh_voice.py` to `/root/`, `chmod 700` (the runner pipes
+   `dograh_voice.py` into Dograh's container, with the task's secrets inside it, on stdin only).
 3. `/etc/cron.d/bl-sites-runner` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes`
    plus `*/5 * * * * root /usr/bin/python3 /root/sites-runner.py >> /var/log/bl-sites-runner.log 2>&1`.
 4. Check with `python3 /root/sites-runner.py --dry-run`: it asks for work and prints it.
