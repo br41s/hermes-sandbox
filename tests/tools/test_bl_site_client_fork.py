@@ -178,3 +178,34 @@ def test_every_request_names_itself_instead_of_python_urllib(monkeypatch):
     client.request_json("GET", SITE + "/api/blog/posts", token="tok")
     assert seen == [client.USER_AGENT, client.USER_AGENT]
     assert not client.USER_AGENT.lower().startswith("python-urllib")
+
+
+def _jwt(exp):
+    import base64
+    payload = base64.urlsafe_b64encode(json.dumps({"role": "admin", "exp": exp}).encode()).decode().rstrip("=")
+    return f"h.{payload}.s"
+
+
+def test_a_cached_token_about_to_expire_is_replaced_before_a_run_uses_it(monkeypatch):
+    """2026-12-19: a daily run got a 24h-old token 40s before expiry; its POSTs got 401."""
+    import time
+    client._jwt_cache.clear()
+    now = time.time()
+    logins = []
+
+    def login():
+        logins.append(1)
+        return _jwt(now + 86400)
+
+    client._jwt_cache[SITE] = _jwt(now + 40)
+    fresh = client.cached_token(SITE, login)
+    assert logins == [1] and fresh == _jwt(now + 86400)
+    assert client.cached_token(SITE, login) == fresh and logins == [1]  # long-lived: reused
+    client._jwt_cache.clear()
+
+
+def test_a_token_that_is_not_a_jwt_is_still_reused(monkeypatch):
+    client._jwt_cache.clear()
+    client._jwt_cache[SITE] = "opaque"
+    assert client.cached_token(SITE, lambda: pytest.fail("no re-login")) == "opaque"
+    client._jwt_cache.clear()
