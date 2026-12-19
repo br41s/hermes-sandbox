@@ -244,6 +244,8 @@
     "plugins/model-providers/upstage/__init__.py agent.reasoning_effort.EFFORT_LADDER": 1,
     "plugins/model-providers/upstage/__init__.py agent.reasoning_effort.SOLAR_EFFORTS": 1,
     "plugins/model-providers/zai/__init__.py agent.reasoning_effort": 1,
+    "plugins/phone_sandbox/__init__.py hermes_cli": 1,
+    "plugins/phone_sandbox/__init__.py hermes_cli.fork_ext.tenant_sandbox.landlock_abi": 1,
     "plugins/platforms/a2a/__init__.py hermes_cli.setup.get_env_value": 1,
     "plugins/platforms/a2a/__init__.py hermes_cli.setup.print_header": 1,
     "plugins/platforms/a2a/__init__.py hermes_cli.setup.print_info": 1,
