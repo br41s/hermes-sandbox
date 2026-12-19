@@ -52,23 +52,39 @@ function usdText(n) {
   return Number.isFinite(n) ? ` (${formatNumber(n)} US$)` : "";
 }
 
+// A published price without VAT only rides next to the VAT-included one when
+// the site sends it and it is genuinely lower: Site Launch publishes the same
+// figure twice, and older sites send no net at all.
+export function hasNet(net, gross) {
+  return Number.isFinite(net) && Number.isFinite(gross) && net < gross;
+}
+
+function netText(net) {
+  return `, sin IVA ${formatNumber(net)} €`;
+}
+
 // The price as the site publishes it, or "" when there is none to show.
 function priceLine(product) {
   const eur = product?.price_eur;
   const billing = typeof product?.billing === "string" ? product.billing : "";
   if (billing === "month") {
     if (!Number.isFinite(eur)) return "";
+    const net = hasNet(product.price_eur_net, eur) ? netText(product.price_eur_net) : "";
     const year = Number.isFinite(product.price_eur_year)
-      ? `; ${formatNumber(product.price_eur_year)} € al año${usdText(product.price_usd_year)}`
+      ? `; ${formatNumber(product.price_eur_year)} € al año${usdText(product.price_usd_year)}${
+          hasNet(product.price_eur_year_net, product.price_eur_year) ? netText(product.price_eur_year_net) : ""
+        }`
       : "";
-    return `${formatNumber(eur)} € al mes${usdText(product.price_usd)}${year}`;
+    return `${formatNumber(eur)} € al mes${usdText(product.price_usd)}${net}${year}`;
   }
   if (billing === "one-time" || billing === "once") {
     if (!Number.isFinite(eur)) return "";
-    return `${formatNumber(eur)} € pago único${usdText(product.price_usd)}`;
+    const net = hasNet(product.price_eur_net, eur) ? netText(product.price_eur_net) : "";
+    return `${formatNumber(eur)} € pago único${usdText(product.price_usd)}${net}`;
   }
   if (!Number.isFinite(eur)) return "";
-  return `${formatNumber(eur)} €${product.vat_included === true ? " IVA incluido" : ""}`;
+  const net = hasNet(product.price_eur_net, eur) ? netText(product.price_eur_net) : "";
+  return `${formatNumber(eur)} €${product.vat_included === true ? " IVA incluido" : ""}${net}`;
 }
 
 function factsDate(feed, fetchedAt) {
@@ -143,6 +159,7 @@ function cheapestTotal(offer, eligible, answersPricing) {
       sku: product.sku,
       name: oneLine(product.name),
       eur: byYear ? product.price_eur_year : product.price_eur,
+      net: byYear ? product.price_eur_year_net : product.price_eur_net,
       usd: byYear ? product.price_usd_year : product.price_usd,
     }))
     .filter((p) => p.name && Number.isFinite(p.eur));
@@ -153,11 +170,14 @@ function cheapestTotal(offer, eligible, answersPricing) {
   const chosen = [...must, ...rest.slice(0, Math.max(minItems - must.length, 0))];
   if (chosen.length < minItems) return "";
   const eur = Math.round(chosen.reduce((sum, p) => sum + p.eur, 0) * 100) / 100;
+  const net = chosen.every((p) => hasNet(p.net, p.eur))
+    ? Math.round(chosen.reduce((sum, p) => sum + p.net, 0) * 100) / 100
+    : null;
   const usd = chosen.every((p) => Number.isFinite(p.usd))
     ? Math.round(chosen.reduce((sum, p) => sum + p.usd, 0) * 100) / 100
     : null;
   const names = chosen.map((p) => p.name).join(", ");
-  return `${formatNumber(eur)} € (${names})${Number.isFinite(usd) ? ` / ${formatNumber(usd)} US$` : ""}`;
+  return `${formatNumber(eur)} € (${names})${Number.isFinite(net) ? netText(net) : ""}${Number.isFinite(usd) ? ` / ${formatNumber(usd)} US$` : ""}`;
 }
 
 function offerLines(feed, answersPricing) {

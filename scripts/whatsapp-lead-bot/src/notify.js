@@ -143,6 +143,7 @@ export function chatOrderAlertEmail({ companyName, channel, order, phone, conver
   }
   lines.push("");
   if (order?.nombre_cliente) lines.push(`Cliente: ${oneLine(order.nombre_cliente)}`);
+  if (order?.empresa === true) lines.push("Empresa: sí (se le dieron los precios sin IVA)");
   if (order?.contacto) lines.push(`Contacto: ${oneLine(order.contacto)}`);
   if (phone) lines.push(`Teléfono (WhatsApp): ${oneLine(phone)}`);
   if (conversationUrl) lines.push(`Responder en Chatwoot: ${conversationUrl}`);
@@ -404,6 +405,16 @@ function orderTotal(lines) {
   return Math.round(sum * 100) / 100;
 }
 
+// Same rule for the VAT-free prices: null unless every line has one.
+function orderNetTotal(lines) {
+  let sum = 0;
+  for (const line of lines) {
+    if (!Number.isFinite(line.precio_sin_iva_eur)) return null;
+    sum += line.precio_sin_iva_eur * line.unidades;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
 // One text line per item: what the agent registered, with the site's data when
 // the reference was verified.
 function orderItemLine(line, answersPricing) {
@@ -511,9 +522,12 @@ export function callNoteEmail({ companyName, runId, callTime, callerNumber, dura
     lines.push("", "Pedido");
     if (order.nombre_cliente) lines.push(`A nombre de: ${oneLine(order.nombre_cliente)}`);
     if (order.telefono) lines.push(`Teléfono para el pedido: ${oneLine(order.telefono)}`);
+    if (order.empresa === true) lines.push("Empresa: sí (se le dieron los precios sin IVA)");
     for (const line of orderLines) lines.push(orderItemLine(line, answersPricing));
     const total = orderTotal(orderLines);
     if (total !== null) lines.push(`Total: ${formatEur(total)} €`);
+    const netTotal = orderNetTotal(orderLines);
+    if (order.empresa === true && netTotal !== null) lines.push(`Total sin IVA: ${formatEur(netTotal)} €`);
     lines.push("El pedido no está confirmado: confirma con el cliente precio, stock y entrega.");
   } else if (transcriptOnly) {
     lines.push("", "Pedido según la transcripción (sin referencias, revisar):");
@@ -544,10 +558,13 @@ export function callNoteEmail({ companyName, runId, callTime, callerNumber, dura
     const who = [];
     if (order.nombre_cliente) who.push(`A nombre de: ${escapeHtml(oneLine(order.nombre_cliente))}`);
     if (order.telefono) who.push(`Teléfono para el pedido: ${escapeHtml(oneLine(order.telefono))}`);
+    if (order.empresa === true) who.push(escapeHtml("Empresa: sí (se le dieron los precios sin IVA)"));
     if (who.length) html.push(`<p>${who.join("<br>")}</p>`);
     html.push(orderTableHtml(orderLines, answersPricing));
     const total = orderTotal(orderLines);
     if (total !== null) html.push(`<p>Total: ${escapeHtml(formatEur(total))} €</p>`);
+    const netTotal = orderNetTotal(orderLines);
+    if (order.empresa === true && netTotal !== null) html.push(`<p>Total sin IVA: ${escapeHtml(formatEur(netTotal))} €</p>`);
     html.push(`<p>${escapeHtml("El pedido no está confirmado: confirma con el cliente precio, stock y entrega.")}</p>`);
   } else if (transcriptOnly) {
     html.push(`<p><strong>${escapeHtml("Pedido según la transcripción (sin referencias, revisar):")}</strong></p>`);
