@@ -622,6 +622,11 @@ Las pruebas 0.1–0.8 están en `tasks/recepcion-voz-ia-plan-v2.md` §10. No se 
   ui 512m, postgres 512m, redis 256m, minio 512m, asterisk 512m) acotan el stack, pero no sobran.
   La api no puede usar swap (`memswap_limit` = `mem_limit`): tras horas sin llamadas el servidor
   la sacaba a swap y la primera llamada tardaba 9-17 s en oír el saludo (13/12/2026).
+- **CPU**: el servidor es compartido con Hermes (4 núcleos). La api y Asterisk llevan
+  `cpu_shares: 4096`, cuatro veces el peso de los demás contenedores cuando la CPU va llena. El
+  19/12/2026 el backup completo de Hermes (entonces a las 14:00 en España) atascó una llamada
+  ~10 s (`heartbeat frame not received`) y Ali oyó al cliente 8 s tarde. El backup corre
+  ahora a la 01:00 en España y con `nice 19`.
 - **Limpieza de Coolify**: si el contenedor de Asterisk desaparece, el prune de Docker de Coolify
   puede borrar la imagen `voz-asterisk:22.12.0` construida en local; habría que reconstruirla con
   `docker compose build asterisk`.

@@ -26,7 +26,8 @@ Two scripts, two homes:
 
 - **`backup-full.sh` runs from the volume; this directory holds the versioned copy.**
   The live file is `/opt/data/scripts/backup-full.sh`, run nightly by the default
-  profile's cron job `3f6f866ce1af` (no agent). It zips `/opt/data` with `hermes backup`,
+  profile's cron job `3f6f866ce1af` (no agent) at 07:00 Bangkok, 01:00 in Spain, at nice 19:
+  at 20:00 Bangkok it saturated the server during Ali's Spanish calling hours (2026-12-19). It zips `/opt/data` with `hermes backup`,
   shrinks it with `backup_slim.py`, and mirrors the newest to Drive `hermesdrive:/HermesBackups`
   with `/opt/data/scripts/bin/rclone`. The zip excludes `backups/` itself.
   **Drive keeps 3, local keeps 2** (Brais, 2026-11-25: Drive goes to 15 GB shared with

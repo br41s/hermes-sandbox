@@ -83,6 +83,9 @@ services:
     # Same as mem_limit = no swap. Idle between calls, the server swapped this process out and
     # the next call paged it back in: 9-17 s of silence before the greeting (13/12/2026).
     memswap_limit: 1536m
+    # 4x the CPU weight of other containers when the cores are busy: a call is real time,
+    # Hermes's backups and cron jobs are not (a backup stalled a call ~10 s, 2026-12-19).
+    cpu_shares: 4096
     environment:
       # Core application config
       ENVIRONMENT: "${ENVIRONMENT:-local}"
@@ -235,6 +238,7 @@ services:
     image: voz-asterisk:22.12.0
     restart: unless-stopped
     mem_limit: 512m
+    cpu_shares: 4096
     network_mode: host
     env_file: .env
     depends_on:
