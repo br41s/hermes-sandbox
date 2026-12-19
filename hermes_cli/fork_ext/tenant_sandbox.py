@@ -78,6 +78,9 @@ class _RulesetAttr(ctypes.Structure):
 
 
 class _PathBeneathAttr(ctypes.Structure):
+    # The kernel struct is packed (12 bytes). Python 3.14 warns on every launch unless the
+    # layout that _pack_ implies is named; "ms" is the one it already used (ignored < 3.14).
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [
         ("allowed_access", ctypes.c_uint64),
@@ -229,8 +232,27 @@ def _read_only_roots() -> list[str]:
         sys.prefix,
         sys.base_prefix,
         os.path.dirname(os.path.realpath(sys.executable)),
+        *_path_venv_roots(os.environ.get("PATH", "")),
     ]
     return _unique_realpaths(candidates)
+
+
+def _path_venv_roots(path: str) -> list[str]:
+    """Virtualenvs whose ``bin`` dir is on *path*, the command's PATH.
+
+    ``pm.environments.activate_dependencies`` puts Hermes's dependency venv (under
+    ``<root>/installs/``) first on the gateway's PATH, so a bare ``python3`` in a tenant's
+    terminal is that venv's interpreter, which reads ``<venv>/pyvenv.cfg`` before anything
+    else; without this every one died with ``init_import_site`` (2026-12-19). Only a dir
+    holding ``pyvenv.cfg`` qualifies, and PATH here is the gateway's, not the tenant's."""
+    roots = []
+    for entry in path.split(os.pathsep):
+        entry = entry.rstrip("/")
+        if os.path.basename(entry) == "bin":
+            venv = os.path.dirname(entry)
+            if os.path.isfile(os.path.join(venv, "pyvenv.cfg")):
+                roots.append(venv)
+    return roots
 
 
 def _unique_realpaths(paths: list[str]) -> list[str]:
