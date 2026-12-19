@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # VERSIONED COPY. The running script is /opt/data/scripts/backup-full.sh on the Hermes
-# volume (owner hermes, uid 10000), run nightly by cron job 3f6f866ce1af (no agent).
+# volume (owner hermes, uid 10000), run nightly by cron job 3f6f866ce1af (no agent), at
+# 07:00 Bangkok = 01:00 in Spain, outside Ali's calling hours (moved from 20:00 on 2026-12-19).
 # It is not shipped in the image: after editing here, copy it to the volume as root
 # and keep the owner. Kept in ops/ since 2026-10-06 so the "kept zip" rule below is
 # reviewable; before that the script existed only on the volume.
@@ -12,6 +13,11 @@
 # deleted only once the newest one is verified on Drive.
 # Run by Hermes cron (no_agent). Silent on full success; emits ALERT on failure.
 set -uo pipefail
+# Lowest CPU and IO priority for this script and everything it starts. At 14:00 Spanish
+# time the zip saturated the 4 shared cores and stalled a live call to Ali for ~10 s
+# (2026-12-19). Best effort: a missing tool never stops the backup.
+renice -n 19 -p $$ >/dev/null 2>&1 || true
+ionice -c 3 -p $$ >/dev/null 2>&1 || true
 export HERMES_HOME="${BACKUP_HERMES_HOME:-/opt/data}"
 # Paths default to the production ones; BACKUP_* overrides exist for tests only.
 HERMES="${BACKUP_HERMES:-/opt/hermes/bin/hermes}"
