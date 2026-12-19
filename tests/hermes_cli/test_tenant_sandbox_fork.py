@@ -216,6 +216,37 @@ def test_launcher_never_execs_unconfined_when_landlock_fails(monkeypatch, tmp_pa
     assert tenant_sandbox.main(["--rw", str(tmp_path), "--", "echo", "hi"]) == 126
 
 
+def test_venvs_on_path_are_read_only_roots(tmp_path, monkeypatch):
+    # Hermes's dependency venv lives under <root>/installs/ and leads the gateway's PATH: its
+    # python3 must be able to read its own pyvenv.cfg inside the sandbox (2026-12-19).
+    venv = tmp_path / "installs" / "env" / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    plain_bin = tmp_path / "secrets" / "bin"  # a bin dir without pyvenv.cfg is not a venv
+    plain_bin.mkdir(parents=True)
+    path = os.pathsep.join([str(venv / "bin") + "/", str(plain_bin), "/usr/bin", ""])
+
+    assert tenant_sandbox._path_venv_roots(path) == [str(venv)]
+    monkeypatch.setenv("PATH", path)
+    roots = tenant_sandbox._read_only_roots()
+    assert os.path.realpath(venv) in roots
+    assert os.path.realpath(tmp_path / "secrets") not in roots
+
+
+def test_launcher_import_is_silent_and_struct_packed():
+    # The launcher's stderr is the tenant command's: a DeprecationWarning there prefixed
+    # every terminal output on Python 3.14 (2026-12-19).
+    code = ("import ctypes; from hermes_cli.fork_ext import tenant_sandbox as t; "
+            "print(ctypes.sizeof(t._PathBeneathAttr))")
+    done = subprocess.run(
+        [sys.executable, "-W", "error::DeprecationWarning", "-c", code],
+        cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=60, check=False,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT)},
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "12"
+
+
 def _run_launcher(home: Path, script: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, "-m", "hermes_cli.fork_ext.tenant_sandbox",

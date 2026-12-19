@@ -373,6 +373,19 @@ def test_drafts_are_not_expected_to_be_reachable(monkeypatch):
 def test_empty_sitemap_is_detected(monkeypatch):
     result = run(monkeypatch, sitemap=SITEMAP_EMPTY)
     assert result["sitemap"]["urls"] == 0
+    assert result["sitemap"]["not_indexable"] is False
+
+
+def test_a_staging_site_says_its_empty_sitemap_is_on_purpose(monkeypatch):
+    robots = {"status": 200, "body": "User-agent: *\nDisallow: /\n"}
+    result = run(monkeypatch, sitemap=SITEMAP_EMPTY, overrides={SITE + "/robots.txt": robots})
+    assert result["sitemap"] == {**result["sitemap"], "urls": 0, "not_indexable": True}
+
+
+def test_a_noindex_header_alone_marks_the_site_not_indexable(monkeypatch):
+    noindex = {"status": 200, "body": PAGE_HTML, "headers": {**ALL_GOOD_HEADERS, "x-robots-tag": "noindex, nofollow"}}
+    result = run(monkeypatch, overrides={SITE + "/": noindex})
+    assert result["sitemap"]["not_indexable"] is True
 
 
 def test_missing_security_header_is_reported(monkeypatch):

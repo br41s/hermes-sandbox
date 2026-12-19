@@ -654,8 +654,11 @@ A stuck maintenance run listed `bl-shoroban`'s files that day. Now
 scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
 
 - **Terminal: kernel-enforced with Landlock.** Every command the local backend spawns
-  (foreground, background, long-lived) goes through the launcher: read+exec on the system and
-  `/opt/hermes`, read+write only on the profile home and `<home>/tmp` (exported as `TMPDIR`),
+  (foreground, background, long-lived) goes through the launcher: read+exec on the system,
+  `/opt/hermes` and every venv whose `bin` is on the command's PATH (Hermes's dependency venv
+  under `/opt/data/installs/` leads it, so a bare `python3` is that venv's; without the grant
+  it died reading `pyvenv.cfg`, 2026-12-19; the rest of `installs/` stays denied),
+  read+write only on the profile home and `<home>/tmp` (exported as `TMPDIR`),
   `/dev` only for `null`/`zero`/`urandom`/`tty`/`pts` and the like (never the shared
   `/dev/shm`); children inherit it. `/proc` stays readable, but another process's
   `environ` and `mem` are not: they go through `ptrace_may_access`, which Landlock denies

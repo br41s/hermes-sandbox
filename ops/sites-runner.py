@@ -44,7 +44,8 @@ names the template flow (optional: ``DOGRAH_TELEPHONY_CONFIG_ID=``, default 2; `
 customer's public digits, to their flow; the user and its password go back to Hermes in the report.
 
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
-``COOLIFY_TOKEN=``, and for the Chat Assistant ``CHATWOOT_URL=`` (the public origin, e.g.
+``COOLIFY_TOKEN=``, the SMTP relay ``RELAY_SMTP_HOST/PORT/USER/PASS/FROM=`` (all five or none; set on
+every new site, and on older ones with ``--add-relay <site url>...``), and for the Chat Assistant ``CHATWOOT_URL=`` (the public origin, e.g.
 ``https://chat.example.com``) and ``CHATWOOT_PLATFORM_TOKEN=`` (Chatwoot super admin → Platform Apps). Output goes to ``/var/log/bl-sites-runner.log``; Hermes alerts when it stops
 checking in. ``--dry-run`` asks for work and prints it without doing it.
 """
@@ -97,6 +98,12 @@ TURNSTILE_SITE_KEY = "0x4AAAAAAGwsig9uzvHA84x6"
 # boots with both; on bl-site an env var wins over the panel, so a customer cannot switch them off.
 SECRETS = (("RENTAL_AUTOMATION_KEY", "BL_SITE_AUTOMATION_KEY"),
            ("TURNSTILE_SECRET_KEY", "BL_SITES_TURNSTILE_SECRET"))
+# The shared SMTP relay every new site sends through until its owner sets their own SMTP
+# (bl-site-package ``src/mail/mailer.js``, Brais 2026-12-19: our Brevo, its own SMTP key). Copied
+# verbatim from this runner's config, never from Hermes: Hermes has no use for the key, and
+# anything in its service env is readable by a default-profile agent. Port 2525: this server
+# drops outbound 587 and 465.
+RELAY_KEYS = ("RELAY_SMTP_HOST", "RELAY_SMTP_PORT", "RELAY_SMTP_USER", "RELAY_SMTP_PASS", "RELAY_SMTP_FROM")
 
 
 def log(msg: str) -> None:
@@ -114,6 +121,16 @@ def load_config() -> dict:
         if not config.get(key):
             raise SystemExit(f"{CONFIG} lacks {key}")
     return config
+
+
+def relay_env(config: dict) -> dict:
+    """The relay's five variables from the config, ``{}`` when none is set; raises when only some
+    are, naming the missing ones and never a value."""
+    present = {key: config[key] for key in RELAY_KEYS if config.get(key)}
+    missing = [key for key in RELAY_KEYS if key not in present]
+    if present and missing:
+        raise RuntimeError(f"{CONFIG} has an incomplete SMTP relay: no {', '.join(missing)}")
+    return present
 
 
 def hermes(path: str, body: dict, secret: str) -> dict:
@@ -161,13 +178,15 @@ def site_json(url: str):
         return None
 
 
-def create_instance(token: str) -> dict:
-    """Returns the report for Hermes: ``ok`` with the site, or ``error`` (and the app if created)."""
+def create_instance(token: str, relay: dict | None = None) -> dict:
+    """Returns the report for Hermes: ``ok`` with the site, or ``error`` (and the app if created).
+
+    ``relay`` is ``relay_env``'s answer, set with the other secrets."""
     name = "s-" + "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(6))
     site = f"https://{name}.{DOMAIN}"
     uuid = ""
     try:
-        site_secrets = hermes_secrets()
+        site_secrets = {**hermes_secrets(), **(relay or {})}
         uuid = coolify("POST", "/applications/private-github-app", token,
                        {**APP, "name": name, "domains": site})["uuid"]
         log(f"created {name} ({uuid})")
@@ -346,6 +365,36 @@ def redeploy_app(token: str, task: dict) -> dict:
         if not deployed:
             report["untouched"] = True
         return report
+
+
+def add_relay(token: str, relay: dict, site_url: str) -> str:
+    """Give an existing bl-site app the relay and restart it, so it picks the variables up; returns
+    what happened, never a value.
+
+    By hand only (``--add-relay <url>``), for the sites made before the relay existed: the reference
+    first, then each pool address. Any app built from bl-site-package and serving exactly
+    ``site_url``; the relay is only a fallback there, so a site with its own SMTP keeps using it.
+    """
+    apps = coolify("GET", "/applications", token)
+    found = [app for app in apps if isinstance(app, dict) and app.get("git_repository") == APP["git_repository"]
+             and site_url in fqdns(app)] if isinstance(apps, list) else []
+    if len(found) != 1:
+        return f"{site_url}: expected one bl-site-package app serving it, found {len(found)}"
+    uuid = str(found[0]["uuid"])
+    for env_key, value in relay.items():
+        body = {"key": env_key, "value": value, "is_preview": False}
+        try:  # carries a secret: Coolify's answer is never shown
+            try:
+                coolify("POST", f"/applications/{uuid}/envs", token, body)
+            except urllib.error.HTTPError:  # already there from an earlier run: update it
+                coolify("PATCH", f"/applications/{uuid}/envs", token, body)
+        except (urllib.error.URLError, OSError, ValueError):
+            return f"{site_url} ({uuid}): Coolify refused {env_key} (detail withheld)"
+    try:
+        coolify("POST", f"/applications/{uuid}/restart", token, {})
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return f"{site_url} ({uuid}): relay set, but the restart failed ({type(exc).__name__}): restart it by hand"
+    return f"{site_url} ({uuid}): relay set, restarting"
 
 
 # ── the Chat Assistant: one Chatwoot account per order ─────────────────────
@@ -691,6 +740,15 @@ TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile, "redeploy_app
 
 def main() -> int:
     dry = "--dry-run" in sys.argv
+    if "--add-relay" in sys.argv:
+        config = load_config()
+        relay = relay_env(config)
+        urls = sys.argv[sys.argv.index("--add-relay") + 1:]
+        if not relay or not urls:
+            raise SystemExit(f"usage: --add-relay <site url>... (with RELAY_SMTP_* in {CONFIG})")
+        for url in urls:
+            log(add_relay(config["COOLIFY_TOKEN"], relay, url.rstrip("/")))
+        return 0
     with open(LOCK, "w", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -707,7 +765,14 @@ def main() -> int:
                 log(f"dry run: would do {task.get('type')} {task.get('id')}")  # a task may carry a secret
                 continue
             if task.get("type") == "create_instance":
-                report = create_instance(config["COOLIFY_TOKEN"])
+                try:
+                    relay = relay_env(config)
+                except RuntimeError as exc:
+                    report = {"ok": False, "error": str(exc)}
+                else:
+                    if not relay:
+                        log(f"no RELAY_SMTP_* in {CONFIG}: the new site sends no mail until its owner sets SMTP")
+                    report = create_instance(config["COOLIFY_TOKEN"], relay)
             elif task.get("type") in CONFIG_TASKS:
                 report = CONFIG_TASKS[task["type"]](config, task)
             elif task.get("type") in TASKS:

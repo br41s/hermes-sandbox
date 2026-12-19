@@ -34,14 +34,22 @@ LABEL = "Connect (Site Launch): order"
 RETRY_HINT = "then run scripts/bl_site_launch_retry.py <order_id> in the pod"
 SITE_SETUP = "site-setup"
 
-# The questionnaire fields, in the order the page asks them: the three required, then every
-# optional one ``bl_site_setup`` accepts. A test holds this to that schema.
-REQUIRED_FIELDS = ("company_name", "sector", "notify_email")
+# The questionnaire fields, in the order the page asks them: what ``bl_site_setup`` requires,
+# the legal data this page requires on top, then every optional one the schema accepts. A test
+# holds this to that schema. The legal three are the page's rule, not the schema's: the site's
+# aviso legal must name the holder, the NIF and the address (LSSI art. 10), nothing else fills
+# them, and Website Maintenance found them empty on the first self-serve site (2026-12-18). The
+# schema stays at three, so an answer set stored before this (a pending retry) still provisions.
+LEGAL_FIELDS = ("legal_name", "legal_id", "legal_address")
+REQUIRED_FIELDS = ("company_name", "sector", "notify_email", *LEGAL_FIELDS)
 OPTIONAL_FIELDS = (
-    "logo_url", "whatsapp_number", "biz_type", "biz_phone", "biz_street", "biz_city", "biz_postal_code",
+    "legal_email", "biz_phone",
+    "logo_url", "whatsapp_number", "biz_type", "biz_street", "biz_city", "biz_postal_code",
     "biz_region", "biz_country", "biz_hours", "biz_price_range", "biz_facebook", "biz_instagram",
-    "legal_name", "legal_id", "legal_address", "legal_email", "old_site_url",
+    "old_site_url",
 )
+# Optional, but asked next to the legal data instead of inside the collapsed block.
+SHOWN_OPTIONAL = ("legal_email", "biz_phone")
 # Addresses this server or an agent will fetch: public hosts only, like the site the
 # WordPress path checks (the logo is downloaded here, by ``apply_site_template``).
 URL_FIELDS = ("logo_url", "old_site_url")
