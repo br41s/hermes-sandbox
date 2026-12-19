@@ -248,3 +248,91 @@ test("renderFacts and validateFeed take business.company_name when name is absen
   assert.match(renderFacts(feed), /^Empresa: Shoroban/m);
   assert.equal(validateFeed(null, feed), null);
 });
+
+test("renderFacts: a monthly price with both nets shows them after each VAT-included figure", () => {
+  const text = renderFacts({
+    business: { name: "BigLobster" },
+    products: [
+      {
+        name: "Chat Assistant",
+        billing: "month",
+        price_eur: 29.98,
+        price_usd: 35.99,
+        price_eur_net: 24.78,
+        price_eur_year: 299.98,
+        price_usd_year: 359.99,
+        price_eur_year_net: 247.92,
+      },
+    ],
+  }, { answersPricing: true });
+  assert.ok(
+    text.includes("- Chat Assistant — 29,98 € al mes (35,99 US$), sin IVA 24,78 €; 299,98 € al año (359,99 US$), sin IVA 247,92 €"),
+    text,
+  );
+});
+
+test("renderFacts: a monthly product without nets keeps its old price line", () => {
+  const text = renderFacts({
+    business: { name: "BigLobster" },
+    products: [
+      {
+        name: "Tienda básica",
+        billing: "month",
+        price_eur: 29.9,
+        price_usd: 32.4,
+        price_eur_year: 299,
+        price_usd_year: 324.5,
+      },
+    ],
+  }, { answersPricing: true });
+  assert.ok(
+    text.includes("- Tienda básica — 29,90 € al mes (32,40 US$); 299 € al año (324,50 US$)"),
+    text,
+  );
+  assert.ok(!text.includes("sin IVA"), text);
+});
+
+test("renderFacts: a one-time price with the same net and gross shows nothing extra", () => {
+  const text = renderFacts({
+    business: { name: "BigLobster" },
+    products: [
+      { name: "Página suelta", billing: "one-time", price_eur: 499, price_usd: 599, price_eur_net: 499 },
+    ],
+  }, { answersPricing: true });
+  assert.ok(text.includes("- Página suelta — 499 € pago único (599 US$)"), text);
+  assert.ok(!text.includes("sin IVA"), text);
+});
+
+test("renderFacts: a catalogue product shows its VAT-free price after 'IVA incluido'", () => {
+  const text = renderFacts({
+    business: { name: "Tienda" },
+    products: [{ name: "Cuaderno", price_eur: 30.86, price_eur_net: 25.5, vat_included: true }],
+  }, { answersPricing: true });
+  assert.ok(text.includes("- Cuaderno — 30,86 € IVA incluido, sin IVA 25,50 €"), text);
+});
+
+test("renderFacts: the cheapest offer total adds the net sum only when every chosen product has one", () => {
+  const feed = bigLobsterFeed();
+  const nets = { BASIC: 247.92, PRO: 487.6, BOOK: 161.16 };
+  for (const product of feed.products) {
+    if (product.sku in nets) product.price_eur_year_net = nets[product.sku];
+  }
+  const text = renderFacts(feed, { answersPricing: true });
+  assert.ok(
+    text.includes(
+      "El total anual más barato que cumple la oferta: 1.084 € (Módulo reservas, Tienda básica, Tienda pro), sin IVA 896,68 € / 1.174,40 US$.",
+    ),
+    text,
+  );
+
+  const missing = bigLobsterFeed();
+  for (const product of missing.products) {
+    if (product.sku in nets) product.price_eur_year_net = nets[product.sku];
+  }
+  delete missing.products.find((product) => product.sku === "PRO").price_eur_year_net;
+  const without = renderFacts(missing, { answersPricing: true });
+  const line = without.split("\n").find((l) => l.includes("El total anual más barato"));
+  assert.ok(line, without);
+  assert.ok(!line.includes("sin IVA"), line);
+  assert.ok(line.includes("/ 1.174,40 US$."), line);
+});

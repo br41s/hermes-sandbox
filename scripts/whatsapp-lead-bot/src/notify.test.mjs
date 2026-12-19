@@ -11,6 +11,8 @@ import {
   notifyHandoff,
   notifyFollowUp,
   notifyChatOrder,
+  callNoteEmail,
+  parseCallNote,
   conversationUrl,
   setMailTransportForTests,
 } from "./notify.js";
@@ -333,4 +335,80 @@ test("chatOrderAlertEmail keeps every order field on one line", () => {
   assert.ok(!text.split("\n").some((line) => line.startsWith("Responder en Chatwoot: https://evil")));
   assert.ok(!text.split("\n").some((line) => line.startsWith("Paga aquí")));
   assert.match(text, /- 1 × Pluma Responder en Chatwoot: https:\/\/evil\.example · nota: a b/);
+});
+
+// --- empresa (VAT-free prices) ----------------------------------------------
+
+function empresaVoiceOrder(empresa) {
+  return {
+    lineas: [
+      {
+        ref: "P1",
+        nombre: "Lámpara LED",
+        unidades: 2,
+        nota: "",
+        verificado: true,
+        precio_eur: 12.5,
+        precio_sin_iva_eur: 10.33,
+        disponible: true,
+      },
+    ],
+    nombre_cliente: "Marta",
+    telefono: "600 111 222",
+    empresa,
+  };
+}
+
+test("voice email: an empresa order shows the empresa line and the VAT-free total", () => {
+  const { text, html } = callNoteEmail({
+    companyName: "Panadería",
+    runId: "11",
+    callTime: "",
+    callerNumber: "+34",
+    durationSeconds: "",
+    disposition: "",
+    note: parseCallNote(""),
+    order: empresaVoiceOrder(true),
+    answersPricing: true,
+  });
+  assert.ok(text.includes("Teléfono para el pedido: 600 111 222\nEmpresa: sí (se le dieron los precios sin IVA)\n"), text);
+  assert.ok(text.includes("Total: 25,00 €\nTotal sin IVA: 20,66 €\n"), text);
+  assert.ok(
+    html.includes("Teléfono para el pedido: 600 111 222<br>Empresa: sí (se le dieron los precios sin IVA)"),
+    html,
+  );
+  assert.ok(html.includes("<p>Total: 25,00 €</p><p>Total sin IVA: 20,66 €</p>"), html);
+});
+
+test("voice email: without empresa neither new line appears", () => {
+  for (const empresa of [false, undefined]) {
+    const { text, html } = callNoteEmail({
+      companyName: "Panadería",
+      runId: "11",
+      callTime: "",
+      callerNumber: "+34",
+      durationSeconds: "",
+      disposition: "",
+      note: parseCallNote(""),
+      order: empresaVoiceOrder(empresa),
+      answersPricing: true,
+    });
+    assert.ok(!text.includes("Empresa: sí"), text);
+    assert.ok(!text.includes("Total sin IVA"), text);
+    assert.ok(!html.includes("Empresa: sí"), html);
+    assert.ok(!html.includes("Total sin IVA"), html);
+  }
+});
+
+test("chat order email: the empresa line appears only for company orders", () => {
+  const base = { companyName: "Shop", channel: "WhatsApp", phone: null, conversationUrl: null, corrected: false };
+  const company = chatOrderAlertEmail({ ...base, order: { ...chatOrder, empresa: true } });
+  assert.ok(
+    company.text.includes("Cliente: Marta\nEmpresa: sí (se le dieron los precios sin IVA)\nContacto: marta@example.com"),
+    company.text,
+  );
+  for (const empresa of [false, undefined]) {
+    const other = chatOrderAlertEmail({ ...base, order: { ...chatOrder, empresa } });
+    assert.ok(!other.text.includes("Empresa: sí"), other.text);
+  }
 });

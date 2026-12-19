@@ -24,7 +24,7 @@ import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { parseCallNote, notifyCallEnded } from "./notify.js";
 import { lookupMemory, rememberCall, forgetCaller } from "./memory.js";
 import { getSnapshot } from "./snapshot.js";
-import { renderFacts } from "./facts.js";
+import { renderFacts, hasNet } from "./facts.js";
 import { resolveBusinessRules } from "./business.js";
 import { searchSite } from "./sitelookup.js";
 
@@ -194,6 +194,7 @@ export async function processCatalogSearch({ authorization, body } = {}) {
     if (ref != null) run.seen.set(String(ref), product);
     const result = { ref, nombre: cutName(product?.name), disponible: product?.in_stock === true };
     if (entry.answersPricing === true && Number.isFinite(product?.price_eur)) result.precio_eur = product.price_eur;
+    if (entry.answersPricing === true && hasNet(product?.price_eur_net, product?.price_eur)) result.precio_sin_iva_eur = product.price_eur_net;
     return result;
   });
 
@@ -288,6 +289,12 @@ export async function processOrder({ authorization, body } = {}) {
   if (telefono.length > 30) {
     return { status: 400, json: { ok: false, error: "teléfono demasiado largo" } };
   }
+  let empresa = null;
+  if (body?.empresa === true || body?.empresa === "true") empresa = true;
+  else if (body?.empresa === false || body?.empresa === "false") empresa = false;
+  else if (body?.empresa !== undefined && body?.empresa !== null) {
+    return { status: 400, json: { ok: false, error: "empresa no válida" } };
+  }
 
   const run = runFor(runKey(entry, runId));
   const lineas = parsed.map((line) => {
@@ -300,10 +307,13 @@ export async function processOrder({ authorization, body } = {}) {
         nota: line.nota,
         verificado: false,
         precio_eur: null,
+        precio_sin_iva_eur: null,
         disponible: null,
       };
     }
     const price = entry.answersPricing === true && Number.isFinite(site.price_eur) ? site.price_eur : null;
+    const netPrice =
+      entry.answersPricing === true && hasNet(site.price_eur_net, site.price_eur) ? site.price_eur_net : null;
     return {
       ref: line.ref,
       nombre: String(site.name ?? line.nombre),
@@ -311,17 +321,22 @@ export async function processOrder({ authorization, body } = {}) {
       nota: line.nota,
       verificado: true,
       precio_eur: price,
+      precio_sin_iva_eur: netPrice,
       disponible: site.in_stock === true,
     };
   });
 
-  run.order = { lineas, nombre_cliente: nombreCliente, telefono, updatedAt: new Date().toISOString() };
+  run.order = { lineas, nombre_cliente: nombreCliente, telefono, empresa, updatedAt: new Date().toISOString() };
 
   const sinVerificar = lineas.filter((line) => !line.verificado).map((line) => line.nombre);
   const reply = { ok: true, lineas: lineas.length, sin_verificar: sinVerificar };
   if (lineas.every((line) => Number.isFinite(line.precio_eur))) {
     const total = lineas.reduce((sum, line) => sum + line.precio_eur * line.unidades, 0);
     reply.total_eur = Math.round(total * 100) / 100;
+  }
+  if (lineas.every((line) => Number.isFinite(line.precio_sin_iva_eur))) {
+    const totalNet = lineas.reduce((sum, line) => sum + line.precio_sin_iva_eur * line.unidades, 0);
+    reply.total_sin_iva_eur = Math.round(totalNet * 100) / 100;
   }
 
   console.log(`voice order stored for ${entry.companyName} (run ${runId}): ${lineas.length} lines`);

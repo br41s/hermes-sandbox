@@ -494,7 +494,30 @@ test("a valid order is normalized: trimmed strings, numeric-string units, empty 
     ],
     nombre_cliente: "Marta",
     contacto: "marta@example.com",
+    empresa: null,
   });
+});
+
+test("an order keeps empresa true and maps anything else to null", () => {
+  const withCompany = validateAssistantOutput(
+    validRaw({
+      order: {
+        lineas: [{ nombre: "Lamy Safari", unidades: 2 }],
+        nombre_cliente: "Marta",
+        contacto: "marta@example.com",
+        empresa: true,
+      },
+    }),
+  );
+  assert.equal(withCompany.orderError, null);
+  assert.equal(withCompany.order.empresa, true);
+  for (const empresa of ["true", "sí", 1, null]) {
+    const result = validateAssistantOutput(
+      validRaw({ order: { lineas: [{ nombre: "Lamy Safari", unidades: 1 }], empresa } }),
+    );
+    assert.equal(result.orderError, null, JSON.stringify(empresa));
+    assert.equal(result.order.empresa, null, JSON.stringify(empresa));
+  }
 });
 
 test("no order in the output is null with no error", () => {
@@ -520,4 +543,51 @@ test("invalid orders drop the order with a reason and never throw", () => {
     assert.ok(result.orderError.length > 0, JSON.stringify(order));
     assert.ok(result.reply.length > 0, "the reply survives an invalid order");
   }
+});
+
+test("systemPromptContent shows (sin IVA: …) only for products with a lower net price", () => {
+  const knowledge = {
+    business: { name: "BigLobster" },
+    products: [
+      {
+        name: "Chat Assistant",
+        sku: "agent-chat-assistant",
+        description: "Asistente",
+        billing: "month",
+        price_eur: 29.98,
+        price_usd: 35.99,
+        price_eur_net: 24.78,
+        price_eur_year: 299.98,
+        price_usd_year: 359.99,
+        price_eur_year_net: 247.92,
+      },
+      { name: "Cuaderno", description: "Tapa dura", price_eur: 12 },
+    ],
+  };
+  const prompt = systemPromptContent({
+    knowledge,
+    visitorMessage: "precio",
+    siteUrl: "https://shop.example",
+    matches: null,
+  });
+  assert.ok(
+    prompt.includes(
+      "- Chat Assistant (agent-chat-assistant): Asistente — 29.98 € (sin IVA: 24.78 €) / $35.99 al mes (anual: 299.98 € / $359.99, sin IVA: 247.92 €)",
+    ),
+    prompt,
+  );
+  const plain = prompt.split("\n").find((line) => line.startsWith("- Cuaderno"));
+  assert.ok(plain, prompt);
+  assert.equal(plain, "- Cuaderno: Tapa dura — 12 €");
+});
+
+test("the system prompt forbids calculating a VAT-free price and allows asking about a company", () => {
+  const prompt = systemPromptContent({
+    knowledge: { business: { name: "Shop" }, articles: [] },
+    visitorMessage: "hola",
+    siteUrl: "https://shop.example",
+    matches: null,
+  });
+  assert.ok(prompt.includes("Nunca calcules tú un precio sin IVA."), prompt);
+  assert.ok(prompt.includes("pregunta con naturalidad si es para una empresa"), prompt);
 });

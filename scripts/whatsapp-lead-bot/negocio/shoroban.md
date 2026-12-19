@@ -12,7 +12,8 @@ aquí no coincide con ellos, mandan los datos.
 #### Productos y precios
 - El catálogo de la web es muy grande: un producto concreto se busca siempre en el catálogo antes
   de responder.
-- Los precios del catálogo llevan IVA. Los profesionales con cuenta tienen sus propios precios, que
+- Los precios del catálogo llevan IVA, y cada producto trae también su precio sin IVA, el que se le
+  da a una empresa desde que lo diga. Los profesionales con cuenta tienen sus propios precios, que
   solo confirma una persona; las cuentas de profesional las crea Shoroban, no se abren en la
   conversación.
 - Disponibilidad: di lo que diga el catálogo. Sin dato de disponibilidad, que lo confirme el equipo.
