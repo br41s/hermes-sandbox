@@ -326,16 +326,20 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- **Prompt v27, preparado sin publicar** (19/12/2026): precios para empresas. Ali da el precio con
-  IVA y pregunta si es para una empresa; si lo es, dice «lo más probable es que te apliquen precios
-  sin IVA» y desde ahí da los netos que trae `{{initial_context.hechos}}` (`sin IVA …`, calculados
-  por la web: biglobster.top con `eurNetAmount`, bl-site-package ≥ 1.44.0 con el `vat_rate` de cada
-  producto). Los totales de la oferta llevan su frase sin IVA. Parte del v26 publicado (abajo). Al
-  publicarlo, la herramienta
-  `registrar_pedido` (`f5f82a36-…`, y la de Shoroban `1f309cda-…` cuando se publique su v3) necesita
-  un parámetro opcional `empresa` (booleano): el lead bot lo guarda en el pedido y el correo dice
-  «Empresa: sí» con el total sin IVA. Con una web anterior a 1.44.0 no hay netos y Ali da los precios
-  con IVA.
+- **Publicado el prompt v27** (`build_prompt.py biglobster` sobre main `4d07e71dd2`, sin el salto
+  de línea final: 22.200 bytes, sha `6f80955122a4…`) el 19/12/2026 hacia las 16:45 UTC en los dos
+  flujos: versión 27 del flujo 1 (definición 51) y versión 14 del flujo 2 (definición 52), ambas
+  «prompt v27». Precios para empresas: Ali da el precio con IVA y pregunta si es para una empresa;
+  si lo es, dice «lo más probable es que te apliquen precios sin IVA» y desde ahí da los netos que
+  trae `{{initial_context.hechos}}` (`sin IVA …`, calculados por la web: biglobster.top con
+  `eurNetAmount`, bl-site-package ≥ 1.44.0 con el `vat_rate` de cada producto). Antes, en la misma
+  tarde: la herramienta `registrar_pedido` de BigLobster (`aad84ce1-…`) recibió el parámetro
+  opcional `empresa` (booleano), y el lead bot se redesplegó desde main para leerlo; el correo del
+  pedido dice «Empresa: sí» con el total sin IVA. La de Shoroban (`1f309cda-…`) lo recibe cuando
+  se publique su v3. Antes de publicar, los dos flujos tenían exactamente el v26. Simulador: a
+  «¿cuánto cuesta el Chat Assistant?» Ali dio 29,98 € con IVA, preguntó si era para una empresa y,
+  con un sí, dio 24,78 €/mes y 247,92 €/año sin IVA. Volver atrás = publicar desde el historial de
+  Dograh la versión 26 del flujo 1 y la 13 del flujo 2 (el v26).
 - **Publicado el prompt v26** (`build_prompt.py biglobster` sobre main `72c1dbb8`) el 19/12/2026
   hacia las 15:00 UTC en los dos flujos: versión 13 del flujo 2 (definición 50) y versión 26 del
   flujo 1 (definición 49), ambas «prompt v26». Cambia solo el prompt del nodo de inicio: Website
