@@ -32,7 +32,9 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 
+# health: allow HX005 -- host script run by root, never imported by Hermes
 DIR = os.environ.get("VOZ_SIP_CLIENTES_DIR", "/opt/voz/clientes-sip")
+# health: allow HX005 -- host script run by root, never imported by Hermes
 SIP_HOST = os.environ.get("VOZ_SIP_HOST", "62.83.91.62")
 REALM = "biglobster-voz"
 CONTAINER = "voz-asterisk-1"

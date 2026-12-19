@@ -57,7 +57,7 @@ class FakeTurn:
                 except OSError:
                     return
                 self.handle(data, addr)
-        except Exception as error:  # el test lo re-lanza
+        except Exception as error:  # health: allow BLE001 -- the fake server's thread boundary: the test re-raises it
             self.errors.append(error)
 
     def handle(self, data, addr):
