@@ -38,11 +38,14 @@ os.environ.setdefault("HERMES_HOME", os.path.join(os.path.expanduser("~"), ".her
 
 JOB_NAME = "Explorador — BigLobster"
 PROMPT_SOURCE = "explorador/explorador.prompt"
-DEFAULT_SCHEDULE = "0 9,13,17,21 * * *"
+DEFAULT_SCHEDULE = "0 9 * * *"  # once a day since 2026-12-19 (Brais)
 BOARD_SLUG = "explorador"
 BOARD_NAME = "Explorador"
+# No phone-harness since 2026-12-19: a phone_exec script runs as hermes with every
+# secret readable, and this job reads untrusted pages. It comes back once phone_exec
+# runs sandboxed (ops/phone.md).
 TOOLSETS = ["web", "browser", "vision", "memory", "kanban", "skills", "todo",
-            "phone-harness", "no_mcp"]
+            "explorador", "no_mcp"]
 
 
 def ensure_board(dry_run: bool) -> None:

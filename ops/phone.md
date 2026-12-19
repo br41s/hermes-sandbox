@@ -31,21 +31,38 @@ exactly one tool, `phone_exec`.
 
 Every `phone_exec` asks through the plugin's `pre_tool_call` hook. Answer **"this session"**.
 
-Never pick "always": it writes `plugin_rule:phone_exec` into `command_allowlist`, and from then on
-any cron job that reads untrusted text (comments, web pages) could drive the phone unattended.
-To revoke an "always", delete that line from `/opt/data/config.yaml`; the gateway re-reads the
-allowlist on every check, so no restart is needed.
+Never pick "always": it writes `plugin_rule:phone_exec` into `command_allowlist`. A permanent
+approval is checked before `approvals.cron_mode: deny` (`approval/gate.py::_run_approval_gate`),
+so from then on every cron job with the toolset runs ANY script unattended. To revoke an
+"always", delete that line from `/opt/data/config.yaml`; the gateway re-reads the allowlist on
+every check, so no restart is needed.
+
+**A `phone_exec` script is code execution in the pod, not just phone control.** The plugin runs
+`python -m phone_harness.run` as `hermes`, with no filesystem sandbox and an open network. Checked
+2026-12-19 (yes/no only): it can read `/opt/data/.env`, every profile's `.env` (rented tenants
+included), all of `/run/s6/container_environment`, the gateway's `/proc/<pid>/environ`,
+`auth.json`, `.git-credentials`, `state.db` and the client site backups, and its own env keeps
+28 secret-named variables (`hermes_subprocess_env` strips only `_ALWAYS_STRIP_KEYS`). That
+"always" line had been in the main config since at least 2026-12-01, and the Explorador used it
+to edit its registry JSON with free-form Python while reading untrusted pages every run. The line
+was removed on 2026-12-19 (backup `config.yaml.bak-20261219-phone-rule`) and the registries moved
+to the `explorador_registro` tool (`BIGLOBSTER_SETUP.md`). Never give a job a reason to need it
+back: a job that needs the server gets a narrow tool, not Python.
 
 ## Who may drive the phone
 
-Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (today
-only the Explorador, see `BIGLOBSTER_SETUP.md`). Boot scopes the plugin out of every profile's
+Telegram chats may; cron jobs only when they name `phone-harness` in `enabled_toolsets` (none
+since 2026-12-19, when the Explorador lost it until `phone_exec` runs sandboxed; see
+`BIGLOBSTER_SETUP.md`). Boot scopes the plugin out of every profile's
 cron default by listing it in `known_plugin_toolsets.cron` and never in `platform_toolsets.cron`,
 so an unattended job without its own list does not get `phone_exec`. An unattended job runs phone
-scripts without the approval prompt because Coolify sets `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=1`,
-the plugin's classifier auto-run (a heuristic, bypassable check — see
-`plugin-catalog/phone-harness.yaml`; the variable belongs to the external plugin, so it is not
-in this repo).
+scripts that only use `phone_harness.helpers` without the approval prompt because Coolify sets
+`PHONE_HARNESS_CLASSIFIER_AUTO_RUN=1`, the plugin's classifier auto-run (a heuristic, bypassable
+check — see `plugin-catalog/phone-harness.yaml`; the variable belongs to the external plugin, so it
+is not in this repo). Any other script reaches the approval gate, which cron denies. That leaves one
+residual path: a script crafted to pass the classifier still runs with everything listed under
+"Approvals". Closing it means `PHONE_HARNESS_CLASSIFIER_AUTO_RUN=0` (no unattended phone at all) or a
+sandbox in the plugin.
 
 ## Runbook
 
