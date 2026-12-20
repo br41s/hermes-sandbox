@@ -402,7 +402,10 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   que Biglobster y biglobster-shorts). En el plan gratuito Google podía usar el audio para mejorar
   sus productos y las condiciones exigen servicios de pago para usuarios del EEE; en el de pago
   solo lo guarda un tiempo para detectar abusos. En Google el plan es del proyecto, no de la
-  clave, así que en Dograh no cambió nada. La clave «Recepcionist Biglobster» (…rquQ, proyecto
+  clave, así que en Dograh no cambió nada. **Límite de gasto del proyecto: 150 THB al mes**
+  (AI Studio → Gasto, decisión de Brais del 20/12/2026; unos 4,5 $, del orden de 190 minutos de
+  llamada a ~0,023 $/min). Al alcanzarlo Google corta la API hasta el día 1 (hora del Pacífico) y
+  Ali deja de contestar: si las llamadas crecen, se sube ahí. La clave «Recepcionist Biglobster» (…rquQ, proyecto
   Biglobster) existe pero Dograh no la usa. Volver
   atrás = poner el número en el flujo 1 (`PUT /api/v1/organizations/telephony-configs/2/phone-numbers/1`
   con `inbound_workflow_id: 1`, o desde la UI).
