@@ -5,14 +5,21 @@ BigLobster posts the order's signed connect token when the customer pays
 opened and abandoned. The token is its own authentication: the same HMAC the page checks, keyed
 on ``BL_RENTAL_WEBHOOK_SECRET``; posting it twice records the order once.
 
+What the CEO hears goes to Telegram at once, through ``bl_rental_webhook._notify_ceo`` (e-mail
+fallback; Brais, 2026-12-20): ``record`` sends one "🔔 Pedido nuevo" the first time it sees an
+order (the shop's notice, or the first visit to a link whose notice never arrived), and each sweep
+sends its alerts in one message the moment they are due.
+
 A no-agent cron job every 10 minutes (``scripts/bl_order_sweep.py``) calls
-``POST /api/bl/order/sweep``, signed like the rental webhook. Nothing here depends on the cadence
-(reminders, alerts and the digest are each marked once in the state file); the customer-domain
-step (``domain.sweep``) rides the same call because it wants a DNS check every 10 minutes. The work runs here, in the dashboard, because it e-mails: the
-customer gets a reminder at 24 h and at 72 h (``tools/maintenance_mail.py``, whose password no
-script ever sees). The answer is what the CEO must hear: an order still open after 7 days or
-whose link expired (once each), and at 09:00 Madrid the day's digest, skipped when the day was
-empty. The script prints it, so it reaches Telegram; silence means nothing needed a hand.
+``POST /api/bl/order/sweep``, signed like the rental webhook. Nothing here depends on the cadence:
+every alert is marked once in its own state (an order open after 7 days or whose link expired, a
+reminder that did not leave, the domain, chat, receptionist and pool alerts), and a step that
+raises is heard once until a round runs it cleanly. The customer-domain step (``domain.sweep``)
+rides the same call because it wants a DNS check every 10 minutes. The work runs here, in the
+dashboard, because it e-mails: the customer gets a reminder at 24 h and at 72 h
+(``tools/maintenance_mail.py``, whose password no script ever sees). The 09:00 Madrid digest goes
+to ``agent.log`` only, and the script prints nothing, so a quiet round says nothing (until
+2026-12-20 the job posted to Telegram every 10 minutes).
 """
 
 from __future__ import annotations
@@ -77,7 +84,21 @@ async def record(order: dict, token: str, *, opened: bool = False) -> bool:
             entry["opened_at"] = now
         if new or stamp:
             rental._save_state(NOTICES_FILENAME, state)
+    if new:  # outside the lock: the Telegram call takes a moment
+        await asyncio.to_thread(rental._notify_ceo, new_order_text(order, opened=opened))
     return new
+
+
+def new_order_text(order: dict, *, opened: bool = False) -> str:
+    """The CEO's one message for a new order."""
+    what = ", ".join(order.get("agents") or []) or "web"
+    if order.get("site_launch") and order.get("agents"):
+        what = f"web + {what}"
+    lines = [f"🔔 Pedido nuevo: {order.get('client_name') or '?'}",
+             f"{what} · {order.get('email') or 'sin email'} · {order['order_id']}"]
+    if opened:
+        lines.append("(Hermes lo ve al abrir el cliente el enlace: el aviso de la tienda no llegó.)")
+    return "\n".join(lines)
 
 
 @router.post("/api/bl/order/notify")
@@ -239,36 +260,21 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
         if hours and notice.get("email"):
             due.append((order_id, notice, hours))
     alerts += await bl_site_ops.alerts(now)  # the pool and its runner ride the same job
-    try:  # and the customer-domain step, which wants it every 10 minutes; it never costs the rest
-        alerts += await domain.sweep(now)
-    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
-        _log.exception("customer-domain sweep failed")
-        alerts.append(f"⚠️ The customer-domain step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
-                      "the rest of the order sweep ran. Details in agent.log.")
-    try:  # paid orders that failed on the page: retried, or refunded after 48 hours (before the chat and
-        alerts += await pending.sweep(now)  # the receptionist, which wait on the order's profile)
-    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
-        _log.exception("pending order sweep failed")
-        alerts.append(f"⚠️ The pending-order retry failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
-                      "the rest of the order sweep ran. Details in agent.log.")
-    try:  # the Chat Assistant's set-up, likewise
-        alerts += await chat.sweep(now)
-    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
-        _log.exception("chat set-up sweep failed")
-        alerts.append(f"⚠️ The Chat Assistant set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
-                      "the rest of the order sweep ran. Details in agent.log.")
-    try:  # the phone receptionist's set-up, likewise
-        alerts += await voice.sweep(now)
-    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
-        _log.exception("receptionist set-up sweep failed")
-        alerts.append(f"⚠️ The phone receptionist set-up failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
-                      "the rest of the order sweep ran. Details in agent.log.")
-    try:  # and the free pool's redeploy once a release passed on the reference
-        alerts += await bl_site_ops.redeploy_sweep(now)
-    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
-        _log.exception("pool redeploy sweep failed")
-        alerts.append(f"⚠️ The pool redeploy step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
-                      "the rest of the order sweep ran. Details in agent.log.")
+    failing = {}  # a step that raised this round: alerted once until a round runs it cleanly
+    for step, label, run in (
+            ("domain", "The customer-domain step", lambda: domain.sweep(now)),  # wants it every 10 minutes
+            ("pending", "The pending-order retry", lambda: pending.sweep(now)),  # before chat and voice, which
+            ("chat", "The Chat Assistant set-up", lambda: chat.sweep(now)),     # wait on the order's profile
+            ("voice", "The phone receptionist set-up", lambda: voice.sweep(now)),
+            ("redeploy", "The pool redeploy step", lambda: bl_site_ops.redeploy_sweep(now))):
+        try:
+            alerts += await run()
+        except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+            _log.exception("order sweep step %s failed", step)
+            failing[step] = (f"⚠️ {label} failed ({type(exc).__name__}: {str(exc)[:200]}); the rest of the order "
+                             "sweep ran. Details in agent.log. You hear again only once it has recovered and fails anew.")
+    known = state.get("failing_steps") or {}
+    alerts += [text for step, text in failing.items() if step not in known]
     sent = 0
     for order_id, notice, hours in due:  # outside the lock: SMTP takes seconds
         result = await asyncio.to_thread(_send_reminder, notice)
@@ -289,6 +295,13 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
                 current["orders"][order_id].update(fields)
         if local.hour == DIGEST_HOUR:
             current["digest_on"] = today
-        if changes or local.hour == DIGEST_HOUR:
+        steps_changed = set(failing) != set(known)
+        if steps_changed:
+            current["failing_steps"] = {step: known.get(step, now) for step in failing}
+        if changes or steps_changed or local.hour == DIGEST_HOUR:
             rental._save_state(NOTICES_FILENAME, current)
+    if alerts:  # each is marked once, so a stuck order or a broken step is heard once, at once
+        await asyncio.to_thread(rental._notify_ceo, "\n\n".join(alerts))
+    if digest:  # the daily summary stays out of Telegram
+        _log.info("order sweep digest: %s", digest)
     return {"alerts": alerts, "digest": digest, "reminders_sent": sent}

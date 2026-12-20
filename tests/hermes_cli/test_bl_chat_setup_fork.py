@@ -40,7 +40,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv(flow.BASE_URL_ENV, "https://hermes.test")
     # "notices": the panel's answer to POST /api/site/notices; 404 is a site older than 1.46.0.
     state = {"ceo": [], "mails": [], "home": {}, "panel": [], "version": "1.39.0", "notices": 404, "tmp": tmp_path}
-    monkeypatch.setattr(rental, "_notify_ceo", state["ceo"].append)
+    monkeypatch.setattr(rental, "_notify_ceo",  # the new-order ping is notices.py's, pinned there
+                        lambda text: text.startswith("🔔 Pedido nuevo") or state["ceo"].append(text))
     monkeypatch.setattr(flow, "redeem_openrouter_code", lambda code, verifier: "sk-or-v1-customer")
     monkeypatch.setattr(flow, "check_wordpress", lambda url, user, pw: ([], ["live", "draft"]))
     monkeypatch.setattr(flow, "check_bl_site", lambda url, password: None)
@@ -446,7 +447,7 @@ def test_the_order_sweep_survives_a_failing_chat_step(env, monkeypatch):
         raise RuntimeError("chat down")
     monkeypatch.setattr(chat, "sweep", boom)
     alerts = asyncio.run(notices.sweep())["alerts"]
-    assert any("Chat Assistant set-up failed this round (RuntimeError: chat down)" in a for a in alerts)
+    assert any("Chat Assistant set-up failed (RuntimeError: chat down)" in a for a in alerts)
 
 
 def test_a_wordpress_site_already_showing_the_widget_gets_no_paste_mail(client, env, monkeypatch):

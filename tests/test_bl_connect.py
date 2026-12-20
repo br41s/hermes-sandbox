@@ -46,8 +46,8 @@ def notes(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(order_link.SECRET_ENV_VAR, SECRET)
     monkeypatch.setenv(flow.BASE_URL_ENV, "http://testserver")
-    sent = []
-    monkeypatch.setattr(rental, "_notify_ceo", sent.append)
+    sent = []  # the new-order ping a first visit sends is notices.py's, pinned in its own tests
+    monkeypatch.setattr(rental, "_notify_ceo", lambda text: text.startswith("🔔 Pedido nuevo") or sent.append(text))
     monkeypatch.setattr(flow, "detect_site", lambda typed: {
         "platform": "wordpress", "site_url": SITE, "authorize": f"{SITE}/wp-admin/authorize-application.php",
         "problem": None})

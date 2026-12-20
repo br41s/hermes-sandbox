@@ -628,21 +628,28 @@ calls `POST /api/bl/order/sweep` on the dashboard, signed like the rental webhoo
 dashboard e-mails the customer a reminder at 24 h and at 72 h (Website Maintenance's SMTP
 path; a script never sees that password), Spanish or English from the link's `lang`, with
 the link and the date it expires. An order that is `provisioned`, `existing_profile`,
-`failed`, `in_progress` or `refund_due` gets nothing. The CEO hears, once each: an order still open after 7
-days or whose link expired (write to the customer or refund), and a reminder that did not
-leave. An expired link we signed shows «Enviarme un enlace nuevo»: `POST /conectar/nuevo-enlace` re-signs it for 14 days and e-mails it to the order's own address only (the link's `email`, else the shop's notice), at most once an hour per order (`notices.renewal_due`); never shown on the page. At 09:00 Madrid comes the digest of the last 24 h (paid, live, handed to us (legacy records
-only), failed — each marked `retrying` or `refund due` —,
-still waiting with whether the link was opened), and nothing on a day with no orders. A
-connect order's success (`✅`, including Site Launch and agents added to an existing
-profile) is now only in that digest; a first failure (`will be retried`), a refund (`💸`) and the pool's "≤2 free"
-warning stay immediate, and so does the rental webhook's own `✅`. Register the job once
+`failed`, `in_progress` or `refund_due` gets nothing. An expired link we signed shows «Enviarme un enlace nuevo»: `POST /conectar/nuevo-enlace` re-signs it for 14 days and e-mails it to the order's own address only (the link's `email`, else the shop's notice), at most once an hour per order (`notices.renewal_due`); never shown on the page.
+
+**Telegram gets new orders and problems at once, and nothing else from the sweep**
+(Brais, 2026-12-20: a message every 10 minutes was noise). `notices.record` sends «🔔 Pedido
+nuevo» (customer, agents, e-mail, order id) the first time it sees an order, from the shop's
+notice or from the first visit to a link whose notice never arrived. Each sweep sends its alerts,
+joined in one message, the round they are due: an order open after 7 days or whose link expired,
+a reminder that did not leave, the domain, chat, receptionist and pool alerts, each once until its
+cause clears, and a step that raised, once until a round runs it cleanly. Both go through
+`bl_rental_webhook._notify_ceo` (e-mail fallback). `scripts/bl_order_sweep.py` prints nothing to
+stdout and exits 0 even when the dashboard does not answer, so the job itself never posts. The
+09:00 Madrid digest of the last 24 h (paid, live, failed, still waiting) goes to `agent.log` only.
+A first failure (`will be retried`), a refund (`💸`) and the rental webhook's own `✅` are sent
+directly by their own code, as before. Register the job once
 after the deploy that ships it:
 
-    hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram --name "Pedidos — barrido"
+    hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver local --name "Pedidos — barrido"
 
 It ran hourly until the customer-domain step (below) folded its DNS checks into it; the live job
 (`95111db7b93c`) moves with `hermes cron edit 95111db7b93c --schedule "*/10 * * * *"`. Reminders,
-the digest and the alerts are guarded by their own state, so the faster cadence repeats none.
+the digest and the alerts are guarded by their own state, so the faster cadence repeats none. The
+live job may still say `--deliver telegram`; with an empty stdout that delivers nothing.
 
 **The link** is `https://hermes.biglobster.top/conectar?o=<token>`, signed with the
 webhook's secret (`BL_RENTAL_WEBHOOK_SECRET`) and a domain prefix so a token and a

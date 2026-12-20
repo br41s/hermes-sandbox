@@ -4,15 +4,18 @@
 
 It asks the dashboard to do the work (``POST /api/bl/order/sweep``, signed with
 ``BL_RENTAL_WEBHOOK_SECRET`` like the rental webhook): the dashboard e-mails the customer's 24 h
-and 72 h reminders itself, because a script never sees the SMTP password. It prints what came
-back for the CEO, an order open after 7 days or with an expired link, and at 09:00 Madrid the
-day's digest, so Hermes delivers it to Telegram. The same call moves every customer domain one
-step (``bl_connect/domain.py``: DNS check, Coolify through the runner, the switch), which is why it
-runs every 10 minutes; reminders, alerts and the digest are each marked once, so the cadence does
-not repeat them. Silent when there is nothing to say: an empty stdout is no delivery. An
-unreachable or refusing dashboard prints why and exits 1.
+and 72 h reminders itself, because a script never sees the SMTP password. The same call moves every
+customer domain one step (``bl_connect/domain.py``: DNS check, Coolify through the runner, the
+switch), which is why it runs every 10 minutes.
 
-    hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram \\
+**It never prints to stdout, so the job itself never writes to Telegram** (Brais, 2026-12-20: a
+message every 10 minutes was noise). The dashboard sends what matters straight to Telegram: a new
+order when it arrives, and a stuck order or a failing step the round it is due, each once
+(``bl_connect/notices.py``). The 09:00 digest goes to ``agent.log``. An unreachable dashboard is
+reported on stderr with exit 0: a non-zero exit would make the cron runner post a failure on
+every round.
+
+    hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver local \\
         --name "Pedidos — barrido"
 
 The job registered on 2026-12-15 (``95111db7b93c``) ran hourly; ``cron edit --schedule`` moves it.
@@ -35,8 +38,8 @@ BODY = b'{"action":"sweep"}'
 def main() -> int:
     secret = os.environ.get("BL_RENTAL_WEBHOOK_SECRET", "").strip()
     if not secret:
-        print("Order sweep: BL_RENTAL_WEBHOOK_SECRET is not set, so no reminder or alert can go out.")
-        return 1
+        print("Order sweep: BL_RENTAL_WEBHOOK_SECRET is not set, so no reminder can go out.", file=sys.stderr)
+        return 0
     stamp = str(int(time.time()))
     signature = hmac.new(secret.encode(), stamp.encode() + b"." + BODY, hashlib.sha256).hexdigest()
     port = os.environ.get("HERMES_DASHBOARD_PORT", "").strip() or "9119"
@@ -47,13 +50,12 @@ def main() -> int:
         with urllib.request.urlopen(request, timeout=120) as response:
             answer = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        print(f"Order sweep: the dashboard did not answer ({exc}). No reminder went out this hour.")
-        return 1
-    lines = list(answer.get("alerts") or [])
-    if answer.get("digest"):
-        lines.append(answer["digest"])
-    if lines:
-        print("\n\n".join(lines))
+        print(f"Order sweep: the dashboard did not answer ({exc}). No reminder went out this round.",
+              file=sys.stderr)
+        return 0
+    alerts = len(answer.get("alerts") or []) if isinstance(answer, dict) else 0
+    if alerts:  # the dashboard logged them; a hand run sees how many
+        print(f"Order sweep: {alerts} alert(s) in agent.log.", file=sys.stderr)
     return 0
 
 
