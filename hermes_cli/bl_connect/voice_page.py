@@ -15,6 +15,10 @@ from hermes_cli.bl_connect import voice
 _PREPARING = ("waiting_order", "requested", "creating_flow", "creating_inbox", "waiting_chat")
 
 
+# The states in which the receptionist waits on the customer (the number, then the test call).
+NEEDS_CUSTOMER = ("needs_number", "testing")
+
+
 def page_html(info: Optional[dict], lang: str, csrf: str, pending: bool = False) -> str:
     """The receptionist's block: its state, the number form or the test call. "" when there is none.
 
@@ -65,7 +69,7 @@ def _number_form(info: dict, t: dict, csrf: str) -> str:
         for kind in voice.NUMBER_KINDS)
     return (
         f'<p>{t["intro"]}</p>{notice}<form method="post" action="/conectar">'
-        '<input type="hidden" name="action" value="voice_number">'
+        '<input type="hidden" name="action" value="voice_number"><input type="hidden" name="g" value="voice">'
         f'<input type="hidden" name="csrf" value="{escape(csrf)}">{choices}'
         f'<label for="voice_number">{t["number_label"]}</label>'
         '<input id="voice_number" name="number" type="tel" required maxlength="20" '
@@ -93,6 +97,7 @@ def _testing(info: dict, t: dict, csrf: str) -> str:
         parts.append(f'<p class="notice">{t["no_call"]}</p>')
     parts.append(
         '<form method="post" action="/conectar"><input type="hidden" name="action" value="voice_test">'
+        '<input type="hidden" name="g" value="voice">'
         f'<input type="hidden" name="csrf" value="{escape(csrf)}">'
         f'<button class="button" type="submit">{t["test_button"]}</button></form>')
     return "".join(parts)

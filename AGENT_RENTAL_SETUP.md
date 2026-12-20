@@ -593,6 +593,18 @@ Success and every failure reach the CEO channel. An ordered agent the site's pla
 cannot run (not in `WORDPRESS_AGENT_SOURCES`, or `AGENT_SOURCES` for bl-site) is not
 provisioned and is refunded (CEO alert, once per order).
 
+**After the done page: one screen per service** (`hermes_cli/bl_connect/guides.py`, 2026-12-20).
+The done page (for a Site Launch, the website: panel, password, domain) lists every service the
+order set up, in `guides.ORDER`, each linked to `/conectar?g=<key>`: what it does, when and where
+the first result shows, a YouTube link and «Lo que tienes que hacer» (nothing for most; the chat's
+code on WordPress, the receptionist's number and test call, the GEO Scout's sign-ups). «Siguiente»
+chains them and the last goes back. An order link with `&g=<key>` opens that screen directly, so an
+e-mail can point at one. **Videos need no deploy:** `$HERMES_HOME/bl_connect_guide_videos.json`,
+`{"gap-hunter": {"es": "https://youtu.be/…", "en": "…"}}`; only https YouTube links are shown, as a
+link (the page's CSP loads nothing third-party), and a service without one shows no button.
+Social Shorts has a screen, but a rental's videos still stay in its profile folder: build the
+delivery before selling it.
+
 **A provision that fails on the connect page is retried, then refunded**
 (`hermes_cli/bl_connect/pending.py`). An empty Site Launch pool, an unreachable site or a
 crash keeps what the customer gave in the order record (`pending`, `connect_order`,
