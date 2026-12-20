@@ -26,6 +26,9 @@ no BigLobster intervention. An order whose link names ``ai-receptionist`` (in ``
    number was set, when the customer presses the button and every 30 minutes. One is enough:
    ``voiceLive`` goes, the customer gets an e-mail and the CEO hears it.
 
+On a bl-site site, the two e-mails that wait on or report the customer (the number, then the line
+live) are also left as one notice in the customer's own panel (``chat.post_notice``), once each.
+
 State: ``bl_voice_setup.json`` (0600, the rental webhook's lock), one record per order, moved every
 10 minutes by the order sweep (``sweep``) and at once by the page. One runner task per record at a
 time; a step that fails ``MAX_ATTEMPTS`` times leaves the record ``blocked`` (``retry`` in the pod
@@ -309,6 +312,8 @@ async def _advance(order_id: str, rec: dict, site: Optional[dict], outcome: Opti
         await _account(order_id, rec, chat_rec)
     if rec["status"] == "testing" and rec.get("test_seen") and not rec.get("task_id"):
         alerts += await _go_live(rec, now)
+    if rec.get("platform") == "bl-site":
+        await asyncio.to_thread(_panel_notices, order_id, rec, (site or {}).get("panel_password", ""))
     await asyncio.to_thread(_queue_next, rec, order_id, queue, now)
     return {"record": rec, "queue": queue, "alerts": alerts}
 
@@ -337,25 +342,62 @@ _NUMBER_MAIL = {
            "yourself, in your name, from Twilio, and the page tells you step by step what to enter.\n\n{link}\n\n"
            "BigLobster\n"),
 }
+# The same two moments in the customer's panel: (title, text).
+_NUMBER_NOTICE = {
+    "es": ("Tu recepcionista está lista: falta tu número",
+           "Conecta tu número de teléfono y haz la llamada de prueba en la página de tu pedido. El número lo "
+           "contratas tú, a tu nombre, en Twilio; la página te dice paso a paso qué poner."),
+    "en": ("Your receptionist is ready: it needs your number",
+           "Connect your phone number and make the test call on your order's page. You buy the number yourself, "
+           "in your name, from Twilio; the page tells you step by step what to enter."),
+}
+_LIVE_NOTICE = {
+    "es": ("Tu recepcionista ya atiende el teléfono",
+           "Atiende las llamadas del {number}. Después de cada llamada te llega por correo una nota con quién "
+           "llamó y qué quería."),
+    "en": ("Your receptionist is now answering the phone",
+           "It answers calls to {number}. After each call you'll get an e-mail note with who called and what "
+           "they wanted."),
+}
 _NO_LINK = {"es": "Abre de nuevo el enlace del correo de tu pedido para conectarlo.",
             "en": "Open the link in your order e-mail again to connect it."}
 NUMBER_LINK_DAYS = 14
 
 
-def _mail_number(order_id: str, rec: dict) -> dict:
-    """The e-mail that the receptionist waits on the customer's number, with a fresh order link."""
+def _number_link(order_id: str) -> Optional[str]:
+    """A fresh link to the order's connect page, where the number is typed; None without one."""
     from hermes_cli.bl_connect import notices  # health: allow PLC0415 -- notices imports this module
-    from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
 
-    lang = "en" if rec.get("lang") == "en" else "es"
     token = ((rental._load_state(notices.NOTICES_FILENAME).get("orders") or {}).get(order_id) or {}).get("token")
     try:
         renewed = order_link.renew(token, int(time.time()) + NUMBER_LINK_DAYS * 86400) if token else None
     except RuntimeError:  # no signing secret
         renewed = None
-    link = f"{flow.base_url()}/conectar?{urlencode({'o': renewed})}" if renewed else _NO_LINK[lang]
+    return f"{flow.base_url()}/conectar?{urlencode({'o': renewed})}" if renewed else None
+
+
+def _mail_number(order_id: str, rec: dict) -> dict:
+    """The e-mail that the receptionist waits on the customer's number, with a fresh order link."""
+    from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
+
+    lang = "en" if rec.get("lang") == "en" else "es"
     subject, body = _NUMBER_MAIL[lang]
-    return maintenance_mail.send(rec.get("email"), subject, body.format(link=link))
+    return maintenance_mail.send(rec.get("email"), subject, body.format(link=_number_link(order_id) or _NO_LINK[lang]))
+
+
+def _panel_notices(order_id: str, rec: dict, panel_password: str) -> None:
+    """What the e-mails say, in the customer's own bl-site panel too: the number it waits on, then the
+    line live. Once each (``done``); the site keeps one notice per key, so «live» replaces the other."""
+    done, lang = rec.setdefault("done", {}), "en" if rec.get("lang") == "en" else "es"
+    if rec["status"] == "needs_number" and not done.get("number_notice"):
+        chat.post_notice(rec, KEY, "warning", *_NUMBER_NOTICE[lang], link=_number_link(order_id) or "",
+                         panel_password=panel_password)
+        done["number_notice"] = True
+    elif rec["status"] == "live" and not done.get("live_notice"):
+        title, text = _LIVE_NOTICE[lang]
+        chat.post_notice(rec, KEY, "success", title, text.format(number=rec.get("number", "")),
+                         panel_password=panel_password)
+        done["live_notice"] = True
 
 
 def _mail_live(rec: dict) -> dict:

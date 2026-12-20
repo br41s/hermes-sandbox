@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from hermes_cli import bl_chat_registry, bl_site_ops
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import chat, flow, voice
+from hermes_cli.bl_connect import chat, domain, flow, voice
 from tools import maintenance_mail
 
 RUNNER_SECRET = "runner-secret-test"
@@ -38,8 +38,19 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(bl_site_ops.SECRET_ENV_VAR, RUNNER_SECRET)
     monkeypatch.setenv(flow.BASE_URL_ENV, "https://hermes.test")
-    state = {"ceo": [], "mails": [], "tmp": tmp_path}
+    # "notices": the panel's answer to POST /api/site/notices; 404 is a site older than 1.46.0.
+    state = {"ceo": [], "mails": [], "tmp": tmp_path, "panel": [], "notices": 404}
     monkeypatch.setattr(rental, "_notify_ceo", state["ceo"].append)
+    monkeypatch.setattr(flow, "registry_automation_key", lambda url: "auto-key")
+
+    def panel(method, url, body=None, headers=None, **kw):
+        state["panel"].append({"method": method, "url": url, "body": body, "headers": headers})
+        if url.endswith("/api/auth/login"):
+            return 200, {"token": "panel-token"}
+        if url.endswith("/api/site/notices"):
+            return state["notices"], ({"success": True} if state["notices"] == 200 else None)
+        return 404, None
+    monkeypatch.setattr(domain, "_json_call", panel)
 
     def send(to, subject, body, **kw):
         state["mails"].append({"to": to, "subject": subject, "body": body})
@@ -215,6 +226,81 @@ def test_the_customer_is_e_mailed_a_fresh_link_when_the_number_is_due(client, en
     assert payload["order_id"] == OID and payload["exp"] > time.time() + 13 * 86400
     _sweep()
     assert len(env["mails"]) == 1  # once
+
+def _notices(env):
+    return [c["body"] for c in env["panel"] if c["url"] == f"{BL}/api/site/notices"]
+
+
+def test_a_bl_site_panel_is_told_the_number_is_due_then_the_line_is_live_once_each(client, env, monkeypatch):
+    from hermes_cli.bl_connect import notices, order_link
+
+    env["notices"] = 200
+    monkeypatch.setenv(order_link.SECRET_ENV_VAR, "s" * 40)
+    rental._save_state(notices.NOTICES_FILENAME, {"orders": {OID: {"token": order_link.mint(
+        {"order_id": OID, "slug": "bl-tienda", "client_name": "Tienda", "agents": [], "exp": int(time.time()) + 60})}}})
+    now = int(time.time())
+    _profile(env["tmp"], BL_SITE_URL=BL, BL_SITE_PANEL_PASSWORD="panel-secreto")
+    _provision()
+    asyncio.run(voice.request(_order(), openrouter_key=KEY, now=now))
+    _runner(client, "create_voice_flow", workflow_id="5")
+    _sweep(now)
+    _runner(client, "create_phone_inbox", account_id="7", inbox_id="12")
+    _sweep(now)
+
+    login = env["panel"][0]
+    assert login["url"] == f"{BL}/api/auth/login" and login["body"] == {"password": "panel-secreto"}
+    assert login["headers"] == {"X-Automation-Key": "auto-key"}
+    [due] = _notices(env)
+    assert env["panel"][1]["headers"] == {"Authorization": "Bearer panel-token"}
+    assert due["key"] == "ai-receptionist" and due["level"] == "warning" and "falta tu número" in due["title"]
+    assert due["link"].startswith("https://hermes.test/conectar?o=")
+    assert _rec()["done"] == {"number_notice": True}
+    _sweep(now + 60)
+    assert len(_notices(env)) == 1  # once
+
+    assert asyncio.run(voice.set_number(OID, "forward", "0034 986-123-456")) is None
+    _runner(client, "set_voice_number", phone_number_id="9", **SIP)
+    _sweep(now + 120)
+    assert asyncio.run(voice.request_test(OID)) is None
+    _runner(client, "check_voice_test", calls=1)
+    _sweep(now + 180)
+    assert _rec()["status"] == "live"
+    due, live = _notices(env)
+    assert live["key"] == "ai-receptionist" and live["level"] == "success"  # the same key: it replaces «due»
+    assert "atiende el teléfono" in live["title"] and NUMBER in live["text"] and "link" not in live
+    assert _rec()["done"] == {"number_notice": True, "live_notice": True}
+    assert SIP_PASSWORD not in json.dumps(env["panel"])
+
+
+def test_a_site_without_panel_notices_answers_404_and_the_setup_carries_on(client, env):
+    _profile(env["tmp"], BL_SITE_URL=BL, BL_SITE_PANEL_PASSWORD="panel-secreto")
+    _provision()
+    asyncio.run(voice.request(_order(), openrouter_key=KEY))
+    _runner(client, "create_voice_flow", workflow_id="5")
+    _sweep()
+    _runner(client, "create_phone_inbox", account_id="7", inbox_id="12")
+    _sweep()
+    assert _rec()["status"] == "needs_number"
+    assert len(_notices(env)) == 1  # tried once, the 404 left alone
+    rec = _rec()
+    assert rec["done"] == {"number_notice": True} and rec["errors"] == 0 and not rec.get("last_error")
+    assert len(env["mails"]) == 1 and env["ceo"] == []
+    _sweep()
+    assert len(_notices(env)) == 1
+
+
+def test_a_wordpress_receptionist_leaves_no_panel_notice(client, env):
+    _profile(env["tmp"], BL_SITE_URL=BL, BL_SITE_PANEL_PASSWORD="panel-secreto")
+    orders = rental._load_state(rental.ORDERS_FILENAME)
+    orders[OID] = {"status": "provisioned", "result": {"profile": PROFILE, "site_url": BL, "platform": "wordpress"}}
+    rental._save_state(rental.ORDERS_FILENAME, orders)
+    asyncio.run(voice.request(_order(), openrouter_key=KEY))
+    _runner(client, "create_voice_flow", workflow_id="5")
+    _sweep()
+    _runner(client, "create_phone_inbox", account_id="7", inbox_id="12")
+    _sweep()
+    assert _rec()["status"] == "needs_number" and env["panel"] == [] and "done" not in _rec()
+
 
 # ── b) the number ───────────────────────────────────────────────────────────
 

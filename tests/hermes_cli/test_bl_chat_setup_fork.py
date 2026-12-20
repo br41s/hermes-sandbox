@@ -38,7 +38,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv(order_link.SECRET_ENV_VAR, LINK_SECRET)
     monkeypatch.setenv(bl_site_ops.SECRET_ENV_VAR, RUNNER_SECRET)
     monkeypatch.setenv(flow.BASE_URL_ENV, "https://hermes.test")
-    state = {"ceo": [], "mails": [], "home": {}, "panel": [], "version": "1.39.0", "tmp": tmp_path}
+    # "notices": the panel's answer to POST /api/site/notices; 404 is a site older than 1.46.0.
+    state = {"ceo": [], "mails": [], "home": {}, "panel": [], "version": "1.39.0", "notices": 404, "tmp": tmp_path}
     monkeypatch.setattr(rental, "_notify_ceo", state["ceo"].append)
     monkeypatch.setattr(flow, "redeem_openrouter_code", lambda code, verifier: "sk-or-v1-customer")
     monkeypatch.setattr(flow, "check_wordpress", lambda url, user, pw: ([], ["live", "draft"]))
@@ -59,6 +60,8 @@ def env(tmp_path, monkeypatch):
             return 200, {"version": state["version"]}
         if url.endswith("/api/site/texts"):
             return 200, {"success": True}
+        if url.endswith("/api/site/notices"):
+            return state["notices"], ({"success": True} if state["notices"] == 200 else None)
         return 404, {}
     monkeypatch.setattr(domain, "_json_call", panel)
     return state
@@ -265,11 +268,51 @@ def test_a_bl_site_order_sets_the_widget_through_the_panel(client, env, monkeypa
 
     env["home"][BL] = f'<div data-token="{WEBSITE_TOKEN}"></div>'
     _sweep()
-    assert _record()["status"] == "live" and len(env["panel"]) == 3  # set once
+    assert _record()["status"] == "live"
+    assert [c["url"] for c in env["panel"][3:]] == [f"{BL}/api/auth/login", f"{BL}/api/site/notices"]  # widget set once
     [live] = env["mails"]  # it set itself up: the customer is told, once
     assert live["subject"] == "Tu chat ya está en tu web" and BL in live["body"]
+    rec = _record()
+    assert rec["done"]["live_notice"] and rec["errors"] == 0  # this site predates notices: its 404 is no error
+    assert env["ceo"] == []
     _sweep()
-    assert len(env["mails"]) == 1
+    assert len(env["mails"]) == 1 and len(env["panel"]) == 5
+
+
+def test_a_live_bl_site_chat_leaves_a_notice_in_the_customers_panel_once(client, env, monkeypatch):
+    env["notices"] = 200
+    _detect(monkeypatch, "bl-site", BL)
+    _stub_provision(monkeypatch, env, "bl-site", BL)
+    _connect(client, "bl-site")
+    _finish(client)
+    _runner(client)
+    _sweep()
+    assert not [c for c in env["panel"] if c["url"].endswith("/api/site/notices")]  # not before it shows
+    env["home"][BL] = f'<div data-token="{WEBSITE_TOKEN}"></div>'
+    _sweep()
+    [notice] = [c for c in env["panel"] if c["url"].endswith("/api/site/notices")]
+    assert notice["headers"] == {"Authorization": "Bearer panel-token"}
+    assert notice["body"]["key"] == "chat-assistant" and notice["body"]["level"] == "success"
+    assert notice["body"]["title"] == "Tu chat ya está en tu web" and "link" not in notice["body"]
+    _sweep()
+    assert len([c for c in env["panel"] if c["url"].endswith("/api/site/notices")]) == 1
+
+
+def test_a_failed_panel_notice_is_logged_never_retried_and_never_alerts(client, env, monkeypatch, caplog):
+    env["notices"] = 500
+    _detect(monkeypatch, "bl-site", BL)
+    _stub_provision(monkeypatch, env, "bl-site", BL)
+    _connect(client, "bl-site")
+    _finish(client)
+    _runner(client)
+    _sweep()
+    env["home"][BL] = f'<div data-token="{WEBSITE_TOKEN}"></div>'
+    with caplog.at_level("WARNING", logger=chat.__name__):
+        _sweep()
+    assert "panel notice at https://web.cliente.example answered 500" in caplog.text
+    assert "panel-secreto" not in caplog.text and "panel-token" not in caplog.text
+    rec = _record()
+    assert rec["status"] == "live" and rec["done"]["live_notice"] and rec["errors"] == 0 and env["ceo"] == []
 
 
 def test_an_older_bl_site_waits_with_a_reason_and_the_ceo_hears_it_once(client, env, monkeypatch):

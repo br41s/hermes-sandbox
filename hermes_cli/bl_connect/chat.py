@@ -14,7 +14,9 @@
    bl-site-package 1.39.0; an older site waits, retried every round, and the CEO hears it once).
    WordPress: the customer pastes it: the done page and one e-mail give the snippet and the WPCode
    steps, with reminders on day 3 and day 10 while the home page lacks it.
-4. ``live`` once the site's home page carries the website token.
+4. ``live`` once the site's home page carries the website token. A bl-site customer gets an e-mail
+   and a notice in their own panel (``post_notice``, bl-site-package 1.46.0; an older site's 404 is
+   left alone).
 
 State: ``bl_chat_setup.json`` (0600, the rental webhook's lock), one record per order. The order
 sweep moves every record every 10 minutes (``sweep``); the connect page starts one at once
@@ -176,6 +178,32 @@ def set_widget(rec: dict, panel_password: str = "") -> Optional[str]:
     return None
 
 
+def post_notice(rec: dict, key: str, level: str, title: str, text: str, link: str = "",
+                panel_password: str = "") -> Optional[str]:
+    """A notice on the customer's own bl-site panel (``POST /api/site/notices``, bl-site-package
+    1.46.0), on top of the e-mail. Best effort: the site keeps one notice per ``key``, so the
+    receptionist's «live» replaces its «needs a number». None, or what went wrong. A site too old
+    to know the route answers 404 and is left alone. Callers send each notice once per record and
+    never retry: the e-mail already told the customer."""
+    if rec.get("platform") != "bl-site":
+        return None
+    url = _site_url(rec)
+    token, problem = _panel_token(rec, url, panel_password)
+    if token is None:
+        _log.warning("panel notice %s for %s not sent: %s", key, rec.get("profile"), problem)
+        return problem
+    body = {"key": key, "level": level, "title": title, "text": text, **({"link": link} if link else {})}
+    status, saved = domain._json_call("POST", f"{url}/api/site/notices", body, {"Authorization": f"Bearer {token}"})
+    if status == 404:
+        _log.info("panel notice %s for %s skipped: %s predates panel notices", key, rec.get("profile"), url)
+        return None
+    if status != 200 or not (isinstance(saved, dict) and saved.get("success")):
+        problem = f"panel notice at {url} answered {status}"
+        _log.warning("panel notice %s for %s not sent: %s", key, rec.get("profile"), problem)
+        return problem
+    return None
+
+
 def widget_on_home(rec: dict) -> bool:
     answer = flow.public_fetch(_site_url(rec))
     return bool(answer and answer[0] == 200 and rec["website_token"] in answer[1])
@@ -243,6 +271,14 @@ _LIVE_MAIL = {  # bl-site: the chat set itself up on the customer's site
     "en": ("Your chat is now on your website",
            "Hi,\n\nYour chat assistant now shows on {site}, with nothing for you to do. You'll also get an e-mail "
            "from Chatwoot to open your conversations inbox.\n\n{rules}BigLobster\n"),
+}
+_LIVE_NOTICE = {  # the same news in the customer's panel: (title, text)
+    "es": ("Tu chat ya está en tu web",
+           "Tu asistente de chat ya responde a tus visitantes en todas las páginas. Las conversaciones te llegan "
+           "a tu bandeja de Chatwoot: busca su correo de invitación."),
+    "en": ("Your chat is now on your website",
+           "Your chat assistant now answers your visitors on every page. Conversations reach your Chatwoot "
+           "inbox: look for its invitation e-mail."),
 }
 # The one paragraph the ready e-mail adds before «BigLobster»: the assistant's rules, written by the
 # customer. Left out entirely when there is no link (``rules.link_for`` returns None without the secret).
@@ -349,6 +385,10 @@ def _install(rec: dict, remind: bool, panel_password: str, now: int, order_id: s
             done["live_emailed"] = True
             if not sent.get("sent"):
                 _failed(rec, f"live e-mail: {sent.get('error')}")
+        if rec["platform"] == "bl-site" and not done.get("live_notice"):  # and in their own panel
+            post_notice(rec, KEY, "success", *_LIVE_NOTICE["en" if rec.get("lang") == "en" else "es"],
+                        panel_password=panel_password)
+            done["live_notice"] = True
         return
     if rec["platform"] == "wordpress" and not done.get("emailed"):
         sent = _mail(rec, _READY_MAIL, rules=_rules_paragraph(rec, order_id))
