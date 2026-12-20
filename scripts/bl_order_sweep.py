@@ -8,12 +8,12 @@ and 72 h reminders itself, because a script never sees the SMTP password. The sa
 customer domain one step (``bl_connect/domain.py``: DNS check, Coolify through the runner, the
 switch), which is why it runs every 10 minutes.
 
-**It never prints to stdout, so the job never writes to Telegram** (Brais, 2026-12-20: a message
-every 10 minutes was noise). The CEO hears one message per new order instead, sent by the
-dashboard when the order arrives (``bl_connect/notices.py`` ``record``); refunds and failed set-ups
-keep their own direct notices. The sweep's alerts and the 09:00 digest go to ``agent.log``. An
-unreachable dashboard is reported on stderr with exit 0: a non-zero exit would make the cron
-runner post a failure on every round.
+**It never prints to stdout, so the job itself never writes to Telegram** (Brais, 2026-12-20: a
+message every 10 minutes was noise). The dashboard sends what matters straight to Telegram: a new
+order when it arrives, and a stuck order or a failing step the round it is due, each once
+(``bl_connect/notices.py``). The 09:00 digest goes to ``agent.log``. An unreachable dashboard is
+reported on stderr with exit 0: a non-zero exit would make the cron runner post a failure on
+every round.
 
     hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver local \\
         --name "Pedidos — barrido"

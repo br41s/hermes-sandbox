@@ -447,7 +447,7 @@ def test_the_order_sweep_survives_a_failing_chat_step(env, monkeypatch):
         raise RuntimeError("chat down")
     monkeypatch.setattr(chat, "sweep", boom)
     alerts = asyncio.run(notices.sweep())["alerts"]
-    assert any("Chat Assistant set-up failed this round (RuntimeError: chat down)" in a for a in alerts)
+    assert any("Chat Assistant set-up failed (RuntimeError: chat down)" in a for a in alerts)
 
 
 def test_a_wordpress_site_already_showing_the_widget_gets_no_paste_mail(client, env, monkeypatch):

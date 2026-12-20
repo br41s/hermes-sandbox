@@ -630,17 +630,18 @@ path; a script never sees that password), Spanish or English from the link's `la
 the link and the date it expires. An order that is `provisioned`, `existing_profile`,
 `failed`, `in_progress` or `refund_due` gets nothing. An expired link we signed shows «Enviarme un enlace nuevo»: `POST /conectar/nuevo-enlace` re-signs it for 14 days and e-mails it to the order's own address only (the link's `email`, else the shop's notice), at most once an hour per order (`notices.renewal_due`); never shown on the page.
 
-**The CEO hears one Telegram message per new order, and the sweep writes nothing to Telegram**
+**Telegram gets new orders and problems at once, and nothing else from the sweep**
 (Brais, 2026-12-20: a message every 10 minutes was noise). `notices.record` sends «🔔 Pedido
 nuevo» (customer, agents, e-mail, order id) the first time it sees an order, from the shop's
-notice or from the first visit to a link whose notice never arrived, through
-`bl_rental_webhook._notify_ceo` (e-mail fallback). `scripts/bl_order_sweep.py` prints nothing
-to stdout and exits 0 even when the dashboard does not answer, so the job never posts. What the
-sweep still works out goes to `agent.log` (`order sweep:` lines): an order open after 7 days or
-whose link expired, a reminder that did not leave, the steps' own alerts, and at 09:00 Madrid the
-digest of the last 24 h (paid, live, failed, still waiting). A first failure (`will be retried`),
-a refund (`💸`), the pool's "≤2 free" warning and the rental webhook's own `✅` are sent directly
-by their own code, not by the sweep, so they still arrive. Register the job once
+notice or from the first visit to a link whose notice never arrived. Each sweep sends its alerts,
+joined in one message, the round they are due: an order open after 7 days or whose link expired,
+a reminder that did not leave, the domain, chat, receptionist and pool alerts, each once until its
+cause clears, and a step that raised, once until a round runs it cleanly. Both go through
+`bl_rental_webhook._notify_ceo` (e-mail fallback). `scripts/bl_order_sweep.py` prints nothing to
+stdout and exits 0 even when the dashboard does not answer, so the job itself never posts. The
+09:00 Madrid digest of the last 24 h (paid, live, failed, still waiting) goes to `agent.log` only.
+A first failure (`will be retried`), a refund (`💸`) and the rental webhook's own `✅` are sent
+directly by their own code, as before. Register the job once
 after the deploy that ships it:
 
     hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver local --name "Pedidos — barrido"

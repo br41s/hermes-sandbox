@@ -1,6 +1,7 @@
 """Paid orders before ``/conectar`` ends: the notice, the 10-minute sweep, reminders, alert, digest.
 
-The CEO hears one Telegram message per new order and nothing from the sweep (2026-12-20).
+The CEO hears on Telegram, at once, a new order and a stuck or failing one; the 09:00 digest stays
+in agent.log and a quiet sweep says nothing (2026-12-20).
 
 Silence has to mean nothing needed a hand. These tests pin it: the shop's notice is checked like
 the page's link and recorded once; the sweep is signed; a customer is reminded at 24 h and 72 h
@@ -202,11 +203,36 @@ def test_a_reminder_that_does_not_leave_alerts_once(home, monkeypatch):
     assert asyncio.run(notices.sweep(NOON + 26 * 3600))["alerts"] == []
 
 
-def test_an_order_open_for_seven_days_alerts_once_and_is_no_longer_reminded(home, mail):
+def test_an_order_open_for_seven_days_alerts_once_and_is_no_longer_reminded(home, mail, ceo):
     _seed(home, NOON, reminded=[24, 72], opened_at=int(NOON) + 60)
     alerts = asyncio.run(notices.sweep(NOON + 7 * 86400 + 60))["alerts"]
     assert len(alerts) == 1 and "still open after 7 days" in alerts[0] and "opened, not finished" in alerts[0]
-    assert asyncio.run(notices.sweep(NOON + 8 * 86400))["alerts"] == [] and mail == []
+    assert ceo == alerts  # straight to Telegram
+    assert asyncio.run(notices.sweep(NOON + 8 * 86400))["alerts"] == [] and mail == [] and len(ceo) == 1
+
+
+def test_a_quiet_sweep_and_the_digest_send_nothing(home, mail, ceo):
+    _orders()
+    _seed(home, NOON)
+    asyncio.run(notices.sweep(NOON + 3600))
+    assert asyncio.run(notices.sweep(NINE))["digest"] and ceo == []
+
+
+def test_a_failing_step_is_heard_once_until_it_recovers(home, mail, ceo, monkeypatch):
+    async def broken(now):
+        raise RuntimeError("coolify down")
+
+    async def fine(now):
+        return []
+    monkeypatch.setattr(notices.domain, "sweep", broken)
+    asyncio.run(notices.sweep(NOON))
+    asyncio.run(notices.sweep(NOON + 600))
+    assert len(ceo) == 1 and "customer-domain step failed" in ceo[0] and "coolify down" in ceo[0]
+    monkeypatch.setattr(notices.domain, "sweep", fine)
+    asyncio.run(notices.sweep(NOON + 1200))
+    monkeypatch.setattr(notices.domain, "sweep", broken)
+    asyncio.run(notices.sweep(NOON + 1800))
+    assert len(ceo) == 2
 
 
 def test_an_expired_link_alerts_even_before_seven_days(home, mail):
