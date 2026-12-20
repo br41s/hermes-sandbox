@@ -338,6 +338,29 @@ def test_an_unreadable_instance_reads_as_unknown(monkeypatch):
     assert whook._setup_status("https://s-abc123.sites.biglobster.top") is None
 
 
+def test_the_setup_status_is_read_with_our_user_agent(monkeypatch):
+    """Cloudflare answers 403 to urllib's default User-Agent (cliente.biglobster.top, 2026-12-20)."""
+    seen = {}
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, limit):
+            return b'{"configured": true, "company_name": "Demo"}'
+
+    def urlopen(request, timeout):
+        seen["url"], seen["ua"] = request.full_url, request.get_header("User-agent")
+        return Answer()
+
+    monkeypatch.setattr(whook.urllib.request, "urlopen", urlopen)
+    assert whook._setup_status("https://cliente.biglobster.top/") == {"configured": True, "company_name": "Demo"}
+    assert seen == {"url": "https://cliente.biglobster.top/api/setup/status", "ua": whook.USER_AGENT}
+
+
 def test_order_stuck_in_progress_by_a_crash_can_be_retaken(client, pool, monkeypatch, tmp_path):
     (tmp_path / whook.ORDERS_FILENAME).write_text(
         json.dumps({"ord_123": {"status": "in_progress",
