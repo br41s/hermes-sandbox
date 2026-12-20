@@ -58,6 +58,16 @@ def _html(body: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(body, status_code=status, headers=_SECURITY_HEADERS)
 
 
+def back_to_connect(request: Request, order_id: str, guide: Optional[str] = None) -> Optional[str]:
+    """Where «← Volver» leads from a page opened off the done page (the domain, the rules): back
+    to this browser's connect page when its session is that order's and done; None otherwise
+    (opened from an e-mail, or another order), since that page would only say the link expired."""
+    session = sessions.load(request.cookies.get(sessions.COOKIE))
+    if not session or str((session.get("order") or {}).get("order_id")) != str(order_id) or session.get("step") != "done":
+        return None
+    return f"/conectar?g={guide}" if guide and guide in pages.guide_keys(session) else "/conectar"
+
+
 def _home(guide: Optional[str] = None, background: Optional[BackgroundTask] = None) -> RedirectResponse:
     """Back to the page; with ``guide``, to that service's screen (``guides.py``)."""
     target = f"/conectar?g={guide}" if guide and _GUIDE_KEY.fullmatch(guide) else "/conectar"

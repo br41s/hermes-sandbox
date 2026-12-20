@@ -1477,3 +1477,25 @@ def test_a_launching_page_whose_setup_was_lost_goes_back_after_half_an_hour(clie
     sessions.save(sid, session)
     page = client.get("/conectar").text
     assert _session(client)["step"] == "choices" and "No hemos podido terminar la puesta en marcha" in page
+
+
+def test_screens_the_customer_enters_have_a_back_link(client, monkeypatch, notes):
+    from starlette.requests import Request
+
+    _stub_provision(monkeypatch, [])
+    _to_choices(client, {"agents": ["gap-hunter", "maintenance"]})
+    _finish(client)
+    first = client.get("/conectar", params={"g": "gap-hunter"}).text
+    assert '<p class="back"><a href="/conectar">← Volver</a></p>' in first
+    second = client.get("/conectar", params={"g": "maintenance"}).text
+    assert 'href="/conectar?g=gap-hunter">← Volver' in second
+
+    def request(cookie):
+        headers = [(b"cookie", f"{sessions.COOKIE}={cookie}".encode())] if cookie else []
+        return Request({"type": "http", "headers": headers})
+
+    sid = client.cookies.get(sessions.COOKIE)
+    assert routes.back_to_connect(request(sid), "ord_1") == "/conectar"
+    assert routes.back_to_connect(request(sid), "ord_1", "chat") == "/conectar"  # no chat in this order
+    assert routes.back_to_connect(request(sid), "ord_2") is None  # another order's page
+    assert routes.back_to_connect(request(None), "ord_1") is None  # opened from an e-mail

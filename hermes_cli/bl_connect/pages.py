@@ -489,6 +489,7 @@ label{display:block;font-weight:600;margin:1rem 0 .35rem}
 input[type=text],input[type=url],input[type=email],input[type=tel],input[type=password],select{width:100%;box-sizing:border-box;padding:.7rem .8rem;font:inherit;border:1px solid #c9c0b4;border-radius:10px}
 .choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;font-weight:400}
 .button{display:inline-block;margin-top:1.25rem;padding:.8rem 1.3rem;border:0;border-radius:999px;background:#c2410c;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.back{margin:0 0 1rem}.back a{color:#c2410c;text-decoration:none;font-weight:600}
 .link{background:none;border:0;padding:0;color:#c2410c;font:inherit;text-decoration:underline;cursor:pointer}
 .notice{background:#fff4e5;border-left:4px solid #c2410c;padding:.8rem 1rem;border-radius:8px;margin:0 0 1.25rem}
 .ok{background:#ecf7ee;border-left-color:#2f7d43}
@@ -547,8 +548,20 @@ def _steps(session: dict, current: int) -> str:
     return f'<ol class="steps" aria-label="{text(lang, "steps_label")}">{items}</ol>'
 
 
+# The «back» link of a page the customer enters and leaves (a service's screen, the domain and
+# rules pages opened from the done page), by language.
+BACK_LABEL = {"es": "← Volver", "en": "← Back"}
+
+
+def back_link(href: Optional[str], lang: str) -> str:
+    """The «← Volver» link to ``href`` (a path of this page, fixed by code), or "" without one."""
+    if not href:
+        return ""
+    return f'<p class="back"><a href="{escape(href)}">{BACK_LABEL["en" if lang == "en" else "es"]}</a></p>'
+
+
 def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[str] = None,
-          session: Optional[dict] = None, lang: Optional[str] = None) -> str:
+          session: Optional[dict] = None, lang: Optional[str] = None, back: Optional[str] = None) -> str:
     lang = lang or _lang(session or {})
     messages = _MESSAGES.get(lang, MESSAGES)
     notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
@@ -564,7 +577,8 @@ def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[st
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="robots" content="noindex,nofollow">'
         f"<title>{escape(title)} · BigLobster</title><style>{_STYLE}</style></head><body><main>"
-        f"{_steps(session or {}, step) if step is not None else ''}<h1>{escape(title)}</h1>{notice_html}{body}"
+        f"{back_link(back, lang)}{_steps(session or {}, step) if step is not None else ''}"
+        f"<h1>{escape(title)}</h1>{notice_html}{body}"
         "</main></body></html>"
     )
 
@@ -980,7 +994,8 @@ def _guide_step(session: dict, notice: Optional[str]) -> str:
         f'<div class="card" style="margin-top:1.25rem"><h2>{escape(guides.text(lang, "todo"))}</h2>{todo}</div>'
         f"<p>{nxt}</p>"
     )
-    return _page(p["name"] or "", body, step=_step_no(session, "done"), notice=notice, session=session)
+    back = f"/conectar?g={keys[i - 1]}" if i > 0 else "/conectar"
+    return _page(p["name"] or "", body, step=_step_no(session, "done"), notice=notice, session=session, back=back)
 
 
 def _done_step(session: dict, notice: Optional[str]) -> str:

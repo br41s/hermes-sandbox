@@ -421,7 +421,8 @@ def _records_html(record: dict, t: dict) -> str:
     return html
 
 
-def render(token: str, lang: str, record: Optional[dict], notice: Optional[str] = None) -> str:
+def render(token: str, lang: str, record: Optional[dict], notice: Optional[str] = None,
+           back: Optional[str] = None) -> str:
     """The domain page: the form, then the records and where it stands."""
     t = _T[lang]
     rec = record or {}
@@ -442,7 +443,7 @@ def render(token: str, lang: str, record: Optional[dict], notice: Optional[str] 
                 f'<p class="muted">{t["waiting"]}</p>{form}')
     else:
         body = f'<p>{t["intro"]}</p>{form}'
-    return pages._page(t["title"], f'{notice_html}<div class="card">{body}</div>', lang=lang)
+    return pages._page(t["title"], f'{notice_html}<div class="card">{body}</div>', lang=lang, back=back)
 
 
 def _unavailable(lang: str) -> HTMLResponse:
@@ -451,7 +452,7 @@ def _unavailable(lang: str) -> HTMLResponse:
 
 
 @router.get("/conectar/dominio")
-async def domain_page(o: Optional[str] = None, n: Optional[str] = None):
+async def domain_page(request: Request, o: Optional[str] = None, n: Optional[str] = None):
     link = order_link.verify_domain(o)
     if link is None or o is None:
         return _html(pages.fixed_error("expired", order_link.peek_lang(o)), 403)
@@ -461,7 +462,10 @@ async def domain_page(o: Optional[str] = None, n: Optional[str] = None):
         record = (rental._load_state(DOMAINS_FILENAME).get("domains") or {}).get(link["order_id"])
     if site is None:
         return _unavailable(lang)
-    return _html(render(o, lang, record, n if n in _NOTICES[lang] else None))
+    from hermes_cli.bl_connect.routes import back_to_connect  # health: allow PLC0415 -- routes imports this module
+
+    back = back_to_connect(request, link["order_id"])
+    return _html(render(o, lang, record, n if n in _NOTICES[lang] else None, back))
 
 
 @router.post("/conectar/dominio")
