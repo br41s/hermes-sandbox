@@ -284,11 +284,29 @@ def test_live_is_downgraded_to_draft_when_the_user_may_not_publish(client, monke
     assert calls[0]["mode"] == "draft" and calls[0]["runs"] == 7
 
 
-def test_an_agent_wordpress_cannot_run_is_not_provisioned_and_we_hear_of_it(client, monkeypatch, notes):
-    response = client.get("/conectar", params={"o": _token(agents=["gap-hunter", "seo-onsite"])})
-    assert response.status_code == 200 and "seo-onsite" in response.text
-    assert sessions.COOKIE not in response.headers.get("set-cookie", "")
-    assert any("seo-onsite" in n for n in notes)
+
+def test_an_agent_wordpress_cannot_run_is_refunded_and_the_rest_goes_on(client, monkeypatch, notes):
+    """MoR: nothing by hand. The agent no connectable site runs is refunded (the CEO is told once),
+    the rest of the order goes on, and the last page says so."""
+    _open(client, agents=["gap-hunter", "seo-onsite"])
+    session = _session(client)
+    assert session["order"]["agents"] == ["gap-hunter"] and session["unavailable"] == ["Seo Onsite"]
+    assert [n for n in notes if "seo-onsite" in n and "💸" in n]
+    _open(TestClient(client.app, follow_redirects=False), agents=["gap-hunter", "seo-onsite"])
+    assert len([n for n in notes if "💸" in n]) == 1  # once, however often the link opens
+    calls = []
+    _stub_provision(monkeypatch, calls)
+    _to_choices(client, {"agents": ["gap-hunter", "seo-onsite"]})
+    _finish(client)
+    assert len(calls) == 1
+    assert "Seo Onsite no se puede poner en marcha en tu web, así que te devolvemos su parte" in client.get("/conectar").text
+
+
+def test_an_order_with_nothing_this_page_can_set_up_is_refunded_before_any_step(client, notes):
+    _open(client, agents=["seo-onsite"])
+    page = client.get("/conectar").text
+    assert _session(client)["step"] == "unsupported" and "Te devolvemos el pago" in page and "Seo Onsite" in page
+
 
 
 def test_an_agent_dropped_after_the_link_opened_is_still_never_provisioned(client, monkeypatch, notes):
@@ -297,20 +315,82 @@ def test_an_agent_dropped_after_the_link_opened_is_still_never_provisioned(clien
     _to_choices(client)
     monkeypatch.setattr(flow, "unsupported_agents", lambda agents, platform=None: ["gap-hunter"])
     _finish(client)
-    assert calls == [] and "te escribimos hoy mismo" in client.get("/conectar").text
+    assert calls == [] and _session(client)["step"] == "unsupported"
+    assert "Te devolvemos el pago" in client.get("/conectar").text and any("💸" in n for n in notes)
 
 
-def test_a_failed_provision_is_recorded_and_can_be_retried(client, monkeypatch, tmp_path, notes):
+
+def test_a_bad_key_goes_back_to_openrouter_and_can_be_retried(client, monkeypatch, tmp_path, notes):
     calls = []
     _stub_provision(monkeypatch, calls, outcome=("invalid_api_key", "OpenRouter said no", None))
     _to_choices(client)
     _finish(client)
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
-    assert order["status"] == "failed" and order["code"] == "invalid_api_key"
-    assert _session(client)["step"] == "choices" and any("FAILED" in n for n in notes)
+    assert order["status"] == "failed" and order["code"] == "invalid_api_key" and not order.get("pending")
+    session = _session(client)
+    assert session["step"] == "openrouter" and "openrouter_key" not in session
+    assert "Vuelve a conectar OpenRouter" in client.get("/conectar").text and notes == []
     _stub_provision(monkeypatch, calls)
+    client.get("/conectar/openrouter", params={"code": "good"})
     _finish(client)
     assert len(calls) == 2 and _session(client)["step"] == "done"
+
+
+def test_a_failed_provision_is_retried_by_itself_then_refunded(client, monkeypatch, tmp_path, notes):
+    """MoR: a failure on the page is never handed to us. The sweep retries it; past 48 hours the
+    customer is told the payment comes back and the CEO is told to refund it."""
+    import asyncio
+
+    from hermes_cli.bl_connect import pending
+
+    mails = []
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: mails.append(subject) or {
+        "sent": True, "to": to, "error": None})
+    calls = []
+    _stub_provision(monkeypatch, calls, outcome=("site_unreachable", "timed out", None))
+    _to_choices(client, {"email": "dueno@tienda.example"})
+    _finish(client)
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["pending"] is True and record["connect_inputs"]["wp"]["user"] == "ana"
+    session = _session(client)
+    assert session["step"] == "pending" and not {"wp", "openrouter_key"} & set(session)
+    page = client.get("/conectar").text
+    assert "Tu pedido está pagado" in page and "se vuelve a intentar sola" in page and 'content="30"' in page
+    assert len([n for n in notes if "will be retried" in n]) == 1
+
+    start = record["failed_at"]
+    assert asyncio.run(pending.sweep(start + 60)) == [] and len(calls) == 1  # not due yet
+    asyncio.run(pending.sweep(start + pending.RETRY_EVERY + 1))  # due, fails again: quiet
+    assert len(calls) == 2 and len([n for n in notes if "will be retried" in n]) == 1
+    alerts = asyncio.run(pending.sweep(start + pending.GIVE_UP_AFTER))
+    assert len(calls) == 2 and any("💸" in a and "ord_1" in a for a in alerts)
+    assert mails == ["Te devolvemos el pago de tu pedido"]
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["refund_due"] and "connect_inputs" not in record
+    assert "Te devolvemos el pago" in client.get("/conectar").text and _session(client)["step"] == "refund"
+
+
+def test_a_pending_order_finishes_on_a_retry_and_the_page_follows(client, monkeypatch, tmp_path, notes):
+    import asyncio
+
+    from hermes_cli.bl_connect import pending
+
+    mails = []
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: mails.append(subject) or {
+        "sent": True, "to": to, "error": None})
+    calls = []
+    _stub_provision(monkeypatch, calls, outcome=("internal", "boom", None))
+    _to_choices(client, {"email": "dueno@tienda.example"})
+    _finish(client)
+    start = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["failed_at"]
+    _stub_provision(monkeypatch, calls)
+    alerts = asyncio.run(pending.sweep(start + pending.RETRY_EVERY))
+    assert any("automatic retry" in a for a in alerts) and mails == ["Tus agentes ya están en marcha"]
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["status"] == "provisioned" and "connect_inputs" not in record
+    page = client.get("/conectar").text
+    assert _session(client)["step"] == "done" and "Tus agentes ya están trabajando" in page
+    assert asyncio.run(pending.sweep(start + 2 * pending.RETRY_EVERY)) == [] and len(calls) == 2
 
 
 # ── 4. Public on purpose ────────────────────────────────────────────────────
@@ -375,11 +455,12 @@ def test_same_site_ignores_www_only():
     assert not flow.same_site("", "")
 
 
+
 def test_the_page_sets_up_only_agents_it_can_finish():
-    """Every WordPress agent is offered, Social Shorts too (the page asks for its Pexels key)."""
+    """Every WordPress agent is offered, Social Shorts too (Mixkit's free footage needs no key)."""
     assert flow.unsupported_agents(["gap-hunter", "seo", "maintenance", "shorts"]) == []
     assert flow.unsupported_agents(["product-sheet-writer"]) == ["product-sheet-writer"]
-    assert flow.needs_pexels(["gap-hunter", "shorts"]) and not flow.needs_pexels(["gap-hunter"])
+    assert not hasattr(flow, "needs_pexels")
 
 
 def test_the_settings_step_recommends_one_or_two_articles_a_week():
@@ -458,152 +539,68 @@ def _done_page(client, monkeypatch, **order):
     return client.get("/conectar").text
 
 
-def test_the_last_page_names_the_agents_we_activate_ourselves(client, monkeypatch):
+
+def test_the_last_page_says_the_manual_agents_are_refunded(client, monkeypatch, notes):
     page = _done_page(client, monkeypatch, manual=["product-sheet-writer"])
-    assert "Product Sheet Writer lo activamos nosotros: te escribimos en menos de 24 horas laborables" in page
+    assert "Product Sheet Writer no se puede poner en marcha en tu web, así que te devolvemos su parte" in page
     reopened = TestClient(client.app, follow_redirects=False)
     _open(reopened, manual=["product-sheet-writer"])  # the link opened again after it did its job
-    assert "Product Sheet Writer lo activamos nosotros" in reopened.get("/conectar").text
+    assert "Product Sheet Writer no se puede poner en marcha" in reopened.get("/conectar").text
+    assert len([n for n in notes if "💸" in n and "Product Sheet Writer" in n]) == 1
+
 
 
 def test_several_manual_agents_read_as_one_sentence_and_junk_is_dropped():
     order = {"manual": ["chat-assistant", "product-sheet-writer", "new-thing", 7, "", "x" * 61, "chat-assistant"]}
     assert pages.manual_names(order) == ["Chat Assistant", "Product Sheet Writer", "New Thing"]
     session = {"order": order}
-    assert ("Chat Assistant, Product Sheet Writer y New Thing los activamos nosotros"
+    assert ("Chat Assistant, Product Sheet Writer y New Thing no se pueden poner en marcha"
             in pages._manual(session))
-    assert "We set up Chat Assistant, Product Sheet Writer and New Thing ourselves" in pages._manual(
+    assert "Chat Assistant, Product Sheet Writer and New Thing can't run on your site" in pages._manual(
         {"order": {**order, "lang": "en"}})
     assert pages.manual_names({"manual": "chat-assistant"}) == [] and pages._manual({"order": {}}) == ""
 
 
 def test_a_link_without_manual_agents_says_nothing_about_them(client, monkeypatch):
     page = _done_page(client, monkeypatch)
-    assert "activamos nosotros" not in page
+    assert "devolvemos" not in page
 
 
-# ── 8. Social Shorts: the Pexels step ───────────────────────────────────────
+# ── 8. Social Shorts: no key of its own ─────────────────────────────────────
 
 SHORTS = {"agents": ["gap-hunter", "shorts"]}
 
 
-def _pexels(client, key):
-    return client.post("/conectar", data={"csrf": _csrf(client), "action": "pexels", "pexels_key": key})
-
-
-def test_an_order_with_shorts_asks_for_pexels_between_openrouter_and_the_settings(client, monkeypatch):
-    seen = []
-    monkeypatch.setattr(flow, "check_pexels_key", lambda key: seen.append(key) or (None if key == "good" * 6 else "pexels_invalid"))
-    _open(client, **SHORTS)
-    assert "En cinco pasos" in client.get("/conectar").text
-    _to_choices(client, SHORTS)
-    page = client.get("/conectar").text
-    assert _session(client)["step"] == "pexels" and "Conecta Pexels" in page and 'name="pexels_key"' in page
-    assert page.count("<li") == 5
-    _pexels(client, "nope")
-    assert _session(client)["step"] == "pexels" and "Pexels no acepta esa clave" in client.get("/conectar").text
-    _pexels(client, " " + "good" * 6 + " ")
-    assert _session(client)["step"] == "choices" and seen == ["nope", "good" * 6]
-    assert "Pexels está conectado." in client.get("/conectar").text
-
-
-def test_the_pexels_key_reaches_provisioning_and_is_then_forgotten(client, monkeypatch):
-    monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
-    seen = []
-    monkeypatch.setattr(flow, "provision_site", lambda order, session, mode, runs: (
-        seen.append(session.get("pexels_key")) or (None, "", {"profile": order["slug"], "jobs": []})))
-    _to_choices(client, SHORTS)
-    _pexels(client, "k" * 56)
-    _finish(client)
-    assert seen == ["k" * 56]
-    assert _session(client)["step"] == "done" and "pexels_key" not in _session(client)
-
-
-def test_shorts_is_never_provisioned_without_its_key(client, monkeypatch):
+def test_an_order_with_shorts_asks_only_for_openrouter(client, monkeypatch):
     calls = []
     _stub_provision(monkeypatch, calls)
-    _to_choices(client, SHORTS)
-    _finish(client)  # skipping the Pexels step
-    assert calls == [] and _session(client)["step"] == "pexels"
-
-
-def test_an_order_without_shorts_never_sees_the_pexels_step(client):
-    _open(client)
+    _open(client, **SHORTS)
     assert "En cuatro pasos" in client.get("/conectar").text
-    _to_choices(client)
+    _to_choices(client, SHORTS)
     assert _session(client)["step"] == "choices" and "Pexels" not in client.get("/conectar").text
-    _pexels(client, "k" * 56)  # a forged step does nothing
-    assert _session(client)["step"] == "choices" and "pexels_key" not in _session(client)
-
-
-class _Answer:
-    def close(self):
-        pass
-
-
-@pytest.mark.parametrize(("outcome", "expected"), [
-    (None, None), (401, "pexels_invalid"), (403, "pexels_invalid"), (429, "pexels_limited"), (500, None),
-    ("down", None)])
-def test_the_pexels_check_reads_pexels_own_answer(monkeypatch, outcome, expected):
-    import urllib.error
-
-    requests = []
-
-    def fake_urlopen(req, timeout):
-        requests.append(req)
-        if outcome == "down":
-            raise urllib.error.URLError("unreachable")
-        if outcome:
-            raise urllib.error.HTTPError(req.full_url, outcome, "x", {}, None)
-        return _Answer()
-
-    monkeypatch.setattr(flow.urllib.request, "urlopen", fake_urlopen)
-    assert flow.check_pexels_key("A" * 56) == expected
-    assert requests[0].full_url == flow.PEXELS_CHECK_URL and requests[0].get_header("Authorization") == "A" * 56
-
-
-def test_a_pexels_key_that_is_not_a_plain_token_is_refused_unsent(monkeypatch):
-    monkeypatch.setattr(flow.urllib.request, "urlopen", lambda *a, **k: pytest.fail("no request"))
-    for key in ("", "short", "a" * 56 + "\r\nX: y", "ñ" * 30):
-        assert flow.check_pexels_key(key) == "pexels_invalid"
-
-
-def test_the_connect_page_passes_the_pexels_key_to_the_provisioner(monkeypatch):
-    import scripts.provision_bl_client as mod
-
-    seen = {}
-    monkeypatch.setattr(mod, "provision", lambda **kw: seen.update(kw) or {"profile": "p", "jobs": []})
-    order = {"order_id": "o", "slug": "bl-x", "client_name": "X", "agents": ["shorts"]}
-    session = {"site": {"url": "https://x.example"}, "openrouter_key": "k", "wp": {"user": "u", "password": "p"},
-               "pexels_key": "P" * 56}
-    assert flow.provision_site(order, session, "live", 1)[0] is None
-    assert seen["pexels_key"] == "P" * 56 and seen["agents"] == ["shorts"]
-    del session["pexels_key"]
-    flow.provision_site({**order, "agents": ["gap-hunter"]}, session, "live", 1)
-    assert seen["pexels_key"] is None
+    _finish(client)
+    assert len(calls) == 1 and _session(client)["step"] == "done"
 
 
 # ── 9. English ──────────────────────────────────────────────────────────────
 
+
 def test_an_english_link_renders_every_step_in_english(client, monkeypatch):
-    monkeypatch.setattr(flow, "check_pexels_key", lambda key: None)
     order = {**SHORTS, "lang": "en", "manual": ["product-sheet-writer"]}
     _open(client, **order)
     first = client.get("/conectar").text
-    assert '<html lang="en">' in first and "Connect your site" in first and "In five steps" in first
+    assert '<html lang="en">' in first and "Connect your site" in first and "In four steps" in first
     client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "tienda.example"})
     assert "Authorize in my WordPress" in client.get("/conectar").text
     _to_choices(client, order)
-    assert "Connect Pexels" in client.get("/conectar").text
-    _pexels(client, "k" * 56)
     choices = client.get("/conectar").text
-    assert "Last step" in choices and "2 times a week (recommended)" in choices and "Pexels is connected." in choices
+    assert "Last step" in choices and "2 times a week (recommended)" in choices
     monkeypatch.setattr(flow, "provision_site", lambda *a: (None, "", {"profile": "p", "jobs": [
         {"first_run_job_id": "b"}]}))
     _finish(client)
     done = client.get("/conectar").text
     assert "All set!" in done and "From then on, they will write 3 a week." in done
-    assert "We set up Product Sheet Writer ourselves" in done
+    assert "Product Sheet Writer can't run on your site, so we refund its part" in done
     for page in (first, choices, done):
         assert "<html lang=\"es\">" not in page and "Tu web" not in page and "Último paso" not in page
 
@@ -615,8 +612,10 @@ def test_english_notices_errors_and_refusals(client, monkeypatch, notes):
         "platform": "wordpress", "site_url": SITE, "authorize": None, "problem": "app_passwords_off"})
     client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "x"})
     assert "application passwords" in client.get("/conectar").text
-    refused = client.get("/conectar", params={"o": _token(agents=["seo-onsite"], lang="en")})
-    assert "We set up this order ourselves" in refused.text and '<html lang="en">' in refused.text
+    refused = TestClient(client.app, follow_redirects=False)
+    _open(refused, agents=["seo-onsite"], lang="en")
+    refused_page = refused.get("/conectar").text
+    assert "We are refunding your order" in refused_page and '<html lang="en">' in refused_page
     expired = client.get("/conectar", params={"o": _token(lang="en", exp=int(time.time()) - 1)})
     assert expired.status_code == 403 and "This link no longer works" in expired.text
     assert "Este enlace ya no sirve" in client.get("/conectar", params={"o": _token(exp=1)}).text
@@ -735,7 +734,7 @@ def test_a_panel_we_cannot_check_reaches_us_and_the_customer_is_told(client, mon
     monkeypatch.setattr(flow, "check_bl_site", lambda url, pw: "panel_check_failed")
     _to_panel(client)
     client.post("/conectar", data={"csrf": _csrf(client), "action": "panel", "panel_password": "x"})
-    assert "te escribimos hoy mismo" in client.get("/conectar").text
+    assert "Vuelve a probar en unos minutos" in client.get("/conectar").text
     assert any("could not check the panel password" in n and BL_SITE in n for n in notes)
 
 
@@ -852,7 +851,7 @@ def test_profile_for_site_matches_the_host_with_or_without_www(notes, tmp_path):
 def _stub_add(monkeypatch, calls, outcome=None):
     def fake(order, session, runs):
         calls.append({"order": order["order_id"], "profile": session["site"]["add_to"], "runs": runs,
-                      "wp": session.get("wp"), "pexels": session.get("pexels_key")})
+                      "wp": session.get("wp")})
         return outcome or (None, "", {"profile": session["site"]["add_to"], "jobs": [{"first_run_job_id": "j1"}],
                                       "env_keys_added": []})
     monkeypatch.setattr(flow, "add_site_agents", fake)
@@ -885,30 +884,44 @@ def test_a_site_that_already_has_agents_gets_the_new_ones_after_the_same_proof(c
     assert _session(client)["step"] == "done" and "panel_password" not in _session(client)
 
 
-def test_a_refused_addition_goes_to_us_and_says_so_on_every_visit(client, monkeypatch, tmp_path, notes):
+
+def test_an_agent_the_profile_already_runs_is_refunded_and_the_rest_added(client, monkeypatch, tmp_path, notes):
+    """MoR: adding agents to a site that has agents is automatic; what cannot join is refunded."""
     added = []
-    _stub_add(monkeypatch, added, ("already_present", "['gap-hunter'] cannot join", None))
+    _stub_add(monkeypatch, added, (None, "", {"profile": "bl-tienda-vieja", "jobs": [], "env_keys_added": [],
+                                              "dropped": {"gap-hunter": "already_present"}}))
     _existing_profile(tmp_path, SITE)
     _approve(client)
     _finish(client)
     page = client.get("/conectar").text
-    assert "Este agente ya trabaja en" in page and "devolverte el pago" in page
+    assert _session(client)["step"] == "done" and "Gap Hunter ya estaba en tu web" in page
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
-    assert order["status"] == "existing_profile" and order["reason"] == "already_present"
-    assert any("🧩" in n and "refund" in n for n in notes) and "wp" not in _session(client)
+    assert order["status"] == "provisioned" and order["result"]["dropped"] == {"gap-hunter": "already_present"}
+    assert any("💸" in n and "gap-hunter" in n for n in notes) and "wp" not in _session(client)
     reopened = TestClient(client.app, follow_redirects=False)
     _open(reopened)
-    assert "devolverte el pago" in reopened.get("/conectar").text
+    assert "Gap Hunter ya estaba en tu web" in reopened.get("/conectar").text
 
 
-def test_a_failed_addition_alerts_us_and_never_blames_the_customers_key(client, monkeypatch, tmp_path, notes):
+def test_another_wordpress_user_is_sent_back_to_authorize_with_the_first_one(client, monkeypatch, tmp_path, notes):
+    _stub_add(monkeypatch, [], ("not_owner", "another user", None))
+    _existing_profile(tmp_path, SITE)
+    _approve(client)
+    _finish(client)
+    session = _session(client)
+    assert session["step"] == "site" and "wp" not in session and session["site"]["authorize_link"]
+    assert "Autoriza con ese mismo usuario" in client.get("/conectar").text and notes == []
+
+
+
+def test_a_failed_addition_is_retried_and_never_blames_the_customers_key(client, monkeypatch, tmp_path, notes):
     _stub_add(monkeypatch, [], ("invalid_api_key", "pin failed", None))
     _existing_profile(tmp_path, SITE)
     _approve(client)
     _finish(client)
     order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
-    assert order["status"] == "failed" and order["profile"] == "bl-tienda-vieja"
-    assert any("FAILED to add" in n for n in notes) and _session(client)["step"] == "choices"
+    assert order["status"] == "failed" and order["pending"] and order["connect_inputs"]["site"]["add_to"] == "bl-tienda-vieja"
+    assert any("will be retried" in n for n in notes) and _session(client)["step"] == "pending"
 
 
 def test_a_profile_that_appears_before_the_last_step_gets_the_agents_not_a_twin(client, monkeypatch, tmp_path, notes):
@@ -922,22 +935,13 @@ def test_a_profile_that_appears_before_the_last_step_gets_the_agents_not_a_twin(
     assert _session(client)["step"] == "done" and "openrouter_key" not in _session(client)
 
 
-def test_a_profile_with_its_own_pexels_key_skips_the_pexels_step(client, monkeypatch, tmp_path, notes):
-    _stub_add(monkeypatch, [])
-    name = _existing_profile(tmp_path, SITE)
-    with (tmp_path / "profiles" / name / ".env").open("a") as env:
-        env.write("PEXELS_API_KEY=px-own\n")
-    _approve(client, {"agents": ["shorts"]})
-    assert _session(client)["step"] == "choices" and "needs_pexels" not in _session(client)
-
-
 def test_a_bl_site_only_agent_opens_the_link_and_is_refused_only_on_wordpress(client, monkeypatch, notes):
     order = {"agents": ["translation-reviewer"]}
     _open(client, **order)
     client.post("/conectar", data={"csrf": _csrf(client), "action": "site", "url": "tienda.example"})
     page = client.get("/conectar").text
-    assert "Este pedido lo activamos nosotros" in page and "translation-reviewer" in page
-    assert any("WordPress site cannot run" in n for n in notes)
+    assert "Te devolvemos el pago" in page and "Translation Reviewer" in page
+    assert any("💸" in n and "translation-reviewer" in n for n in notes)
     second = TestClient(client.app, follow_redirects=False)
     _bl_site(monkeypatch)
     assert 'name="panel_password"' in _to_panel(second, order)
@@ -1097,19 +1101,21 @@ def test_a_site_launch_provisions_a_pool_instance_through_the_webhooks_path(clie
     assert len(launch["runs"]) == 1 and len(launch["mails"]) == 1
 
 
+
 def test_an_empty_pool_is_never_silent_and_the_retry_finishes_it(client, launch, tmp_path, notes):
     (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps({"instances": []}))
     _launch_to_choices(client)
     _finish(client)
     page = client.get("/conectar").text
-    assert "Lo terminamos nosotros" in page and "menos de 24 horas laborables" in page
+    assert "Tu pedido está pagado" in page and "te devolvemos el pago" in page and "24 horas" not in page
     assert launch["runs"] == [] and "openrouter_key" not in _session(client)
-    assert any("pool is empty" in n and "bl_site_launch_retry.py" in n for n in notes)
+    assert [n for n in notes if "will be retried" in n and "no_instance_available" in n]
+    assert not any("pool is empty" in n for n in notes)  # one notice, not one per retry
     record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert record["pending"] is True and record["connect_inputs"]["questionnaire"] == ANSWERS
     reopened = TestClient(client.app, follow_redirects=False)
     _open(reopened, site_launch=True)
-    assert "Lo terminamos nosotros" in reopened.get("/conectar").text
+    assert "Tu pedido está pagado" in reopened.get("/conectar").text
 
     (tmp_path / rental.INSTANCES_FILENAME).write_text(json.dumps(
         {"instances": [{"site_url": POOL_SITE, "status": "free"}]}))
@@ -1120,6 +1126,7 @@ def test_an_empty_pool_is_never_silent_and_the_retry_finishes_it(client, launch,
     assert launch["runs"][0]["order"].openrouter_key == "sk-or-v1-test"
     record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
     assert record["status"] == "provisioned" and "connect_inputs" not in record
+    assert "¡Tu web está lista!" in client.get("/conectar").text  # the waiting page moves on by itself
     final = TestClient(client.app, follow_redirects=False)
     _open(final, site_launch=True)
     assert "¡Tu web está lista!" in final.get("/conectar").text
@@ -1130,8 +1137,8 @@ def test_a_failed_site_launch_releases_its_instance_and_comes_to_us(client, laun
     _launch_to_choices(client)
     _finish(client)
     assert _pool(tmp_path)["status"] == "free"
-    assert "Lo terminamos nosotros" in client.get("/conectar").text
-    assert any("FAILED to provision" in n and "Site Launch" in n for n in notes)
+    assert "Tu pedido está pagado" in client.get("/conectar").text
+    assert any("will be retried" in n and "Site Launch" in n for n in notes)
     assert json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["pending"] is True
 
 
@@ -1141,7 +1148,7 @@ def test_a_failed_site_launch_does_not_promise_the_chat(client, launch):
     _launch_to_choices(client, agents=["gap-hunter", "chat-assistant"])
     _finish(client)
     page = client.get("/conectar").text
-    assert "Lo terminamos nosotros" in page and "Tu chat se pone en marcha en cuanto terminemos" in page
+    assert "Tu pedido está pagado" in page and "Tu chat se configura solo cuando tu web esté lista" in page
     assert "Tu chat aparece en tu web en unos minutos" not in page
 
 
@@ -1149,8 +1156,8 @@ def test_a_bad_key_of_the_customers_own_stays_on_the_last_step(client, launch, t
     launch["outcome"] = ("invalid_api_key", "OpenRouter said no", None)
     _launch_to_choices(client)
     _finish(client)
-    assert _session(client)["step"] == "choices" and _pool(tmp_path)["status"] == "free"
-    assert "Alguna de las claves no funciona" in client.get("/conectar").text
+    assert _session(client)["step"] == "openrouter" and _pool(tmp_path)["status"] == "free"
+    assert "Vuelve a conectar OpenRouter" in client.get("/conectar").text
 
 
 def test_a_panel_email_that_does_not_leave_reaches_the_ceo(client, launch, monkeypatch, notes):
@@ -1178,8 +1185,10 @@ def test_an_english_site_launch_is_english_throughout(client, launch):
 
 def test_a_site_launch_link_takes_bl_site_agents_and_refuses_unknown_ones(client, launch, notes):
     assert "Cuéntanos sobre tu empresa" in _open_launch(client, agents=["translation-reviewer", "seo"])
-    response = client.get("/conectar", params={"o": _token(site_launch=True, agents=["made-up-agent"])})
-    assert response.status_code == 200 and "Este pedido lo activamos nosotros" in response.text
+    other = TestClient(client.app, follow_redirects=False)
+    _open(other, site_launch=True, agents=["made-up-agent"])  # the free website still goes on, the agent refunded
+    assert _session(other)["step"] == "questionnaire" and _session(other)["unavailable"] == ["Made Up Agent"]
+    assert any("💸" in n and "made-up-agent" in n for n in notes)
 
 
 def test_the_retry_script_never_prints_the_password_and_refuses_what_is_not_pending(notes):
@@ -1191,6 +1200,16 @@ def test_the_retry_script_never_prints_the_password_and_refuses_what_is_not_pend
         "panel_password": "secreto", "panel_url": "https://x/panel", "site_url": "https://x"}})
     assert "secreto" not in json.dumps(printed) and printed["panel_url"] == "https://x/panel"
     assert asyncio.run(site_launch.retry("nope"))["code"] == "not_pending"
+
+
+def test_the_hand_made_link_refuses_agents_that_race_each_other(notes):
+    """Second sign-up test, 2026-12-20: onboarding-content in a Site Launch link (site-setup) failed at the end."""
+    from scripts.bl_connect_link import build_link
+
+    with pytest.raises(ValueError, match="site-setup"):
+        build_link("o1", "bl-x", "X", ["onboarding-content"], 2, 7, site_launch=True)
+    with pytest.raises(ValueError):
+        build_link("o2", "bl-y", "Y", ["site-setup", "onboarding-content"], 2, 7)
 
 
 def test_the_hand_made_link_can_be_a_site_launch(notes):

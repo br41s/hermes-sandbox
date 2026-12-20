@@ -54,8 +54,10 @@ starts it at once):
 State per order: `bl_chat_setup.json` (0600). Three failed runner tasks leave the order `blocked`
 (the CEO hears it); after the fix, `scripts/bl_chat_retry.py <order_id>` in the pod as `hermes`.
 Any step failing twice in a row alerts once; a chat not live 14 days after the order alerts once.
-An order of the Chat Assistant alone, for a site with no profile yet, is handed to us (CEO notice):
-create the profile, then follow the manual steps.
+An order of the Chat Assistant alone, for a site with no profile yet, gets a profile with no
+agents provisioned automatically (`provision(..., allow_no_agents=True)`); there is no CEO hand-over.
+If the set-up is blocked, the CEO alert says to refund that part on the MoR when it is not ready
+48 h after the order.
 
 ## The customer's business rules (phase E1, 2026-12-18)
 

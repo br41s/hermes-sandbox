@@ -63,11 +63,25 @@ def test_unknown_action_is_a_json_error_not_an_exception():
     assert "publish" in payload["error"]
 
 
-def test_stock_search_without_a_key_explains_the_fallback(monkeypatch):
+def test_stock_search_without_a_key_uses_mixkit(monkeypatch):
+    """One key for a rental, OpenRouter's: without a Pexels key the footage is Mixkit's, free."""
+    from plugins.shorts.studio import sources
+
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.setattr(sources, "mixkit_video_candidates", lambda query: [
+        {"id": "mixkit-1", "source": "mixkit", "url": "https://x/1080.mp4", "fallback_url": "https://x/720.mp4"}])
+    payload = json.loads(handle_shorts_render({"action": "stock_search", "query": "plants"}))
+    assert payload["success"] is True
+    assert payload["clips"] == [{"id": "mixkit-1", "url": "https://x/720.mp4", "source": "mixkit"}]
+
+
+def test_stock_search_with_nothing_found_explains_the_fallback(monkeypatch):
+    from plugins.shorts.studio import sources
+
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.setattr(sources, "mixkit_video_candidates", lambda query: [])
     payload = json.loads(handle_shorts_render({"action": "stock_search", "query": "plants"}))
     assert payload["success"] is False
-    assert "PEXELS_API_KEY" in payload["error"]
     # The agent needs to know it can still render without stock footage.
     assert "clip_url" in payload["error"]
 

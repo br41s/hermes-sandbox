@@ -131,6 +131,16 @@ def verify_rules(token: Any, now: Optional[float] = None) -> Optional[dict[str, 
     return payload
 
 
+def renew(token: Any, exp: int) -> Optional[str]:
+    """The same signed order link with a new ``exp``: for a link this server signed, expired or
+    not (a mail the order sweep sends the customer, e.g. ``voice.py`` when the number is due).
+    None for anything it did not sign."""
+    payload = _payload(token, _SIGNED_PREFIX, 0)  # 0: an expired link is still ours
+    if payload is None or any(key not in payload for key in _REQUIRED):
+        return None
+    return mint({**payload, "exp": int(exp)})
+
+
 def peek_lang(token: Optional[str]) -> str:
     """The ``lang`` a token asks for, read WITHOUT checking it: only to word the page that says
     the link is no good. ``"en"`` or ``"es"``, never anything taken further from the token."""

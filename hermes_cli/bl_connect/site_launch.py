@@ -11,9 +11,9 @@ the CEO pinged on any failure. Nothing here forks that path.
 The customer has paid, so it is never silent. The panel address and password are shown on the
 last page and e-mailed to the questionnaire's ``notify_email`` (``tools/maintenance_mail``).
 An empty pool or a failed provision keeps what the customer gave in the order record (0600,
-beside the panel passwords the webhook already keeps there), tells them we finish within 24
-business hours, and ``scripts/bl_site_launch_retry.py <order_id>`` finishes it once the cause
-is fixed. The customer's own domain is the next step, from the link on the done page and in
+beside the panel passwords the webhook already keeps there) and ``pending.py`` retries it every
+30 minutes for 48 hours, then has it refunded; ``scripts/bl_site_launch_retry.py <order_id>``
+retries it at once. The customer's own domain is the next step, from the link on the done page and in
 the panel e-mail (``domain.py``).
 """
 
@@ -25,13 +25,13 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import domain, flow
+from hermes_cli.bl_connect import domain, flow, pending
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
 
 LABEL = "Connect (Site Launch): order"
-RETRY_HINT = "then run scripts/bl_site_launch_retry.py <order_id> in the pod"
+RETRY_HINT = "the connect page retries the order by itself (bl_connect/pending.py)"
 SITE_SETUP = "site-setup"
 
 # The questionnaire fields, in the order the page asks them: what ``bl_site_setup`` requires,
@@ -103,49 +103,40 @@ def _rental_order(order: dict, inputs: dict) -> rental.RentalOrder:
     return rental.RentalOrder(
         order_id=order["order_id"], slug=order["slug"], client_name=order["client_name"],
         openrouter_key=inputs["openrouter_key"], agents=agents_for(order), questionnaire=questionnaire,
-        pexels_key=inputs.get("pexels_key") or None,
         old_site_url=questionnaire.get("old_site_url") or None, runs_per_week=inputs["runs_per_week"],
         publish_mode=inputs["publish_mode"], customer_lang="en" if order.get("lang") == "en" else "es",
     )
 
 
-async def provision(order: dict, inputs: dict) -> dict[str, Any]:
+async def provision(order: dict, inputs: dict, quiet: bool = False) -> dict[str, Any]:
     """Provision the free website and its agents through the webhook's own path.
 
-    ``inputs``: ``questionnaire``, ``openrouter_key``, ``publish_mode``, ``runs_per_week`` and
-    the optional ``pexels_key``. Returns ``provision_order``'s outcome; on a
-    failure the inputs are kept in the order record (``pending``) for the retry script, and on
-    a first success the panel is e-mailed (``outcome["emailed"]``).
+    ``inputs``: ``questionnaire``, ``openrouter_key``, ``publish_mode`` and ``runs_per_week``.
+    Returns ``provision_order``'s outcome. A failure keeps the inputs in the order record for
+    ``pending``'s automatic retries, and the CEO hears of it once, on the first (``quiet``: a
+    retry, which never tells); a first success e-mails the panel (``outcome["emailed"]``).
     """
     try:
         rental_order = _rental_order(order, inputs)
     except ValueError as error:  # pydantic's ValidationError is one
-        rental._notify_ceo(f"⚠️ {LABEL} {order['order_id']} ({order['client_name']}) could not be built: {error}")
-        return {"status": "failed", "code": "invalid_order", "detail": str(error)}
-    outcome = await rental.provision_order(
-        rental_order, record={"via": "connect", "site_launch": True}, label=LABEL, retry_hint=RETRY_HINT,
-        payload_extra={"platform": "bl-site", "site_launch": True, "publish_mode": inputs["publish_mode"],
-                       "runs_per_week": inputs["runs_per_week"]})
+        outcome: dict[str, Any] = {"status": "failed", "code": "invalid_order", "detail": str(error)}
+    else:
+        async with rental._state_lock:  # provision_order rewrites the record: pending's clock goes with it
+            prior = rental._load_state(rental.ORDERS_FILENAME).get(order["order_id"]) or {}
+        carried = {key: prior[key] for key in ("pending_since", "attempts", "last_try_at") if key in prior}
+        outcome = await rental.provision_order(
+            rental_order, record={"via": "connect", "site_launch": True, **carried}, label=LABEL, retry_hint=RETRY_HINT,
+            payload_extra={"platform": "bl-site", "site_launch": True, "publish_mode": inputs["publish_mode"],
+                           "runs_per_week": inputs["runs_per_week"]},
+            quiet_failures=True)
     if outcome["status"] == "failed":
-        await _keep_for_retry(order, inputs, outcome)
+        first = await pending.keep(order, inputs, outcome["code"], outcome["detail"])
+        if first and not quiet:
+            pending.first_failure(order, outcome["code"], outcome["detail"], "(Site Launch)")
     elif outcome["status"] == "provisioned" and not outcome.get("replay"):
         outcome["emailed"] = await asyncio.to_thread(send_panel_email, order, inputs["questionnaire"],
                                                      outcome["payload"])
     return outcome
-
-
-async def _keep_for_retry(order: dict, inputs: dict, outcome: dict) -> None:
-    """Record the failed order with what the customer gave, so it can be finished without them."""
-    async with rental._state_lock:
-        orders = rental._load_state(rental.ORDERS_FILENAME)
-        entry = orders.get(order["order_id"]) or {"status": "failed", "code": outcome["code"],
-                                                  "detail": outcome["detail"], "failed_at": int(time.time()),
-                                                  "slug": order["slug"], "via": "connect", "site_launch": True}
-        if entry.get("status") == "provisioned":
-            return
-        entry.update(pending=True, connect_order=order, connect_inputs=inputs)
-        orders[order["order_id"]] = entry
-        rental._save_state(rental.ORDERS_FILENAME, orders)
 
 
 # ── the e-mail with the panel ───────────────────────────────────────────────
@@ -197,15 +188,8 @@ def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optiona
     return None
 
 
-# ── finishing a pending order (scripts/bl_site_launch_retry.py) ──────────────
+# ── finishing a pending order at once (scripts/bl_site_launch_retry.py) ─────
 
 async def retry(order_id: str) -> dict[str, Any]:
-    """Provision a pending Site Launch order again from what the customer gave on the page."""
-    async with rental._state_lock:
-        entry = rental._load_state(rental.ORDERS_FILENAME).get(order_id) or {}
-    if entry.get("status") == "provisioned":
-        return {"status": "provisioned", "payload": entry.get("result") or {}, "replay": True}
-    if not entry.get("pending") or not entry.get("connect_order") or not entry.get("connect_inputs"):
-        return {"status": "failed", "code": "not_pending",
-                "detail": f"{order_id} is not a pending Site Launch order from the connect page"}
-    return await provision(entry["connect_order"], entry["connect_inputs"])
+    """Retry a pending order now instead of at the sweep's next round (``pending.retry``)."""
+    return await pending.retry(order_id)

@@ -330,7 +330,7 @@ _T = {
     "es": {
         "title": "Tu web en tu dominio",
         "intro": "Escribe el dominio donde quieres tu web (por ejemplo, <strong>tuempresa.es</strong>). Te "
-                 "decimos exactamente qué poner en tu proveedor de dominio; del resto nos ocupamos nosotros.",
+                 "decimos exactamente qué poner en tu proveedor de dominio; el resto se configura solo.",
         "label": "Tu dominio", "button": "Ver los registros", "change": "Cambiar el dominio",
         "records": "Crea estos registros en el panel DNS de tu proveedor de dominio (donde lo compraste):",
         "type": "Tipo", "name": "Nombre", "value": "Valor",
@@ -338,9 +338,9 @@ _T = {
         "cloudflare": "Tu dominio usa Cloudflare: crea los registros con la nube en gris («Solo DNS»), no en "
                       "naranja. Con la nube naranja no podemos emitir el certificado de tu web.",
         "waiting": "Lo comprobamos cada 10 minutos. Los cambios de DNS pueden tardar unas horas en verse; "
-                   "cuando estén, conectamos tu web y te escribimos.",
+                   "cuando estén, tu web se conecta sola y te avisamos por correo.",
         "connecting": "Tu DNS ya está bien. Estamos conectando tu web a {domain} y activando su certificado: "
-                      "te escribimos en cuanto esté.",
+                      "te avisamos por correo en cuanto esté.",
         "live": "Tu web ya está en <a href=\"https://{domain}\" rel=\"noreferrer\">https://{domain}</a>. Tu panel: "
                 "https://{domain}/panel, con la misma contraseña.",
         "locked": "Tu web ya se está conectando a {domain}. Si quieres otro dominio, escríbenos.",
@@ -359,7 +359,7 @@ _T = {
     "en": {
         "title": "Your website on your domain",
         "intro": "Type the domain you want your website on (for example, <strong>yourcompany.com</strong>). We "
-                 "tell you exactly what to set at your domain provider; we take care of the rest.",
+                 "tell you exactly what to set at your domain provider; the rest sets itself up.",
         "label": "Your domain", "button": "Show the records", "change": "Change the domain",
         "records": "Create these records in the DNS panel of your domain provider (where you bought it):",
         "type": "Type", "name": "Name", "value": "Value",
@@ -367,9 +367,9 @@ _T = {
         "cloudflare": "Your domain uses Cloudflare: create the records with the cloud grey («DNS only»), not "
                       "orange. With the orange cloud we cannot issue your site's certificate.",
         "waiting": "We check every 10 minutes. DNS changes can take a few hours to show; once they do, we "
-                   "connect your site and write to you.",
+                   "your site connects by itself and we let you know by e-mail.",
         "connecting": "Your DNS is right. We are connecting your site to {domain} and activating its "
-                      "certificate: we'll write to you as soon as it is ready.",
+                      "certificate: we'll let you know by e-mail as soon as it is ready.",
         "live": "Your website is now at <a href=\"https://{domain}\" rel=\"noreferrer\">https://{domain}</a>. Your "
                 "panel: https://{domain}/panel, with the same password.",
         "locked": "Your site is already being connected to {domain}. If you want another domain, write to us.",

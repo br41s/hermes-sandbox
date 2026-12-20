@@ -266,6 +266,10 @@ def test_a_bl_site_order_sets_the_widget_through_the_panel(client, env, monkeypa
     env["home"][BL] = f'<div data-token="{WEBSITE_TOKEN}"></div>'
     _sweep()
     assert _record()["status"] == "live" and len(env["panel"]) == 3  # set once
+    [live] = env["mails"]  # it set itself up: the customer is told, once
+    assert live["subject"] == "Tu chat ya está en tu web" and BL in live["body"]
+    _sweep()
+    assert len(env["mails"]) == 1
 
 
 def test_an_older_bl_site_waits_with_a_reason_and_the_ceo_hears_it_once(client, env, monkeypatch):
@@ -323,16 +327,25 @@ def test_a_profile_with_a_key_is_not_asked_again(client, env, monkeypatch):
     assert _registry()["7"]["entry"]["openrouterApiKey"] == "sk-or-v1-own"
 
 
-def test_the_chat_alone_for_a_site_with_no_profile_is_handed_to_us(client, env, monkeypatch):
+def test_the_chat_alone_for_a_site_with_no_profile_gets_a_profile_of_its_own(client, env, monkeypatch):
+    """No hand-over (MoR: nothing is set up by hand): a profile with no agents, then the chat."""
     _detect(monkeypatch, "wordpress", WP)
     _connect(client, "wordpress", agents=["chat-assistant"])
+    calls = []
+
+    def provision_site(order, session, mode, runs):
+        calls.append(order["agents"])
+        return None, "", {"profile": "bl-nueva", "jobs": []}
+
+    monkeypatch.setattr(flow, "provision_site", provision_site)
     _finish(client)
     session = _session(client)
-    assert session["step"] == "pending" and session["chat_by_hand"]
-    assert "activamos tu Chat Assistant nosotros" in client.get("/conectar").text
-    assert rental._load_state(rental.ORDERS_FILENAME)["ord_c"]["code"] == "chat_alone_new_site"
-    assert any("Chat Assistant / AI receptionist alone" in n for n in env["ceo"])
-    assert "ord_c" not in rental._load_state(chat.CHAT_FILENAME).get("chats", {})
+    assert calls == [[]] and session["step"] == "done"
+    order = rental._load_state(rental.ORDERS_FILENAME)["ord_c"]
+    assert order["status"] == "provisioned" and order["result"]["chat_only"] and order["result"]["profile"] == "bl-nueva"
+    assert "Tu Chat Assistant ya está en marcha" in client.get("/conectar").text
+    assert not any("alone" in n for n in env["ceo"])
+    assert "ord_c" in rental._load_state(chat.CHAT_FILENAME).get("chats", {})
 
 
 # ── failures ────────────────────────────────────────────────────────────────

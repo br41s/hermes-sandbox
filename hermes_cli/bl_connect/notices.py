@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
-from hermes_cli.bl_connect import chat, domain, order_link, voice
+from hermes_cli.bl_connect import chat, domain, order_link, pending, voice
 from hermes_cli.bl_connect.flow import base_url
 
 _log = logging.getLogger(__name__)
@@ -175,12 +175,26 @@ def _digest(notices: dict, orders: dict, now: int) -> Optional[str]:
         how = "added to existing profile" if result.get("added_to_existing") else "new profile"
         lines.append(f"✅ {result.get('profile') or oid} · {result.get('site_url') or ''} · {how}")
     lines += [f"🧩 {r.get('profile')} · {oid} · {r.get('reason') or 'by hand'}" for oid, r in handed]
-    lines += [f"⚠️ {oid} · {r.get('code')}" for oid, r in failed]
+    lines += [f"⚠️ {oid} · {r.get('code')}" + (" · refund due" if r.get("refund_due") else
+                                                " · retrying" if r.get("pending") else "") for oid, r in failed]
     for oid, n in still:
         days = (now - n.get("received_at", now)) // 86400
         seen = "link opened" if n.get("opened_at") else "link not opened"
         lines.append(f"⏳ {_who(oid, n)} · {seen} · day {days}")
     return "\n".join(lines)
+
+
+async def once(order_id: str, key: str) -> bool:
+    """True the first time ``key`` is seen for ``order_id``: a CEO notice the page can reach on
+    every visit (a refund for part of an order) goes once."""
+    async with rental._state_lock:
+        state = rental._load_state(NOTICES_FILENAME)
+        seen = state.setdefault("once", {}).setdefault(order_id, [])
+        if key in seen:
+            return False
+        seen.append(key)
+        rental._save_state(NOTICES_FILENAME, state)
+    return True
 
 
 async def sweep(now: Optional[float] = None) -> dict[str, Any]:
@@ -211,6 +225,12 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
     except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
         _log.exception("customer-domain sweep failed")
         alerts.append(f"⚠️ The customer-domain step failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
+                      "the rest of the order sweep ran. Details in agent.log.")
+    try:  # paid orders that failed on the page: retried, or refunded after 48 hours (before the chat and
+        alerts += await pending.sweep(now)  # the receptionist, which wait on the order's profile)
+    except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback
+        _log.exception("pending order sweep failed")
+        alerts.append(f"⚠️ The pending-order retry failed this round ({type(exc).__name__}: {str(exc)[:200]}); "
                       "the rest of the order sweep ran. Details in agent.log.")
     try:  # the Chat Assistant's set-up, likewise
         alerts += await chat.sweep(now)

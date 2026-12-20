@@ -294,7 +294,7 @@ all call `web_search`. BigLobster's own profiles use Exa (paid, via
 instead (`web.search_backend: ddgs` in `_write_config()`, re-asserted every
 boot by `docker/cont-init.d/03-biglobster-config`'s `is_rented` branch — see
 "Onboarding a client" below). This is a **deliberate exception** to the BYOK
-pattern used for `PEXELS_API_KEY`: it gates an *optional* premium
+pattern once used for `PEXELS_API_KEY` (dropped 2026-12-20; Shorts now uses Mixkit's free footage): it gates an *optional* premium
 SKU, so asking for one more key is proportionate to what the client is
 buying. Web search underpins the *base* product across four agents — making
 it BYOK would mean every single client signs up for an Exa account just to
@@ -303,9 +303,8 @@ BigLobster picked OpenRouter to avoid in the first place. ddgs needs no key
 at all, so there is nothing to ask the client for. Trade-off: DDG's lexical
 search is weaker than Exa's neural search for niche/long-tail queries —
 acceptable for now, revisit if gap-hunter/product-articles output quality
-measurably suffers (issue #174; found the same day `PEXELS_API_KEY` for the
-`shorts` agent was correctly made BYOK, which is the case that clarified
-the distinction).
+measurably suffers (issue #174; found the same day the `shorts` agent's Pexels key
+was made BYOK, which clarified the distinction; that key is gone now, below).
 
 The Off-Site GEO Scout is rented as its own customer lane (`geo-scout`, below,
 "Off-Site GEO Scout — the customer's weekly e-mail"). BigLobster's own scout
@@ -504,8 +503,8 @@ Provisioning: `--platform wordpress --wp-user … --wp-app-password …` (no
   it records each post with `mark_processed` (author `shorts`), and it takes only
   *published* posts (`list_processed`), never the owner's drafts. Toolsets
   `bl_site_publish`, `shorts`, `video_gen`, `file`, `todo`: `shorts_render` runs ffmpeg
-  in-process, so no terminal is needed. `--pexels-key` is still required, and delivery
-  is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
+  in-process, so no terminal is needed. No Pexels key is needed (Mixkit footage, no key),
+  and delivery is the `workspace/shorts/<slug>/` folder, as on bl-site. The craft sections are held
   word for word to the bl-site prompt by `tests/tools/test_bl_site_shorts_contract.py`.
 - `product-articles`, the Product Guide: WooCommerce shops only (see below).
 - `infographic`, the Infographic Engineer: one sanitised SVG or table per run, through `site_infographic` (see below).
@@ -554,22 +553,22 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    credentials and its publish mode (the settings step says so instead of asking).
    Finishing calls `scripts/provision_bl_client.add_agents`: new cron jobs only, running
    jobs untouched (their cached prompts stay valid), and only a key the new agents need and
-   the `.env` lacks is appended (`PEXELS_API_KEY`, `MAINT_TZ`,
-   `MAINT_REPORT_EMAIL`, `CUSTOMER_*`; a Pexels step is skipped when the profile has its
-   own). The order is recorded `provisioned` with `added_to_existing`, and the CEO sees it
+   the `.env` lacks is appended (`MAINT_TZ`, `MAINT_REPORT_EMAIL`, `CUSTOMER_*`).
+   The order is recorded `provisioned` with `added_to_existing`, and the CEO sees it
    in the next 09:00 digest (below). The same check runs again right before
    provisioning, so a profile created meanwhile gets the agents rather than a twin.
-   `add_agents` refuses, and the order comes to us (`existing_profile` with a `reason`,
-   `🧩` to the CEO, «Ya tienes agentes en esta web»), when `add_refusal` says the
-   combination cannot join (`already_present`: the customer paid twice, refund it; the page
-   says so), or on WordPress when the user who authorized is not the profile's own
-   `WP_USERNAME` (`not_owner`: the agents would run on the owner's OpenRouter key). Add
-   such an order by hand (`hermes -p <name> cron create …` with the agent's prompt from
-   `AGENT_SOURCES`). A failure of ours (`internal`, a pinned model the stored key cannot
-   call) is recorded `failed` and the CEO gets `FAILED to add`.
+   Nothing is handed over by hand (the `existing_profile` / `🧩` hand-over is legacy only):
+   the agents `add_refusal` says cannot join (already running, `site-setup` on a live site, an
+   exclusive pair, one that needs the old site) are dropped and refunded, the CEO gets a `💸`
+   alert listing them and the done page says that part is refunded. If a different WordPress
+   user authorizes than the one the profile signs in as (`not_owner`: the agents would run on
+   the owner's OpenRouter key), the customer goes back to the authorize step and is told to use
+   the same user. A failure of ours (`internal`, a pinned model the stored key cannot
+   call) is pending: retried every 30 minutes, refunded after 48 hours (below).
    An ordered agent the detected platform cannot run (the link is checked against both
-   platforms' agents when it opens, then against the site's own) is reported and the page
-   says we set it up ourselves, before anything is authorized.
+   platforms' agents when it opens, then against the site's own) is refunded, not set up by
+   hand: the rest of the order goes on, and if nothing is left the page is a full refund page.
+   The CEO is alerted once per order (`notices.once`).
 2. **WordPress comes back** to `/conectar/wp` with the Application Password as
    query parameters (that is how WordPress answers; uvicorn logs no request lines
    here and the handler redirects at once). It is accepted only with this
@@ -579,12 +578,9 @@ provisioned by the customer, on a page this engine serves, with nothing typed by
    may not publish is offered drafts only.
 3. **OpenRouter** by its OAuth PKCE sign-in: the key is created in the customer's
    own account and comes back to `/conectar/openrouter`.
-   **Pexels**, only when the order includes Social Shorts (`shorts`,
-   `AGENTS_REQUIRING_PEXELS`): the customer pastes their own free Pexels API key, which
-   is checked against Pexels at once (`flow.check_pexels_key`, the provisioner's own
-   query: 401/403 refused, 429 refused as rate-limited, unreachable accepted) and handed
-   to `provision(pexels_key=…)`, which writes `PEXELS_API_KEY` to the profile's `.env`.
-   The bar then shows five steps, and «Poner en marcha» never provisions Shorts without it.
+   OpenRouter is the only key the customer gives: there is no Pexels step (removed
+   2026-12-20; Social Shorts uses Mixkit's free footage). The bar shows four steps on the
+   site path, three on the Site Launch path.
 4. **Choices**: publish directly or leave drafts, runs per week (1-7, the order's
    value preselected). «Poner en marcha mis agentes» runs the same
    `provision()` as the CLI, with `--platform wordpress` or, for a bl-site site, the
@@ -595,7 +591,17 @@ A paid order provisions once: the page claims it in the webhook's own
 opened twice, in two browsers or after it is done, never makes a second profile.
 Success and every failure reach the CEO channel. An ordered agent the site's platform
 cannot run (not in `WORDPRESS_AGENT_SOURCES`, or `AGENT_SOURCES` for bl-site) is not
-provisioned and is reported.
+provisioned and is refunded (CEO alert, once per order).
+
+**A provision that fails on the connect page is retried, then refunded**
+(`hermes_cli/bl_connect/pending.py`). An empty Site Launch pool, an unreachable site or a
+crash keeps what the customer gave in the order record (`pending`, `connect_order`,
+`connect_inputs`, `pending_since`, `attempts`, `last_try_at`) and the order sweep retries it
+every 30 min (`RETRY_EVERY`); the pending page refreshes itself every 30 s and moves to done
+when a retry succeeds (the customer gets the e-mail). The CEO hears once on the first failure
+and once on give-up. After 48 h (`GIVE_UP_AFTER`) the order becomes `refund_due`: the customer
+is e-mailed that the payment is refunded, the page shows a refund page, and the CEO gets
+«💸 Refund on the MoR»: refund it by hand in the MoR dashboard (code never moves money).
 Session state (with the secrets between steps) lives in `bl_connect_sessions.json`,
 0600, 24 hours; the secrets are dropped from it once the profile holds them.
 
@@ -610,12 +616,13 @@ calls `POST /api/bl/order/sweep` on the dashboard, signed like the rental webhoo
 dashboard e-mails the customer a reminder at 24 h and at 72 h (Website Maintenance's SMTP
 path; a script never sees that password), Spanish or English from the link's `lang`, with
 the link and the date it expires. An order that is `provisioned`, `existing_profile`,
-`failed` or `in_progress` gets nothing. The CEO hears, once each: an order still open after 7
+`failed`, `in_progress` or `refund_due` gets nothing. The CEO hears, once each: an order still open after 7
 days or whose link expired (write to the customer or refund), and a reminder that did not
-leave. At 09:00 Madrid comes the digest of the last 24 h (paid, live, handed to us, failed,
+leave. At 09:00 Madrid comes the digest of the last 24 h (paid, live, handed to us (legacy records
+only), failed — each marked `retrying` or `refund due` —,
 still waiting with whether the link was opened), and nothing on a day with no orders. A
 connect order's success (`✅`, including Site Launch and agents added to an existing
-profile) is now only in that digest; failures, refusals (`🧩`) and the pool's "≤2 free"
+profile) is now only in that digest; a first failure (`will be retried`), a refund (`💸`) and the pool's "≤2 free"
 warning stay immediate, and so does the rental webhook's own `✅`. Register the job once
 after the deploy that ships it:
 
@@ -636,14 +643,17 @@ webhook body can never stand in for each other:
 `lang` ("es" default, "en") is the language of every page, step, notice and error of the
 flow, `<html lang>` included; BigLobster sets it from the checkout's language. `manual`
 lists the order's agents the page does not set up, as BigLobster's SKU without `agent-`
-and `-anual` (`product-sheet-writer`): the last
-page tells the customer we activate those ourselves within 24 business hours. The Chat
+and `-anual` (`product-sheet-writer`): they are refunded, not set up by hand (the rest of the
+order goes on; nothing left means a full refund page; CEO alert once per order). The Chat
 Assistant left that set with Site Launch step 8: in `agents` or in `manual`, the page sets it
 up (`hermes_cli/bl_connect/chat.py`): a Chatwoot account and inbox through the sites runner,
 the bot's registry entry in Hermes (`hermes_cli/bl_chat_registry.py`, picked up within a
 minute, no restart), and the widget (bl-site through its panel from 1.39.0; WordPress by the
 snippet on the done page and by e-mail). A profile with no OpenRouter key is asked for one;
-the chat alone for a site with no profile is handed to us. The done page and the WordPress
+the chat alone for a site with no profile gets a profile with no agents provisioned
+automatically (`provision(..., allow_no_agents=True)`), no CEO hand-over. An e-mail tells the
+customer when a bl-site chat goes live by itself; a blocked chat set-up alerts the CEO, who
+refunds that part on the MoR if it is not ready 48 h after the order. The done page and the WordPress
 «ready» e-mail also link the assistant's rules questionnaire (`/conectar/reglas`,
 `hermes_cli/bl_connect/rules.py`, a signed link valid a year): what the business sells, orders,
 payment, hand-over, what is never promised. Details and the manual fallback:
@@ -680,7 +690,10 @@ forwarding codes and «Ya he hecho la llamada de prueba». A customer who loses 
 `sip_clientes.py clave-nueva <profile>` on the host, and give them the new TwiML by hand. `check_voice_test` looks for a phone call
 of 10 s or more since the number was set; one found sets `voiceLive` (call notes go to the
 customer instead of BigLobster), e-mails the customer and tells the CEO. A step that fails three
-times blocks and alerts; fix it, then `scripts/bl_voice_retry.py <order_id>` as hermes. Shoroban's
+times blocks and alerts; fix it, then `scripts/bl_voice_retry.py <order_id>` as hermes. An
+e-mail with a freshly re-signed connect link (14 days) tells the customer when the receptionist
+reaches `needs_number`; a blocked set-up alerts the CEO, who refunds that part on the MoR if it
+is not ready 48 h after the order. Shoroban's
 flow 4 and BigLobster's flow 2 are never touched: only orders from the connect page get a record.
 
 **`site_launch: true` — the free website, self-serve.** BigLobster's pack offer (Website
@@ -694,8 +707,9 @@ empresa», where `legal_name`, `legal_id` and `legal_address` are required by th
 legal needs them, LSSI art. 10; the schema itself still requires only the first three, so a stored
 retry provisions) and `legal_email` and `biz_phone` are optional; every other field optional
 under «Más datos para tu web»; a logo or old-site address must be a public https
-host, since this server downloads the logo), then OpenRouter, Pexels when Shorts is ordered,
-and the choices step. «Poner en marcha» calls the rental webhook's own
+host, since this server downloads the logo), then OpenRouter, and the choices step (three
+steps in all).
+ «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
 from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
 ordered agents (no first article right away: the pages are written first), the instance is
@@ -711,15 +725,17 @@ warning is still immediate. The last page shows the panel URL and password, and 
 e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
 the password). Reopening the link shows them again.
 **An empty pool or a failed provision is never silent:** the CEO is pinged as by the webhook,
-the customer reads «Lo terminamos nosotros… en menos de 24 horas laborables», and the order
-record keeps what they gave (`pending`, `connect_order`, `connect_inputs`: the questionnaire,
-their OpenRouter and Pexels keys; the file is 0600, like the panel passwords it already
-holds). Fix the cause (restock the pool, or whatever the notice names), then in the pod, as the
-hermes user: `scripts/bl_site_launch_retry.py <order_id>`. It provisions the same way, e-mails
-the panel and prints the outcome without the password. A bad key of the customer's own
+the customer sees the pending page, and the order record keeps what they gave (`pending`,
+`connect_order`, `connect_inputs`: the questionnaire and their OpenRouter key; the file is
+0600, like the panel passwords it already holds). The order sweep retries it every 30 min and
+refunds after 48 h (see "A provision that fails on the connect page"). To retry at once after
+fixing the cause (restock the pool, or whatever the notice names), in the pod, as the hermes
+user: `scripts/bl_site_launch_retry.py <order_id>` (now via `pending.retry`). It provisions the
+same way, e-mails the panel and prints the outcome without the password. A bad key of the customer's own
 leaves them on the last step to fix it.
 `scripts/bl_connect_link.py --site-launch` mints such a link by hand (`chat-assistant` may go under
-`--agents`, as the shop sends it). Every service secret this flow reads from a request or a sweep
+`--agents`, as the shop sends it; it refuses `site-setup` together with `onboarding-content`,
+since Site Launch implies `site-setup`). Every service secret this flow reads from a request or a sweep
 (`BL_SITE_AUTOMATION_KEY`, the Cloudflare Turnstile token and account) comes from the process env:
 under multiplex `get_env_value` refuses a read outside a profile's scope (`UnscopedSecretError`).
 
@@ -1323,23 +1339,23 @@ so the margin does not erode with volume:
 |---|---|---|
 | Script | the client's own blog post, via `bl_site_publish` | tokens only |
 | Voiceover | `text_to_speech`, default provider Edge TTS | free, no key |
-| B-roll | Pexels Videos API, portrait orientation | free (200 req/h, 20k/month) |
+| B-roll | Mixkit free stock footage, no key (Pexels only if the profile holds its own `PEXELS_API_KEY`) | free |
 | Assembly, captions, loudness | `shorts_render` → ffmpeg, in-container | free |
 | *Optional* 4s AI opening hook | existing `video_generate`, fal provider | client's own `FAL_KEY` (only rentals provisioned before 2026-12-16; no new one is taken) |
 
 Two licence facts are load-bearing here and should not be quietly changed.
 **Edge TTS or Kokoro (Apache-2.0) only** — XTTS-v2 ships under Coqui's CPML and
 F5-TTS's published weights are CC-BY-NC-4.0, so both are non-commercial and
-cannot legally voice a customer deliverable. And **Pexels clips are used only as
+cannot legally voice a customer deliverable. And **stock clips (Pexels, Mixkit) are used only as
 raw material** — its licence permits commercial use and modification but not
 redistributing footage unaltered, which is why the renderer never hands a clip
 through untouched.
 
-`PEXELS_API_KEY` is **BYOK, like `OPENROUTER_API_KEY`** — the client's own key, and
-`--pexels-key` is **required** to order the SKU (`AGENTS_REQUIRING_PEXELS`), the
-same shape as `--old-site-url` for `onboarding-content`. Provisioning refuses the
-order before creating anything, and validates the key live first, so a dead key
-fails at the door rather than on every cron run.
+**No Pexels key is needed (2026-12-20).** `shorts` uses Mixkit's free footage with no key
+(`plugins/shorts/studio/sources.py` `mixkit_video_candidates`); the customer gives one key
+only, OpenRouter. `AGENTS_REQUIRING_PEXELS` is gone and `--pexels-key` is optional: when
+given, `PEXELS_API_KEY` is the client's own (BYOK, validated live first), searched before
+Mixkit (`_handle_stock_search` in `plugins/shorts/__init__.py`).
 
 Free does not mean shareable. Pexels issues **one key per account, capped at 200
 requests/hour and 20,000/month**, against roughly three `stock_search` calls per
@@ -1355,8 +1371,6 @@ on bl-shoroban (2026-07-31), silently billing tenant runs to us. It stays in the
 `inject` list so BigLobster's *own* profiles, running shorts against
 biglobster.top on BigLobster's own key, keep the rotation repair.
 
-Requiring the key rather than degrading is deliberate: a video product that ships
-without footage is worse than one we declined to sell.
 
 What keeps the SKU bounded:
 
@@ -1397,8 +1411,8 @@ this pulls in via `cron/jobs.py`):
 
 `--agents` is a comma-separated list from `gap-hunter`, `seo`,
 `onboarding-content`, `product-articles`, `product-sheets`, `infographic`,
-`maintenance`, `site-setup`, `shorts`. `shorts` (the Social Shorts subscription) **requires
-`--pexels-key`** — the client's own Pexels key, BYOK like `--openrouter-key`, free at
+`maintenance`, `site-setup`, `shorts`. `shorts` (the Social Shorts subscription) needs no
+Pexels key; `--pexels-key` is optional — the client's own, BYOK like `--openrouter-key`, free at
 <https://www.pexels.com/api/>. It deliberately does not fall back to
 `PEXELS_API_KEY` in the environment, which would bill the client's stock searches
 to BigLobster's quota. An older rental that still holds a `FAL_KEY` also gets the
@@ -1605,7 +1619,7 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `questionnaire` | with `site-setup` | Fixed schema — see `scripts/bl_site_setup.py`. Unknown keys are rejected. |
 | `site_url` | no | Omit to claim a blank instance from the pool. Pass one only when BigLobster already knows the instance. |
 | `panel_password` | no | Omit and one is generated and **returned** — email it to the buyer. |
-| `pexels_key` | with `shorts` | The buyer's own Pexels key (BYOK, free at pexels.com/api). Stock B-roll bills to their 200/hour + 20k/month, never BigLobster's. A `shorts` order without one is rejected as `invalid_order`. |
+| `pexels_key` | no | Optional since 2026-12-20: `shorts` uses Mixkit's free footage with no key. When given, the buyer's own Pexels key (BYOK, free at pexels.com/api), billed to their quota, never BigLobster's. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
 | `runs_per_week`, `publish_mode`, `customer_lang` | no | `provision()`'s defaults when omitted (2, `live`, `es`). The connect page's Site Launch sends what the customer chose; BigLobster need not. |
 
@@ -1647,7 +1661,7 @@ The status code tells the caller whether to retry:
 | `not_configured` | 503 | `BL_RENTAL_WEBHOOK_SECRET` unset on the engine | after the CEO sets it |
 | `invalid_order` | 400 | Malformed payload, unknown agent, missing `old_site_url` | no |
 | `invalid_questionnaire` | 400 | Schema violation — unknown field, free-text sector, missing required | no |
-| `invalid_api_key` | 400 | The buyer's OpenRouter or Pexels key is rejected, or the model isn't callable on it | after the buyer supplies a new key |
+| `invalid_api_key` | 400 | The buyer's OpenRouter key (or an optional Pexels key, when given) is rejected, or the model isn't callable on it | after the buyer supplies a new key |
 | `slug_collision` | 409 | A profile with that slug already exists (different order) | no — pick another slug |
 | `site_already_claimed` | 409 | The instance is already configured under a different password | no |
 | `no_instance_available` | 503 | The blank-instance pool is empty | yes, once restocked |

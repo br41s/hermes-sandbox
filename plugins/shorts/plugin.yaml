@@ -1,6 +1,6 @@
 name: shorts
 version: 1.0.0
-description: "Vertical short-form video assembly — stock B-roll search (Pexels) plus deterministic ffmpeg rendering of a storyboard into a 1080x1920 MP4 with voiceover and burned-in captions. Powers the rented `shorts` agent (blog post -> Instagram/TikTok videos)."
+description: "Vertical short-form video assembly — free stock B-roll search (Mixkit, or Pexels with the profile's own key) plus deterministic ffmpeg rendering of a storyboard into a 1080x1920 MP4 with voiceover and burned-in captions. Powers the rented `shorts` agent (blog post -> Instagram/TikTok videos)."
 author: BigLobster
 kind: backend
 provides_tools:
@@ -9,12 +9,10 @@ provides_tools:
 # No ``requires_env``: rendering needs only ffmpeg (in the container image) and
 # the profile's configured TTS provider, which defaults to the free Edge TTS.
 #
-# PEXELS_API_KEY is read at call time by the ``stock_search`` action. The tool
-# degrades without it (plain backgrounds instead of footage), but the rented
-# SKU does not: scripts/provision_bl_client.py refuses to sell `shorts` without
-# the client's own key, since a video product with no footage is worse than one
-# we declined to sell. It is BYOK — whoever owns the profile owns the key and
-# its 200/hour + 20k/month quota. This plugin neither knows nor cares which.
+# PEXELS_API_KEY is optional and read at call time by the ``stock_search`` action:
+# with it Pexels is searched first; without it (every rental since 2026-12-20, which
+# brings one key only, OpenRouter) the footage is Mixkit's, free and keyless. When a
+# profile holds one it is BYOK — whoever owns the profile owns the key and its quota.
 #
 # It is deliberately NOT declared as ``optional_env`` here: that block is only
 # read by the setup-UI injector in hermes_cli/config.py, which scans

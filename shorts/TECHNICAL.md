@@ -61,7 +61,7 @@ cron job (profile=<client>, daily, off-peak stagger)
   └─ shorts/bl-site-package-shorts.prompt
        │
        ├── bl_site_publish  list_posts → get_post        ── pick oldest post lacking the sentinel
-       ├── shorts_render    action=stock_search          ── free portrait B-roll (Pexels)
+       ├── shorts_render    action=stock_search          ── free portrait B-roll (Mixkit; Pexels if the profile has its own key)
        ├── video_generate   9:16, 4s          [optional] ── AI hook clip, client's FAL_KEY
        ├── shorts_render    action=render                ── ── ── ── ── ── ── ── ── ──┐
        ├── write_file       captions.md                                               │
@@ -202,16 +202,14 @@ Every credential is the client's own — the fleet's standing "your tokens, your
 | Key | Owner | Required |
 |---|---|---|
 | `OPENROUTER_API_KEY` | client | yes (all SKUs) |
-| `PEXELS_API_KEY` | client | **yes for `shorts`** (`AGENTS_REQUIRING_PEXELS`) |
+| `PEXELS_API_KEY` | client | no (optional since 2026-12-20; without it `shorts` uses Mixkit's free footage, no key) |
 | `FAL_KEY` | client | no — buys the optional AI hook |
 
-**Pexels is required, not optional.** Free does not mean shareable: Pexels issues one key
-per account at 200 req/hour and 20k/month. A single BigLobster key across the fleet would
-cap every client at once and let one heavy tenant throttle the rest into background-only
-videos. Requiring it also beats degrading — a video product that ships without footage is
-worse than one we declined to sell. Provisioning validates the key live before creating
-anything, and fails on a `429` as well as `401/403`: a key with no headroom is as useless
-here as a rejected one.
+**Pexels is optional since 2026-12-20.** Without a key the agent uses Mixkit's free footage
+(no key), so the customer brings OpenRouter only. Free does not mean shareable, though: Pexels
+issues one key per account at 200 req/hour and 20k/month, so a client's own key is the only
+one ever used, never a BigLobster one shared across the fleet. When given, provisioning
+validates it live before creating anything, and fails on a `429` as well as `401/403`.
 
 The boot hook needs **both halves** of the contract:
 
@@ -240,7 +238,7 @@ client's searches silently bill to BigLobster's quota.
 |---|---|
 | Script writing | LLM tokens (`deepseek/deepseek-v4-flash`, the existing rental default) |
 | Voiceover — Edge TTS | €0 |
-| Stock B-roll — Pexels | €0 (client's free tier) |
+| Stock B-roll — Mixkit (Pexels if the client brings a key) | €0 |
 | Assembly — ffmpeg on CPU already paid for | €0 |
 | **Baseline per video** | **€0 beyond tokens** |
 | Optional 4s AI hook — fal | ~$0.20–0.60 (`ltx-2.3` cheapest, `veo3.1` dearest), client's `FAL_KEY` |
@@ -323,7 +321,7 @@ Plugins are baked into the image, so this is not a config-only change:
 2. Deploy with `scripts/deploy.sh` — not "Restart Gateway" in the panel, which does not
    re-run `cont-init` and so never applies the boot-hook change
 3. `PEXELS_API_KEY` on the Hermes service is only needed if **BigLobster itself** runs
-   `shorts`; rented clients bring their own via `--pexels-key`
+   `shorts`; rented clients need none (Mixkit), or bring their own via `--pexels-key`
 4. Prompt edits reach already-scheduled jobs only through
    `scripts/sync_prompt_drift.py --source shorts/bl-site-package-shorts.prompt --yes`
 

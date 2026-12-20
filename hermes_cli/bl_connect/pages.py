@@ -1,7 +1,7 @@
 """The connect page's HTML, in Spanish or English (fork-owned).
 
-Server-rendered, no JavaScript: four short steps a customer can do on a phone (five when
-the order includes Social Shorts, which needs the customer's Pexels key). Every value that
+Server-rendered, no JavaScript: four short steps a customer can do on a phone, with one key
+only, the customer's own OpenRouter. Every value that
 came from a request or a site is escaped with ``html.escape``; nothing a fetched site
 answered is ever shown, only fixed messages chosen by code.
 
@@ -47,15 +47,14 @@ MESSAGES = {
     "media_write_failed": "Hemos podido entrar, pero tu WordPress no nos deja subir una imagen de prueba. Revisa los plugins de seguridad.",
     "site_error": "Tu WordPress ha dado un error al comprobar el acceso. Vuelve a intentarlo en unos minutos.",
     "openrouter_failed": "OpenRouter no ha confirmado la conexión. Vuelve a pulsar el botón para intentarlo otra vez.",
-    "invalid_api_key": "Alguna de las claves no funciona (OpenRouter o Pexels). Revísalas y vuelve a intentarlo.",
+    "invalid_api_key": "Tu clave de OpenRouter no funciona. Vuelve a conectar OpenRouter para intentarlo otra vez.",
     "in_progress": "Ya estamos preparando tus agentes. Recarga la página en un minuto.",
-    "failed": "No hemos podido terminar la puesta en marcha. Ya nos ha llegado el aviso y te escribimos hoy mismo.",
-    "pexels_invalid": "Pexels no acepta esa clave. Cópiala entera desde pexels.com/api y vuelve a intentarlo.",
-    "pexels_limited": "Esa clave de Pexels ha llegado a su límite de uso por ahora. Prueba dentro de una hora o usa otra.",
+    "failed": "No hemos podido terminar la puesta en marcha. Vuelve a intentarlo en unos minutos.",
     "panel_login_refused": "Tu panel no acepta esa contraseña. Escríbela tal como la usas para entrar en tu panel y vuelve a probar.",
     "panel_rate_limited": "Tu panel ha bloqueado los intentos durante unos minutos. Espera un poco y vuelve a probar.",
-    "panel_check_failed": ("No hemos podido comprobar la contraseña en tu panel. Ya nos ha llegado el aviso: "
-                           "te escribimos hoy mismo para terminarlo contigo."),
+    "panel_check_failed": "No hemos podido comprobar la contraseña en tu panel. Vuelve a probar en unos minutos.",
+    "not_owner": ("Tus agentes ya trabajan en esta web con otro usuario de WordPress. Autoriza con ese mismo "
+                  "usuario para añadir los nuevos."),
     "questionnaire_missing": ("Faltan datos: el nombre de tu empresa, el sector, el correo y los datos legales "
                               "(razón social, NIF o CIF y domicilio fiscal) son obligatorios."),
     "questionnaire_email": "Ese correo no parece válido. Escribe una sola dirección, por ejemplo hola@tuempresa.es.",
@@ -87,15 +86,14 @@ MESSAGES_EN = {
     "media_write_failed": "We could sign in, but your WordPress won't let us upload a test image. Check your security plugins.",
     "site_error": "Your WordPress returned an error while we checked the access. Try again in a few minutes.",
     "openrouter_failed": "OpenRouter didn't confirm the connection. Press the button again to retry.",
-    "invalid_api_key": "One of the keys doesn't work (OpenRouter or Pexels). Check them and try again.",
+    "invalid_api_key": "Your OpenRouter key doesn't work. Connect OpenRouter again to retry.",
     "in_progress": "We're already setting up your agents. Reload the page in a minute.",
-    "failed": "We couldn't finish the setup. We've been notified and will write to you today.",
-    "pexels_invalid": "Pexels doesn't accept that key. Copy the whole key from pexels.com/api and try again.",
-    "pexels_limited": "That Pexels key has reached its usage limit for now. Try again in an hour or use another one.",
+    "failed": "We couldn't finish the setup. Try again in a few minutes.",
     "panel_login_refused": "Your panel doesn't accept that password. Type it exactly as you use it to sign in to your panel and try again.",
     "panel_rate_limited": "Your panel has blocked sign-in attempts for a few minutes. Wait a little and try again.",
-    "panel_check_failed": ("We couldn't check the password on your panel. We've been notified and will write to you "
-                           "today to finish it with you."),
+    "panel_check_failed": "We couldn't check the password on your panel. Try again in a few minutes.",
+    "not_owner": ("Your agents already work on this site as another WordPress user. Authorize as that same user "
+                  "to add the new ones."),
     "questionnaire_missing": ("Some details are missing: your company's name, the sector, the e-mail and the legal "
                               "details (registered name, tax ID and registered address) are required."),
     "questionnaire_email": "That e-mail doesn't look valid. Type one address, for example hello@yourcompany.com.",
@@ -162,16 +160,18 @@ _T = {
         "launch_emailed": "Guarda esta contraseña: también te la hemos enviado a {to}.",
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
-        "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y del resto nos ocupamos nosotros.",
-        "pending_title": "Lo terminamos nosotros",
-        "pending_chat_text": ("Tu pedido está pagado y no tienes que hacer nada más: activamos tu Chat Assistant "
-                              "nosotros y te escribimos en menos de 24 horas laborables para ponerlo en marcha."),
+        "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y el resto se configura solo.",
+        "pending_title": "Tu pedido está pagado",
+        "refund_title": "Te devolvemos el pago",
+        "refund_text": ("No hemos conseguido poner en marcha tu pedido en 48 horas, así que te devolvemos el pago. "
+                        "Te llega en los próximos días por el mismo medio con el que pagaste; no tienes que hacer nada."),
         "chat_only_text": "Tu Chat Assistant ya está en marcha para {url}.",
         "voice_only_text": "Tu recepcionista telefónica se está preparando para {url}.",
-        "pending_text": ("Tu pedido está pagado y no tienes que hacer nada más: terminamos de preparar tu web y te "
-                         "escribimos en menos de 24 horas laborables con ella lista."),
+        "pending_text": ("No tienes que hacer nada más. La puesta en marcha no ha terminado al primer intento y se "
+                         "vuelve a intentar sola cada media hora. Esta página se actualiza sola y te avisamos por correo "
+                         "en cuanto esté lista. Si en 48 horas no lo está, te devolvemos el pago."),
         "step_site": "Tu web", "step_authorize": "Autorizar", "step_openrouter": "OpenRouter",
-        "step_pexels": "Pexels", "step_choices": "Ajustes",
+        "step_choices": "Ajustes",
         "authorize_title": "Autoriza a tus agentes",
         "authorize_body": (
             '<div class="card"><p>Tu web <strong>{url}</strong> es un WordPress.</p>'
@@ -190,15 +190,12 @@ _T = {
         "panel_button": "Autorizar",
         "bl_connected": "Tu web está conectada.",
         "existing_title": "Ya tienes agentes en esta web",
-        "existing_text": ("Tus agentes ya trabajan en {url}. Añadimos este a los que ya tienes en menos de 24 horas "
-                          "laborables; no tienes que hacer nada más. Te escribimos cuando esté en marcha."),
-        "existing_dup_text": ("Este agente ya trabaja en {url}, así que no lo duplicamos. Te escribimos hoy para "
-                              "devolverte el pago; no tienes que hacer nada."),
+        "existing_text": "Tus agentes ya trabajan en {url}.",
         "mode_inherited": "Publican igual que los agentes que ya tienes en esta web.",
-        "other_platform": ("Tu web es {platform}. De momento conectamos webs WordPress; "
-                           "escríbenos y te contamos cuándo llega la tuya o qué alternativa tienes."),
+        "other_platform": ("Tu web es {platform}. De momento solo conectamos webs WordPress y BigLobster. Si la tuya "
+                           "no es ninguna de las dos, responde al correo de tu pedido y te devolvemos el pago."),
         "hello": "Hola, {name}. En {count} pasos tus agentes quedan trabajando en tu web.",
-        "count_4": "cuatro", "count_5": "cinco",
+        "count_4": "cuatro",
         "site_question": "¿Cuál es la dirección de tu web?",
         "site_placeholder": "tutienda.es",
         "continue": "Continuar",
@@ -211,14 +208,6 @@ _T = {
         "openrouter_button": "Conectar OpenRouter",
         "openrouter_title": "Conecta OpenRouter",
         "openrouter_connected": "OpenRouter está conectado.",
-        "pexels_connected": "Pexels está conectado.",
-        "pexels_title": "Conecta Pexels",
-        "pexels_body": (
-            "<p>Social Shorts monta tus vídeos con imágenes y clips de archivo de <strong>Pexels</strong>, con tu "
-            "propia clave. Es gratis: crea una cuenta en "
-            '<a href="https://www.pexels.com/api/" rel="noreferrer">pexels.com/api</a>, pide tu clave de la API '
-            "y pégala aquí.</p>"),
-        "pexels_label": "Tu clave de la API de Pexels",
         "run_one": "vez", "run_many": "veces", "per_week": "por semana",
         "daily_hint": " (a diario)", "recommended": " (recomendado)",
         "live_option": "<span><strong>Publicar directamente.</strong> Cada artículo sale en tu blog en cuanto está listo.</span>",
@@ -247,14 +236,16 @@ _T = {
                    "aplicación; en OpenRouter, Settings → Keys. Si lo haces, escríbenos para dar de baja el servicio."),
         "revoke_bl": ("Puedes retirar el acceso cuando quieras: en OpenRouter, Settings → Keys. Si cambias la "
                       "contraseña de tu panel, tus agentes dejarán de poder publicar: escríbenos y la actualizamos."),
-        "manual_one": "{names} lo activamos nosotros: te escribimos en menos de 24 horas laborables para ponerlo en marcha.",
-        "manual_many": "{names} los activamos nosotros: te escribimos en menos de 24 horas laborables para ponerlos en marcha.",
+        "refund_one": "{names} no se puede poner en marcha en tu web, así que te devolvemos su parte del pago; no tienes que hacer nada.",
+        "refund_many": "{names} no se pueden poner en marcha en tu web, así que te devolvemos su parte del pago; no tienes que hacer nada.",
+        "dropped_one": "{names} ya estaba en tu web o no puede funcionar junto a lo que ya tienes, así que no lo añadimos y te devolvemos su parte del pago.",
+        "dropped_many": "{names} ya estaban en tu web o no pueden funcionar junto a lo que ya tienes, así que no los añadimos y te devolvemos su parte del pago.",
         "and": "y",
         "done_title": "¡Listo!",
-        "unsupported_title": "Este pedido lo activamos nosotros",
+        "unsupported_title": "Te devolvemos el pago",
         "unsupported_text": (
-            "Tu pedido incluye agentes que todavía no se pueden conectar solos a tu web "
-            "({agents}). Ya nos ha llegado el aviso: te escribimos hoy mismo para ponerlos en marcha contigo."),
+            "Lo que incluye tu pedido ({agents}) todavía no se puede poner en marcha en tu web, así que te devolvemos "
+            "el pago. Te llega en los próximos días por el mismo medio con el que pagaste; no tienes que hacer nada."),
         "expired_title": "Este enlace ya no sirve",
         "expired_text": "Abre de nuevo el enlace del correo de tu pedido. Si ha caducado, escríbenos y te mandamos otro.",
         "form_title": "No hemos podido enviar el formulario",
@@ -293,16 +284,18 @@ _T = {
         "launch_emailed": "Keep this password: we've also sent it to {to}.",
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
-        "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and take care of the rest.",
-        "pending_title": "We'll finish it for you",
-        "pending_chat_text": ("Your order is paid and there's nothing else you need to do: we set up your Chat "
-                              "Assistant ourselves and write to you within 24 business hours to get it running."),
+        "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and the rest sets itself up.",
+        "pending_title": "Your order is paid",
+        "refund_title": "We are refunding your order",
+        "refund_text": ("We couldn't get your order running within 48 hours, so we are refunding it. The money reaches "
+                        "you in the next few days through the payment method you used; there's nothing you need to do."),
         "chat_only_text": "Your Chat Assistant is being set up for {url}.",
         "voice_only_text": "Your phone receptionist is being set up for {url}.",
-        "pending_text": ("Your order is paid and there's nothing else you need to do: we'll finish preparing your "
-                         "website and write to you within 24 business hours with it ready."),
+        "pending_text": ("There's nothing else you need to do. The setup didn't finish on the first try and retries "
+                         "by itself every half hour. This page updates by itself and we e-mail you as soon as it's "
+                         "ready. If it isn't within 48 hours, we refund your payment."),
         "step_site": "Your site", "step_authorize": "Authorize", "step_openrouter": "OpenRouter",
-        "step_pexels": "Pexels", "step_choices": "Settings",
+        "step_choices": "Settings",
         "authorize_title": "Authorize your agents",
         "authorize_body": (
             '<div class="card"><p>Your site <strong>{url}</strong> runs on WordPress.</p>'
@@ -321,15 +314,12 @@ _T = {
         "panel_button": "Authorize",
         "bl_connected": "Your site is connected.",
         "existing_title": "You already have agents on this site",
-        "existing_text": ("Your agents are already working on {url}. We'll add this one to them within 24 business "
-                          "hours; there's nothing else you need to do. We'll write to you when it's running."),
-        "existing_dup_text": ("This agent is already working on {url}, so we won't add it twice. We'll write to you "
-                              "today to refund the payment; there's nothing you need to do."),
+        "existing_text": "Your agents are already working on {url}.",
         "mode_inherited": "They publish the same way as the agents you already have on this site.",
-        "other_platform": ("Your site runs on {platform}. For now we connect WordPress sites; "
-                           "write to us and we'll tell you when yours is coming or what alternative you have."),
+        "other_platform": ("Your site runs on {platform}. For now we only connect WordPress and BigLobster sites. If "
+                           "yours is neither, reply to your order e-mail and we'll refund your payment."),
         "hello": "Hi, {name}. In {count} steps your agents will be working on your site.",
-        "count_4": "four", "count_5": "five",
+        "count_4": "four",
         "site_question": "What is your website's address?",
         "site_placeholder": "yourshop.com",
         "continue": "Continue",
@@ -342,14 +332,6 @@ _T = {
         "openrouter_button": "Connect OpenRouter",
         "openrouter_title": "Connect OpenRouter",
         "openrouter_connected": "OpenRouter is connected.",
-        "pexels_connected": "Pexels is connected.",
-        "pexels_title": "Connect Pexels",
-        "pexels_body": (
-            "<p>Social Shorts builds your videos with stock photos and clips from <strong>Pexels</strong>, on your "
-            "own key. It's free: create an account at "
-            '<a href="https://www.pexels.com/api/" rel="noreferrer">pexels.com/api</a>, request your API key '
-            "and paste it here.</p>"),
-        "pexels_label": "Your Pexels API key",
         "run_one": "time", "run_many": "times", "per_week": "a week",
         "daily_hint": " (daily)", "recommended": " (recommended)",
         "live_option": "<span><strong>Publish directly.</strong> Each article goes live on your blog as soon as it's ready.</span>",
@@ -378,14 +360,16 @@ _T = {
                    "Passwords; in OpenRouter, Settings → Keys. If you do, write to us to cancel the service."),
         "revoke_bl": ("You can withdraw the access whenever you like: in OpenRouter, Settings → Keys. If you change "
                       "your panel password, your agents can no longer publish: write to us and we'll update it."),
-        "manual_one": "We set up {names} ourselves: we'll write to you within 24 business hours to get it running.",
-        "manual_many": "We set up {names} ourselves: we'll write to you within 24 business hours to get them running.",
+        "refund_one": "{names} can't run on your site, so we refund its part of the payment; there's nothing you need to do.",
+        "refund_many": "{names} can't run on your site, so we refund their part of the payment; there's nothing you need to do.",
+        "dropped_one": "{names} was already on your site or can't work alongside what you have, so we didn't add it and we refund its part of the payment.",
+        "dropped_many": "{names} were already on your site or can't work alongside what you have, so we didn't add them and we refund their part of the payment.",
         "and": "and",
         "done_title": "All set!",
-        "unsupported_title": "We set up this order ourselves",
+        "unsupported_title": "We are refunding your order",
         "unsupported_text": (
-            "Your order includes agents that can't yet connect to your site by themselves "
-            "({agents}). We've been notified and will write to you today to set them up with you."),
+            "What your order includes ({agents}) can't run on your site yet, so we are refunding it. The money reaches "
+            "you in the next few days through the payment method you used; there's nothing you need to do."),
         "expired_title": "This link no longer works",
         "expired_text": "Open the link in your order e-mail again. If it has expired, write to us and we'll send you a new one.",
         "form_title": "We couldn't send the form",
@@ -472,16 +456,10 @@ def _bl_site(session: dict) -> bool:
     return ((session.get("site") or {}).get("platform") or (session.get("done") or {}).get("platform")) == "bl-site"
 
 
-def needs_pexels(session: dict) -> bool:
-    """Whether this order has the Pexels step (Social Shorts, ``AGENTS_REQUIRING_PEXELS``)."""
-    return bool(session.get("needs_pexels"))
-
-
 def _step_ids(session: dict) -> tuple[str, ...]:
-    middle = ("pexels",) if needs_pexels(session) else ()
     first = ("questionnaire",) if session.get("site_launch") else ("site", "authorize")
     key = () if _adding(session) else ("openrouter",)  # a site's profile already has its OpenRouter key
-    return (*first, *key, *middle, "choices")
+    return (*first, *key, "choices")
 
 
 def _extras(session: dict, t: dict) -> str:
@@ -567,7 +545,7 @@ def _site_step(session: dict, notice: Optional[str]) -> str:
     extra = ""
     if unsupported:
         extra = f'<p class="notice">{t["other_platform"].format(platform=escape(unsupported))}</p>'
-    count = t["count_5"] if needs_pexels(session) else t["count_4"]
+    count = t["count_4"]
     body = (
         f"<p>{t['hello'].format(name=escape(order['client_name']), count=count)}</p>"
         f'{extra}<div class="card"><form method="post" action="/conectar">{_csrf(session)}'
@@ -637,7 +615,7 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         for key in OPTIONAL_FIELDS if key not in SHOWN_OPTIONAL)
     legal = "".join(_field(fields, key, answers.get(key, ""), required=True) for key in LEGAL_FIELDS) + "".join(
         _field(fields, key, answers.get(key, "")) for key in SHOWN_OPTIONAL)
-    count = t["count_4"] if needs_pexels(session) else t["count_3"]
+    count = t["count_3"]
     body = (
         f"<p>{_hello_launch(session, t).format(name=escape(order['client_name']), count=count, extras=_extras(session, t))}</p>"
         f'<div class="card">{t["questionnaire_intro"]}<form method="post" action="/conectar">{_csrf(session)}'
@@ -665,23 +643,12 @@ def _hello_launch(session: dict, t: dict) -> str:
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
     voice_cost = t["openrouter_voice"] if session.get("voice") else ""
+    intro, _, press = t["openrouter_body"].rpartition("<p>")  # the call cost goes before «Pulsa el botón»
     body = (
-        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{t["openrouter_body"]}{voice_cost}'
+        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}<p>{press}'
         f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
-
-
-def _pexels_step(session: dict, notice: Optional[str]) -> str:
-    t = _T[_lang(session)]
-    body = (
-        f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card">{t["pexels_body"]}'
-        f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="pexels">'
-        f'<label for="pexels">{t["pexels_label"]}</label>'
-        '<input id="pexels" name="pexels_key" type="text" autocomplete="off" spellcheck="false" required>'
-        f'<button class="button" type="submit">{t["continue"]}</button></form></div>'
-    )
-    return _page(t["pexels_title"], body, step=_step_no(session, "pexels"), notice=notice, session=session)
 
 
 # The paces the settings step marks «(recomendado)»: enough to keep a blog alive, few enough
@@ -721,8 +688,7 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         mode_html += f'<p class="muted">{t["draft_only"]}</p>'
     if _adding(session):  # the profile's publish mode is its running agents' too
         mode_html = f'<p class="muted">{t["mode_inherited"]}</p>'
-    connected = (t["pexels_connected"] if needs_pexels(session)
-                 else t[_connected_key(session)] if _adding(session) else t["openrouter_connected"])
+    connected = t[_connected_key(session)] if _adding(session) else t["openrouter_connected"]
     body = (
         f'<p class="notice ok">{connected}</p><div class="card">'
         f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
@@ -750,8 +716,19 @@ def _pace(runs: int, first_article: bool = False, lang: str = "es") -> str:
     return t["first_article"].format(then=then)
 
 
+def readable(keys: list[str]) -> list[str]:
+    """Display names for agent keys (``product-sheets`` → «Product Sheets»)."""
+    names = []
+    for key in keys:
+        name = MANUAL_AGENT_NAMES.get(key) or " ".join(w.capitalize() for w in str(key).split("-") if w)
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
 def manual_names(order: dict) -> list[str]:
-    """The display names of the order's ``manual`` agents, the ones we activate by hand.
+    """The display names of the order's ``manual`` agents: this page does not set them up, so
+    they are refunded (``routes._refund_manual``).
 
     Unknown keys are shown readable (``some-agent`` → «Some Agent»); anything that is not a
     short string is left out. Empty for a link without the field.
@@ -775,13 +752,17 @@ def _join(names: list[str], word: str) -> str:
 
 
 def _manual(session: dict) -> str:
-    """«Chat Assistant lo activamos nosotros…» for the agents this page did not set up."""
-    names = manual_names(session.get("order") or {})
-    if not names:
-        return ""
+    """What of the order is refunded instead of set up: the ``manual`` agents and those the site
+    cannot run (``unavailable``), and those its profile could not take (``done["dropped"]``)."""
     t = _T[_lang(session)]
-    sentence = t["manual_one"] if len(names) == 1 else t["manual_many"]
-    return f'<p class="notice">{sentence.format(names=escape(_join(names, t["and"])))}</p>'
+    notes = ""
+    refunded = list(dict.fromkeys([*manual_names(session.get("order") or {}), *(session.get("unavailable") or [])]))
+    dropped = readable(list((session.get("done") or {}).get("dropped") or {}))
+    for names, one, many in ((refunded, "refund_one", "refund_many"), (dropped, "dropped_one", "dropped_many")):
+        if names:
+            sentence = t[one] if len(names) == 1 else t[many]
+            notes += f'<p class="notice">{sentence.format(names=escape(_join(names, t["and"])))}</p>'
+    return notes
 
 
 def _launch_done(session: dict, notice: Optional[str]) -> str:
@@ -808,13 +789,19 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
 
 
 def _pending_step(session: dict, notice: Optional[str]) -> str:
-    """A paid Site Launch we could not finish now: we do, within 24 business hours."""
+    """A paid order that failed on the page: ``pending.py`` retries it, and this page follows."""
     lang = _lang(session)
-    key = "pending_chat_text" if session.get("chat_by_hand") else "pending_text"
     chat = (session.get("done") or {}).get("chat_html", "")
     voice = (session.get("done") or {}).get("voice_html", "")
-    body = f'<div class="card"><p>{escape(text(lang, key))}</p>{chat}{voice}{_manual(session)}</div>'
+    body = f'<div class="card"><p>{escape(text(lang, "pending_text"))}</p>{chat}{voice}{_manual(session)}</div>'
     return _page(text(lang, "pending_title"), body, notice=notice, session=session)
+
+
+def _refund_step(session: dict, notice: Optional[str]) -> str:
+    """Given up after 48 hours: the payment comes back (the CEO refunds it on the MoR)."""
+    lang = _lang(session)
+    return _page(text(lang, "refund_title"), f'<div class="card"><p>{escape(text(lang, "refund_text"))}</p></div>',
+                 notice=notice, session=session)
 
 
 def _done_step(session: dict, notice: Optional[str]) -> str:
@@ -841,26 +828,27 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
 
 
 def _existing_step(session: dict, notice: Optional[str]) -> str:
-    """The site already has a profile: we add the order's agents to it ourselves."""
+    """An order handed over before every add was automatic (an old ``existing_profile`` record)."""
     lang = _lang(session)
-    existing = session.get("existing") or {}
-    url, key = existing.get("site_url", ""), "existing_dup_text" if existing.get("reason") == "already_present" else "existing_text"
-    body = f'<div class="card"><p>{escape(text(lang, key).format(url=url))}</p>{_manual(session)}</div>'
+    url = (session.get("existing") or {}).get("site_url", "")
+    body = f'<div class="card"><p>{escape(text(lang, "existing_text").format(url=url))}</p></div>'
     return _page(text(lang, "existing_title"), body, notice=notice, session=session)
 
 
 def _unsupported_step(session: dict, notice: Optional[str]) -> str:
-    """The site's platform cannot run an agent of the order: we set it up ourselves."""
-    return unsupported_agents(list(session.get("unsupported") or []), _lang(session))
+    """Nothing of the order can be set up here: refunded."""
+    names = list(dict.fromkeys([*(session.get("unavailable") or []), *manual_names(session.get("order") or {})]))
+    return unsupported_agents(names, _lang(session))
 
 
-_STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step, "pexels": _pexels_step,
+_STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step,
                "choices": _choices_step, "done": _done_step, "existing": _existing_step,
-               "unsupported": _unsupported_step, "questionnaire": _questionnaire_step, "pending": _pending_step}
+               "unsupported": _unsupported_step, "questionnaire": _questionnaire_step, "pending": _pending_step,
+               "refund": _refund_step}
 
 
 def unsupported_agents(agents: list[str], lang: str = "es") -> str:
-    """The order includes an agent we cannot connect to WordPress by ourselves yet."""
+    """Nothing the order includes can run on the customer's site: the payment comes back."""
     return error(text(lang, "unsupported_title"),
                  text(lang, "unsupported_text").format(agents=", ".join(agents)), lang)
 

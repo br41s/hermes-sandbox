@@ -42,11 +42,12 @@ import re
 import secrets
 import time
 from typing import Optional
+from urllib.parse import urlencode
 
 from hermes_cli import bl_chat_registry
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
-from hermes_cli.bl_connect import chat, domain, flow
+from hermes_cli.bl_connect import chat, domain, flow, order_link
 
 _log = logging.getLogger(__name__)
 
@@ -262,6 +263,9 @@ async def _account(order_id: str, rec: dict, chat_rec: Optional[dict]) -> None:
     rec.pop("openrouter_key", None)  # Dograh and the registry hold it now
     rec["status"] = "needs_number"
     _ok(rec)
+    sent = await asyncio.to_thread(_mail_number, order_id, rec)  # the customer's turn: told, not left to find out
+    if not sent.get("sent"):
+        _failed(rec, f"number e-mail: {sent.get('error')}")
 
 
 async def _go_live(rec: dict, now: int) -> list[str]:
@@ -323,6 +327,37 @@ _LIVE_MAIL = {
 }
 
 
+_NUMBER_MAIL = {
+    "es": ("Tu recepcionista está lista: falta tu número",
+           "Hola:\n\nTu recepcionista ya está preparada. Solo falta conectarle tu número de teléfono: el número lo "
+           "contratas tú, a tu nombre, en Twilio, y la página te dice paso a paso qué poner.\n\n{link}\n\n"
+           "BigLobster\n"),
+    "en": ("Your receptionist is ready: it needs your number",
+           "Hi,\n\nYour receptionist is ready. All that's left is connecting your phone number: you buy the number "
+           "yourself, in your name, from Twilio, and the page tells you step by step what to enter.\n\n{link}\n\n"
+           "BigLobster\n"),
+}
+_NO_LINK = {"es": "Abre de nuevo el enlace del correo de tu pedido para conectarlo.",
+            "en": "Open the link in your order e-mail again to connect it."}
+NUMBER_LINK_DAYS = 14
+
+
+def _mail_number(order_id: str, rec: dict) -> dict:
+    """The e-mail that the receptionist waits on the customer's number, with a fresh order link."""
+    from hermes_cli.bl_connect import notices  # health: allow PLC0415 -- notices imports this module
+    from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
+
+    lang = "en" if rec.get("lang") == "en" else "es"
+    token = ((rental._load_state(notices.NOTICES_FILENAME).get("orders") or {}).get(order_id) or {}).get("token")
+    try:
+        renewed = order_link.renew(token, int(time.time()) + NUMBER_LINK_DAYS * 86400) if token else None
+    except RuntimeError:  # no signing secret
+        renewed = None
+    link = f"{flow.base_url()}/conectar?{urlencode({'o': renewed})}" if renewed else _NO_LINK[lang]
+    subject, body = _NUMBER_MAIL[lang]
+    return maintenance_mail.send(rec.get("email"), subject, body.format(link=link))
+
+
 def _mail_live(rec: dict) -> dict:
     from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
 
@@ -346,7 +381,8 @@ def _alerts(order_id: str, rec: dict, now: int) -> list[str]:
          f"⚠️ {who}: {rec.get('errors')} errors in a row. Last: {rec.get('last_error')}")
     once("blocked", rec.get("status") == "blocked",
          f"⚠️ {who}: step {rec.get('blocked_status')} failed {MAX_ATTEMPTS} times; left alone. Once fixed: "
-         f"scripts/bl_voice_retry.py {order_id} in the pod.")
+         f"scripts/bl_voice_retry.py {order_id} in the pod. Not ready within 48 h of the order: refund the "
+         "receptionist's part on the MoR (the customer was told so).")
     once("stuck", rec.get("status") != "live" and now - rec.get("requested_at", now) > STUCK_DAYS * 86400,
          f"⚠️ {who}: not live {STUCK_DAYS} days after the order ({rec.get('status')}). "
          f"Write to {rec.get('email') or 'the customer'}.")
@@ -415,9 +451,12 @@ async def catch_up(order_id: str) -> None:
     who reopens the page does not wait for the 10-minute sweep. Nothing to settle, nothing runs."""
     async with rental._state_lock:
         rec = (rental._load_state(VOICE_FILENAME).get("voices") or {}).get(order_id)
-        if not rec or rec.get("status") in _DONE or not rec.get("task_id"):
+        if not rec or rec.get("status") in _DONE:
             return
-        outcome = bl_site_ops.task_outcome(rental._load_state(bl_site_ops.OPS_FILENAME), str(rec["task_id"]))
+        if not rec.get("task_id"):  # waiting on the order's profile or on the chat: may move on now
+            outcome = {"status": "done"} if rec.get("status") in ("waiting_order", "waiting_chat") else None
+        else:
+            outcome = bl_site_ops.task_outcome(rental._load_state(bl_site_ops.OPS_FILENAME), str(rec["task_id"]))
     if outcome and outcome.get("status") in ("done", "failed"):
         await sweep(only=order_id)
 

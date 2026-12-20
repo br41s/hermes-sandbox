@@ -149,8 +149,8 @@ def test_a_live_receptionist_names_its_number(lang, title, text):
 
 
 @pytest.mark.parametrize(("lang", "text"), [
-    ("es", "Tu recepcionista se prepara en cuanto terminemos lo de arriba."),
-    ("en", "Your receptionist is set up as soon as we finish the above."),
+    ("es", "Tu recepcionista se configura sola cuando tu web esté lista."),
+    ("en", "Your receptionist sets itself up once your website is ready."),
 ])
 def test_a_pending_order_waits_for_the_order(lang, text):
     html = voice_page.page_html(_info("needs_number"), lang, "tok", pending=True)
@@ -331,7 +331,7 @@ def test_a_pending_order_shows_the_receptionist_waiting_too(client, env, voice):
     _open(client)
     session = _session(client)
     assert session["step"] == "pending" and session["voice"]
-    assert "Tu recepcionista se prepara en cuanto terminemos lo de arriba." in client.get("/conectar").text
+    assert "Tu recepcionista se configura sola cuando tu web esté lista." in client.get("/conectar").text
 
 
 def test_a_receptionist_only_order_says_so_on_the_done_page(env, voice):

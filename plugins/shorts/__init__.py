@@ -12,7 +12,8 @@ waist" invariant in the repo's CLAUDE.md.
 Two actions:
 
 ``stock_search``
-    Free portrait B-roll from Pexels. Needs ``PEXELS_API_KEY``.
+    Free B-roll: Pexels when the profile holds its own ``PEXELS_API_KEY``, else (or when
+    Pexels finds nothing) Mixkit's free footage, which needs no key.
 
 ``render``
     Storyboard -> 1080x1920 MP4 with voiceover and burned-in captions, via
@@ -40,8 +41,8 @@ SHORTS_RENDER_SCHEMA: dict[str, Any] = {
     "name": "shorts_render",
     "description": (
         "Build vertical short-form videos for Instagram Reels and TikTok. "
-        "action='stock_search' finds free portrait stock B-roll on Pexels for "
-        "a visual search term. action='render' assembles a storyboard into a "
+        "action='stock_search' finds free stock B-roll (Mixkit, or Pexels with "
+        "the profile's own key) for a visual search term. action='render' assembles a storyboard into a "
         "finished 1080x1920 MP4: each scene's 'vo' line is spoken by the "
         "configured TTS voice, the scene's clip is cropped to fill the frame "
         "for exactly as long as that line takes to say, and the captions are "
@@ -178,25 +179,46 @@ def _validate_output_path(raw: str) -> Path:
     )
 
 
-def _handle_stock_search(args: dict[str, Any]) -> str:
-    from plugins.shorts.stock import StockError, search_clips
+def _mixkit_clips(query: str, per_page: int) -> list[dict[str, Any]]:
+    """Mixkit's free footage for ``query`` (no key; free for commercial use), the URL each
+    result page links, which always exists. The renderer crops any shape to 9:16."""
+    from plugins.shorts.studio.sources import mixkit_video_candidates
 
+    return [{"id": c["id"], "url": c["fallback_url"], "source": "mixkit"}
+            for c in mixkit_video_candidates(query)[:per_page]]
+
+
+def _handle_stock_search(args: dict[str, Any]) -> str:
+    """Pexels when the profile holds its own key, else (or when Pexels finds nothing) Mixkit's
+    free footage: a rental brings one key only, OpenRouter (Brais, 2026-12-20)."""
+    from plugins.shorts.stock import StockError, api_key, search_clips
+
+    query = (args.get("query") or "").strip()
     try:
-        clips = search_clips(
-            args.get("query") or "",
-            per_page=int(args.get("per_page") or 5),
-            min_duration=int(args.get("min_duration") or 3),
-        )
-    except StockError as exc:
-        return json.dumps({"success": False, "error": str(exc)}, ensure_ascii=False)
+        per_page = max(1, min(int(args.get("per_page") or 5), 15))
+        min_duration = int(args.get("min_duration") or 3)
     except (TypeError, ValueError) as exc:
         return json.dumps(
             {"success": False, "error": f"Invalid stock_search argument: {exc}"},
             ensure_ascii=False,
         )
-    return json.dumps(
-        {"success": True, "count": len(clips), "clips": clips}, ensure_ascii=False
-    )
+    if not query:
+        return json.dumps({"success": False, "error": "query is required for stock_search"}, ensure_ascii=False)
+    problem = ""
+    if api_key():
+        try:
+            clips = search_clips(query, per_page=per_page, min_duration=min_duration)
+            return json.dumps({"success": True, "count": len(clips), "clips": clips}, ensure_ascii=False)
+        except StockError as exc:
+            problem = str(exc)
+    clips = _mixkit_clips(query, per_page)
+    if not clips:
+        return json.dumps({"success": False, "error": (
+            f"{problem + ' ' if problem else ''}No free footage found for {query!r}. Try a simpler, more "
+            "concrete visual noun (e.g. 'watering plants' rather than 'irrigation best practices'), or render "
+            "the scene without footage (leave its clip_url out)."
+        )}, ensure_ascii=False)
+    return json.dumps({"success": True, "count": len(clips), "clips": clips}, ensure_ascii=False)
 
 
 def _handle_render(args: dict[str, Any]) -> str:

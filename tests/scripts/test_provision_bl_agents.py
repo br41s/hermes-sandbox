@@ -16,7 +16,6 @@ from scripts.provision_bl_client import (
     AGENT_MODEL_PINS,
     AGENT_SOURCES,
     AGENTS_REQUIRING_OLD_SITE,
-    AGENTS_REQUIRING_PEXELS,
     DAILY_ONLY_AGENTS,
     DEFAULT_MAINT_READY_HOUR,
     DEFAULT_MAINT_TZ,
@@ -330,7 +329,7 @@ def test_product_guides_prompt_buy_button_and_shop_only_links():
     assert "No\n     verificamos que procedan de compradores del producto." in text
 
 
-# --- Social Shorts: the Pexels key is the client's, and it is mandatory ------
+# --- Social Shorts: Mixkit's free footage, a Pexels key only if given ---------
 
 
 def test_shorts_is_a_recurring_daily_agent():
@@ -347,35 +346,19 @@ def test_shorts_needs_no_old_site_url():
     assert "shorts" not in MUTUALLY_EXCLUSIVE_AGENTS
 
 
-def test_shorts_is_the_only_agent_requiring_a_pexels_key():
-    assert AGENTS_REQUIRING_PEXELS == {"shorts"}
-
-
-def test_ordering_shorts_without_a_pexels_key_is_refused(tmp_path, monkeypatch):
-    """BYOK is enforced at the door, not discovered on the first cron run.
-
-    Without this the SKU would provision happily and then ship background-only
-    videos — or, worse, quietly fall back to BigLobster's quota.
-    """
+def test_ordering_shorts_without_a_pexels_key_provisions_on_mixkit(tmp_path, monkeypatch):
+    """One key for the customer, OpenRouter's: no Pexels key, no PEXELS_API_KEY in the profile."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    with pytest.raises(ValueError) as excinfo:
-        provision(
-            slug="bl-test-no-pexels",
-            client_name="Test",
-            site_url="https://client.example",
-            panel_password="pw",
-            openrouter_key="sk-or-client",
-            agents=["shorts"],
-            skip_key_check=True,
-        )
-    message = str(excinfo.value)
-    assert "--pexels-key" in message
-    # Names it as the client's key, not ours, so whoever hits this knows what
-    # to go and ask the buyer for.
-    assert "BYOK" in message
-    assert "client's OWN" in message
-    # Nothing half-built left behind: the check runs before create_profile().
-    assert not (tmp_path / "profiles" / "bl-test-no-pexels").exists()
+    result = provision(
+        slug="bl-test-no-pexels",
+        client_name="Test",
+        site_url="https://client.example",
+        panel_password="pw",
+        openrouter_key="sk-or-client",
+        agents=["shorts"],
+        skip_key_check=True,
+    )
+    assert "PEXELS_API_KEY" not in _env(Path(result["env_path"]))
 
 
 def test_pexels_key_is_not_read_from_the_environment(monkeypatch):
@@ -415,7 +398,6 @@ def test_translation_reviewer_is_a_daily_agent_with_a_narrow_toolset():
     assert toolsets == ["bl_site_publish", "file", "todo"]
     # It only reads the client's own blog and needs no BYOK key of its own.
     assert "translation-reviewer" not in AGENTS_REQUIRING_OLD_SITE
-    assert "translation-reviewer" not in AGENTS_REQUIRING_PEXELS
 
 
 def _provision_with_model_checks(tmp_path, monkeypatch, agents, slug):
@@ -852,12 +834,11 @@ def test_the_next_boot_keeps_a_wordpress_rentals_keys(tmp_path, monkeypatch):
 
 
 def test_a_wordpress_rental_can_rent_social_shorts(tmp_path, monkeypatch):
-    """Its own prompt (a ledger, not the sentinel), no terminal, and the Pexels key still required."""
+    """Its own prompt (a ledger, not the sentinel), no terminal; a Pexels key only when given."""
     import cron.jobs as cron_jobs
 
-    with pytest.raises(ValueError, match="--pexels-key"):
-        _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-shorts-nokey", agents=["shorts"])
-    assert not (tmp_path / "profiles" / "bl-wp-shorts-nokey").exists()
+    nokey = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-shorts-nokey", agents=["shorts"])
+    assert "PEXELS_API_KEY" not in _env(Path(nokey["env_path"]))
 
     result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-shorts", agents=["shorts"],
                                   pexels_key="px-client")
