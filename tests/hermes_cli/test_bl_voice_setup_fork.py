@@ -171,6 +171,21 @@ def test_a_voice_only_order_goes_from_the_request_to_a_registry_entry_without_le
     assert KEY not in (env["tmp"] / voice.VOICE_FILENAME).read_text()
 
 
+def test_catch_up_settles_a_finished_runner_task_at_once_and_does_nothing_while_it_runs(client, env):
+    _profile(env["tmp"], BL_SITE_URL=BL)
+    _provision()
+    now = int(time.time())
+    asyncio.run(voice.request(_order(), openrouter_key=KEY, now=now))
+    assert _rec()["status"] == "creating_flow"
+    before = _rec()
+    asyncio.run(voice.catch_up(OID))  # the task is still queued: nothing to settle
+    assert _rec() == before
+    _runner(client, "create_voice_flow", workflow_id="5")
+    asyncio.run(voice.catch_up(OID))  # done since the last sweep: settled now, the next task queued
+    assert _rec()["status"] == "creating_inbox" and _rec()["workflow_id"] == "5"
+    asyncio.run(voice.catch_up("no-such-order"))
+
+
 # ── b) the number ───────────────────────────────────────────────────────────
 
 def test_a_number_is_checked_normalised_and_sent_to_the_runner(client, env):

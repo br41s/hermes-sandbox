@@ -664,7 +664,12 @@ OpenRouter key (model `google/gemini-3.8-live`, voice Kore) and buys their own n
 flow «Recepción <empresa> (<order>)», cloned from `DOGRAH_TEMPLATE_WORKFLOW_ID`; a chat customer's
 registry entry then gets `voiceWebhookSecret` and `voiceLive: false`, and a receptionist-only
 customer gets a Chatwoot account with only the «Teléfono» inbox (`create_phone_inbox`) and a
-fresh entry. The OpenRouter key leaves the record once the flow exists. The done page then asks
+fresh entry. The OpenRouter key leaves the record once the flow exists. While the runner works the
+done page reloads itself every 30 s (`<meta http-equiv="refresh">`, since the page's CSP allows no
+script; never while it shows the number form) and each load settles a runner task that already
+finished (`voice.catch_up`), so the customer waits on the 5-minute runner, about 10 minutes in all,
+not on the 10-minute sweep. A Site Launch link with the receptionist says so from the first page
+(«tu web y tu recepcionista telefónica»), and the OpenRouter step says calls are paid per minute. The done page then asks
 for the number and how it reaches us (their usual number forwarded to a new Twilio number, or a
 Twilio number of their own). `set_voice_number` gives the customer a Twilio SIP user of their own
 (`/opt/voz/sip_clientes.py alta <profile>` on the host, `voz/README.md`) and routes that user, never

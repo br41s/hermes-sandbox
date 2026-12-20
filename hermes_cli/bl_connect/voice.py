@@ -410,6 +410,18 @@ async def _sweep(now: int, only: Optional[str]) -> list[str]:
     return alerts
 
 
+async def catch_up(order_id: str) -> None:
+    """The page's read: settle at once a runner task that finished since the last sweep, so a customer
+    who reopens the page does not wait for the 10-minute sweep. Nothing to settle, nothing runs."""
+    async with rental._state_lock:
+        rec = (rental._load_state(VOICE_FILENAME).get("voices") or {}).get(order_id)
+        if not rec or rec.get("status") in _DONE or not rec.get("task_id"):
+            return
+        outcome = bl_site_ops.task_outcome(rental._load_state(bl_site_ops.OPS_FILENAME), str(rec["task_id"]))
+    if outcome and outcome.get("status") in ("done", "failed"):
+        await sweep(only=order_id)
+
+
 async def retry(order_id: str) -> bool:
     """A ``blocked`` receptionist back to the step it failed on, its count from zero
     (``scripts/bl_voice_retry.py``)."""

@@ -1258,6 +1258,26 @@ def test_a_restart_in_a_site_launch_goes_back_to_the_questionnaire_not_a_site(cl
     assert 'name="url"' not in page and "Tienda Ejemplo SL" in page
 
 
+def test_a_site_launch_with_the_receptionist_names_it_and_its_call_cost(client, launch):
+    """The receptionist is set up by the page itself, so the order is still «alone» for the
+    provisioner; the words must not read as a website-only order."""
+    page = _open_launch(client, agents=["ai-receptionist"])
+    assert "En tres pasos quedan en marcha tu web y tu recepcionista telefónica." in page
+    _answer(client)
+    openrouter = client.get("/conectar").text
+    assert "cada llamada se paga por minuto de conversación" in openrouter
+    client.get("/conectar/openrouter", params={"code": "good"})
+    choices = client.get("/conectar").text
+    assert "Ponerlo todo en marcha" in choices and "preparamos tu recepcionista telefónica" in choices
+    assert "Poner en marcha mi web" not in choices
+
+
+def test_a_site_launch_without_the_receptionist_never_mentions_calls(client, launch):
+    _open_launch(client, agents=[], manual=["website-launch"])
+    _answer(client)
+    assert "llamada" not in client.get("/conectar").text
+
+
 def test_a_site_launch_sold_alone_is_a_valid_order_with_nothing_to_choose(client, launch):
     """BigLobster's ``agent-website-launch`` with no add-on: no agents, ``website-launch`` in manual."""
     page = _open_launch(client, agents=[], manual=["website-launch"])

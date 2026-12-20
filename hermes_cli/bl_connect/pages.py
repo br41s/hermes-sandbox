@@ -123,6 +123,9 @@ MANUAL_AGENT_NAMES = {
     "website-launch": "Site Launch",
 }
 
+# How often a done page that waits on the host runner reloads itself (the runner polls every 5 minutes).
+REFRESH_SECONDS = 30
+
 # Every customer-facing sentence, by language. The Spanish ones are the page's original text.
 _T = {
     "es": {
@@ -132,6 +135,14 @@ _T = {
         "hello_launch_alone": "Hola, {name}. En {count} pasos tu web queda en marcha.",
         "alone_text": "Con esto montamos tu web. Tarda unos minutos.",
         "finish_alone": "Poner en marcha mi web",
+        # A Site Launch whose only other services are set up by the page itself (chat, receptionist).
+        "hello_launch_with": "Hola, {name}. En {count} pasos quedan en marcha tu web y {extras}.",
+        "alone_text_with": "Con esto montamos tu web y preparamos {extras}. Tarda unos minutos.",
+        "finish_with": "Ponerlo todo en marcha",
+        "extra_voice": "tu recepcionista telefónica", "extra_chat": "tu Chat Assistant", "extras_and": " y ",
+        "openrouter_voice": ("<p>Tu recepcionista telefónica también habla con OpenRouter, en la misma cuenta: cada "
+                             "llamada se paga por minuto de conversación. Te recomendamos poner un límite de gasto a "
+                             "la clave al autorizarla.</p>"),
         "count_3": "tres",
         "questionnaire_title": "Cuéntanos sobre tu empresa",
         "questionnaire_intro": ("<p>Con estos datos montamos tu web: inicio, quiénes somos, servicios, contacto y blog. "
@@ -256,6 +267,13 @@ _T = {
         "hello_launch_alone": "Hi, {name}. In {count} steps your website will be up and running.",
         "alone_text": "That's all we need to build your website. It takes a few minutes.",
         "finish_alone": "Start my website",
+        "hello_launch_with": "Hi, {name}. In {count} steps your website and {extras} will be up and running.",
+        "alone_text_with": "That's all we need to build your website and prepare {extras}. It takes a few minutes.",
+        "finish_with": "Start it all",
+        "extra_voice": "your phone receptionist", "extra_chat": "your Chat Assistant", "extras_and": " and ",
+        "openrouter_voice": ("<p>Your phone receptionist talks through OpenRouter too, on the same account: each "
+                             "call is paid per minute of conversation. We recommend setting a spending limit on "
+                             "the key when you authorize it.</p>"),
         "count_3": "three",
         "questionnaire_title": "Tell us about your company",
         "questionnaire_intro": ("<p>We build your website from these details: home, about us, services, contact and "
@@ -466,6 +484,13 @@ def _step_ids(session: dict) -> tuple[str, ...]:
     return (*first, *key, *middle, "choices")
 
 
+def _extras(session: dict, t: dict) -> str:
+    """The services beside the website that this page sets up itself, as words («tu recepcionista
+    telefónica»); "" when there are none."""
+    names = [t[key] for flag, key in (("chat", "extra_chat"), ("voice", "extra_voice")) if session.get(flag)]
+    return t["extras_and"].join(names)
+
+
 def site_alone(session: dict) -> bool:
     """A Site Launch sold on its own: the free website and no agent beside ``site-setup``.
 
@@ -499,8 +524,10 @@ def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[st
     lang = lang or _lang(session or {})
     messages = _MESSAGES.get(lang, MESSAGES)
     notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
+    # Something on the done page is waiting on the host runner (voice_page.waiting): reload by itself.
+    refresh = f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}">' if ((session or {}).get("done") or {}).get("refresh") else ""
     return (
-        f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">'
+        f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">{refresh}'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="robots" content="noindex,nofollow">'
         f"<title>{escape(title)} · BigLobster</title><style>{_STYLE}</style></head><body><main>"
@@ -612,7 +639,7 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         _field(fields, key, answers.get(key, "")) for key in SHOWN_OPTIONAL)
     count = t["count_4"] if needs_pexels(session) else t["count_3"]
     body = (
-        f"<p>{t['hello_launch_alone' if site_alone(session) else 'hello_launch'].format(name=escape(order['client_name']), count=count)}</p>"
+        f"<p>{_hello_launch(session, t).format(name=escape(order['client_name']), count=count, extras=_extras(session, t))}</p>"
         f'<div class="card">{t["questionnaire_intro"]}<form method="post" action="/conectar">{_csrf(session)}'
         '<input type="hidden" name="action" value="questionnaire">'
         + _field(fields, "company_name", answers.get("company_name", ""), required=True)
@@ -629,10 +656,17 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
                  session=session)
 
 
+def _hello_launch(session: dict, t: dict) -> str:
+    if not site_alone(session):
+        return t["hello_launch"]
+    return t["hello_launch_with"] if _extras(session, t) else t["hello_launch_alone"]
+
+
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
+    voice_cost = t["openrouter_voice"] if session.get("voice") else ""
     body = (
-        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{t["openrouter_body"]}'
+        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{t["openrouter_body"]}{voice_cost}'
         f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
@@ -665,10 +699,13 @@ def _run_options(t: dict, runs: int) -> str:
 def _choices_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
     if site_alone(session):  # no agent writes articles: nothing to choose, one button
+        extras = _extras(session, t)
+        alone_text = t["alone_text_with"].format(extras=extras) if extras else t["alone_text"]
+        finish = t["finish_with"] if extras else t["finish_alone"]
         body = (
-            f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card"><p>{t["alone_text"]}</p>'
+            f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card"><p>{alone_text}</p>'
             f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
-            f'<button class="button" type="submit">{t["finish_alone"]}</button></form></div>'
+            f'<button class="button" type="submit">{finish}</button></form></div>'
         )
         return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
     runs = int(session["order"].get("runs_per_week") or 2)
