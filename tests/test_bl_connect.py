@@ -1354,3 +1354,71 @@ def test_a_site_launch_with_agents_still_names_the_ones_we_activate_by_hand(clie
     _open_launch(client, agents=["seo"], manual=["website-launch", "product-sheet-writer"])
     assert pages.manual_names(_session(client)["order"]) == ["Product Sheet Writer"]
     assert pages.manual_names({"manual": ["website-launch"]}) == ["Site Launch"]  # not a Site Launch link
+
+
+# ── 9. One screen per service after the done page (guides.py) ───────────────
+
+def test_the_done_page_lists_each_service_and_each_has_its_own_screen(client, monkeypatch, notes):
+    calls = []
+    _stub_provision(monkeypatch, calls)
+    _to_choices(client, {"agents": ["maintenance", "gap-hunter", "geo-scout"]})
+    _finish(client)
+    page = client.get("/conectar").text
+    assert "Tus servicios, uno a uno" in page
+    order = [page.index(f"/conectar?g={key}") for key in ("gap-hunter", "geo-scout", "maintenance")]
+    assert order == sorted(order)  # gap-hunter first: guides.ORDER, not the order link's
+    first = client.get("/conectar", params={"g": "gap-hunter"}).text
+    assert "Content Gap Hunter" in first and "1 de 3" in first and "en tu WordPress, en Entradas" in first
+    assert "3 veces por semana" in first and "Siguiente: Off-Site GEO Scout" in first
+    assert "Nada. Ya está trabajando" in first and "youtube" not in first.lower()
+    scout = client.get("/conectar", params={"g": "geo-scout"}).text
+    assert "date de alta en los sitios que te propone" in scout
+    last = client.get("/conectar", params={"g": "maintenance"}).text
+    assert "Volver al resumen" in last and "TEST:" not in last  # the TEST e-mails are bl-site only
+
+
+def test_a_screen_of_a_service_the_order_lacks_shows_the_done_page(client, monkeypatch, notes):
+    _stub_provision(monkeypatch, [])
+    _to_choices(client)
+    _finish(client)
+    page = client.get("/conectar", params={"g": "voice"}).text
+    assert "Recepcionista" not in page and "Tus agentes ya están trabajando" in page
+
+
+def test_a_screen_is_only_for_a_done_order(client, notes):
+    _open(client)
+    assert "Content Gap Hunter" not in client.get("/conectar", params={"g": "gap-hunter"}).text
+
+
+def test_an_order_link_can_open_one_screen_directly(client, notes):
+    response = client.get("/conectar", params={"o": _token(), "g": "gap-hunter"})
+    assert response.status_code == 303 and response.headers["location"] == "/conectar?g=gap-hunter"
+    odd = client.get("/conectar", params={"o": _token(), "g": "../x"})
+    assert odd.headers["location"] == "/conectar"
+
+
+def test_a_video_shows_only_for_an_https_youtube_link(client, monkeypatch, tmp_path, notes):
+    from hermes_cli.bl_connect import guides
+
+    _stub_provision(monkeypatch, [])
+    _to_choices(client)
+    _finish(client)
+    videos = tmp_path / guides.VIDEOS_FILENAME
+    videos.write_text(json.dumps({"gap-hunter": {"es": "https://evil.example/x"}}))
+    assert "Ver el vídeo" not in client.get("/conectar", params={"g": "gap-hunter"}).text
+    videos.write_text(json.dumps({"gap-hunter": {"es": "https://youtu.be/abc123", "en": "http://youtu.be/x"}}))
+    page = client.get("/conectar", params={"g": "gap-hunter"}).text
+    assert 'href="https://youtu.be/abc123"' in page and "Ver el vídeo en YouTube" in page
+    assert guides.video_for("gap-hunter", "en") is None
+    videos.write_text("{broken")
+    assert guides.video_for("gap-hunter", "es") is None
+
+
+def test_every_service_has_its_texts_in_both_languages():
+    from hermes_cli.bl_connect import guides
+
+    for key in guides.ORDER:
+        for lang in ("es", "en"):
+            for bl_site in (True, False):
+                parts = guides.parts(key, lang, bl_site)
+                assert parts["name"] and parts["what"] and parts["when"] and "{" not in parts["when"]

@@ -14,6 +14,8 @@ from __future__ import annotations
 from html import escape
 from typing import Optional
 
+from hermes_cli.bl_connect import guides
+
 LANGS = ("es", "en")
 
 
@@ -441,6 +443,8 @@ _STYLE = """
 body{margin:0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f3ee;color:#1d1b19}
 main{max-width:34rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
 h1{font-size:1.6rem;line-height:1.2;margin:0 0 .5rem}
+h2{font-size:1.1rem;margin:0 0 .4rem}
+.card h2+p{margin-top:0}
 .steps{display:flex;gap:.4rem;margin:0 0 1.75rem;padding:0;list-style:none;font-size:.85rem;color:#6b645c}
 .steps li{flex:1;border-top:4px solid #ddd5ca;padding-top:.35rem}
 .steps li.done,.steps li.now{border-color:#c2410c;color:#1d1b19}
@@ -799,7 +803,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
-        f'<p class="muted">{t["revoke_bl"]}</p></div>'
+        f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
 
@@ -820,6 +824,79 @@ def _refund_step(session: dict, notice: Optional[str]) -> str:
                  notice=notice, session=session)
 
 
+def guide_keys(session: dict) -> list[str]:
+    """The services of a done order that get their own screen (``guides.py``), in order."""
+    done = session.get("done") or {}
+    return guides.keys_for((session.get("order") or {}).get("agents") or [], bool(session.get("chat")),
+                           bool(session.get("voice")), list(done.get("dropped") or []))
+
+
+def _guides_list(session: dict) -> str:
+    """The done page's list of services, each linked to its screen; "" without any."""
+    keys = guide_keys(session)
+    if not keys:
+        return ""
+    lang = _lang(session)
+    done = session.get("done") or {}
+    items = []
+    for key in keys:
+        if guides.needs_you(key, done):
+            state = f'<strong>{escape(guides.text(lang, "needs_you"))}</strong>'
+        elif key == "geo-scout":
+            state = escape(guides.text(lang, "ongoing"))
+        else:
+            state = escape(guides.text(lang, "working"))
+        items.append(f'<li><a href="/conectar?g={escape(key)}">{escape(guides.name(key, lang))}</a> · '
+                     f'<span class="muted">{state}</span></li>')
+    first = guides.name(keys[0], lang)
+    return (f'<div class="card" style="margin-top:1.25rem"><h2>{escape(guides.text(lang, "list_title"))}</h2>'
+            f'<p>{escape(guides.text(lang, "list_intro"))}</p><ul>{"".join(items)}</ul>'
+            f'<a class="button" href="/conectar?g={escape(keys[0])}">'
+            f'{escape(guides.text(lang, "start").format(name=first))}</a></div>')
+
+
+def _guide_step(session: dict, notice: Optional[str]) -> str:
+    """One service's screen: what it does, when and where it shows, its video, what to do."""
+    lang = _lang(session)
+    done = session.get("done") or {}
+    keys = guide_keys(session)
+    key = session["guide"]
+    i = keys.index(key)
+    p = guides.parts(key, lang, _bl_site(session))
+    when = f"<p>{escape(p['when'] or '')}</p>"
+    if key in guides.WRITES_POSTS:  # how often and how they are published, as chosen
+        t = _T[lang]
+        pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
+        mode = (t["mode_draft_bl" if _bl_site(session) else "mode_draft"] if done.get("publish_mode") == "draft"
+                else t["mode_live"])
+        when += f"{pace}<p>{escape(mode)}</p>"
+    if key == "chat":
+        todo = done.get("chat_html", "")
+    elif key == "voice":
+        todo = done.get("voice_html", "")
+    else:
+        todo = ""
+    if not todo:
+        todo = f"<p>{escape(p['todo'] or guides.text(lang, 'nothing'))}</p>"
+    video = guides.video_for(key, lang)
+    video_html = (f'<p><a class="button" href="{escape(video)}" target="_blank" rel="noopener noreferrer">'
+                  f'{escape(guides.text(lang, "video"))}</a></p>' if video else "")
+    if i + 1 < len(keys):
+        nxt = (f'<a class="button" href="/conectar?g={escape(keys[i + 1])}">'
+               f'{escape(guides.text(lang, "next").format(name=guides.name(keys[i + 1], lang)))}</a>')
+    else:
+        nxt = f'<a class="button" href="/conectar">{escape(guides.text(lang, "back"))}</a>'
+    body = (
+        f'<p class="muted">{escape(guides.text(lang, "of").format(i=i + 1, n=len(keys)))} · '
+        f'<a href="/conectar">{escape(guides.text(lang, "all"))}</a></p>'
+        f'<div class="card"><h2>{escape(guides.text(lang, "what"))}</h2><p>{escape(p["what"] or "")}</p>'
+        f'<h2>{escape(guides.text(lang, "when"))}</h2>{when}{video_html}</div>'
+        f'<div class="card" style="margin-top:1.25rem"><h2>{escape(guides.text(lang, "todo"))}</h2>{todo}</div>'
+        f"<p>{nxt}</p>"
+    )
+    return _page(p["name"] or "", body, step=_step_no(session, "done"), notice=notice, session=session)
+
+
 def _done_step(session: dict, notice: Optional[str]) -> str:
     if (session.get("done") or {}).get("site_launch"):
         return _launch_done(session, notice)
@@ -831,14 +908,14 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
         key = "voice_only_text" if done.get("voice_only") else "chat_only_text"
         body = (f'<div class="card"><p>{escape(t[key].format(url=done.get("site_url", "")))}</p>'
                 f'{done.get("chat_html", "")}{done.get("voice_html", "")}'
-                f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>')
+                f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>{_guides_list(session)}')
         return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
     pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
     mode = (t["mode_draft_bl" if bl_site else "mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"])
     body = (
         f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
         f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
-        f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>'
+        f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>{_guides_list(session)}'
     )
     return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
 
@@ -871,4 +948,6 @@ def unsupported_agents(agents: list[str], lang: str = "es") -> str:
 
 def render(session: dict, notice: Optional[str] = None) -> str:
     """The page for where ``session`` is in the flow."""
+    if session.get("step") == "done" and session.get("guide") in guide_keys(session):
+        return _guide_step(session, notice)
     return _STEP_PAGES.get(session.get("step"), _site_step)(session, notice)

@@ -24,6 +24,7 @@ WordPress's authorize screen answers). This server logs no request lines (uvicor
 from __future__ import annotations
 
 import asyncio
+import re
 import secrets
 import time
 from typing import Any, Optional
@@ -55,8 +56,14 @@ def _html(body: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(body, status_code=status, headers=_SECURITY_HEADERS)
 
 
-def _home() -> RedirectResponse:
-    return RedirectResponse("/conectar", status_code=303, headers=_SECURITY_HEADERS)
+def _home(guide: Optional[str] = None) -> RedirectResponse:
+    """Back to the page; with ``guide``, to that service's screen (``guides.py``)."""
+    target = f"/conectar?g={guide}" if guide and _GUIDE_KEY.fullmatch(guide) else "/conectar"
+    return RedirectResponse(target, status_code=303, headers=_SECURITY_HEADERS)
+
+
+# A service's screen key as it may appear in a URL (``guides.ORDER``); anything else is ignored.
+_GUIDE_KEY = re.compile(r"[a-z][a-z-]{1,30}")
 
 
 def _expired(lang: str = "es", token: Optional[str] = None) -> HTMLResponse:
@@ -123,7 +130,7 @@ def _session(request: Request) -> tuple[Optional[str], Optional[dict]]:
 # ── GET /conectar ───────────────────────────────────────────────────────────
 
 @router.get("/conectar")
-async def connect_page(request: Request, o: Optional[str] = None):
+async def connect_page(request: Request, o: Optional[str] = None, g: Optional[str] = None):
     if o is not None:
         signed = order_link.verify(o)
         if signed is None:
@@ -143,7 +150,7 @@ async def connect_page(request: Request, o: Optional[str] = None):
         if not await _resume(session) and await _set_aside(session, "bl-site" if launch else None):
             session["step"] = "unsupported"  # nothing here this page can set up: refunded, before any step
         await _save(session_id, session)
-        response = _home()
+        response = _home(g)  # an e-mail may link straight to one service's screen
         response.set_cookie(sessions.COOKIE, session_id, max_age=sessions.MAX_AGE_SECONDS, path="/conectar",
                             httponly=True, samesite="lax", secure=flow.base_url().startswith("https://"))
         return response
@@ -165,9 +172,10 @@ async def connect_page(request: Request, o: Optional[str] = None):
         platform = "bl-site" if session.get("site_launch") else str((session.get("site") or {}).get("platform") or "")
         lang = str(pages.lang_of(session["order"]))
         chat_html = chat.page_html(info, lang, platform, pending=session.get("step") == "pending")
+        chat_action = bool(info and info.get("status") != "live" and info.get("snippet") and platform != "bl-site")
         if session.get("step") == "done":  # the assistant's rules, next (rules.py)
             chat_html += rules.done_html(rules.link_for(str(session["order"]["order_id"]), lang), lang)
-        session = {**session, "done": {**done, "chat_html": chat_html}}
+        session = {**session, "done": {**done, "chat_html": chat_html, "chat_action": chat_action}}
     if session.get("voice") and session.get("step") in ("done", "pending"):  # the receptionist, read fresh too
         order_id, order_waits = str(session["order"]["order_id"]), session.get("step") == "pending"
         if not order_waits:
@@ -176,10 +184,14 @@ async def connect_page(request: Request, o: Optional[str] = None):
             voice_info = voice.facts(order_id)
         voice_html = voice_page.page_html(voice_info, str(pages.lang_of(session["order"])), str(session["csrf"]),
                                           pending=order_waits)
+        voice_action = not order_waits and str((voice_info or {}).get("status") or "") in voice_page.NEEDS_CUSTOMER
         session = {**session, "done": {**(session.get("done") or {}), "voice_html": voice_html,
+                                       "voice_action": voice_action,
                                        "refresh": voice_page.waiting(voice_info, order_waits)}}
     if session.get("step") == "pending":  # pending.py retries every 30 minutes: the page follows by itself
         session = {**session, "done": {**(session.get("done") or {}), "refresh": True}}
+    if g and session.get("step") == "done":  # one service's screen; pages checks it is one of this order's
+        session = {**session, "guide": g}
     return _html(pages.render(session, notice))
 
 
@@ -328,7 +340,7 @@ async def connect_submit(request: Request):
     if notice:
         session["notice"] = notice
     await _save(session_id, session)
-    return _home()
+    return _home(form.get("g") or None)  # a form on a service's screen comes back to it
 
 
 # ── the two return addresses ────────────────────────────────────────────────
