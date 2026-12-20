@@ -396,9 +396,17 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   primera llamada de prueba (30) contestó con 1,2 s de mediana, frente a 2,6–3,0 s del flujo 1
   (Azure STT + Chirp 3 HD + gpt-oss-120b, llamadas 26–28). En realtime no se aplican los arreglos
   del flujo 1: ni el STT español primero, ni el corte tras la primera pregunta, ni
-  `interruptible = False`. **La clave de AI Studio está en el plan gratuito**, en el que Google
-  puede usar el audio para mejorar sus productos: antes de llamadas reales de clientes va una
-  clave con facturación (decisión de Brais: cambiarla al llegar la primera llamada real). Volver
+  `interruptible = False`. **La clave de AI Studio está en plan de pago desde el 20/12/2026**: es la
+  «Gemini API Key» (…JiqQ) del proyecto «Default Gemini Project» (`gen-lang-client-0264492177`),
+  que se vinculó a «Mi cuenta de facturación» (Nivel 1, límite de nivel ~8.500 THB/mes, la misma
+  que Biglobster y biglobster-shorts). En el plan gratuito Google podía usar el audio para mejorar
+  sus productos y las condiciones exigen servicios de pago para usuarios del EEE; en el de pago
+  solo lo guarda un tiempo para detectar abusos. En Google el plan es del proyecto, no de la
+  clave, así que en Dograh no cambió nada. **Límite de gasto del proyecto: 150 THB al mes**
+  (AI Studio → Gasto, decisión de Brais del 20/12/2026; unos 4,5 $, del orden de 190 minutos de
+  llamada a ~0,023 $/min). Al alcanzarlo Google corta la API hasta el día 1 (hora del Pacífico) y
+  Ali deja de contestar: si las llamadas crecen, se sube ahí. La clave «Recepcionist Biglobster» (…rquQ, proyecto
+  Biglobster) existe pero Dograh no la usa. Volver
   atrás = poner el número en el flujo 1 (`PUT /api/v1/organizations/telephony-configs/2/phone-numbers/1`
   con `inbound_workflow_id: 1`, o desde la UI).
 - Prompt v18 en los dos flujos (13/12/2026): «olvida mis datos», ver la sección de abajo.
