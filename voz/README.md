@@ -571,8 +571,11 @@ runner de sitios del host (`ops/sites-runner.py`), que pasa `ops/dograh_voice.py
   el aviso por correo está apagado en la plantilla y el alta lo enciende. Se crea o se actualiza
   sin duplicar nada con un script que copia la estructura del flujo 4 (nodos, nota de llamada,
   configuración) y publica. Para simularla, cambia `__EMPRESA__` y la línea de las reglas en el
-  prompt construido (el simulador no lee `initial_context`) y pasa `--company` sin tildes:
-  `run.sh` rompe con ellas.
+  prompt construido (el simulador no lee `initial_context`). `run.sh` pasa los argumentos al
+  simulador en un fichero (`@/sim/args.txt`), así que `--company` admite tildes.
+- `registrar_pedido` no confía en el prompt: `/voice/order` responde 403 `sin_pedidos` (y no
+  guarda nada) si las reglas de la cuenta no toman pedidos o no hay reglas, con la misma regla que
+  el pre-call (`takes_orders` de la web, o el fichero `negocio/`).
 - Falta: poner `DOGRAH_TEMPLATE_WORKFLOW_ID=7` en `/etc/bl-sites-runner.env` (`sip_clientes.py` ya
   está en `/opt/voz/` desde el 19/12).
 

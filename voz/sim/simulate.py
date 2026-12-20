@@ -474,7 +474,8 @@ async def judge(llm, model, ali_prompt, transcript, expectations):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Simulador de llamadas de texto para Ali.")
+    # run.sh passes its arguments in a file (`@/sim/args.txt`, one per line): accents survive.
+    parser = argparse.ArgumentParser(description="Simulador de llamadas de texto para Ali.", fromfile_prefix_chars="@")
     parser.add_argument("--prompt", required=True, help="prompt.md completo del agente")
     parser.add_argument(
         "--hechos",
