@@ -134,6 +134,9 @@ export async function processCallEnded({ authorization, body } = {}) {
 
   const run = getRun(key);
   const note = parseCallNote(body?.note);
+  // Same gate as processOrder: an account that takes no orders gets no order,
+  // not even one the call note read from the transcript.
+  if (!takesVoiceOrders(entry)) note.orderFromTranscript = [];
   // Read before the send: a sent order is cleared from the run below.
   const order = run?.order?.lineas ?? note.orderFromTranscript;
   const result = await notifyCallEnded(voiceNoticeTarget(entry), {

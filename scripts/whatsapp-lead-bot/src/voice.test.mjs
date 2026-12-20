@@ -748,6 +748,22 @@ test("call-ended: a transcript-only order is listed without references or CSV", 
   assert.equal(mail.attachments, undefined);
 });
 
+test("call-ended: an account that takes no orders gets no transcript order", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const note = '{"summary":"Quiere sustrato","pedido":[{"producto":"Sustrato de coco","unidades":"2"}]}';
+  const sent = [];
+  stubTransport(sent);
+  try {
+    await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody({ note }) });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  const mail = sent[0];
+  assert.ok(mail.text.includes("Resumen: Quiere sustrato"), mail.text);
+  assert.ok(!mail.text.includes("Pedido"), mail.text);
+});
+
 // --- pure helpers -----------------------------------------------------------
 
 test("orderCsv: BOM, header, quotes, decimal comma and formula guard", () => {
