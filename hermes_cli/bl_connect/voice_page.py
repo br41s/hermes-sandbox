@@ -42,6 +42,15 @@ def page_html(info: Optional[dict], lang: str, csrf: str, pending: bool = False)
     return ""
 
 
+def waiting(info: Optional[dict], pending: bool = False) -> bool:
+    """Whether the receptionist is waiting on the runner: the page then reloads itself (no script: the
+    connect page's CSP allows none). Never while it shows a form, which a reload would wipe."""
+    if not info or pending:
+        return False
+    status = str(info.get("status") or "")
+    return status in _PREPARING or status == "adding_number" or (status == "testing" and bool(info.get("test_pending")))
+
+
 def _wrap(t: dict, body: str) -> str:
     return f'<div class="voice"><h3>{t["title"]}</h3>{body}</div>'
 
@@ -102,8 +111,8 @@ _PAGE = {
         "title": "Recepcionista telefónica",
         "live": "Tu recepcionista ya atiende las llamadas del {number}.",
         "pending": ("Tu recepcionista se prepara en cuanto terminemos lo de arriba. Te avisamos por correo."),
-        "preparing": ("Estamos preparando tu recepcionista. Vuelve a abrir este enlace en unos minutos para darle "
-                      "un número."),
+        "preparing": ("Estamos preparando tu recepcionista: suele tardar unos 10 minutos. Esta página se actualiza "
+                      "sola y, cuando esté lista, te pedirá el número."),
         "blocked": "Algo ha fallado al preparar tu recepcionista. Ya lo sabemos y te escribimos.",
         "intro": ("Elige cómo llegan las llamadas a tu recepcionista. El número lo contratas tú, a tu nombre, en "
                   "Twilio."),
@@ -114,7 +123,7 @@ _PAGE = {
         "twilio_hint": "Escribe abajo ese número de Twilio.",
         "number_label": "Número, con el prefijo del país",
         "save": "Guardar el número",
-        "adding": "Estamos conectando el {number}. Vuelve a abrir este enlace en unos minutos.",
+        "adding": "Estamos conectando el {number}: suele tardar unos 5 minutos. Esta página se actualiza sola.",
         "forward_steps": (
             "1. En Twilio: Phone Numbers → el {number} → «A call comes in» → TwiML Bin con el código de abajo, y "
             "guarda. 2. Desvía tu número de siempre al {number}: desde tu móvil marca **21*{number}# (siempre) "
@@ -126,7 +135,7 @@ _PAGE = {
                          "recepcionista esté en marcha."),
         "call_then": ("Después llama al {number} desde otro teléfono, habla un poco con la recepcionista (más de "
                       "10 segundos) y cuelga. Luego pulsa el botón."),
-        "checking": "Comprobando tu llamada de prueba… vuelve a abrir este enlace en unos minutos.",
+        "checking": "Comprobando tu llamada de prueba (unos 5 minutos)… Esta página se actualiza sola.",
         "no_call": "Todavía no vemos ninguna llamada de prueba. Llama otra vez y pulsa el botón.",
         "test_button": "Ya he hecho la llamada de prueba",
     },
@@ -134,8 +143,8 @@ _PAGE = {
         "title": "Phone receptionist",
         "live": "Your receptionist now answers calls to {number}.",
         "pending": "Your receptionist is set up as soon as we finish the above. We'll e-mail you.",
-        "preparing": ("We're preparing your receptionist. Open this link again in a few minutes to give it a "
-                      "number."),
+        "preparing": ("We're preparing your receptionist: it usually takes about 10 minutes. This page refreshes "
+                      "itself and asks for the number once it's ready."),
         "blocked": "Something failed while preparing your receptionist. We know and we'll write to you.",
         "intro": ("Choose how calls reach your receptionist. You buy the number yourself, in your name, from "
                   "Twilio."),
@@ -146,7 +155,7 @@ _PAGE = {
         "twilio_hint": "Enter that Twilio number below.",
         "number_label": "Number, with the country code",
         "save": "Save the number",
-        "adding": "We're connecting {number}. Open this link again in a few minutes.",
+        "adding": "We're connecting {number}: it usually takes about 5 minutes. This page refreshes itself.",
         "forward_steps": (
             "1. In Twilio: Phone Numbers → {number} → “A call comes in” → a TwiML Bin with the code below, then "
             "save. 2. Forward your usual number to {number}: from your mobile dial **21*{number}# (always) or "
@@ -158,7 +167,7 @@ _PAGE = {
                          "receptionist is live."),
         "call_then": ("Then call {number} from another phone, talk to the receptionist for a bit (over 10 "
                       "seconds) and hang up. Then press the button."),
-        "checking": "Checking your test call… open this link again in a few minutes.",
+        "checking": "Checking your test call (about 5 minutes)… This page refreshes itself.",
         "no_call": "We don't see a test call yet. Call again and press the button.",
         "test_button": "I've made the test call",
     },

@@ -30,6 +30,7 @@ class _Voice:
         self.test_error = None
         self.calls = []
         self.requested = []
+        self.caught = []
 
     def split(self, order):
         agents, manual = list(order.get("agents") or []), order.get("manual")
@@ -40,6 +41,9 @@ class _Voice:
         if isinstance(manual, list):
             out["manual"] = [m for m in manual if m != self.KEY]
         return out, True
+
+    async def catch_up(self, order_id):
+        self.caught.append(order_id)
 
     async def request(self, order, openrouter_key=None, now=None):
         self.requested.append((order["order_id"], openrouter_key))
@@ -58,7 +62,8 @@ class _Voice:
 
 _FAKE = _Voice()
 _fake_module = types.ModuleType("hermes_cli.bl_connect.voice")
-for _name in ("KEY", "NUMBER_KINDS", "SIP_HOST", "split", "request", "facts", "set_number", "request_test"):
+for _name in ("KEY", "NUMBER_KINDS", "SIP_HOST", "split", "request", "facts", "set_number", "request_test",
+              "catch_up"):
     setattr(_fake_module, _name, getattr(_FAKE, _name))
 sys.modules["hermes_cli.bl_connect.voice"] = _fake_module
 
@@ -76,6 +81,7 @@ def voice():
     _FAKE.test_error = None
     _FAKE.calls = []
     _FAKE.requested = []
+    _FAKE.caught = []
     return _FAKE
 
 
@@ -154,8 +160,8 @@ def test_a_pending_order_waits_for_the_order(lang, text):
 @pytest.mark.parametrize("status", ["waiting_order", "requested", "creating_flow", "creating_inbox",
                                     "waiting_chat"])
 @pytest.mark.parametrize(("lang", "text"), [
-    ("es", "Estamos preparando tu recepcionista."),
-    ("en", "We're preparing your receptionist."),
+    ("es", "Estamos preparando tu recepcionista: suele tardar unos 10 minutos. Esta página se actualiza sola"),
+    ("en", "We're preparing your receptionist: it usually takes about 10 minutes. This page refreshes itself"),
 ])
 def test_every_preparing_status_says_so(status, lang, text):
     assert text in voice_page.page_html(_info(status), lang, "tok")
@@ -195,8 +201,8 @@ def test_a_taken_number_asks_for_another(lang, text):
 
 
 @pytest.mark.parametrize(("lang", "text"), [
-    ("es", "Estamos conectando el +34986123456. Vuelve a abrir este enlace en unos minutos."),
-    ("en", "We're connecting +34986123456. Open this link again in a few minutes."),
+    ("es", "Estamos conectando el +34986123456: suele tardar unos 5 minutos. Esta página se actualiza sola."),
+    ("en", "We're connecting +34986123456: it usually takes about 5 minutes. This page refreshes itself."),
 ])
 def test_adding_number_names_it(lang, text):
     assert text in voice_page.page_html(_info("adding_number", number="+34986123456"), lang, "tok")
@@ -225,8 +231,8 @@ def test_without_both_the_sip_user_and_password_there_is_no_twiml(kind, missing)
 
 
 @pytest.mark.parametrize(("lang", "text"), [
-    ("es", "Comprobando tu llamada de prueba…"),
-    ("en", "Checking your test call…"),
+    ("es", "Comprobando tu llamada de prueba (unos 5 minutos)… Esta página se actualiza sola."),
+    ("en", "Checking your test call (about 5 minutes)… This page refreshes itself."),
 ])
 def test_a_pending_check_shows_no_button(lang, text):
     html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="twilio", test_pending=True),
@@ -267,6 +273,22 @@ def test_an_unknown_status_renders_nothing():
     assert voice_page.page_html(_info("something_else"), "es", "tok") == ""
 
 
+@pytest.mark.parametrize(("info", "pending", "expected"), [
+    (_info("creating_flow"), False, True),
+    (_info("creating_inbox"), False, True),
+    (_info("adding_number", number="+34986123456"), False, True),
+    (_info("testing", test_pending=True), False, True),
+    (_info("needs_number"), False, False),  # a form: a reload would wipe what the customer types
+    (_info("testing"), False, False),
+    (_info("live"), False, False),
+    (_info("blocked"), False, False),
+    (_info("creating_flow"), True, False),  # the order itself is not provisioned yet
+    (None, False, False),
+])
+def test_the_page_reloads_itself_only_while_the_runner_works(info, pending, expected):
+    assert voice_page.waiting(info, pending) is expected
+
+
 # ── routes ──────────────────────────────────────────────────────────────────
 
 def test_a_signed_link_with_the_receptionist_marks_the_session(client, env, voice):
@@ -284,6 +306,23 @@ def test_chat_and_receptionist_sections_both_show_on_the_done_page(client, env, 
     assert session["chat"] and session["voice"] and session["step"] == "done"
     page = client.get("/conectar").text
     assert "Tu chat ya aparece en tu web." in page and "Elige cómo llegan las llamadas" in page
+
+
+def test_a_preparing_receptionist_is_caught_up_and_the_done_page_reloads_itself(client, env, voice):
+    _provisioned()
+    voice.info = _info("creating_flow")
+    _open(client)
+    page = client.get("/conectar").text
+    assert f'<meta http-equiv="refresh" content="{pages.REFRESH_SECONDS}">' in page
+    assert voice.caught == ["ord_v"]
+
+
+def test_the_number_form_never_reloads_itself(client, env, voice):
+    _provisioned()
+    voice.info = _info("needs_number")
+    _open(client)
+    page = client.get("/conectar").text
+    assert "Elige cómo llegan las llamadas" in page and 'http-equiv="refresh"' not in page
 
 
 def test_a_pending_order_shows_the_receptionist_waiting_too(client, env, voice):

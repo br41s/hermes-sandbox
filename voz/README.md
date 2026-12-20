@@ -576,8 +576,10 @@ runner de sitios del host (`ops/sites-runner.py`), que pasa `ops/dograh_voice.py
 - `registrar_pedido` no confía en el prompt: `/voice/order` responde 403 `sin_pedidos` (y no
   guarda nada) si las reglas de la cuenta no toman pedidos o no hay reglas, con la misma regla que
   el pre-call (`takes_orders` de la web, o el fichero `negocio/`).
-- Falta: poner `DOGRAH_TEMPLATE_WORKFLOW_ID=7` en `/etc/bl-sites-runner.env` (`sip_clientes.py` ya
-  está en `/opt/voz/` desde el 19/12).
+- `DOGRAH_TEMPLATE_WORKFLOW_ID=7` está en `/etc/bl-sites-runner.env` desde el 20/12 (copia
+  `.bak-20261220`). Probado de principio a fin ese día con una web del pool: flujo clonado sin
+  `__EMPRESA__`, herramientas con la credencial del cliente, cuenta de Chatwoot con la bandeja
+  «Teléfono» y la entrada del lead bot con `voiceLive: false`.
 
 ## Memoria por teléfono (desde el 13/12/2026, prompt v19)
 

@@ -143,6 +143,10 @@ is reported with its app uuid and left for a look. Hermes decides and registers
 runner has not checked in for 30 min, restock failed twice, the pool has been empty over an hour,
 or the cap is reached. Every pool instance and bl-site profile is also probed hourly for "down"
 (`incidents/site_probes.py` `registry_probes`), and `app_drift` flags one that lags its branch.
+A `could not ask Hermes for work: HTTP Error 502` line right after a Hermes deploy is expected, not a
+fault: the first boot, and about 20 minutes later the dashboard's self-restart onto the new dependency
+generation (`agent.log`: «still pins dependency generation(s) … restarting»), each leave the panel
+unreachable for a minute. The next run, 5 minutes later, takes the work (2026-12-20).
 
 It also does the customer-domain step's work (`AGENT_RENTAL_SETUP.md` "The customer's own domain"),
 queued by Hermes and handed out before any restock, still one task at a time:
