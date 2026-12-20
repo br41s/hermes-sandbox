@@ -125,6 +125,8 @@ MANUAL_AGENT_NAMES = {
 
 # How often a done page that waits on the host runner reloads itself (the runner polls every 5 minutes).
 REFRESH_SECONDS = 30
+# How often the launching page (the setup runs after «Poner en marcha» answered) reloads itself.
+LAUNCH_REFRESH_SECONDS = 8
 
 # Every customer-facing sentence, by language. The Spanish ones are the page's original text.
 _T = {
@@ -163,6 +165,9 @@ _T = {
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
         "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y el resto se configura solo.",
+        "launching_title": "Estamos poniéndolo todo en marcha",
+        "launching_text": ("Tarda unos minutos. Esta página se actualiza sola y pasa a la siguiente en cuanto esté "
+                           "listo. Si la cierras no pasa nada: vuelve a abrir el enlace de tu correo."),
         "pending_title": "Tu pedido está pagado",
         "refund_title": "Te devolvemos el pago",
         "refund_text": ("No hemos conseguido poner en marcha tu pedido en 48 horas, así que te devolvemos el pago. "
@@ -203,6 +208,20 @@ _T = {
         "continue": "Continuar",
         "site_title": "Conecta tu web",
         "wp_connected": "Tu WordPress está conectado.",
+        "openrouter_how": (
+            "<p><strong>Cómo se hace, en 3 minutos:</strong></p><ol>"
+            "<li>Pulsa «Conectar OpenRouter». Se abre OpenRouter: entra con Google o con tu correo (si no tienes "
+            "cuenta, se crea en ese momento).</li>"
+            "<li>Pon un <strong>límite de gasto</strong> a la clave si te lo ofrece (mira la tabla) y pulsa "
+            "<strong>Authorize</strong>. Volverás aquí solo.</li>"
+            "<li>Añade saldo: en OpenRouter, <strong>Credits → Add credits</strong>, con tarjeta. Con 10 € tienes "
+            "para empezar de sobra. Sin saldo tus agentes no pueden escribir y esta página te lo dirá.</li></ol>"),
+        "cost_title": "¿Cuánto vas a gastar?",
+        "cost_intro": ("Depende de cuánto publiquen tus agentes. Son estimaciones con los precios de hoy de los "
+                       "modelos que usamos; lo real lo ves siempre en OpenRouter, en Activity."),
+        "cost_models": ("Los agentes escriben con DeepSeek V4.1 Flash, un modelo rápido y barato; el que revisa "
+                        "traducciones, con Kimi K3.1 Pro; la recepcionista, con Gemini Live. Si llegas al límite, "
+                        "se paran hasta que lo subas: nunca te cobran más de lo que pongas."),
         "openrouter_body": (
             "<p>Tus agentes escriben con inteligencia artificial a través de <strong>OpenRouter</strong>, en tu propia "
             "cuenta: pagas solo lo que usan (unos céntimos por artículo) y puedes poner un límite de gasto o retirar "
@@ -291,6 +310,9 @@ _T = {
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
         "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and the rest sets itself up.",
+        "launching_title": "We're getting everything up and running",
+        "launching_text": ("It takes a few minutes. This page updates by itself and moves on as soon as it's ready. "
+                           "If you close it, nothing is lost: open the link in your e-mail again."),
         "pending_title": "Your order is paid",
         "refund_title": "We are refunding your order",
         "refund_text": ("We couldn't get your order running within 48 hours, so we are refunding it. The money reaches "
@@ -331,6 +353,20 @@ _T = {
         "continue": "Continue",
         "site_title": "Connect your site",
         "wp_connected": "Your WordPress is connected.",
+        "openrouter_how": (
+            "<p><strong>How it's done, in 3 minutes:</strong></p><ol>"
+            "<li>Press «Connect OpenRouter». OpenRouter opens: sign in with Google or your e-mail (if you have no "
+            "account, it's created there and then).</li>"
+            "<li>Set a <strong>spending limit</strong> on the key if it offers one (see the table) and press "
+            "<strong>Authorize</strong>. You come back here by yourself.</li>"
+            "<li>Add credit: in OpenRouter, <strong>Credits → Add credits</strong>, by card. 10 € is plenty to "
+            "start. Without credit your agents can't write, and this page will tell you.</li></ol>"),
+        "cost_title": "How much will you spend?",
+        "cost_intro": ("It depends on how much your agents publish. These are estimates at today's prices of the "
+                       "models we use; you always see the real figure in OpenRouter, under Activity."),
+        "cost_models": ("The agents write with DeepSeek V4.1 Flash, a fast and cheap model; the translation "
+                        "reviewer with Kimi K3.1 Pro; the receptionist with Gemini Live. If you reach the limit "
+                        "they stop until you raise it: you're never charged more than you set."),
         "openrouter_body": (
             "<p>Your agents write with artificial intelligence through <strong>OpenRouter</strong>, on your own "
             "account: you only pay for what they use (a few cents per article) and you can set a spending limit or "
@@ -456,6 +492,8 @@ input[type=text],input[type=url],input[type=email],input[type=tel],input[type=pa
 .link{background:none;border:0;padding:0;color:#c2410c;font:inherit;text-decoration:underline;cursor:pointer}
 .notice{background:#fff4e5;border-left:4px solid #c2410c;padding:.8rem 1rem;border-radius:8px;margin:0 0 1.25rem}
 .ok{background:#ecf7ee;border-left-color:#2f7d43}
+table.cost{width:100%;border-collapse:collapse;font-size:.9rem}
+.cost th,.cost td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid #eee5da;vertical-align:top}
 small,.muted{color:#6b645c}
 """
 
@@ -515,7 +553,12 @@ def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[st
     messages = _MESSAGES.get(lang, MESSAGES)
     notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
     # Something on the done page is waiting on the host runner (voice_page.waiting): reload by itself.
-    refresh = f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}">' if ((session or {}).get("done") or {}).get("refresh") else ""
+    if (session or {}).get("step") == "launching":
+        refresh = f'<meta http-equiv="refresh" content="{LAUNCH_REFRESH_SECONDS}">'
+    elif ((session or {}).get("done") or {}).get("refresh"):
+        refresh = f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}">'
+    else:
+        refresh = ""
     return (
         f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">{refresh}'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -660,13 +703,49 @@ def _hello_launch(session: dict, t: dict) -> str:
     return t["hello_launch_with"] if _extras(session, t) else t["hello_launch_alone"]
 
 
+# The OpenRouter step's spending table, by language: header, usage rows, the receptionist's row.
+_COST: dict[str, dict[str, tuple]] = {
+    "es": {
+        "cost_head": ("Uso", "Ejemplo", "Gasto al mes", "Límite recomendado"),
+        "cost_rows": (
+            ("Ligero", "1 artículo por semana y mantenimiento", "1–3 €", "5 €"),
+            ("Normal", "2 artículos por semana, SEO, infografías y chat", "3–8 €", "10 €"),
+            ("Intenso", "Un artículo al día y todos los agentes", "8–20 €", "25 €"),
+        ),
+        "cost_voice": ("Recepcionista telefónica", "Por cada 100 minutos de llamada", "2–3 €", "+5 €"),
+    },
+    "en": {
+        "cost_head": ("Use", "Example", "A month", "Suggested limit"),
+        "cost_rows": (
+            ("Light", "1 article a week and maintenance", "1–3 €", "5 €"),
+            ("Normal", "2 articles a week, SEO, infographics and chat", "3–8 €", "10 €"),
+            ("Heavy", "An article a day and every agent", "8–20 €", "25 €"),
+        ),
+        "cost_voice": ("Phone receptionist", "Per 100 minutes of calls", "2–3 €", "+5 €"),
+    },
+}
+
+
+def _cost_table(lang: str, voice: bool) -> str:
+    """The OpenRouter step's spending table: a few usage levels, the receptionist's minutes when ordered."""
+    t, cost = _T[lang], _COST[lang]
+    rows = [*cost["cost_rows"], *((cost["cost_voice"],) if voice else ())]
+    head = "".join(f"<th>{escape(h)}</th>" for h in cost["cost_head"])
+    body = "".join("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>" for row in rows)
+    return (f'<h2 style="margin-top:1.25rem">{escape(t["cost_title"])}</h2><p class="muted">{escape(t["cost_intro"])}</p>'
+            f'<div style="overflow-x:auto"><table class="cost"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+            f'<p class="muted">{escape(t["cost_models"])}</p>')
+
+
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
-    t = _T[_lang(session)]
+    lang = _lang(session)
+    t = _T[lang]
     voice_cost = t["openrouter_voice"] if session.get("voice") else ""
-    intro, _, press = t["openrouter_body"].rpartition("<p>")  # the call cost goes before «Pulsa el botón»
+    intro, _, _press = t["openrouter_body"].rpartition("<p>")  # the steps below replace «Pulsa el botón…»
     body = (
-        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}<p>{press}'
-        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
+        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}{t["openrouter_how"]}'
+        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a>'
+        f'{_cost_table(lang, bool(session.get("voice")))}</div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
 
@@ -817,6 +896,13 @@ def _pending_step(session: dict, notice: Optional[str]) -> str:
     return _page(text(lang, "pending_title"), body, notice=notice, session=session)
 
 
+def _launching_step(session: dict, notice: Optional[str]) -> str:
+    """«Poner en marcha» answered at once; the setup runs after the response (``routes._launch``)."""
+    lang = _lang(session)
+    body = f'<div class="card"><p>{escape(text(lang, "launching_text"))}</p></div>'
+    return _page(text(lang, "launching_title"), body, step=_step_no(session, "choices"), notice=notice, session=session)
+
+
 def _refund_step(session: dict, notice: Optional[str]) -> str:
     """Given up after 48 hours: the payment comes back (the CEO refunds it on the MoR)."""
     lang = _lang(session)
@@ -937,7 +1023,7 @@ def _unsupported_step(session: dict, notice: Optional[str]) -> str:
 _STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step,
                "choices": _choices_step, "done": _done_step, "existing": _existing_step,
                "unsupported": _unsupported_step, "questionnaire": _questionnaire_step, "pending": _pending_step,
-               "refund": _refund_step}
+               "refund": _refund_step, "launching": _launching_step}
 
 
 def unsupported_agents(agents: list[str], lang: str = "es") -> str:
