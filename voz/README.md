@@ -226,6 +226,10 @@ falla (401).
 
 ### Agente «Recepción BigLobster» (workflow 1)
 
+Los workflows 1 (cascada: Azure STT, gpt-oss-120b y voz de Google en sus últimas llamadas, del
+12/12) y 2 (realtime, `gemini-3.8-live`)
+llevan el mismo prompt y se publican siempre juntos. El número entra en el 2 desde el 13/12/2026.
+
 El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio) y las reglas
 del negocio, en `scripts/whatsapp-lead-bot/negocio/biglobster.md`, la fuente que comparte con el
 asistente de chat. En Dograh se pega la salida de `python3 voz/agents/build_prompt.py biglobster`,
@@ -323,9 +327,24 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   español en ruido. Está activo siempre que corre esta imagen.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
-  (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
+  (país US), enlazado al workflow 1 hasta el 13/12/2026 y al workflow 2, «Ali Gemini Live
+  (prueba)», desde entonces (ver más abajo; `inbound_workflow_id` en `telephony_phone_numbers`).
+  Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
+- **Publicado el prompt v28** (`build_prompt.py biglobster` sobre `feat/voz-v28`, sin el salto de
+  línea final: 22.862 bytes, sha `7c532685835f…`) el 20/12/2026 hacia las 03:17 UTC en los dos
+  flujos: versión 28 del flujo 1 (definición 53) y versión 15 del flujo 2 (definición 54), ambas
+  «prompt v28»; las mismas herramientas, y de la configuración solo cambió el silencio. Volver
+  atrás = publicar desde el historial de Dograh la versión 27 del flujo 1 y la 14 del flujo 2. Tras la primera llamada real con el v27
+  (run 68, flujo 2): la frase del IVA dice siempre «lo más probable», delante del precio, también
+  cuando va junto a un total, y la memoria de llamadas anteriores nunca justifica una pregunta (Ali
+  dijo «como trabajas tus calabazas, ¿es para una empresa…?»). Con la misma publicación,
+  `max_user_idle_timeout` de los flujos 1 y 2 pasa de 5 a 8 s: en esa llamada el aviso de silencio
+  saltó mientras Brais contestaba y Ali preguntó «¿Sigues ahí?» tras la respuesta. Simulador
+  (Gemini Live, 2 escenarios × 2): las 3 veces que el llamante dijo «empresa», Ali dijo «Entonces lo
+  más probable es que te apliquen precios sin IVA: serían…» con el neto correcto (247,92 € y
+  842,96 €), y ninguna vez citó la memoria al preguntar.
 - **Publicado el prompt v27** (`build_prompt.py biglobster` sobre main `4d07e71dd2`, sin el salto
   de línea final: 22.200 bytes, sha `6f80955122a4…`) el 19/12/2026 hacia las 16:45 UTC en los dos
   flujos: versión 27 del flujo 1 (definición 51) y versión 14 del flujo 2 (definición 52), ambas
