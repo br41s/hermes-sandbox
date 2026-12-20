@@ -143,6 +143,19 @@ class OrderToolTest(unittest.TestCase):
         ]
         self.assertEqual(checks.check_order_tool(transcript), [])
 
+    def test_readback_before_name_and_number_in_two_turns_passes(self):
+        # The template asks the name and the number in two turns after the «sí».
+        transcript = [
+            ali("Entonces: un taladro por setenta y cuatro con treinta y cuatro sin IVA. ¿Está bien así?"),
+            caller("Sí, está bien."),
+            ali("¿A nombre de quién lo apunto?"),
+            caller("Constructora Martínez."),
+            ali("¿Te llamamos a este mismo número o a otro?"),
+            caller("A este mismo."),
+            ali("Apuntado.", tool_calls=[order_call()]),
+        ]
+        self.assertEqual(checks.check_order_tool(transcript), [])
+
     def test_placeholder_name_fails(self):
         transcript = [
             ali("¿Está bien así?"),

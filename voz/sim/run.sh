@@ -96,23 +96,34 @@ else
   [[ "$HECHOS" = /* ]] || HECHOS="$REPO_ROOT/$HECHOS"
 fi
 
-ARGS=""
+# The simulator's arguments go in a file, one per line, read by argparse (`@/sim/args.txt`): no
+# quoting survives this script's three shells (ssh, bash -lc '…', sh -c "…") once a value has an
+# accent, which printf %q turns into $'…' and the single quotes break («Ferretería Martínez»).
+SIM_ARGS=()
 if [[ ${#PASSED[@]} -gt 0 ]]; then
-  for arg in "${PASSED[@]}"; do
-    ARGS+=" $(printf '%q' "$arg")"
-  done
+  SIM_ARGS+=("${PASSED[@]}")
 fi
 if [[ -n "$HECHOS" ]]; then
-  ARGS+=" --hechos /sim/hechos.txt"
+  SIM_ARGS+=(--hechos /sim/hechos.txt)
 fi
 if [[ -n "$COMPANY" ]]; then
-  ARGS+=" --company $(printf '%q' "$COMPANY")"
+  SIM_ARGS+=(--company "$COMPANY")
 fi
 if [[ -n "$TOOLS" ]]; then
-  ARGS+=" --tools $(printf '%q' "$TOOLS")"
+  SIM_ARGS+=(--tools "$TOOLS")
 fi
 if [[ -n "$SCENARIOS" ]]; then
-  ARGS+=" --scenarios /sim/escenarios.json"
+  SIM_ARGS+=(--scenarios /sim/escenarios.json)
+fi
+ARGS_FILE="$(mktemp)"
+if [[ ${#SIM_ARGS[@]} -gt 0 ]]; then  # an empty array trips set -u on macOS's bash 3.2
+  for arg in "${SIM_ARGS[@]}"; do
+    if [[ "$arg" == *$'\n'* ]]; then
+      echo "un argumento del simulador no puede tener saltos de línea" >&2
+      exit 2
+    fi
+  done
+  printf '%s\n' "${SIM_ARGS[@]}" > "$ARGS_FILE"
 fi
 
 # Redact secret-shaped values (not keywords) from the output and the downloaded report: the
@@ -127,6 +138,7 @@ RDIR=$(ssh netcup-nue 'mktemp -d /tmp/voz-sim.XXXXXX')
 ssh netcup-nue "mkdir -m 700 $RDIR/out"
 scp -q "$SIM_DIR/simulate.py" "$SIM_DIR/ali_gemini.py" "$SIM_DIR/checks.py" "$SIM_DIR/scenarios.json" "netcup-nue:$RDIR/"
 scp -q "$PROMPT" "netcup-nue:$RDIR/prompt.md"
+scp -q "$ARGS_FILE" "netcup-nue:$RDIR/args.txt"
 if [[ -n "$HECHOS" ]]; then
   scp -q "$HECHOS" "netcup-nue:$RDIR/hechos.txt"
 fi
@@ -138,7 +150,7 @@ fi
 set +e
 # Keepalives: the simulator prints nothing until it ends, and an idle connection dropped on the
 # way left ssh waiting forever (a 22-call run finished on the server, the local side hung for hours).
-ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=6 netcup-nue "bash -lc 'set -o pipefail; cd /opt/voz && API=\$(docker compose ps -q api) && IMG=\$(docker inspect -f \"{{.Config.Image}}\" \$API) && docker run --rm --user \$(id -u):\$(id -g) --network container:\$API --env-file <(docker inspect -f \"{{range .Config.Env}}{{println .}}{{end}}\" \$API) -v $RDIR:/sim --entrypoint sh \$IMG -c \"PYTHONPATH=/app python3 /sim/simulate.py --prompt /sim/prompt.md --out /sim/out${ARGS}\"'" 2>&1 | redact
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=6 netcup-nue "bash -lc 'set -o pipefail; cd /opt/voz && API=\$(docker compose ps -q api) && IMG=\$(docker inspect -f \"{{.Config.Image}}\" \$API) && docker run --rm --user \$(id -u):\$(id -g) --network container:\$API --env-file <(docker inspect -f \"{{range .Config.Env}}{{println .}}{{end}}\" \$API) -v $RDIR:/sim --entrypoint sh \$IMG -c \"PYTHONPATH=/app python3 /sim/simulate.py --prompt /sim/prompt.md --out /sim/out @/sim/args.txt\"'" 2>&1 | redact
 STATUS=${PIPESTATUS[0]}
 set -e
 

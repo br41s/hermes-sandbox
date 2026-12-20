@@ -86,6 +86,9 @@ ORDER_TOOL = {
                 },
                 "nombre_cliente": {"type": "string"},
                 "telefono": {"type": "string"},
+                # As production's tool since 19/12: true for a business, false for a private
+                # customer, left out when unknown.
+                "empresa": {"type": "boolean"},
             },
             "required": ["lineas", "nombre_cliente"],
         },
@@ -471,7 +474,8 @@ async def judge(llm, model, ali_prompt, transcript, expectations):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Simulador de llamadas de texto para Ali.")
+    # run.sh passes its arguments in a file (`@/sim/args.txt`, one per line): accents survive.
+    parser = argparse.ArgumentParser(description="Simulador de llamadas de texto para Ali.", fromfile_prefix_chars="@")
     parser.add_argument("--prompt", required=True, help="prompt.md completo del agente")
     parser.add_argument(
         "--hechos",

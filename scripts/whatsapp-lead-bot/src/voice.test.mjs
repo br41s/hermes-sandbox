@@ -52,6 +52,11 @@ function shopAccount(overrides = {}) {
   return account({ siteUrl: "https://shop.example", knowledgeToken: "tok", ...overrides });
 }
 
+// Orders need rules that take them: the `negocio/shoroban.md` file says so.
+function orderAccount(overrides = {}) {
+  return shopAccount({ businessRules: "shoroban", ...overrides });
+}
+
 // Stubs the site: /api/knowledge returns the payload, the search path returns
 // `search` (a value or a function of the URL). restoreFetch() puts it back.
 function stubSite({ knowledge = {}, search = { products: [], categories: [] } } = {}) {
@@ -471,14 +476,14 @@ test("catalog search: at most five results", async () => {
 // --- /voice/order -----------------------------------------------------------
 
 test("order: a wrong secret is 401", async () => {
-  setRegistry({ "2": shopAccount() });
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   const result = await processOrder({ authorization: `Bearer ${OTHER_SECRET}`, body: orderBody() });
   assert.deepEqual(result, { status: 401, json: { ok: false } });
 });
 
 test("order: validation rejects the shapes the agent must ask again for", async () => {
-  setRegistry({ "2": shopAccount() });
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   const bad = [
     { lineas: [] },
@@ -498,7 +503,7 @@ test("order: validation rejects the shapes the agent must ask again for", async 
 });
 
 test("order: units accept numeric strings", async () => {
-  setRegistry({ "2": shopAccount() });
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   const result = await processOrder({
     authorization: `Bearer ${SECRET}`,
@@ -509,7 +514,7 @@ test("order: units accept numeric strings", async () => {
 });
 
 test("order: a verified reference takes the site's name and price", async () => {
-  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  setRegistry({ "2": orderAccount({ answersPricing: true }) });
   resetVoice();
   stubSite({
     knowledge: { catalogue: { search_path: "/api/search" } },
@@ -532,7 +537,7 @@ test("order: a verified reference takes the site's name and price", async () => 
 });
 
 test("order: an unknown reference is unverified and has no total", async () => {
-  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  setRegistry({ "2": orderAccount({ answersPricing: true }) });
   resetVoice();
   const result = await processOrder({
     authorization: `Bearer ${SECRET}`,
@@ -543,7 +548,7 @@ test("order: an unknown reference is unverified and has no total", async () => {
 });
 
 test("order: a second call replaces the first", async () => {
-  setRegistry({ "2": shopAccount() });
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ lineas: [{ nombre: "Vieja", unidades: 1 }] }) });
   await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ lineas: [{ nombre: "Nueva", unidades: 3 }] }) });
@@ -589,7 +594,7 @@ test("catalog search: precio_sin_iva_eur stays hidden unless the customer publis
 });
 
 test("order: empresa true is stored and adds total_sin_iva_eur", async () => {
-  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  setRegistry({ "2": orderAccount({ answersPricing: true }) });
   resetVoice();
   stubSite({
     knowledge: { catalogue: { search_path: "/api/search" } },
@@ -613,8 +618,31 @@ test("order: empresa true is stored and adds total_sin_iva_eur", async () => {
   assert.equal(stored.lineas[0].precio_sin_iva_eur, 10.33);
 });
 
-test("order: empresa must be a boolean or null", async () => {
+test("order: an account without business rules takes no orders", async () => {
   setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const result = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody() });
+  assert.equal(result.status, 403);
+  assert.equal(result.json.sin_pedidos, true);
+  assert.equal(result.json.ok, false);
+});
+
+test("order: the site's takes_orders decides, over no file", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const entry = findEntryByVoiceSecret(SECRET);
+  acceptFeed(entry, { business: { name: "Panadería" }, business_rules: { sells: "Pan", takes_orders: false } });
+  const refused = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody() });
+  assert.equal(refused.status, 403);
+
+  acceptFeed(entry, { business: { name: "Panadería" }, business_rules: { sells: "Pan", takes_orders: true } });
+  const taken = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody() });
+  assert.equal(taken.status, 200);
+  assert.equal(taken.json.ok, true);
+});
+
+test("order: empresa must be a boolean or null", async () => {
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   const result = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ empresa: "maybe" }) });
   assert.deepEqual(result, { status: 400, json: { ok: false, error: "empresa no válida" } });
@@ -623,7 +651,7 @@ test("order: empresa must be a boolean or null", async () => {
 // --- call-ended with an order -----------------------------------------------
 
 test("call-ended: the email carries the order subject, table and CSV", async () => {
-  setRegistry({ "2": shopAccount({ answersPricing: true }) });
+  setRegistry({ "2": orderAccount({ answersPricing: true }) });
   resetVoice();
   stubSite({
     knowledge: { catalogue: { search_path: "/api/search" } },
@@ -677,7 +705,7 @@ test("call-ended: the email carries the order subject, table and CSV", async () 
 });
 
 test("call-ended: a failed send keeps the order, a sent one consumes it", async () => {
-  setRegistry({ "2": shopAccount() });
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody() });
   const entry = findEntryByVoiceSecret(SECRET);
@@ -702,7 +730,7 @@ test("call-ended: a failed send keeps the order, a sent one consumes it", async 
 });
 
 test("call-ended: a transcript-only order is listed without references or CSV", async () => {
-  setRegistry({ "2": shopAccount() });
+  setRegistry({ "2": orderAccount() });
   resetVoice();
   const note = '{"summary":"Quiere sustrato","pedido":[{"producto":"Sustrato de coco","unidades":"2"}]}';
   const sent = [];
@@ -718,6 +746,22 @@ test("call-ended: a transcript-only order is listed without references or CSV", 
   assert.ok(mail.text.includes("- 2 × Sustrato de coco"), mail.text);
   assert.ok(mail.html.includes("Pedido según la transcripción"), mail.html);
   assert.equal(mail.attachments, undefined);
+});
+
+test("call-ended: an account that takes no orders gets no transcript order", async () => {
+  setRegistry({ "2": shopAccount() });
+  resetVoice();
+  const note = '{"summary":"Quiere sustrato","pedido":[{"producto":"Sustrato de coco","unidades":"2"}]}';
+  const sent = [];
+  stubTransport(sent);
+  try {
+    await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody({ note }) });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  const mail = sent[0];
+  assert.ok(mail.text.includes("Resumen: Quiere sustrato"), mail.text);
+  assert.ok(!mail.text.includes("Pedido"), mail.text);
 });
 
 // --- pure helpers -----------------------------------------------------------

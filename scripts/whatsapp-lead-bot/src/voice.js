@@ -134,6 +134,9 @@ export async function processCallEnded({ authorization, body } = {}) {
 
   const run = getRun(key);
   const note = parseCallNote(body?.note);
+  // Same gate as processOrder: an account that takes no orders gets no order,
+  // not even one the call note read from the transcript.
+  if (!takesVoiceOrders(entry)) note.orderFromTranscript = [];
   // Read before the send: a sent order is cleared from the run below.
   const order = run?.order?.lineas ?? note.orderFromTranscript;
   const result = await notifyCallEnded(voiceNoticeTarget(entry), {
@@ -252,6 +255,18 @@ function parseOrderLine(line) {
   return { line: { ref, nombre, unidades, nota } };
 }
 
+// Whether the account takes orders on the phone, from the same rules the
+// pre-call hands Ali: the site's `takes_orders`, or the `negocio/` file. No
+// rules at all means no orders, as the template prompt says.
+function takesVoiceOrders(entry) {
+  try {
+    return resolveBusinessRules(entry, getSnapshot(entry)?.feed ?? null)?.takesOrders === true;
+  } catch (err) {
+    console.error(`voice order rules failed for ${entry.companyName}: ${err.message}`);
+    return false;
+  }
+}
+
 // Pure, exported for tests. The caller corrects an order by calling again, so a
 // second call replaces the first; the reply tells the agent what it could not
 // match against the site.
@@ -261,6 +276,13 @@ export async function processOrder({ authorization, body } = {}) {
 
   const runId = String(body?.run_id ?? "").trim();
   if (!RUN_ID.test(runId)) return { status: 400, json: { ok: false, error: "run_id required" } };
+
+  // The tool decides, not the prompt: an account that takes no orders never
+  // receives one, even if Ali calls anyway. Dograh hands this body to Ali.
+  if (!takesVoiceOrders(entry)) {
+    console.log(`voice order refused for ${entry.companyName} (run ${runId}): the account takes no phone orders`);
+    return { status: 403, json: { ok: false, sin_pedidos: true, error: "esta empresa no toma pedidos por teléfono" } };
+  }
 
   const rawLines = body?.lineas;
   if (!Array.isArray(rawLines) || rawLines.length < 1) {

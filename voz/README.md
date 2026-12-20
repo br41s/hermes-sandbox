@@ -561,8 +561,23 @@ runner de sitios del host (`ops/sites-runner.py`), que pasa `ops/dograh_voice.py
 - Los dígitos del cliente nunca enrutan nada: Asterisk acepta a Twilio por IP, así que cualquier
   cuenta de Twilio podría llamar a su Ali. Por dígitos solo va el 15755735553 de BigLobster
   (riesgo aceptado para esa línea). Zadarma no se ofrece hasta abrir el cortafuegos a sus IPs.
-- Falta: la plantilla genérica (con `__EMPRESA__` y las reglas por `initial_context`, E1).
-  `sip_clientes.py` (E3) tiene que estar en `/opt/voz/` antes de poner `DOGRAH_TEMPLATE_WORKFLOW_ID`.
+- La plantilla es el flujo 7 «Plantilla recepcionista — alta automática» (20/12/2026, v1, definición
+  56), sin número. Su prompt es `voz/agents/plantilla/prompt.md`: nada de ningún cliente,
+  `__EMPRESA__` en el saludo, el prompt, el diccionario, la nota de llamada y las herramientas, y
+  las reglas, los datos de la web y la memoria por `initial_context`. Sin reglas no toma pedidos;
+  con «se toman pedidos» en el panel, sí. Sus herramientas (`buscar_producto` `74cee252`,
+  `registrar_pedido` `2e9b6878` con `empresa`, `consultar_web` `2722e423`) y el pre-call van sobre
+  la credencial «Plantilla voz (sin cuenta)» `1d910093`, que no abre ninguna cuenta del lead bot;
+  el aviso por correo está apagado en la plantilla y el alta lo enciende. Se crea o se actualiza
+  sin duplicar nada con un script que copia la estructura del flujo 4 (nodos, nota de llamada,
+  configuración) y publica. Para simularla, cambia `__EMPRESA__` y la línea de las reglas en el
+  prompt construido (el simulador no lee `initial_context`). `run.sh` pasa los argumentos al
+  simulador en un fichero (`@/sim/args.txt`), así que `--company` admite tildes.
+- `registrar_pedido` no confía en el prompt: `/voice/order` responde 403 `sin_pedidos` (y no
+  guarda nada) si las reglas de la cuenta no toman pedidos o no hay reglas, con la misma regla que
+  el pre-call (`takes_orders` de la web, o el fichero `negocio/`).
+- Falta: poner `DOGRAH_TEMPLATE_WORKFLOW_ID=7` en `/etc/bl-sites-runner.env` (`sip_clientes.py` ya
+  está en `/opt/voz/` desde el 19/12).
 
 ## Memoria por teléfono (desde el 13/12/2026, prompt v19)
 
