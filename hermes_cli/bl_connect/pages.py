@@ -203,6 +203,27 @@ _T = {
         "continue": "Continuar",
         "site_title": "Conecta tu web",
         "wp_connected": "Tu WordPress está conectado.",
+        "openrouter_how": (
+            "<p><strong>Cómo se hace, en 3 minutos:</strong></p><ol>"
+            "<li>Pulsa «Conectar OpenRouter». Se abre OpenRouter: entra con Google o con tu correo (si no tienes "
+            "cuenta, se crea en ese momento).</li>"
+            "<li>Pon un <strong>límite de gasto</strong> a la clave si te lo ofrece (mira la tabla) y pulsa "
+            "<strong>Authorize</strong>. Volverás aquí solo.</li>"
+            "<li>Añade saldo: en OpenRouter, <strong>Credits → Add credits</strong>, con tarjeta. Con 10 € tienes "
+            "para empezar de sobra. Sin saldo tus agentes no pueden escribir y esta página te lo dirá.</li></ol>"),
+        "cost_title": "¿Cuánto vas a gastar?",
+        "cost_intro": ("Depende de cuánto publiquen tus agentes. Son estimaciones con los precios de hoy de los "
+                       "modelos que usamos; lo real lo ves siempre en OpenRouter, en Activity."),
+        "cost_head": ("Uso", "Ejemplo", "Gasto al mes", "Límite recomendado"),
+        "cost_rows": (
+            ("Ligero", "1 artículo por semana y mantenimiento", "1–3 €", "5 €"),
+            ("Normal", "2 artículos por semana, SEO, infografías y chat", "3–8 €", "10 €"),
+            ("Intenso", "Un artículo al día y todos los agentes", "8–20 €", "25 €"),
+        ),
+        "cost_voice": ("Recepcionista telefónica", "Por cada 100 minutos de llamada", "2–3 €", "+5 €"),
+        "cost_models": ("Los agentes escriben con DeepSeek V4.1 Flash, un modelo rápido y barato; el que revisa "
+                        "traducciones, con Kimi K3.1 Pro; la recepcionista, con Gemini Live. Si llegas al límite, "
+                        "se paran hasta que lo subas: nunca te cobran más de lo que pongas."),
         "openrouter_body": (
             "<p>Tus agentes escriben con inteligencia artificial a través de <strong>OpenRouter</strong>, en tu propia "
             "cuenta: pagas solo lo que usan (unos céntimos por artículo) y puedes poner un límite de gasto o retirar "
@@ -331,6 +352,27 @@ _T = {
         "continue": "Continue",
         "site_title": "Connect your site",
         "wp_connected": "Your WordPress is connected.",
+        "openrouter_how": (
+            "<p><strong>How it's done, in 3 minutes:</strong></p><ol>"
+            "<li>Press «Connect OpenRouter». OpenRouter opens: sign in with Google or your e-mail (if you have no "
+            "account, it's created there and then).</li>"
+            "<li>Set a <strong>spending limit</strong> on the key if it offers one (see the table) and press "
+            "<strong>Authorize</strong>. You come back here by yourself.</li>"
+            "<li>Add credit: in OpenRouter, <strong>Credits → Add credits</strong>, by card. 10 € is plenty to "
+            "start. Without credit your agents can't write, and this page will tell you.</li></ol>"),
+        "cost_title": "How much will you spend?",
+        "cost_intro": ("It depends on how much your agents publish. These are estimates at today's prices of the "
+                       "models we use; you always see the real figure in OpenRouter, under Activity."),
+        "cost_head": ("Use", "Example", "A month", "Suggested limit"),
+        "cost_rows": (
+            ("Light", "1 article a week and maintenance", "1–3 €", "5 €"),
+            ("Normal", "2 articles a week, SEO, infographics and chat", "3–8 €", "10 €"),
+            ("Heavy", "An article a day and every agent", "8–20 €", "25 €"),
+        ),
+        "cost_voice": ("Phone receptionist", "Per 100 minutes of calls", "2–3 €", "+5 €"),
+        "cost_models": ("The agents write with DeepSeek V4.1 Flash, a fast and cheap model; the translation "
+                        "reviewer with Kimi K3.1 Pro; the receptionist with Gemini Live. If you reach the limit "
+                        "they stop until you raise it: you're never charged more than you set."),
         "openrouter_body": (
             "<p>Your agents write with artificial intelligence through <strong>OpenRouter</strong>, on your own "
             "account: you only pay for what they use (a few cents per article) and you can set a spending limit or "
@@ -456,6 +498,8 @@ input[type=text],input[type=url],input[type=email],input[type=tel],input[type=pa
 .link{background:none;border:0;padding:0;color:#c2410c;font:inherit;text-decoration:underline;cursor:pointer}
 .notice{background:#fff4e5;border-left:4px solid #c2410c;padding:.8rem 1rem;border-radius:8px;margin:0 0 1.25rem}
 .ok{background:#ecf7ee;border-left-color:#2f7d43}
+table.cost{width:100%;border-collapse:collapse;font-size:.9rem}
+.cost th,.cost td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid #eee5da;vertical-align:top}
 small,.muted{color:#6b645c}
 """
 
@@ -660,13 +704,24 @@ def _hello_launch(session: dict, t: dict) -> str:
     return t["hello_launch_with"] if _extras(session, t) else t["hello_launch_alone"]
 
 
+def _cost_table(t: dict, voice: bool) -> str:
+    """The OpenRouter step's spending table: a few usage levels, the receptionist's minutes when ordered."""
+    rows = [*t["cost_rows"], *((t["cost_voice"],) if voice else ())]
+    head = "".join(f"<th>{escape(h)}</th>" for h in t["cost_head"])
+    body = "".join("<tr>" + "".join(f"<td>{escape(c)}</td>" for c in row) + "</tr>" for row in rows)
+    return (f'<h2 style="margin-top:1.25rem">{escape(t["cost_title"])}</h2><p class="muted">{escape(t["cost_intro"])}</p>'
+            f'<div style="overflow-x:auto"><table class="cost"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+            f'<p class="muted">{escape(t["cost_models"])}</p>')
+
+
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     t = _T[_lang(session)]
     voice_cost = t["openrouter_voice"] if session.get("voice") else ""
-    intro, _, press = t["openrouter_body"].rpartition("<p>")  # the call cost goes before «Pulsa el botón»
+    intro, _, _press = t["openrouter_body"].rpartition("<p>")  # the steps below replace «Pulsa el botón…»
     body = (
-        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}<p>{press}'
-        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a></div>'
+        f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}{t["openrouter_how"]}'
+        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a>'
+        f'{_cost_table(t, bool(session.get("voice")))}</div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
 
