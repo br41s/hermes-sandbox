@@ -326,6 +326,15 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
+- **Prompt v28, preparado sin publicar** (20/12/2026). Tras la primera llamada real con el v27
+  (run 68, flujo 2): la frase del IVA dice siempre «lo más probable», delante del precio, también
+  cuando va junto a un total, y la memoria de llamadas anteriores nunca justifica una pregunta (Ali
+  dijo «como trabajas tus calabazas, ¿es para una empresa…?»). Con la misma publicación,
+  `max_user_idle_timeout` de los flujos 1 y 2 pasa de 5 a 8 s: en esa llamada el aviso de silencio
+  saltó mientras Brais contestaba y Ali preguntó «¿Sigues ahí?» tras la respuesta. Simulador
+  (Gemini Live, 2 escenarios × 2): las 3 veces que el llamante dijo «empresa», Ali dijo «Entonces lo
+  más probable es que te apliquen precios sin IVA: serían…» con el neto correcto (247,92 € y
+  842,96 €), y ninguna vez citó la memoria al preguntar.
 - **Publicado el prompt v27** (`build_prompt.py biglobster` sobre main `4d07e71dd2`, sin el salto
   de línea final: 22.200 bytes, sha `6f80955122a4…`) el 19/12/2026 hacia las 16:45 UTC en los dos
   flujos: versión 27 del flujo 1 (definición 51) y versión 14 del flujo 2 (definición 52), ambas
