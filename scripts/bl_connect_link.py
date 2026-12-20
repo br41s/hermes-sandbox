@@ -9,8 +9,8 @@ the environment, the secret the rental webhook already uses) and send the printe
         --client-name "Tienda Ejemplo" --agents gap-hunter [--runs-per-week 2] [--days 14] \
         [--lang en] [--manual product-sheet-writer] [--site-launch]
 
-``--agents shorts`` works too: the page then asks for the customer's Pexels key. ``--manual``
-names agents of the order we activate by hand (the last page says so); ``--lang en`` renders
+``--agents shorts`` works too (free Mixkit footage, no key). ``--manual`` names agents of the
+order the page does not set up: they are refunded (the last page says so); ``--lang en`` renders
 the whole flow in English. ``--site-launch`` is the free website (BigLobster's pack offer): no
 site to type, the Site Launch questionnaire instead, then a blank instance from the pool.
 
@@ -42,6 +42,11 @@ def build_link(order_id: str, slug: str, client_name: str, agents: list[str], ru
                                       "bl-site" if site_launch else None)
     if unknown:
         raise ValueError(f"{unknown} cannot be set up on the connect page")
+    from scripts.provision_bl_client import MUTUALLY_EXCLUSIVE_AGENTS  # health: allow PLC0415 -- the provisioner loads cron code; only here
+
+    if set(MUTUALLY_EXCLUSIVE_AGENTS) <= set(agents) | ({"site-setup"} if site_launch else set()):
+        raise ValueError(f"{list(MUTUALLY_EXCLUSIVE_AGENTS)} cannot be in one order (Site Launch brings "
+                         "site-setup): both fill the site's pages")
     if lang not in pages.LANGS:
         raise ValueError(f"--lang {lang!r}: use one of {', '.join(pages.LANGS)}")
     payload = {"order_id": order_id, "slug": slug, "client_name": client_name, "agents": agents,

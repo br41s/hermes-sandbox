@@ -10,7 +10,8 @@ What protects it instead:
 * **The WordPress return must carry this session's state** and name the site the customer
   typed; the OpenRouter return is bound by PKCE. A bl-site panel password is tried against
   the site the customer typed only, within the link's attempt cap.
-* **A site that already has a profile is handed to us**, never given a second one.
+* **A site that already has a profile gets the new agents added**, never a second profile;
+  only the WordPress user its agents sign in as can add them.
 * **Responses are uncacheable, unframeable and send no Referer**, and the CSP allows no
   script at all: the pages have none.
 * **A paid order provisions once**: the rental webhook's own order file and lock decide it.
@@ -26,14 +27,14 @@ import asyncio
 import secrets
 import time
 from typing import Any, Optional
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, rules, sessions, site_launch,
-                                   voice, voice_page)
+from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, pending, rules, sessions,
+                                   site_launch, voice, voice_page)
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -58,8 +59,50 @@ def _home() -> RedirectResponse:
     return RedirectResponse("/conectar", status_code=303, headers=_SECURITY_HEADERS)
 
 
-def _expired(lang: str = "es") -> HTMLResponse:
+def _expired(lang: str = "es", token: Optional[str] = None) -> HTMLResponse:
+    """The expired page; for a link we signed whose date passed, with a button for a new one."""
+    if token and order_link.renew(token, 0) is not None:
+        return _html(pages.expired_renewable(token, lang), 403)
     return _html(pages.fixed_error("expired", lang), 403)
+
+
+RENEW_DAYS = 14
+RENEW_EVERY = 3600  # one new link an hour per order
+_NEW_LINK_MAIL = {
+    "es": ("Tu enlace nuevo para poner en marcha tu pedido",
+           "Hola:\n\nAquí tienes un enlace nuevo para tu pedido. Sirve 14 días:\n\n{link}\n\nBigLobster\n"),
+    "en": ("Your new link to set up your order",
+           "Hi,\n\nHere is a new link for your order. It works for 14 days:\n\n{link}\n\nBigLobster\n"),
+}
+
+
+def _mail_new_link(email: str, lang: str, link: str) -> dict:
+    from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
+
+    subject, body = _NEW_LINK_MAIL[lang]
+    return maintenance_mail.send(email, subject, body.format(link=link))
+
+
+@router.post("/conectar/nuevo-enlace")
+async def renew_link(request: Request):
+    """A new order link, e-mailed only to the order's own address, never shown on the page."""
+    token = (await _form(request)).get("o", "")
+    lang = order_link.peek_lang(token)
+    renewed = order_link.renew(token, int(time.time()) + RENEW_DAYS * 86400)
+    if renewed is None:
+        return _expired(lang)
+    payload = order_link.verify(renewed) or {}
+    order_id = str(payload.get("order_id") or "")
+    email = str(payload.get("email") or "") or notices.order_email(order_id)
+    if not email:
+        return _html(pages.fixed_error("expired", lang), 403)  # nowhere to send it: reply to the order e-mail
+    if await notices.renewal_due(order_id, RENEW_EVERY):
+        link = f"{flow.base_url()}/conectar?{urlencode({'o': renewed})}"
+        sent = await asyncio.to_thread(_mail_new_link, email, lang, link)
+        if not sent.get("sent"):
+            rental._notify_ceo(f"⚠️ Connect: a new link for order {order_id} could not be e-mailed "
+                               f"({sent.get('error')}). Mint one with scripts/bl_connect_link.py.")
+    return _html(pages.error(pages.text(lang, "renewed_title"), pages.text(lang, "renewed_text"), lang))
 
 
 async def _save(session_id: str, session: dict) -> None:
@@ -84,15 +127,10 @@ async def connect_page(request: Request, o: Optional[str] = None):
     if o is not None:
         signed = order_link.verify(o)
         if signed is None:
-            return _expired(order_link.peek_lang(o))
+            return _expired(order_link.peek_lang(o), o)
         order, wants_chat = chat.split(signed)  # the chat is set up apart from the agents (chat.py)
         order, wants_voice = voice.split(order)  # and so is the phone receptionist (voice.py)
         launch = site_launch.is_site_launch(order)
-        platform = "bl-site" if launch else None
-        unsupported = flow.unsupported_agents(order["agents"], platform)
-        if unsupported:  # say so before the customer does any step, not after the last one
-            _report_unsupported(order, unsupported, platform)
-            return _html(pages.unsupported_agents(unsupported, pages.lang_of(order)))
         await notices.record(signed, o, opened=True)  # followed even when the shop's notice never came
         session_id, session = sessions.start(order)
         if wants_chat:
@@ -101,19 +139,21 @@ async def connect_page(request: Request, o: Optional[str] = None):
             session["voice"] = True
         if launch:  # the free website: no site to type, the Site Launch questionnaire instead
             session.update(site_launch=True, step="questionnaire")
-        if flow.needs_pexels(order["agents"]):
-            session["needs_pexels"] = True
-        await _resume(session)
+        await _refund_manual(order)
+        if not await _resume(session) and await _set_aside(session, "bl-site" if launch else None):
+            session["step"] = "unsupported"  # nothing here this page can set up: refunded, before any step
         await _save(session_id, session)
         response = _home()
         response.set_cookie(sessions.COOKIE, session_id, max_age=sessions.MAX_AGE_SECONDS, path="/conectar",
                             httponly=True, samesite="lax", secure=flow.base_url().startswith("https://"))
         return response
     session_id, session = _session(request)
-    if session is None:
+    if session_id is None or session is None:
         return _expired()
     notice = session.pop("notice", None)
-    if notice:  # left by a redirect: shown once, then forgotten
+    if session.get("step") == "pending" and await _resume(session) and session.get("step") != "pending":
+        await _save(session_id, session)  # pending.py finished it (or gave it up) since the last visit
+    elif notice:  # left by a redirect: shown once, then forgotten
         await _save(session_id, session)
     done = session.get("done") or {}
     if session.get("step") == "done" and done.get("site_launch"):  # the website's own domain, next (domain.py)
@@ -129,15 +169,17 @@ async def connect_page(request: Request, o: Optional[str] = None):
             chat_html += rules.done_html(rules.link_for(str(session["order"]["order_id"]), lang), lang)
         session = {**session, "done": {**done, "chat_html": chat_html}}
     if session.get("voice") and session.get("step") in ("done", "pending"):  # the receptionist, read fresh too
-        order_id, pending = str(session["order"]["order_id"]), session.get("step") == "pending"
-        if not pending:
+        order_id, order_waits = str(session["order"]["order_id"]), session.get("step") == "pending"
+        if not order_waits:
             await voice.catch_up(order_id)  # a runner task done since the last sweep: settled now, not in 10 min
         async with rental._state_lock:
             voice_info = voice.facts(order_id)
         voice_html = voice_page.page_html(voice_info, str(pages.lang_of(session["order"])), str(session["csrf"]),
-                                          pending=pending)
+                                          pending=order_waits)
         session = {**session, "done": {**(session.get("done") or {}), "voice_html": voice_html,
-                                       "refresh": voice_page.waiting(voice_info, pending)}}
+                                       "refresh": voice_page.waiting(voice_info, order_waits)}}
+    if session.get("step") == "pending":  # pending.py retries every 30 minutes: the page follows by itself
+        session = {**session, "done": {**(session.get("done") or {}), "refresh": True}}
     return _html(pages.render(session, notice))
 
 
@@ -168,10 +210,8 @@ async def _action_site(session: dict, form: dict) -> Optional[str]:
         return found["problem"]
     if await _resume(session) or await _existing_profile(session):
         return None
-    unsupported = flow.unsupported_agents(session["order"]["agents"], found["platform"])
-    if unsupported:  # say so before the customer authorizes anything
-        _report_unsupported(session["order"], unsupported, found["platform"])
-        session.update(step="unsupported", unsupported=unsupported)
+    if await _set_aside(session, found["platform"]):  # nothing this site can run: refunded, before any step
+        session["step"] = "unsupported"
         return None
     if found["platform"] == "bl-site":
         session["site"]["panel"] = True
@@ -190,10 +230,10 @@ async def _action_panel(session: dict, form: dict) -> Optional[str]:
         return "too_many"
     password = (form.get("panel_password") or "")[:201]  # one past the cap: refused, never truncated
     problem = await asyncio.to_thread(flow.check_bl_site, site["url"], password)
-    if problem == "panel_check_failed":
+    if problem == "panel_check_failed":  # the customer tries again; the CEO hears why it may not pass
         rental._notify_ceo(f"⚠️ Connect: order {session['order']['order_id']} ({session['order']['client_name']}) "
                            f"could not check the panel password of bl-site {site['url']} (no 200 or 401 from "
-                           "/api/auth/login: Turnstile or an error). The customer has paid: activate it by hand.")
+                           "/api/auth/login: Turnstile or an error). The page asks the customer to try again.")
     if problem:
         return problem
     session.update(panel_password=password, publish_modes=list(PUBLISH_MODES))
@@ -208,7 +248,7 @@ def _after_site_proof(session: dict) -> None:
     needs_key = bool(add_to) and (session.get("chat") or session.get("voice")) and not flow.profile_has_key(
         add_to, "OPENROUTER_API_KEY")
     if add_to and not needs_key:
-        session["step"] = "pexels" if pages.needs_pexels(session) else "choices"
+        session["step"] = "choices"
         return
     verifier, challenge = flow.pkce_pair()
     session.update(step="openrouter", pkce_verifier=verifier, openrouter_link=flow.openrouter_link(challenge))
@@ -236,22 +276,8 @@ async def _action_restart(session: dict, _form: dict) -> Optional[str]:
     return None
 
 
-async def _action_pexels(session: dict, form: dict) -> Optional[str]:
-    if session.get("step") != "pexels":
-        return None
-    key = (form.get("pexels_key") or "").strip()[:200]
-    problem = await asyncio.to_thread(flow.check_pexels_key, key)
-    if problem:
-        return problem
-    session.update(step="choices", pexels_key=key)
-    return None
-
-
 async def _action_finish(session: dict, form: dict) -> Optional[str]:
     if session.get("step") != "choices":
-        return None
-    if pages.needs_pexels(session) and not session.get("pexels_key"):
-        session["step"] = "pexels"  # never provision Social Shorts without the key it needs
         return None
     mode = form.get("publish_mode") if form.get("publish_mode") in PUBLISH_MODES else "draft"
     if mode not in (session.get("publish_modes") or PUBLISH_MODES):
@@ -263,11 +289,9 @@ async def _action_finish(session: dict, form: dict) -> Optional[str]:
     # A profile that already had agents keeps its own key; only one with none was asked for one.
     chat_key = session.get("openrouter_key") if (session.get("site") or {}).get("add_to") else None
     notice = await _provision(session, mode, runs)
-    if notice is None and session.get("chat") and session.get("step") in ("done", "pending") \
-            and not session.get("chat_by_hand"):
+    if notice is None and session.get("chat") and session.get("step") in ("done", "pending"):
         await chat.request(session["order"], chat_key)
-    if notice is None and session.get("voice") and session.get("step") in ("done", "pending") \
-            and not session.get("chat_by_hand"):
+    if notice is None and session.get("voice") and session.get("step") in ("done", "pending"):
         await voice.request(session["order"], chat_key)
     return notice
 
@@ -287,7 +311,7 @@ async def _action_voice_test(session: dict, _form: dict) -> Optional[str]:
     return "voice_not_ready" if error == "not_ready" else None
 
 
-_ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire, "restart": _action_restart, "pexels": _action_pexels,
+_ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire, "restart": _action_restart,
             "finish": _action_finish, "voice_number": _action_voice_number, "voice_test": _action_voice_test}
 
 
@@ -344,7 +368,7 @@ async def openrouter_return(request: Request, code: Optional[str] = None):
         return _expired()
     key = await asyncio.to_thread(flow.redeem_openrouter_code, code, session["pkce_verifier"]) if code else None
     if key:
-        session.update(step="pexels" if pages.needs_pexels(session) else "choices", openrouter_key=key)
+        session.update(step="choices", openrouter_key=key)
         session.pop("pkce_verifier", None)
     else:
         session["notice"] = "openrouter_failed"
@@ -374,6 +398,8 @@ def _claimed_now(record: dict) -> bool:
             and time.time() - record.get("started_at", 0) < rental.STALE_IN_PROGRESS_SECONDS)
 
 
+
+
 async def _order_record(order_id: str) -> dict:
     async with rental._state_lock:
         return rental._load_state(rental.ORDERS_FILENAME).get(order_id) or {}
@@ -387,6 +413,9 @@ def _done_facts(record: dict) -> Optional[dict]:
     facts = {"site_url": result.get("site_url", ""), "publish_mode": result.get("publish_mode", ""),
              "runs_per_week": result.get("runs_per_week"), "first_article": _first_article(result.get("jobs")),
              "platform": result.get("platform", "")}
+    for key in ("chat_only", "voice_only", "dropped"):  # what the done page says beside the agents
+        if result.get(key):
+            facts[key] = result[key]
     if result.get("site_launch"):  # the free website: the page shows its panel again
         facts.update(site_launch=True, panel_url=result.get("panel_url", ""),
                      panel_password=result.get("panel_password", ""))
@@ -399,18 +428,22 @@ async def _finished(order_id: str) -> Optional[dict]:
 
 
 async def _resume(session: dict) -> bool:
-    """Put a session whose order already ended on its last page: done, or handed over to us
-    because the site already had agents. True when it did."""
+    """Put a session whose order already ended, or waits on ``pending``'s retries, on that page.
+    True when it did."""
     record = await _order_record(session["order"]["order_id"])
     done = _done_facts(record)
-    if done is not None:  # the link opened again after it did its job
-        session.update(step="done", done=done)
+    if done is not None:  # the link opened again after it did its job, or a retry finished it
+        for key in (*_SECRETS, "questionnaire"):
+            session.pop(key, None)
+        session.update(step="done", done={**(session.get("done") or {}), **done})
         return True
-    if record.get("status") == "existing_profile":
-        session.update(step="existing", existing={"site_url": record.get("site_url", ""),
-                                                  "reason": record.get("reason", "")})
+    if record.get("refund_due"):  # given up after 48 hours: the payment comes back
+        session["step"] = "refund"
         return True
-    if record.get("pending"):  # a Site Launch we finish by hand
+    if record.get("status") == "existing_profile":  # an order from before every add was automatic
+        session.update(step="existing", existing={"site_url": record.get("site_url", "")})
+        return True
+    if record.get("pending"):  # failed on the page: pending.py retries it
         session["step"] = "pending"
         return True
     return False
@@ -438,34 +471,7 @@ async def _existing_profile(session: dict) -> bool:
     profile = await asyncio.to_thread(flow.profile_for_site, session["site"]["url"])
     if profile is not None and session["site"].get("add_to") != profile:
         session["site"]["add_to"] = profile
-        if pages.needs_pexels(session) and await asyncio.to_thread(flow.profile_has_key, profile, "PEXELS_API_KEY"):
-            session.pop("needs_pexels", None)  # the profile's own key serves the new agent too
     return False
-
-
-# Why an order for a site that already has agents comes to us, as the CEO reads it.
-_HAND_OVER_REASONS = {
-    "already_present": "the site already runs {agents}: the customer paid twice, refund it",
-    "not_owner": "the WordPress user who authorized is not the profile's own: check who they are",
-}
-
-
-async def _hand_over(session: dict, profile: str, reason: str, detail: str) -> None:
-    """Send the order to us: ``add_agents`` refused it. The caller holds the order's claim.
-
-    The order is recorded ``existing_profile`` (with the profile and why), the CEO hears it,
-    and the page says we write today (``already_present``: that they already have it).
-    """
-    order, site_url = session["order"], session["site"]["url"]
-    await _record_order(order["order_id"], {
-        "status": "existing_profile", "profile": profile, "site_url": site_url, "reason": reason,
-        "agents": list(order["agents"]), "at": int(time.time()), "via": "connect"})
-    why = _HAND_OVER_REASONS.get(reason, "a combination we finish by hand ({detail})")
-    rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) for {site_url} (profile "
-                       f"{profile}) was not added: " + why.format(agents=", ".join(order["agents"]), detail=detail))
-    for key in (*_SECRETS, "pkce_verifier"):
-        session.pop(key, None)
-    session.update(step="existing", existing={"site_url": site_url, "reason": reason})
 
 
 def _first_article(jobs: Optional[list]) -> bool:
@@ -482,36 +488,62 @@ async def _record_order(order_id: str, entry: dict[str, Any]) -> None:
 
 PLATFORM_LABELS = {"wordpress": "WordPress", "bl-site": "bl-site"}
 # What the session holds between steps that the profile's .env holds afterwards.
-_SECRETS = ("wp", "panel_password", "openrouter_key", "openrouter_link", "publish_modes", "pexels_key")
+_SECRETS = ("wp", "panel_password", "openrouter_key", "openrouter_link", "publish_modes")
 
 
-def _report_unsupported(order: dict, unsupported: list[str], platform: Optional[str] = None) -> None:
-    where = f"a {PLATFORM_LABELS.get(platform, platform)} site" if platform else "this page"
-    rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}) ordered agents "
-                       f"{where} cannot run yet: {', '.join(unsupported)}. Write to the customer.")
+async def _set_aside(session: dict, platform: Optional[str]) -> bool:
+    """Take the ordered agents ``platform`` cannot run out of the order: refunded (the CEO is told
+    once) and named on the last page. True when nothing is left for this page to set up."""
+    order = session["order"]
+    unsupported = flow.unsupported_agents(order["agents"], platform)
+    if unsupported:
+        session["order"] = {**order, "agents": [a for a in order["agents"] if a not in unsupported]}
+        names = pages.readable(unsupported)
+        session["unavailable"] = list(dict.fromkeys([*(session.get("unavailable") or []), *names]))
+        if await notices.once(order["order_id"], "refund:" + ",".join(sorted(unsupported))):
+            pending.refund_part(order, {agent: "unsupported" for agent in unsupported})
+    left = session["order"]["agents"] or session.get("chat") or session.get("voice") or session.get("site_launch")
+    return not left and bool(session.get("unavailable") or pages.manual_names(order))
 
 
+async def _refund_manual(order: dict) -> None:
+    """The order's ``manual`` agents (BigLobster's list of what this page does not set up) are
+    refunded, never set up by hand: the CEO is told once."""
+    names = pages.manual_names(order)
+    if names and await notices.once(order["order_id"], "refund:manual"):
+        pending.refund_part(order, {name: "manual" for name in names})
+
+
+def _back_to_openrouter(session: dict) -> str:
+    """The customer's new key does not work (no credit, or revoked): connect OpenRouter again."""
+    verifier, challenge = flow.pkce_pair()
+    session.pop("openrouter_key", None)
+    session.update(step="openrouter", pkce_verifier=verifier, openrouter_link=flow.openrouter_link(challenge))
+    return "invalid_api_key"
+
+
+def _to_pending(session: dict) -> None:
+    for key in (*_SECRETS, "questionnaire"):  # kept in the order record for the retries, not the browser's session
+        session.pop(key, None)
+    session["step"] = "pending"
 
 
 async def _provision_site_launch(session: dict, mode: str, runs: int) -> Optional[str]:
     """The free website: a pool instance, ``site-setup`` and the agents, the webhook's own way."""
     order = session["order"]
-    unsupported = flow.unsupported_agents(order["agents"], "bl-site")
-    if unsupported:  # only if the offer shrank after the link was opened
-        _report_unsupported(order, unsupported, "bl-site")
-        return "failed"
+    await _set_aside(session, "bl-site")  # only if the offer shrank after the link was opened
+    order = session["order"]
     inputs = {"questionnaire": session["questionnaire"], "openrouter_key": session["openrouter_key"],
-              "publish_mode": mode, "runs_per_week": runs,
-              "pexels_key": session.get("pexels_key")}
+              "publish_mode": mode, "runs_per_week": runs}
     outcome = await site_launch.provision(order, inputs)
     if outcome["status"] == "in_progress":
         return "in_progress"
     if outcome["status"] == "failed":
         if outcome["code"] == "invalid_api_key":  # the customer's own key: theirs to fix here
-            return "invalid_api_key"
-        for key in _SECRETS:  # kept in the order record for the retry, not in the browser's session
-            session.pop(key, None)
-        session["step"] = "pending"
+            await _record_order(order["order_id"], {"status": "failed", "code": "invalid_api_key", "via": "connect",
+                                                    "failed_at": int(time.time()), "slug": order["slug"]})
+            return _back_to_openrouter(session)
+        _to_pending(session)
         return None
     done = _done_facts({"status": "provisioned", "result": outcome["payload"]}) or {}
     done["emailed_to"] = outcome.get("emailed")
@@ -521,15 +553,22 @@ async def _provision_site_launch(session: dict, mode: str, runs: int) -> Optiona
     return None
 
 
+def _site_inputs(session: dict, mode: str, runs: int) -> dict:
+    """What ``pending.finish_site`` needs, kept in the order record if it fails."""
+    site = session["site"]
+    return {"site": {key: site.get(key) for key in ("url", "platform", "add_to")}, "wp": session.get("wp"),
+            "panel_password": session.get("panel_password"), "openrouter_key": session.get("openrouter_key"),
+            "publish_mode": mode, "runs_per_week": runs}
+
+
 async def _provision(session: dict, mode: str, runs: int) -> Optional[str]:
     if session.get("site_launch"):
         return await _provision_site_launch(session, mode, runs)
-    order = session["order"]
     platform = session["site"].get("platform")
-    unsupported = flow.unsupported_agents(order["agents"], platform)
-    if unsupported:  # only if the offer shrank after the link was opened
-        _report_unsupported(order, unsupported, platform)
-        return "failed"
+    if await _set_aside(session, platform):  # the offer shrank after the link was opened: nothing left
+        session["step"] = "unsupported"
+        return None
+    order = session["order"]
     if await _existing_profile(session):  # the order moved on since the site step
         return None
     claimed = await _claim_order(order["order_id"])
@@ -538,46 +577,42 @@ async def _provision(session: dict, mode: str, runs: int) -> Optional[str]:
         return None
     if claimed:
         return "in_progress"
-    if not order["agents"]:  # the Chat Assistant alone (chat.py sets it up, not the provisioner)
+    if not order["agents"] and session["site"].get("add_to"):  # the chat or the receptionist on a profile
         return await _chat_alone(session)
-    if session["site"].get("add_to"):
-        return await _add_agents(session, runs)
-    label = PLATFORM_LABELS.get(platform, platform)
-    code, detail, result = await asyncio.to_thread(flow.provision_site, order, session, mode, runs)
-    if code:
-        await _record_order(order["order_id"], {"status": "failed", "code": code, "detail": detail,
-                                                "failed_at": int(time.time()), "slug": order["slug"], "via": "connect"})
-        rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}, {label} "
-                           f"{session['site']['url']}) FAILED to provision.\nCode: {code}\n{detail}")
-        return "invalid_api_key" if code == "invalid_api_key" else "failed"
-    done = {"site_url": session["site"]["url"], "publish_mode": mode, "runs_per_week": runs, "platform": platform}
-    await _record_order(order["order_id"], {
-        "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
-        "result": {"order_id": order["order_id"], "profile": result["profile"],
-                   **done, "jobs": result["jobs"]}})
-    done["first_article"] = _first_article(result["jobs"])  # success is in the 09:00 digest (notices.py)
-    # The secrets now live in the profile's .env only.
-    for key in _SECRETS:
+    inputs = _site_inputs(session, mode, runs)
+    outcome = await pending.finish_site(order, inputs)
+    if outcome["status"] == "refused":  # another WordPress user than the one the agents sign in as
+        await _record_order(order["order_id"], {"status": "failed", "code": outcome["code"], "via": "connect",
+                                                "failed_at": int(time.time()), "slug": order["slug"]})
+        session.pop("wp", None)
+        state = secrets.token_urlsafe(24)
+        session["site"].update(state=state, authorize_link=flow.wordpress_authorize_link(
+            session["site"].get("authorize", ""), state))
+        session["step"] = "site"
+        return "not_owner"
+    if outcome["status"] == "failed":
+        if outcome["code"] == "invalid_api_key" and not session["site"].get("add_to"):
+            await _record_order(order["order_id"], {"status": "failed", "code": "invalid_api_key", "via": "connect",
+                                                    "failed_at": int(time.time()), "slug": order["slug"]})
+            return _back_to_openrouter(session)
+        if await pending.keep(order, inputs, outcome["code"], outcome["detail"]):
+            label = PLATFORM_LABELS.get(platform, platform)
+            pending.first_failure(order, outcome["code"], outcome["detail"], f"for {label} {session['site']['url']}")
+        _to_pending(session)
+        return None
+    done = outcome["done"]
+    if done.get("chat_only") and session.get("voice") and not session.get("chat"):
+        done["voice_only"] = True
+    for key in _SECRETS:  # the secrets now live in the profile's .env only
         session.pop(key, None)
     session.update(step="done", done=done)
     return None
 
 
 async def _chat_alone(session: dict) -> Optional[str]:
-    """An order of only the Chat Assistant or the AI receptionist (or both). Its site's profile gets
-    it (no agent is added); a site with no profile yet is ours to set up, since the provisioner makes
-    a profile only for agents. The order is claimed."""
+    """An order of only the Chat Assistant or the AI receptionist (or both), for a site whose
+    profile gets it (no agent is added). The order is claimed."""
     order, site = session["order"], session["site"]
-    if not site.get("add_to"):
-        await _record_order(order["order_id"], {"status": "failed", "code": "chat_alone_new_site",
-                                                "failed_at": int(time.time()), "slug": order["slug"], "via": "connect"})
-        rental._notify_ceo(f"🧩 Connect: order {order['order_id']} ({order['client_name']}) is the Chat Assistant / "
-                           f"AI receptionist alone for {site['url']}, which has no profile yet: create the profile "
-                           "by hand (ops/chat-assistant-wordpress.md), then set up the chat.")
-        for key in _SECRETS:
-            session.pop(key, None)
-        session.update(step="pending", chat_by_hand=True)
-        return None
     done = {"site_url": site["url"], "publish_mode": "", "runs_per_week": 0, "platform": site.get("platform")}
     if session.get("voice") and not session.get("chat"):
         done["voice_only"] = True
@@ -588,36 +623,4 @@ async def _chat_alone(session: dict) -> Optional[str]:
     for key in _SECRETS:
         session.pop(key, None)
     session.update(step="done", done={**done, "chat_only": True})
-    return None
-
-
-# ``add_agents`` failures that are ours to look at, not a reason to hand the order over.
-_ADD_FAILURES = ("invalid_api_key", "invalid_order", "internal", "no_profile")
-
-
-async def _add_agents(session: dict, runs: int) -> Optional[str]:
-    """Finish an order for a site whose profile gets the new agents. The order is claimed."""
-    order, site, profile = session["order"], session["site"], session["site"]["add_to"]
-    code, detail, result = await asyncio.to_thread(flow.add_site_agents, order, session, runs)
-    if code and code not in _ADD_FAILURES:
-        await _hand_over(session, profile, code, detail)
-        return None
-    if code:
-        await _record_order(order["order_id"], {"status": "failed", "code": code, "detail": detail, "profile": profile,
-                                                "failed_at": int(time.time()), "slug": order["slug"], "via": "connect"})
-        rental._notify_ceo(f"⚠️ Connect: order {order['order_id']} ({order['client_name']}) FAILED to add "
-                           f"{', '.join(order['agents'])} to profile {profile} ({site['url']}).\nCode: {code}\n{detail}")
-        return "failed"  # the stored key is ours to look at, never the customer's to fix here
-    assert result is not None  # add_site_agents returns a result whenever it returns no code
-    draft = await asyncio.to_thread(flow.profile_has_key, profile, "SITE_PUBLISH_MODE")
-    done = {"site_url": site["url"], "publish_mode": "draft" if draft else "live", "runs_per_week": runs,
-            "platform": site.get("platform")}
-    await _record_order(order["order_id"], {
-        "status": "provisioned", "provisioned_at": int(time.time()), "via": "connect",
-        "result": {"order_id": order["order_id"], "profile": profile, "added_to_existing": True,
-                   **done, "jobs": result["jobs"]}})
-    done["first_article"] = _first_article(result["jobs"])  # success is in the 09:00 digest (notices.py)
-    for key in _SECRETS:
-        session.pop(key, None)
-    session.update(step="done", done=done)
     return None

@@ -186,6 +186,36 @@ def test_catch_up_settles_a_finished_runner_task_at_once_and_does_nothing_while_
     asyncio.run(voice.catch_up("no-such-order"))
 
 
+
+def test_catch_up_moves_a_receptionist_waiting_on_its_order_once_the_profile_exists(client, env):
+    """Second sign-up test, 2026-12-20: the order provisioned, yet the page waited for the 10-minute sweep."""
+    _profile(env["tmp"], BL_SITE_URL=BL)
+    asyncio.run(voice.request(_order(), openrouter_key=KEY, now=int(time.time())))
+    asyncio.run(voice.catch_up(OID))  # no profile for the order yet: still waiting
+    assert _rec()["status"] == "waiting_order"
+    _provision()
+    asyncio.run(voice.catch_up(OID))
+    assert _rec()["status"] == "creating_flow"
+
+
+def test_the_customer_is_e_mailed_a_fresh_link_when_the_number_is_due(client, env, monkeypatch):
+    from hermes_cli.bl_connect import notices, order_link
+
+    monkeypatch.setenv(order_link.SECRET_ENV_VAR, "s" * 40)
+    expired = order_link.mint({"order_id": OID, "slug": "bl-tienda", "client_name": "Tienda", "agents": [],
+                               "exp": int(time.time()) - 60})
+    rental._save_state(notices.NOTICES_FILENAME, {"orders": {OID: {"token": expired}}})
+    _to_needs_number(client, env)
+    [mail] = env["mails"]
+    assert mail["to"] == EMAIL and "falta tu número" in mail["subject"]
+    link = mail["body"].split("https://hermes.test/conectar?o=")[1].split()[0]
+    from urllib.parse import unquote
+
+    payload = order_link.verify(unquote(link))
+    assert payload["order_id"] == OID and payload["exp"] > time.time() + 13 * 86400
+    _sweep()
+    assert len(env["mails"]) == 1  # once
+
 # ── b) the number ───────────────────────────────────────────────────────────
 
 def test_a_number_is_checked_normalised_and_sent_to_the_runner(client, env):
@@ -266,10 +296,10 @@ def test_the_test_call_is_looked_for_on_request_and_every_30_minutes_then_the_re
     alerts = _sweep(later + 10)
     assert _rec()["status"] == "live" and voice.facts(OID)["status"] == "live"
     assert "voiceLive" not in _registry()["7"]["entry"]  # the bot reads a missing one as live
-    assert [m["to"] for m in env["mails"]] == [EMAIL] and "recepcionista" in env["mails"][0]["subject"].lower()
-    assert NUMBER in env["mails"][0]["body"]
+    assert [m["to"] for m in env["mails"]] == [EMAIL, EMAIL]  # «falta tu número», then live
+    assert "atiende el teléfono" in env["mails"][1]["subject"] and NUMBER in env["mails"][1]["body"]
     assert any("✅ Phone receptionist live" in a for a in alerts)
-    assert _sweep(later + 2000) == [] and len(env["mails"]) == 1  # live is done
+    assert _sweep(later + 2000) == [] and len(env["mails"]) == 2  # live is done
 
 
 def test_a_failed_check_never_blocks_the_test(client, env):

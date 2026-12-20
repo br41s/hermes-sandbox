@@ -75,6 +75,8 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # page. A valid one only stores that order's own rules for its own assistant; nothing is
     # read back to the page but what the customer typed. If it grows another write, remove it.
     "/conectar/reglas",
+    # A new order link for an expired one, e-mailed to the order's own address (fork-specific).
+    "/conectar/nuevo-enlace",
     # What happens to a paid order before /conectar ends (fork-specific; hermes_cli/bl_connect/notices.py).
     # The notice records an order only for a connect token that order_link.verify accepts (HMAC keyed
     # on BL_RENTAL_WEBHOOK_SECRET, refused while unset); the sweep sends customer reminders and needs

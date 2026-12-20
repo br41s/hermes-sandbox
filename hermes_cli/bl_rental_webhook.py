@@ -266,6 +266,11 @@ def _free_instance_count() -> int:
 # CEO notification
 # ---------------------------------------------------------------------------
 
+def _quiet(text: str) -> None:
+    """A CEO notice its caller sends itself, once: logged here, not sent."""
+    _log.info("rental notice left to the caller: %s", text.splitlines()[0] if text else "")
+
+
 def _notify_ceo(text: str) -> None:
     """Telegram ping to the home channel; an e-mail to ``OPERATOR_EMAIL`` when it does not go out.
 
@@ -321,8 +326,8 @@ class RentalOrder(BaseModel):
     # Optional — omit and one is generated and returned for BigLobster to send
     # to the buyer. Never logged.
     panel_password: Optional[str] = None
-    # The buyer's own Pexels key (BYOK, like openrouter_key). Required when `agents`
-    # includes "shorts" — provision() rejects the order otherwise.
+    # Optional: the buyer's own Pexels key. Social Shorts uses Mixkit's free footage
+    # without one; with one it searches Pexels first.
     pexels_key: Optional[str] = None
     old_site_url: Optional[str] = None
     # Optional, provision()'s defaults when omitted (2 a week, live, Spanish). The connect
@@ -411,7 +416,8 @@ async def post_bl_rental_provision(request: Request):
 async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
                           payload_extra: Optional[dict] = None,
                           label: str = "BigLobster rental order",
-                          retry_hint: str = "then BigLobster can replay the webhook") -> dict[str, Any]:
+                          retry_hint: str = "then BigLobster can replay the webhook",
+                          quiet_failures: bool = False) -> dict[str, Any]:
     """Provision one paid order, once: the webhook's whole decision, shared with the connect
     page's Site Launch (``hermes_cli/bl_connect``) so both claim, provision, release and alert
     the same way.
@@ -420,6 +426,9 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
     ``{"status": "provisioned", "payload", "replay"}``. ``record`` is merged into every order
     record written (``via``), ``payload_extra`` into the stored and returned payload, and
     ``label`` starts every CEO notice about the order; ``retry_hint`` ends the empty-pool one.
+    ``quiet_failures`` (the connect page's automatic retries, ``bl_connect/pending.py``) leaves
+    out the empty-pool and failure notices, which that module sends once, not every 30 minutes;
+    a pool instance retired on the way is still reported.
     """
     record = record or {}
     async with _state_lock:
@@ -446,7 +455,7 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
         site_url = order.site_url or (kept or {}).get("site_url") or _claim_instance(order.order_id)
         claimed_from_pool = site_url is not None and order.site_url is None
         if not site_url:
-            _notify_ceo(
+            (_quiet if quiet_failures else _notify_ceo)(
                 f"⚠️ {label} {order.order_id} ({order.client_name}) could not be "
                 "provisioned: the blank bl-site-package instance pool is empty. The buyer has "
                 "paid. Deploy more blank instances and register them in "
@@ -528,7 +537,7 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
             _save_state(ORDERS_FILENAME, orders)
 
     if code:
-        _notify_ceo(
+        (_quiet if quiet_failures else _notify_ceo)(
             f"⚠️ {label} {order.order_id} ({order.client_name}) FAILED to provision.\n"
             f"Code: {code}\n{detail}\n"
             + (f"The instance {site_url} was set up for this order and stays claimed for it: a retry "

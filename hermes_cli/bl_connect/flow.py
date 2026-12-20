@@ -218,8 +218,10 @@ def add_site_agents(order: dict, session: dict,
     """``provision_site``'s shape for a site that already has a profile: ``add_agents``.
 
     The customer proved the site is theirs the usual way (panel password, or WordPress's
-    authorize screen); the profile's credentials, OpenRouter key and publish mode stay. A
-    refusal (``AddRefused``) comes back as its own code, for the page to hand the order to us.
+    authorize screen); the profile's credentials, OpenRouter key and publish mode stay. An agent
+    the profile cannot take (already there, or one that only fits a new site) is left out and the
+    rest are added (``result["dropped"]``); a refusal of the whole order (``AddRefused``:
+    ``not_owner``, ``no_profile``) comes back as its own code.
     """
     from scripts.provision_bl_client import AddRefused, KeyValidationError, add_agents  # health: allow PLC0415 -- see unsupported_agents
 
@@ -228,8 +230,9 @@ def add_site_agents(order: dict, session: dict,
         result = add_agents(
             profile=site["add_to"], agents=list(order["agents"]), client_name=order["client_name"],
             wp_user=(session.get("wp") or {}).get("user"),
-            pexels_key=session.get("pexels_key") or None, runs_per_week=runs_per_week,
+            runs_per_week=runs_per_week,
             first_article_now=True, report_email=_report_email(order), customer_lang=_customer_lang(order),
+            drop_refused=True,
         )
     except AddRefused as exc:
         return exc.code, str(exc), None
@@ -323,44 +326,6 @@ def unsupported_agents(agents: list[str], platform: Optional[str] = None) -> lis
     return [a for a in agents if a not in known]
 
 
-def needs_pexels(agents: list[str]) -> bool:
-    """Whether the order has an agent that needs the customer's own Pexels key (Social Shorts):
-    the page then asks for it, between OpenRouter and the settings."""
-    from scripts.provision_bl_client import AGENTS_REQUIRING_PEXELS  # health: allow PLC0415 -- see unsupported_agents
-
-    return bool(AGENTS_REQUIRING_PEXELS & set(agents))
-
-
-# ── step 2b: Pexels (Social Shorts only) ────────────────────────────────────
-
-PEXELS_CHECK_URL = "https://api.pexels.com/v1/search?query=test&per_page=1"
-_PEXELS_KEY_RE = re.compile(r"[A-Za-z0-9]{20,100}")
-
-
-def check_pexels_key(key: str) -> Optional[str]:
-    """None when Pexels accepts ``key``, else ``pexels_invalid`` or ``pexels_limited``.
-
-    The provisioner's own check (``_validate_pexels_key``), made before the customer reaches the
-    last step: the cheapest real query, one result. A key that is not a plain token is refused
-    without a request; when Pexels cannot be reached the key passes, as it does there, and
-    provisioning checks it again.
-    """
-    if not _PEXELS_KEY_RE.fullmatch(key or ""):
-        return "pexels_invalid"
-    req = urllib.request.Request(PEXELS_CHECK_URL, headers={"Authorization": key, "User-Agent": USER_AGENT})
-    try:
-        urllib.request.urlopen(req, timeout=_TIMEOUT).close()
-    except urllib.error.HTTPError as error:
-        if error.code in (401, 403):
-            return "pexels_invalid"
-        if error.code == 429:
-            return "pexels_limited"
-        _log.info("connect: Pexels key check answered %s; accepted", error.code)
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        _log.info("connect: Pexels key check could not run (%s); accepted", type(error).__name__)
-    return None
-
-
 def _report_email(order: dict) -> Optional[str]:
     """The order's ``email`` when it is one plain address; a malformed one is left out rather than
     failing a paid order (the operator sets it later, AGENT_RENTAL_SETUP.md)."""
@@ -378,9 +343,7 @@ def provision_site(order: dict, session: dict, publish_mode: str,
     """``(error code, detail, result)``, the rental webhook's shape, through ``provision()``.
 
     The site the customer connected: WordPress with the approved Application Password, or
-    bl-site-package with the panel password the page checked (``site["platform"]``). The
-    Pexels key, when the order needed one, is the one the Pexels step checked; the provisioner
-    writes it to the profile's ``.env`` as ``PEXELS_API_KEY``.
+    bl-site-package with the panel password the page checked (``site["platform"]``).
     """
     from scripts.provision_bl_client import KeyValidationError, provision  # health: allow PLC0415 -- see unsupported_agents
 
@@ -395,13 +358,16 @@ def provision_site(order: dict, session: dict, publish_mode: str,
             wp_user=wp.get("user"), wp_app_password=wp.get("password"),
             openrouter_key=session["openrouter_key"], agents=list(order["agents"]),
             deliver="local", runs_per_week=runs_per_week,
-            publish_mode=publish_mode, pexels_key=session.get("pexels_key") or None,
+            publish_mode=publish_mode,
             first_article_now=True,
             # The buyer's e-mail from the signed link: Website Maintenance's daily and monthly
             # reports and the GEO Scout's weekly brief go there (MAINT_REPORT_EMAIL). Not an
             # address the site or the page typed.
             report_email=_report_email(order),
             customer_lang=_customer_lang(order),
+            # The Chat Assistant or the receptionist alone, on a site with no profile yet: the
+            # profile they need, with no agent (the page sends no order without one of them).
+            allow_no_agents=not order["agents"],
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

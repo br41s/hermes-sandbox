@@ -236,6 +236,14 @@ _REMINDER_MAIL = {
            "Snippets → Header & Footer → Footer):\n\n{snippet}\n\nIf anything does not work for you, reply to "
            "this e-mail and we'll do it with you.\n\nBigLobster\n"),
 }
+_LIVE_MAIL = {  # bl-site: the chat set itself up on the customer's site
+    "es": ("Tu chat ya está en tu web",
+           "Hola:\n\nTu asistente de chat ya aparece en {site}, sin que hayas tenido que hacer nada. También te "
+           "llega un correo de Chatwoot para entrar en tu bandeja de conversaciones.\n\n{rules}BigLobster\n"),
+    "en": ("Your chat is now on your website",
+           "Hi,\n\nYour chat assistant now shows on {site}, with nothing for you to do. You'll also get an e-mail "
+           "from Chatwoot to open your conversations inbox.\n\n{rules}BigLobster\n"),
+}
 # The one paragraph the ready e-mail adds before «BigLobster»: the assistant's rules, written by the
 # customer. Left out entirely when there is no link (``rules.link_for`` returns None without the secret).
 _RULES_LINE = {
@@ -253,6 +261,14 @@ def _rules_paragraph(rec: dict, order_id: str) -> str:
     if link is None:
         return ""
     return _RULES_LINE["en" if rec.get("lang") == "en" else "es"].format(rules=link) + "\n\n"
+
+
+def _mail_live(rec: dict, order_id: str) -> dict:
+    from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
+
+    subject, body = _LIVE_MAIL["en" if rec.get("lang") == "en" else "es"]
+    return maintenance_mail.send(rec.get("email"), subject,
+                                 body.format(site=_site_url(rec), rules=_rules_paragraph(rec, order_id)))
 
 
 def _mail(rec: dict, which: dict, **fields: str) -> dict:
@@ -328,6 +344,11 @@ def _install(rec: dict, remind: bool, panel_password: str, now: int, order_id: s
         _ok(rec)
     if widget_on_home(rec):  # first: a site that already shows it is never told to paste it
         rec.update(status="live", live_at=now)
+        if rec["platform"] == "bl-site" and not done.get("live_emailed"):  # it set itself up: say so
+            sent = _mail_live(rec, order_id)
+            done["live_emailed"] = True
+            if not sent.get("sent"):
+                _failed(rec, f"live e-mail: {sent.get('error')}")
         return
     if rec["platform"] == "wordpress" and not done.get("emailed"):
         sent = _mail(rec, _READY_MAIL, rules=_rules_paragraph(rec, order_id))
@@ -371,7 +392,8 @@ def _alerts(order_id: str, rec: dict, now: int) -> list[str]:
          f"⚠️ {who}: {rec.get('errors')} errors in a row. Last: {rec.get('last_error')}")
     once("blocked", rec.get("status") == "blocked",
          f"⚠️ {who}: the runner failed {rec.get('attempts')} times; left alone. Once fixed: "
-         f"scripts/bl_chat_retry.py {order_id} in the pod.")
+         f"scripts/bl_chat_retry.py {order_id} in the pod. Not live within 48 h of the order: refund the chat's "
+         "part on the MoR (the customer was told so).")
     once("old_site", bool(rec.get("old_site")),
          f"⚠️ {who}: the site runs bl-site-package {rec.get('old_site')}; the chat widget needs 1.39.0. "
          "Update the site; the sweep sets the widget on its next round.")
@@ -474,8 +496,8 @@ def page_html(info: Optional[dict], lang: str, platform: str = "", pending: bool
 _PAGE = {
     "es": {
         "live": "Tu chat ya aparece en tu web.",
-        "pending": ("Tu chat se pone en marcha en cuanto terminemos lo de arriba. No tienes que hacer nada: te "
-                    "avisamos por correo."),
+        "pending": ("Tu chat se configura solo cuando tu web esté lista. No tienes que hacer nada: te avisamos "
+                    "por correo."),
         "bl_site": ("Tu chat aparece en tu web en unos minutos, sin que hagas nada. Te llega un correo de "
                     "Chatwoot para entrar en tu bandeja de conversaciones."),
         "preparing": ("Estamos preparando tu chat. En unos minutos te enviamos por correo el código para tu web "
@@ -486,8 +508,8 @@ _PAGE = {
     },
     "en": {
         "live": "Your chat is now on your website.",
-        "pending": ("Your chat starts as soon as we finish the above. There's nothing for you to do: we'll e-mail "
-                    "you."),
+        "pending": ("Your chat sets itself up once your website is ready. There's nothing for you to do: we'll "
+                    "let you know by e-mail."),
         "bl_site": ("Your chat appears on your website within minutes; there's nothing for you to do. You'll get an "
                     "e-mail from Chatwoot to open your conversations inbox."),
         "preparing": ("We're preparing your chat. Within minutes we'll e-mail you the code for your website (it "

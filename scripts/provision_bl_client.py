@@ -60,9 +60,10 @@ TikTok, plus a `captions.md` of per-network copy, written into the profile's
 `workspace/shorts/<slug>/`. Video and caption text are in English by design; the
 job's report stays Spanish like the rest of the fleet. Rendering is local ffmpeg
 (`plugins/shorts`) with the profile's configured TTS voice, so the marginal cost
-of a video is zero. `--pexels-key` is REQUIRED for it and is the client's own key
-(BYOK, like `--openrouter-key`) — free, but one per account at 200 req/hour and
-20k/month, so a shared key would cap the whole fleet. A rental provisioned before
+of a video is zero. Its stock B-roll is Mixkit's free footage, which needs no key, so the
+customer brings one key only, OpenRouter (Brais, 2026-12-20). `--pexels-key` stays
+optional: when given (the client's own, never ours) the agent searches Pexels first, and
+Mixkit when Pexels has nothing. A rental provisioned before
 2026-12-16 that holds a `FAL_KEY` also gets one AI-generated 4s opening hook per
 video via the existing `video_generate` tool; every other falls back to stock.
 It requires no `--old-site-url` and never posts to any social network — it
@@ -286,8 +287,8 @@ AGENT_SOURCES = {
     # rendered locally with ffmpeg (plugins/shorts). Needs no --old-site-url: it
     # only reads the client's own blog. Like infographic, it marks each post
     # done with a sentinel and goes [SILENT] once the blog is exhausted, so it
-    # is safe to leave scheduled daily. Requires the client's own PEXELS_API_KEY
-    # for stock B-roll (BYOK, see AGENTS_REQUIRING_PEXELS); FAL_KEY, on an older
+    # is safe to leave scheduled daily. Stock B-roll is Mixkit's free footage (no key),
+    # or Pexels first when the profile holds its own PEXELS_API_KEY; FAL_KEY, on an older
     # rental that still holds one, additionally buys an AI-generated opening hook.
     # The WordPress lane's list: the two prompts call the same tools (list_posts, get_post,
     # update_blog_post, shorts_render, video_generate, write_file). It ran with None, the cron
@@ -332,8 +333,7 @@ WORDPRESS_AGENT_SOURCES = {
     # a ledger in the profile home instead (bl_site_publish list_processed / mark_processed),
     # so it never writes the site. No terminal: shorts_render runs ffmpeg in-process, and
     # video_generate (video_gen, off by default) is the optional FAL hook of older
-    # rentals. Still needs the client's Pexels key (AGENTS_REQUIRING_PEXELS) and
-    # delivers the folder, like bl-site.
+    # rentals. Delivers the folder, like bl-site.
     "shorts": (
         "shorts/wordpress-shorts.prompt",
         "Social Shorts",
@@ -497,14 +497,6 @@ def _validate_agent_pins(openrouter_key: str, agents: list[str]) -> None:
 # Agents that need --old-site-url (the client's existing site to migrate/read from).
 AGENTS_REQUIRING_OLD_SITE = {"onboarding-content"}
 
-# Agents that need --pexels-key (the client's OWN Pexels key, BYOK like OPENROUTER_API_KEY).
-# Hard requirement rather than a graceful degradation: without it every scene
-# renders on a plain background, and a video product that ships without footage
-# is worse than one we declined to sell. Being free does not make the key
-# shareable — Pexels issues one per account at 200 req/hour and 20k/month, so a
-# BigLobster key across the fleet would cap every client at once.
-AGENTS_REQUIRING_PEXELS = {"shorts"}
-
 # site-setup and onboarding-content both do the initial page fill. Ordering
 # both would have two one-shot jobs racing to write the same fields.
 MUTUALLY_EXCLUSIVE_AGENTS = ("site-setup", "onboarding-content")
@@ -584,9 +576,11 @@ def _validate_pexels_key(key: str) -> None:
     cron run. Anything else, or unreachable, is treated as "couldn't verify"
     rather than a hard fail, so a Pexels API change never bricks provisioning.
     """
+    # Pexels refuses Python's default User-Agent with a 403 that reads like a bad key
+    # (2026-12-20: a key the connect page had accepted was rejected here).
     req = urllib.request.Request(
         "https://api.pexels.com/v1/search?query=test&per_page=1",
-        headers={"Authorization": key},
+        headers={"Authorization": key, "User-Agent": "biglobster-provisioner/1 (+https://biglobster.top)"},
     )
     try:
         urllib.request.urlopen(req, timeout=15).close()
@@ -991,9 +985,13 @@ def provision(
     first_article_now: bool = False,
     report_email: str | None = None,
     customer_lang: str = "es",
+    allow_no_agents: bool = False,
 ) -> dict:
     """Create the rental. ``first_article_now`` (the connect page) writes the first article of each
-    ``ARTICLE_AGENTS`` job right away and anchors its cadence on today; the webhook leaves it off."""
+    ``ARTICLE_AGENTS`` job right away and anchors its cadence on today; the webhook leaves it off.
+    ``allow_no_agents`` (the connect page, for the Chat Assistant or the receptionist alone on a
+    site with no profile yet) makes the profile with its ``.env`` and no job: the chat and the
+    receptionist need a profile, not an agent."""
     _check_publish_mode(publish_mode)
     _check_platform(platform, site_url, wp_user, wp_app_password)
     if (deliver or "local").strip() != "local":
@@ -1029,7 +1027,7 @@ def provision(
     unknown = [a for a in agents if a not in sources]
     if unknown:
         raise ValueError(f"Unknown agent(s) {unknown} for a {platform} site — choose from {list(sources)}")
-    if not agents:
+    if not agents and not allow_no_agents:
         raise ValueError("At least one agent must be ordered")
     needs_old_site = AGENTS_REQUIRING_OLD_SITE & set(agents)
     if needs_old_site and not old_site_url:
@@ -1037,14 +1035,6 @@ def provision(
             f"{sorted(needs_old_site)} need(s) --old-site-url (the client's "
             "existing site to read/migrate content from) — omit the agent(s) if "
             "the client has no existing site to draw from."
-        )
-    needs_pexels = AGENTS_REQUIRING_PEXELS & set(agents)
-    if needs_pexels and not pexels_key:
-        raise ValueError(
-            f"{sorted(needs_pexels)} need(s) --pexels-key: the client's OWN "
-            "Pexels API key (BYOK, like --openrouter-key). It is free at "
-            "https://www.pexels.com/api/ — one per account. Without it every "
-            "scene renders on a plain background instead of stock footage."
         )
     if set(MUTUALLY_EXCLUSIVE_AGENTS) <= set(agents):
         raise ValueError(
@@ -1128,7 +1118,7 @@ def provision(
         "profile_dir": str(profile_dir),
         "config_path": str(config_path),
         "model": model,
-        "pexels_key": "set" if pexels_key else "not set (not needed without the shorts agent)",
+        "pexels_key": "set" if pexels_key else "not set (Social Shorts uses Mixkit's free footage)",
         "env_path": str(env_path),
         "site_setup": site_setup_report,
         "platform": platform,
@@ -1166,6 +1156,20 @@ def add_refusal(present: set[str], new: list[str], platform: str) -> str | None:
     return None
 
 
+def split_addable(present: set[str], new: list[str], platform: str) -> tuple[list[str], dict[str, str]]:
+    """``new`` split into the agents that can join a profile running ``present`` (in order) and
+    the ones ``add_refusal`` refuses, each with its code. A repeat in ``new`` is ``already_present``."""
+    addable: list[str] = []
+    dropped: dict[str, str] = {}
+    for agent in new:
+        reason = add_refusal(present | set(addable), [agent], platform)
+        if reason:
+            dropped.setdefault(agent, reason)
+        else:
+            addable.append(agent)
+    return addable, dropped
+
+
 def _read_env(env_path: Path) -> dict[str, str]:
     values = {}
     for line in env_path.read_text(encoding="utf-8-sig").splitlines():
@@ -1196,8 +1200,14 @@ def add_agents(
     first_article_now: bool = False,
     report_email: str | None = None,
     customer_lang: str = "es",
+    drop_refused: bool = False,
 ) -> dict:
     """Add agents to a rental that already runs on the site: new cron jobs only.
+
+    ``drop_refused`` (the connect page): an agent ``add_refusal`` refuses is left out instead of
+    refusing the order, and the rest are added; ``result["dropped"]`` maps each one left out to
+    its code, for the page to say so and the CEO to refund it. ``not_owner`` and ``no_profile``
+    still refuse the whole order: they are about who asks, not what.
 
     The profile keeps its ``.env``: its site credentials, OpenRouter key and publish mode are the
     ones its running agents use. A key the new agents need and the file lacks is appended
@@ -1221,12 +1231,17 @@ def add_agents(
     unknown = [a for a in agents if a not in sources]
     if unknown or not agents:
         raise ValueError(f"Unknown agent(s) {unknown} for a {platform} site, or none ordered")
-    reason = add_refusal(_present_agents(profile_dir, sources), list(agents), platform)
+    present = _present_agents(profile_dir, sources)
+    dropped: dict[str, str] = {}
+    if drop_refused:
+        agents, dropped = split_addable(present, list(agents), platform)
+    reason = add_refusal(present, list(agents), platform) if agents else None
     if reason:
         raise AddRefused(reason, f"{agents} cannot join profile '{canon}': {reason}")
+    if not agents:  # every one ordered was left out: nothing to create
+        return {"profile": canon, "added_to_existing": True, "platform": platform, "site_url": site_url,
+                "env_keys_added": [], "jobs": [], "dropped": dropped}
     pexels_key = None if env.get("PEXELS_API_KEY") else pexels_key
-    if AGENTS_REQUIRING_PEXELS & set(agents) and not (pexels_key or env.get("PEXELS_API_KEY")):
-        raise ValueError(f"{sorted(AGENTS_REQUIRING_PEXELS & set(agents))} need(s) a Pexels key")
     if "maintenance" in agents:
         pick_maintenance_schedule(canon, maint_ready_hour)
     if not skip_key_check:
@@ -1254,7 +1269,7 @@ def add_agents(
                         maint_tz=env.get("MAINT_TZ") or maint_tz, first_article_now=first_article_now)
     return {"profile": canon, "added_to_existing": True, "platform": platform, "site_url": site_url,
             "env_keys_added": [key for key, value in wanted.items() if value and not env.get(key)],
-            "jobs": jobs}
+            "jobs": jobs, "dropped": dropped}
 
 
 def main() -> int:
@@ -1277,9 +1292,8 @@ def main() -> int:
     parser.add_argument(
         "--pexels-key",
         default=None,
-        help="Client's own Pexels API key (BYOK, like --openrouter-key) for the shorts "
-        "agent's stock B-roll. Required when --agents includes shorts. Free at "
-        "https://www.pexels.com/api/, one key per account. Deliberately does NOT "
+        help="Optional: the client's own Pexels API key for the shorts agent's stock "
+        "B-roll, searched before Mixkit's free footage (which needs no key). Deliberately does NOT "
         "default to PEXELS_API_KEY in the environment — that would silently bill "
         "the client's searches to BigLobster's quota.",
     )

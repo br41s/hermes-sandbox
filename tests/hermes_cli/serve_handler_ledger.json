@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 393
+   "undecided": 394
   },
   "rpc": {
    "authority": 121,
@@ -381,6 +381,7 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_password_login", "decision": "undecided", "handler": "POST /auth/password-login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:connect_submit", "decision": "undecided", "handler": "POST /conectar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.domain:domain_submit", "decision": "undecided", "handler": "POST /conectar/dominio", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.routes:renew_link", "decision": "undecided", "handler": "POST /conectar/nuevo-enlace", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.rules:rules_submit", "decision": "undecided", "handler": "POST /conectar/reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:redeem_window_ticket", "decision": "undecided", "handler": "POST /webapp/window-session", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.config_env:update_config", "decision": "undecided", "handler": "PUT /api/config", "kind": "http", "ref": ""},

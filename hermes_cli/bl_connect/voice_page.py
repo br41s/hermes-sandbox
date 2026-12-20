@@ -110,10 +110,11 @@ _PAGE = {
     "es": {
         "title": "Recepcionista telefónica",
         "live": "Tu recepcionista ya atiende las llamadas del {number}.",
-        "pending": ("Tu recepcionista se prepara en cuanto terminemos lo de arriba. Te avisamos por correo."),
+        "pending": "Tu recepcionista se configura sola cuando tu web esté lista. Te avisamos por correo.",
         "preparing": ("Estamos preparando tu recepcionista: suele tardar unos 10 minutos. Esta página se actualiza "
                       "sola y, cuando esté lista, te pedirá el número."),
-        "blocked": "Algo ha fallado al preparar tu recepcionista. Ya lo sabemos y te escribimos.",
+        "blocked": ("Algo ha fallado al preparar tu recepcionista. Si no queda lista en 48 horas, te devolvemos su "
+                    "parte del pago; no tienes que hacer nada."),
         "intro": ("Elige cómo llegan las llamadas a tu recepcionista. El número lo contratas tú, a tu nombre, en "
                   "Twilio."),
         "number_taken": "Ese número ya lo usa otra recepcionista. Escribe otro.",
@@ -142,10 +143,11 @@ _PAGE = {
     "en": {
         "title": "Phone receptionist",
         "live": "Your receptionist now answers calls to {number}.",
-        "pending": "Your receptionist is set up as soon as we finish the above. We'll e-mail you.",
+        "pending": "Your receptionist sets itself up once your website is ready. We'll let you know by e-mail.",
         "preparing": ("We're preparing your receptionist: it usually takes about 10 minutes. This page refreshes "
                       "itself and asks for the number once it's ready."),
-        "blocked": "Something failed while preparing your receptionist. We know and we'll write to you.",
+        "blocked": ("Something failed while preparing your receptionist. If it isn't ready within 48 hours, we "
+                    "refund its part of the payment; there's nothing you need to do."),
         "intro": ("Choose how calls reach your receptionist. You buy the number yourself, in your name, from "
                   "Twilio."),
         "number_taken": "That number is already used by another receptionist. Enter another one.",

@@ -68,9 +68,25 @@ def test_a_missing_key_is_appended_and_a_present_one_never_replaced(rental):
     assert text.count("OPENROUTER_API_KEY=") == 1 and "OPENROUTER_API_KEY=sk-or-client" in text
 
 
-def test_shorts_needs_a_pexels_key_unless_the_profile_has_one(rental):
-    with pytest.raises(ValueError, match="Pexels"):
-        add_agents("bl-acme", ["shorts"], client_name="Acme", skip_key_check=True)
+def test_shorts_needs_no_pexels_key(rental):
+    """Mixkit's free footage needs no key: Social Shorts is added with OpenRouter alone."""
+    add_agents("bl-acme", ["shorts"], client_name="Acme", skip_key_check=True)
+    assert len(_jobs(rental["profile_dir"])) == 2
+    assert "PEXELS_API_KEY" not in Path(rental["env_path"]).read_text(encoding="utf-8")
+
+
+def test_drop_refused_adds_what_it_can_and_names_the_rest(rental, monkeypatch):
+    monkeypatch.setattr(mod, "add_refusal", lambda present, new, platform: "already_present" if set(new) & present else None)
+    result = add_agents("bl-acme", ["maintenance", "geo-scout"], client_name="Acme", skip_key_check=True,
+                        drop_refused=True)
+    assert result["dropped"] == {"maintenance": "already_present"}
+    assert len(_jobs(rental["profile_dir"])) == 2
+
+
+def test_drop_refused_with_nothing_left_adds_nothing(rental, monkeypatch):
+    monkeypatch.setattr(mod, "add_refusal", lambda present, new, platform: "already_present" if set(new) & present else None)
+    result = add_agents("bl-acme", ["maintenance"], client_name="Acme", skip_key_check=True, drop_refused=True)
+    assert result["jobs"] == [] and result["dropped"] == {"maintenance": "already_present"}
     assert len(_jobs(rental["profile_dir"])) == 1
 
 

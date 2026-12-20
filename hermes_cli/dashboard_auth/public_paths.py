@@ -57,6 +57,12 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # BL_RENTAL_WEBHOOK_SECRET under its own prefix, refused while it is unset). It only stores the
     # customer's own rules for their own assistant.
     "/conectar/reglas",
+    # fork: a new order link for an expired one (hermes_cli/bl_connect/routes.py renew_link). NOT
+    # cookie-gated: it acts only on a connect token this server signed (HMAC keyed on
+    # BL_RENTAL_WEBHOOK_SECRET, refused while it is unset), re-signs it and e-mails it to the
+    # order's own address, never to one in the request and never onto the page; once an hour per
+    # order (notices.renewal_due). Those, not this allowlist, are the boundary.
+    "/conectar/nuevo-enlace",
     # fork: what happens to a paid order before /conectar ends (hermes_cli/bl_connect/notices.py).
     # NOT cookie-gated: the notice carries the order's own signed connect token (verified like the
     # page's link), the sweep an HMAC over "<timestamp>.<raw body>" keyed on
