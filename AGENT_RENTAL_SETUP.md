@@ -652,7 +652,10 @@ minute, no restart), and the widget (bl-site through its panel from 1.39.0; Word
 snippet on the done page and by e-mail). A profile with no OpenRouter key is asked for one;
 the chat alone for a site with no profile gets a profile with no agents provisioned
 automatically (`provision(..., allow_no_agents=True)`), no CEO hand-over. An e-mail tells the
-customer when a bl-site chat goes live by itself; a blocked chat set-up alerts the CEO, who
+customer when a bl-site chat goes live by itself, and the same news waits on the overview of the
+customer's own panel (`chat.post_notice`, `POST /api/site/notices`, bl-site-package 1.46.0; key
+`chat-assistant`, sent once per order, an older site's 404 left alone, any other failure only
+logged: the e-mail is the channel that counts); a blocked chat set-up alerts the CEO, who
 refunds that part on the MoR if it is not ready 48 h after the order. The done page and the WordPress
 «ready» e-mail also link the assistant's rules questionnaire (`/conectar/reglas`,
 `hermes_cli/bl_connect/rules.py`, a signed link valid a year): what the business sells, orders,
@@ -692,7 +695,10 @@ of 10 s or more since the number was set; one found sets `voiceLive` (call notes
 customer instead of BigLobster), e-mails the customer and tells the CEO. A step that fails three
 times blocks and alerts; fix it, then `scripts/bl_voice_retry.py <order_id>` as hermes. An
 e-mail with a freshly re-signed connect link (14 days) tells the customer when the receptionist
-reaches `needs_number`; a blocked set-up alerts the CEO, who refunds that part on the MoR if it
+reaches `needs_number`. On a bl-site site both moments (`needs_number`, with that same kind of link,
+then live, with the number) are also a notice in the customer's panel, under one key
+(`ai-receptionist`), so «live» replaces «falta tu número»; once each, same 404 rule as the chat. A
+blocked set-up alerts the CEO, who refunds that part on the MoR if it
 is not ready 48 h after the order. Shoroban's
 flow 4 and BigLobster's flow 2 are never touched: only orders from the connect page get a record.
 
