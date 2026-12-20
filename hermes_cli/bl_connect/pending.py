@@ -184,7 +184,7 @@ def _mail(order: dict, which: dict, **fields: str) -> dict:
     from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
 
     subject, body = which[_lang(order)]
-    return maintenance_mail.send(order.get("email"), subject,
+    return maintenance_mail.send(flow._report_email(order), subject,
                                  body.format(name=order.get("client_name", ""), **fields))
 
 

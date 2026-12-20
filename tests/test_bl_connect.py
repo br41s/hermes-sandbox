@@ -1477,3 +1477,62 @@ def test_a_launching_page_whose_setup_was_lost_goes_back_after_half_an_hour(clie
     sessions.save(sid, session)
     page = client.get("/conectar").text
     assert _session(client)["step"] == "choices" and "No hemos podido terminar la puesta en marcha" in page
+
+
+def test_screens_the_customer_enters_have_a_back_link(client, monkeypatch, notes):
+    from starlette.requests import Request
+
+    _stub_provision(monkeypatch, [])
+    _to_choices(client, {"agents": ["gap-hunter", "maintenance"]})
+    _finish(client)
+    first = client.get("/conectar", params={"g": "gap-hunter"}).text
+    assert '<p class="back"><a href="/conectar">← Volver</a></p>' in first
+    second = client.get("/conectar", params={"g": "maintenance"}).text
+    assert 'href="/conectar?g=gap-hunter">← Volver' in second
+
+    def request(cookie):
+        headers = [(b"cookie", f"{sessions.COOKIE}={cookie}".encode())] if cookie else []
+        return Request({"type": "http", "headers": headers})
+
+    sid = client.cookies.get(sessions.COOKIE)
+    assert routes.back_to_connect(request(sid), "ord_1") == "/conectar"
+    assert routes.back_to_connect(request(sid), "ord_1", "chat") == "/conectar"  # no chat in this order
+    assert routes.back_to_connect(request(sid), "ord_2") is None  # another order's page
+    assert routes.back_to_connect(request(None), "ord_1") is None  # opened from an e-mail
+
+
+def test_a_site_launch_writes_to_the_questionnaires_address_not_the_buyers(client, launch, tmp_path):
+    """Test order 2026-12-20: the chat and receptionist mails went to the link's address and the panel
+    mail to the one typed in the questionnaire. Every mail now goes to the typed one."""
+    from hermes_cli.bl_connect import chat, voice
+
+    _open(client, site_launch=True, email="comprador@pago.example",
+          agents=["gap-hunter", "chat-assistant", "ai-receptionist"])
+    client.get("/conectar")
+    _answer(client, notify_email="avisos@tienda.example")
+    client.get("/conectar/openrouter", params={"code": "good"})
+    _finish(client)
+    assert launch["mails"][0]["to"] == "avisos@tienda.example"
+    assert json.loads((tmp_path / chat.CHAT_FILENAME).read_text())["chats"]["ord_1"]["email"] == "avisos@tienda.example"
+    assert json.loads((tmp_path / voice.VOICE_FILENAME).read_text())["voices"]["ord_1"]["email"] == "avisos@tienda.example"
+    assert flow._report_email({"email": "comprador@pago.example", "contact_email": "no es un correo"}) == "comprador@pago.example"
+
+
+def test_a_site_launch_gives_the_user_guide_on_the_page_and_by_mail(client, launch):
+    from hermes_cli.bl_connect import guides
+
+    _launch_to_choices(client)
+    _finish(client)
+    done = client.get("/conectar").text
+    url = "https://biglobster.top/guia-uso.pdf"
+    assert f'<a href="{url}" rel="noreferrer">descarga la guía de uso (PDF)</a>' in done
+    assert f"Guía de uso de tu web y su panel (PDF):\n{url}" in launch["mails"][0]["body"]
+    assert guides.user_guide_url("es") == url
+
+
+def test_an_english_site_launch_gets_the_english_guide(client, launch):
+    _launch_to_choices(client, lang="en")
+    _finish(client)
+    url = "https://biglobster.top/user-guide.pdf"
+    assert f"User guide for your website and its panel (PDF):\n{url}" in launch["mails"][0]["body"]
+    assert f'<a href="{url}" rel="noreferrer">download the user guide (PDF)</a>' in client.get("/conectar").text

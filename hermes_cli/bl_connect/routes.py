@@ -58,6 +58,16 @@ def _html(body: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(body, status_code=status, headers=_SECURITY_HEADERS)
 
 
+def back_to_connect(request: Request, order_id: str, guide: Optional[str] = None) -> Optional[str]:
+    """Where «← Volver» leads from a page opened off the done page (the domain, the rules): back
+    to this browser's connect page when its session is that order's and done; None otherwise
+    (opened from an e-mail, or another order), since that page would only say the link expired."""
+    session = sessions.load(request.cookies.get(sessions.COOKIE))
+    if not session or str((session.get("order") or {}).get("order_id")) != str(order_id) or session.get("step") != "done":
+        return None
+    return f"/conectar?g={guide}" if guide and guide in pages.guide_keys(session) else "/conectar"
+
+
 def _home(guide: Optional[str] = None, background: Optional[BackgroundTask] = None) -> RedirectResponse:
     """Back to the page; with ``guide``, to that service's screen (``guides.py``)."""
     target = f"/conectar?g={guide}" if guide and _GUIDE_KEY.fullmatch(guide) else "/conectar"
@@ -289,6 +299,9 @@ async def _action_questionnaire(session: dict, form: dict) -> Optional[str]:
     session["questionnaire"] = answers
     if problem:
         return problem
+    # Every later e-mail of this order (chat, receptionist, a pending site, the reports) goes to the
+    # address the customer typed here, not the buyer's from the link: one inbox, the one they chose.
+    session["order"] = {**session["order"], "contact_email": answers["notify_email"]}
     verifier, challenge = flow.pkce_pair()
     session.update(step="openrouter", publish_modes=list(PUBLISH_MODES), pkce_verifier=verifier,
                    openrouter_link=flow.openrouter_link(challenge))

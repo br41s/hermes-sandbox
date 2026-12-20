@@ -327,10 +327,14 @@ def unsupported_agents(agents: list[str], platform: Optional[str] = None) -> lis
 
 
 def _report_email(order: dict) -> Optional[str]:
-    """The order's ``email`` when it is one plain address; a malformed one is left out rather than
-    failing a paid order (the operator sets it later, AGENT_RENTAL_SETUP.md)."""
-    email = order.get("email")
-    return email.strip() if isinstance(email, str) and valid_address(email) else None
+    """Where the customer's e-mails go: the Site Launch questionnaire's ``notify_email``
+    (``contact_email``) when the page asked for one, else the order's ``email``, when it is one plain
+    address; a malformed one is left out rather than failing a paid order (the operator sets it
+    later, AGENT_RENTAL_SETUP.md)."""
+    for email in (order.get("contact_email"), order.get("email")):
+        if isinstance(email, str) and valid_address(email):
+            return email.strip()
+    return None
 
 
 def _customer_lang(order: dict) -> str:

@@ -204,7 +204,7 @@ def done_html(link: Optional[str], lang: str) -> str:
 
 
 def render(token: str, lang: str, platform: str, values: dict, notice: Optional[str] = None,
-           unread: bool = False) -> str:
+           unread: bool = False, back: Optional[str] = None) -> str:
     """The rules page: the form, prefilled, with the notice of the last save when there is one."""
     t = _T[lang]
     notice_html = f'<p class="notice" role="alert">{escape(_NOTICES[lang][notice])}</p>' if notice else ""
@@ -228,7 +228,7 @@ def render(token: str, lang: str, platform: str, values: dict, notice: Optional[
         f'<form method="post" action="/conectar/reglas"><input type="hidden" name="o" value="{escape(token)}">'
         f'{rows}<button class="button" type="submit">{escape(t["button"])}</button></form></div>'
     )
-    return pages._page(t["title"], body, lang=lang)
+    return pages._page(t["title"], body, lang=lang, back=back)
 
 
 def _unavailable(lang: str) -> HTMLResponse:
@@ -237,7 +237,7 @@ def _unavailable(lang: str) -> HTMLResponse:
 
 
 @router.get("/conectar/reglas")
-async def rules_page(o: Optional[str] = None, n: Optional[str] = None):
+async def rules_page(request: Request, o: Optional[str] = None, n: Optional[str] = None):
     link = verify_rules(o)
     if link is None or o is None:
         return _html(pages.fixed_error("expired", order_link.peek_lang(o)), 403)
@@ -256,7 +256,10 @@ async def rules_page(o: Optional[str] = None, n: Optional[str] = None):
             values = found
     else:
         values = stored or bl_business_rules.normalize({})
-    return _html(render(o, lang, site["platform"], values, n if n in _NOTICES[lang] else None, unread))
+    from hermes_cli.bl_connect.routes import back_to_connect  # health: allow PLC0415 -- routes imports this module
+
+    back = back_to_connect(request, link["order_id"], "chat")
+    return _html(render(o, lang, site["platform"], values, n if n in _NOTICES[lang] else None, unread, back))
 
 
 @router.post("/conectar/reglas")
