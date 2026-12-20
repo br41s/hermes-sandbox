@@ -252,7 +252,7 @@ def video_for(key: str, lang: str) -> Optional[str]:
     if not home:
         return None
     try:
-        data = json.loads((Path(home) / VIDEOS_FILENAME).read_text(encoding="utf-8"))
+        data = json.loads((Path(home) / VIDEOS_FILENAME).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
     entry = data.get(key) if isinstance(data, dict) else None
