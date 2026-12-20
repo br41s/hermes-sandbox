@@ -332,7 +332,11 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
-- **Prompt v28, preparado sin publicar** (20/12/2026). Tras la primera llamada real con el v27
+- **Publicado el prompt v28** (`build_prompt.py biglobster` sobre `feat/voz-v28`, sin el salto de
+  línea final: 22.862 bytes, sha `7c532685835f…`) el 20/12/2026 hacia las 03:17 UTC en los dos
+  flujos: versión 28 del flujo 1 (definición 53) y versión 15 del flujo 2 (definición 54), ambas
+  «prompt v28»; las mismas herramientas, y de la configuración solo cambió el silencio. Volver
+  atrás = publicar desde el historial de Dograh la versión 27 del flujo 1 y la 14 del flujo 2. Tras la primera llamada real con el v27
   (run 68, flujo 2): la frase del IVA dice siempre «lo más probable», delante del precio, también
   cuando va junto a un total, y la memoria de llamadas anteriores nunca justifica una pregunta (Ali
   dijo «como trabajas tus calabazas, ¿es para una empresa…?»). Con la misma publicación,

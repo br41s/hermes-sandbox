@@ -23,7 +23,8 @@ el enlace de pago). Varía las frases para no sonar a guion.
 Versión 28 (20/12/2026): pulido tras la primera llamada real con el v27. Ali dijo «se aplicarán
 precios sin IVA» como algo seguro, y justificó la pregunta de empresa con la memoria («como trabajas
 tus calabazas, ¿es para una empresa…?»). Ahora la frase del IVA dice siempre «lo más probable»
-(no sabe si tiene número de IVA) y la memoria nunca sirve de motivo para una pregunta.
+(no sabe si tiene número de IVA) y la memoria nunca sirve de motivo para una pregunta. Publicado el
+20/12/2026 en los flujos 1 y 2, con el silencio de 5 a 8 s.
 
 Versión 27 (19/12/2026): precios para empresas (decisión de Brais). Cuando la llamada llega a los
 precios, Ali da el precio con IVA y pregunta con naturalidad si es para una empresa; si lo es, le dice
