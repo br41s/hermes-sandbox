@@ -556,10 +556,11 @@ echo "[03-biglobster] Seeded scripts/seo_tech_check.sh"
 
 # --- 5k: seed the hourly sweep of paid orders (overwrite every boot to stay current) ---
 # Reminders to customers who paid and have not finished /conectar (24 h, 72 h), the 7-day
-# alert and the 09:00 Madrid digest (hermes_cli/bl_connect/notices.py). no_agent, default
-# store; silent when there is nothing to say.
+# alert and the 09:00 Madrid digest (hermes_cli/bl_connect/notices.py), logged to agent.log.
+# no_agent, default store, every 10 minutes; never prints, so it never posts to Telegram (a new
+# order gets its own message from the dashboard instead, 2026-12-20).
 # Register the job ONCE (after deploy, in the container shell):
-#   hermes cron create "5 * * * *" --no-agent --script bl_order_sweep.sh --deliver telegram --name "Pedidos — barrido"
+#   hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver local --name "Pedidos — barrido"
 as_hermes mkdir -p "$HERMES_HOME/scripts"
 cat > "$HERMES_HOME/scripts/bl_order_sweep.sh" <<'SWEEP'
 #!/bin/bash

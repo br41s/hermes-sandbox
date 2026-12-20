@@ -5,14 +5,20 @@ BigLobster posts the order's signed connect token when the customer pays
 opened and abandoned. The token is its own authentication: the same HMAC the page checks, keyed
 on ``BL_RENTAL_WEBHOOK_SECRET``; posting it twice records the order once.
 
+A new order is the one thing the CEO hears on Telegram from here: ``record`` sends one
+"🔔 Pedido nuevo" message the first time it sees an order (the shop's notice, or the first visit
+to a link whose notice never arrived), through ``bl_rental_webhook._notify_ceo``, which falls back
+to e-mail (Brais, 2026-12-20).
+
 A no-agent cron job every 10 minutes (``scripts/bl_order_sweep.py``) calls
 ``POST /api/bl/order/sweep``, signed like the rental webhook. Nothing here depends on the cadence
 (reminders, alerts and the digest are each marked once in the state file); the customer-domain
 step (``domain.sweep``) rides the same call because it wants a DNS check every 10 minutes. The work runs here, in the dashboard, because it e-mails: the
 customer gets a reminder at 24 h and at 72 h (``tools/maintenance_mail.py``, whose password no
-script ever sees). The answer is what the CEO must hear: an order still open after 7 days or
-whose link expired (once each), and at 09:00 Madrid the day's digest, skipped when the day was
-empty. The script prints it, so it reaches Telegram; silence means nothing needed a hand.
+script ever sees). The answer still lists the CEO's alerts (an order open after 7 days or whose
+link expired, once each; the steps' own alerts) and at 09:00 Madrid the day's digest, but they
+go to ``agent.log`` only: the script prints nothing, so the sweep never writes to Telegram
+(Brais, 2026-12-20: a message every 10 minutes was noise).
 """
 
 from __future__ import annotations
@@ -77,7 +83,21 @@ async def record(order: dict, token: str, *, opened: bool = False) -> bool:
             entry["opened_at"] = now
         if new or stamp:
             rental._save_state(NOTICES_FILENAME, state)
+    if new:  # outside the lock: the Telegram call takes a moment
+        await asyncio.to_thread(rental._notify_ceo, new_order_text(order, opened=opened))
     return new
+
+
+def new_order_text(order: dict, *, opened: bool = False) -> str:
+    """The CEO's one message for a new order."""
+    what = ", ".join(order.get("agents") or []) or "web"
+    if order.get("site_launch") and order.get("agents"):
+        what = f"web + {what}"
+    lines = [f"🔔 Pedido nuevo: {order.get('client_name') or '?'}",
+             f"{what} · {order.get('email') or 'sin email'} · {order['order_id']}"]
+    if opened:
+        lines.append("(Hermes lo ve al abrir el cliente el enlace: el aviso de la tienda no llegó.)")
+    return "\n".join(lines)
 
 
 @router.post("/api/bl/order/notify")
@@ -291,4 +311,8 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
             current["digest_on"] = today
         if changes or local.hour == DIGEST_HOUR:
             rental._save_state(NOTICES_FILENAME, current)
+    for alert in alerts:  # agent.log only: the sweep no longer writes to Telegram
+        _log.warning("order sweep: %s", alert)
+    if digest:
+        _log.info("order sweep digest: %s", digest)
     return {"alerts": alerts, "digest": digest, "reminders_sent": sent}
