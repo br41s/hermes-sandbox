@@ -148,7 +148,7 @@ async def connect_page(request: Request, o: Optional[str] = None):
                             httponly=True, samesite="lax", secure=flow.base_url().startswith("https://"))
         return response
     session_id, session = _session(request)
-    if session is None:
+    if session_id is None or session is None:
         return _expired()
     notice = session.pop("notice", None)
     if session.get("step") == "pending" and await _resume(session) and session.get("step") != "pending":
