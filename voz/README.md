@@ -226,6 +226,10 @@ falla (401).
 
 ### Agente «Recepción BigLobster» (workflow 1)
 
+Los workflows 1 (cascada: Azure STT, gpt-oss-120b y voz de Google en sus últimas llamadas, del
+12/12) y 2 (realtime, `gemini-3.8-live`)
+llevan el mismo prompt y se publican siempre juntos. El número entra en el 2 desde el 13/12/2026.
+
 El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio) y las reglas
 del negocio, en `scripts/whatsapp-lead-bot/negocio/biglobster.md`, la fuente que comparte con el
 asistente de chat. En Dograh se pega la salida de `python3 voz/agents/build_prompt.py biglobster`,
@@ -323,7 +327,9 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   español en ruido. Está activo siempre que corre esta imagen.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
-  (país US) enlazado al workflow 1. Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
+  (país US), enlazado al workflow 1 hasta el 13/12/2026 y al workflow 2, «Ali Gemini Live
+  (prueba)», desde entonces (ver más abajo; `inbound_workflow_id` en `telephony_phone_numbers`).
+  Su Stasis app es la que va en `DOGRAH_STASIS_APP`.
 - Nodo de inicio: el saludo no se puede interrumpir (en la primera llamada un «hola» lo cortó y
   la IA contestó a una frase mal transcrita).
 - **Prompt v28, preparado sin publicar** (20/12/2026). Tras la primera llamada real con el v27
