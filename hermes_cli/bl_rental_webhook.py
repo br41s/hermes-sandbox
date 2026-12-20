@@ -45,6 +45,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from tools.bl_site_client import USER_AGENT
 from utils import atomic_replace
 
 _log = logging.getLogger(__name__)
@@ -213,9 +214,15 @@ def _kept_instance(prior: Optional[dict], order_id: str) -> Optional[dict]:
 
 def _setup_status(site_url: str) -> Optional[dict]:
     """The instance's public ``/api/setup/status`` (``configured``, ``company_name``), or None
-    when it cannot be read."""
+    when it cannot be read.
+
+    Sent with our own User-Agent: Cloudflare answers 403 to urllib's default one, and a customer's
+    domain behind it (the reference ``cliente.biglobster.top``, 2026-12-20) read as unreadable, so
+    the pool's release gate never opened."""
+    request = urllib.request.Request(f"{site_url.rstrip('/')}/api/setup/status",
+                                     headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
-        with urllib.request.urlopen(f"{site_url.rstrip('/')}/api/setup/status", timeout=15) as resp:
+        with urllib.request.urlopen(request, timeout=15) as resp:
             body = json.loads(resp.read(65536))
     except (OSError, ValueError):
         return None
