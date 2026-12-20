@@ -214,13 +214,6 @@ _T = {
         "cost_title": "¿Cuánto vas a gastar?",
         "cost_intro": ("Depende de cuánto publiquen tus agentes. Son estimaciones con los precios de hoy de los "
                        "modelos que usamos; lo real lo ves siempre en OpenRouter, en Activity."),
-        "cost_head": ("Uso", "Ejemplo", "Gasto al mes", "Límite recomendado"),
-        "cost_rows": (
-            ("Ligero", "1 artículo por semana y mantenimiento", "1–3 €", "5 €"),
-            ("Normal", "2 artículos por semana, SEO, infografías y chat", "3–8 €", "10 €"),
-            ("Intenso", "Un artículo al día y todos los agentes", "8–20 €", "25 €"),
-        ),
-        "cost_voice": ("Recepcionista telefónica", "Por cada 100 minutos de llamada", "2–3 €", "+5 €"),
         "cost_models": ("Los agentes escriben con DeepSeek V4.1 Flash, un modelo rápido y barato; el que revisa "
                         "traducciones, con Kimi K3.1 Pro; la recepcionista, con Gemini Live. Si llegas al límite, "
                         "se paran hasta que lo subas: nunca te cobran más de lo que pongas."),
@@ -363,13 +356,6 @@ _T = {
         "cost_title": "How much will you spend?",
         "cost_intro": ("It depends on how much your agents publish. These are estimates at today's prices of the "
                        "models we use; you always see the real figure in OpenRouter, under Activity."),
-        "cost_head": ("Use", "Example", "A month", "Suggested limit"),
-        "cost_rows": (
-            ("Light", "1 article a week and maintenance", "1–3 €", "5 €"),
-            ("Normal", "2 articles a week, SEO, infographics and chat", "3–8 €", "10 €"),
-            ("Heavy", "An article a day and every agent", "8–20 €", "25 €"),
-        ),
-        "cost_voice": ("Phone receptionist", "Per 100 minutes of calls", "2–3 €", "+5 €"),
         "cost_models": ("The agents write with DeepSeek V4.1 Flash, a fast and cheap model; the translation "
                         "reviewer with Kimi K3.1 Pro; the receptionist with Gemini Live. If you reach the limit "
                         "they stop until you raise it: you're never charged more than you set."),
@@ -704,24 +690,49 @@ def _hello_launch(session: dict, t: dict) -> str:
     return t["hello_launch_with"] if _extras(session, t) else t["hello_launch_alone"]
 
 
-def _cost_table(t: dict, voice: bool) -> str:
+# The OpenRouter step's spending table, by language: header, usage rows, the receptionist's row.
+_COST: dict[str, dict[str, tuple]] = {
+    "es": {
+        "cost_head": ("Uso", "Ejemplo", "Gasto al mes", "Límite recomendado"),
+        "cost_rows": (
+            ("Ligero", "1 artículo por semana y mantenimiento", "1–3 €", "5 €"),
+            ("Normal", "2 artículos por semana, SEO, infografías y chat", "3–8 €", "10 €"),
+            ("Intenso", "Un artículo al día y todos los agentes", "8–20 €", "25 €"),
+        ),
+        "cost_voice": ("Recepcionista telefónica", "Por cada 100 minutos de llamada", "2–3 €", "+5 €"),
+    },
+    "en": {
+        "cost_head": ("Use", "Example", "A month", "Suggested limit"),
+        "cost_rows": (
+            ("Light", "1 article a week and maintenance", "1–3 €", "5 €"),
+            ("Normal", "2 articles a week, SEO, infographics and chat", "3–8 €", "10 €"),
+            ("Heavy", "An article a day and every agent", "8–20 €", "25 €"),
+        ),
+        "cost_voice": ("Phone receptionist", "Per 100 minutes of calls", "2–3 €", "+5 €"),
+    },
+}
+
+
+def _cost_table(lang: str, voice: bool) -> str:
     """The OpenRouter step's spending table: a few usage levels, the receptionist's minutes when ordered."""
-    rows = [*t["cost_rows"], *((t["cost_voice"],) if voice else ())]
-    head = "".join(f"<th>{escape(h)}</th>" for h in t["cost_head"])
-    body = "".join("<tr>" + "".join(f"<td>{escape(c)}</td>" for c in row) + "</tr>" for row in rows)
+    t, cost = _T[lang], _COST[lang]
+    rows = [*cost["cost_rows"], *((cost["cost_voice"],) if voice else ())]
+    head = "".join(f"<th>{escape(h)}</th>" for h in cost["cost_head"])
+    body = "".join("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>" for row in rows)
     return (f'<h2 style="margin-top:1.25rem">{escape(t["cost_title"])}</h2><p class="muted">{escape(t["cost_intro"])}</p>'
             f'<div style="overflow-x:auto"><table class="cost"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
             f'<p class="muted">{escape(t["cost_models"])}</p>')
 
 
 def _openrouter_step(session: dict, notice: Optional[str]) -> str:
-    t = _T[_lang(session)]
+    lang = _lang(session)
+    t = _T[lang]
     voice_cost = t["openrouter_voice"] if session.get("voice") else ""
     intro, _, _press = t["openrouter_body"].rpartition("<p>")  # the steps below replace «Pulsa el botón…»
     body = (
         f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}{t["openrouter_how"]}'
         f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a>'
-        f'{_cost_table(t, bool(session.get("voice")))}</div>'
+        f'{_cost_table(lang, bool(session.get("voice")))}</div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
 
