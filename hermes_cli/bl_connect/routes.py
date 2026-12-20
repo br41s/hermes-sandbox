@@ -27,7 +27,7 @@ import asyncio
 import secrets
 import time
 from typing import Any, Optional
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -59,8 +59,50 @@ def _home() -> RedirectResponse:
     return RedirectResponse("/conectar", status_code=303, headers=_SECURITY_HEADERS)
 
 
-def _expired(lang: str = "es") -> HTMLResponse:
+def _expired(lang: str = "es", token: Optional[str] = None) -> HTMLResponse:
+    """The expired page; for a link we signed whose date passed, with a button for a new one."""
+    if token and order_link.renew(token, 0) is not None:
+        return _html(pages.expired_renewable(token, lang), 403)
     return _html(pages.fixed_error("expired", lang), 403)
+
+
+RENEW_DAYS = 14
+RENEW_EVERY = 3600  # one new link an hour per order
+_NEW_LINK_MAIL = {
+    "es": ("Tu enlace nuevo para poner en marcha tu pedido",
+           "Hola:\n\nAquí tienes un enlace nuevo para tu pedido. Sirve 14 días:\n\n{link}\n\nBigLobster\n"),
+    "en": ("Your new link to set up your order",
+           "Hi,\n\nHere is a new link for your order. It works for 14 days:\n\n{link}\n\nBigLobster\n"),
+}
+
+
+def _mail_new_link(email: str, lang: str, link: str) -> dict:
+    from tools import maintenance_mail  # health: allow PLC0415 -- SMTP only when a mail is due
+
+    subject, body = _NEW_LINK_MAIL[lang]
+    return maintenance_mail.send(email, subject, body.format(link=link))
+
+
+@router.post("/conectar/nuevo-enlace")
+async def renew_link(request: Request):
+    """A new order link, e-mailed only to the order's own address, never shown on the page."""
+    token = (await _form(request)).get("o", "")
+    lang = order_link.peek_lang(token)
+    renewed = order_link.renew(token, int(time.time()) + RENEW_DAYS * 86400)
+    if renewed is None:
+        return _expired(lang)
+    payload = order_link.verify(renewed) or {}
+    order_id = str(payload.get("order_id") or "")
+    email = str(payload.get("email") or "") or notices.order_email(order_id)
+    if not email:
+        return _html(pages.fixed_error("expired", lang), 403)  # nowhere to send it: reply to the order e-mail
+    if await notices.renewal_due(order_id, RENEW_EVERY):
+        link = f"{flow.base_url()}/conectar?{urlencode({'o': renewed})}"
+        sent = await asyncio.to_thread(_mail_new_link, email, lang, link)
+        if not sent.get("sent"):
+            rental._notify_ceo(f"⚠️ Connect: a new link for order {order_id} could not be e-mailed "
+                               f"({sent.get('error')}). Mint one with scripts/bl_connect_link.py.")
+    return _html(pages.error(pages.text(lang, "renewed_title"), pages.text(lang, "renewed_text"), lang))
 
 
 async def _save(session_id: str, session: dict) -> None:
@@ -85,7 +127,7 @@ async def connect_page(request: Request, o: Optional[str] = None):
     if o is not None:
         signed = order_link.verify(o)
         if signed is None:
-            return _expired(order_link.peek_lang(o))
+            return _expired(order_link.peek_lang(o), o)
         order, wants_chat = chat.split(signed)  # the chat is set up apart from the agents (chat.py)
         order, wants_voice = voice.split(order)  # and so is the phone receptionist (voice.py)
         launch = site_launch.is_site_launch(order)

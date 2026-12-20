@@ -618,7 +618,7 @@ path; a script never sees that password), Spanish or English from the link's `la
 the link and the date it expires. An order that is `provisioned`, `existing_profile`,
 `failed`, `in_progress` or `refund_due` gets nothing. The CEO hears, once each: an order still open after 7
 days or whose link expired (write to the customer or refund), and a reminder that did not
-leave. At 09:00 Madrid comes the digest of the last 24 h (paid, live, handed to us (legacy records
+leave. An expired link we signed shows «Enviarme un enlace nuevo»: `POST /conectar/nuevo-enlace` re-signs it for 14 days and e-mails it to the order's own address only (the link's `email`, else the shop's notice), at most once an hour per order (`notices.renewal_due`); never shown on the page. At 09:00 Madrid comes the digest of the last 24 h (paid, live, handed to us (legacy records
 only), failed — each marked `retrying` or `refund due` —,
 still waiting with whether the link was opened), and nothing on a day with no orders. A
 connect order's success (`✅`, including Site Launch and agents added to an existing

@@ -197,6 +197,25 @@ async def once(order_id: str, key: str) -> bool:
     return True
 
 
+async def renewal_due(order_id: str, every: int, now: Optional[float] = None) -> bool:
+    """True, and stamped, when no new link was e-mailed for ``order_id`` in the last ``every``
+    seconds: the expired page's button cannot be used to flood the customer's inbox."""
+    now = int(time.time() if now is None else now)
+    async with rental._state_lock:
+        state = rental._load_state(NOTICES_FILENAME)
+        renewed = state.setdefault("renewed", {})
+        if now - int(renewed.get(order_id) or 0) < every:
+            return False
+        renewed[order_id] = now
+        rental._save_state(NOTICES_FILENAME, state)
+    return True
+
+
+def order_email(order_id: str) -> str:
+    """The customer's address as the shop's notice gave it ('' when none came)."""
+    return str(((rental._load_state(NOTICES_FILENAME).get("orders") or {}).get(order_id) or {}).get("email") or "")
+
+
 async def sweep(now: Optional[float] = None) -> dict[str, Any]:
     """Send what is due and return ``{"alerts": [...], "digest": str | None, "reminders_sent": n}``."""
     now = int(now if now is not None else time.time())

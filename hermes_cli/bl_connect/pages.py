@@ -247,7 +247,11 @@ _T = {
             "Lo que incluye tu pedido ({agents}) todavía no se puede poner en marcha en tu web, así que te devolvemos "
             "el pago. Te llega en los próximos días por el mismo medio con el que pagaste; no tienes que hacer nada."),
         "expired_title": "Este enlace ya no sirve",
-        "expired_text": "Abre de nuevo el enlace del correo de tu pedido. Si ha caducado, escríbenos y te mandamos otro.",
+        "expired_text": "Abre de nuevo el enlace del correo de tu pedido. Si ha caducado, responde a ese correo y te mandamos otro.",
+        "expired_renew": "Este enlace ha caducado. Te mandamos uno nuevo a la dirección de correo de tu pedido.",
+        "renew_button": "Enviarme un enlace nuevo",
+        "renewed_title": "Te hemos enviado un enlace nuevo",
+        "renewed_text": "Mira tu correo, también la carpeta de spam. El enlace nuevo sirve 14 días.",
         "form_title": "No hemos podido enviar el formulario",
         "form_text": "Recarga la página e inténtalo de nuevo.",
     },
@@ -371,7 +375,11 @@ _T = {
             "What your order includes ({agents}) can't run on your site yet, so we are refunding it. The money reaches "
             "you in the next few days through the payment method you used; there's nothing you need to do."),
         "expired_title": "This link no longer works",
-        "expired_text": "Open the link in your order e-mail again. If it has expired, write to us and we'll send you a new one.",
+        "expired_text": "Open the link in your order e-mail again. If it has expired, reply to that e-mail and we'll send you a new one.",
+        "expired_renew": "This link has expired. We'll send a new one to your order's e-mail address.",
+        "renew_button": "Send me a new link",
+        "renewed_title": "We've sent you a new link",
+        "renewed_text": "Check your e-mail, spam folder included. The new link works for 14 days.",
         "form_title": "We couldn't send the form",
         "form_text": "Reload the page and try again.",
     },
@@ -525,6 +533,14 @@ def error(title: str, body_text: str, lang: str = "es") -> str:
 def fixed_error(kind: str, lang: str = "es") -> str:
     """One of the fixed error pages (``expired``, ``form``) in ``lang``."""
     return error(text(lang, f"{kind}_title"), text(lang, f"{kind}_text"), lang)
+
+
+def expired_renewable(token: str, lang: str = "es") -> str:
+    """The expired page for a link we signed: one button e-mails a new one (``routes.renew_link``)."""
+    form = (f'<form method="post" action="/conectar/nuevo-enlace"><input type="hidden" name="o" value="{escape(token)}">'
+            f'<p><button type="submit">{escape(text(lang, "renew_button"))}</button></p></form>')
+    return _page(text(lang, "expired_title"),
+                 f'<div class="card"><p>{escape(text(lang, "expired_renew"))}</p>{form}</div>', lang=lang)
 
 
 def _site_step(session: dict, notice: Optional[str]) -> str:

@@ -622,6 +622,34 @@ def test_english_notices_errors_and_refusals(client, monkeypatch, notes):
     assert "Este enlace ya no sirve" in client.get("/conectar", params={"o": "%%%.x"}).text
 
 
+def test_an_expired_link_e_mails_a_new_one_to_the_order_address_only(client, notes, monkeypatch):
+    """MoR: no «escríbenos». The new link goes to the order's own address, never onto the page."""
+    from urllib.parse import unquote
+
+    mails = []
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: mails.append((to, body)) or {
+        "sent": True, "to": to, "error": None})
+    old = _token(email="ana@tienda.example", exp=int(time.time()) - 60)
+    page = client.get("/conectar", params={"o": old})
+    assert page.status_code == 403 and "Enviarme un enlace nuevo" in page.text
+    answer = client.post("/conectar/nuevo-enlace", data={"o": old})
+    assert "Te hemos enviado un enlace nuevo" in answer.text and "/conectar?o=" not in answer.text
+    [(to, body)] = mails
+    assert to == "ana@tienda.example"
+    new = unquote(body.split("http://testserver/conectar?o=")[1].split()[0])
+    assert order_link.verify(new)["order_id"] == "ord_1"
+    client.post("/conectar/nuevo-enlace", data={"o": old})
+    assert len(mails) == 1  # once an hour: the button cannot flood the inbox
+    assert "Este enlace ya no sirve" in client.post("/conectar/nuevo-enlace", data={"o": old + "x"}).text
+    assert len(mails) == 1 and not notes
+
+
+def test_an_expired_link_without_an_address_keeps_the_reply_text(client):
+    old = _token(exp=int(time.time()) - 60)
+    answer = client.post("/conectar/nuevo-enlace", data={"o": old})
+    assert answer.status_code == 403 and "responde a ese correo" in answer.text
+
+
 def test_every_message_and_sentence_exists_in_both_languages():
     assert set(pages.MESSAGES) == set(pages.MESSAGES_EN)
     assert set(pages._T["es"]) == set(pages._T["en"])
