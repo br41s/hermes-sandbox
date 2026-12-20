@@ -396,7 +396,7 @@ def test_a_pending_order_finishes_on_a_retry_and_the_page_follows(client, monkey
 # ── 4. Public on purpose ────────────────────────────────────────────────────
 
 def test_the_connect_paths_are_public_and_the_eval_agrees():
-    connect = {"/conectar", "/conectar/wp", "/conectar/openrouter", "/conectar/reglas"}
+    connect = {"/conectar", "/conectar/wp", "/conectar/openrouter", "/conectar/reglas", "/conectar/nuevo-enlace"}
     assert connect <= set(PUBLIC_API_PATHS) and connect <= set(EXPECTED_PUBLIC)
 
 
