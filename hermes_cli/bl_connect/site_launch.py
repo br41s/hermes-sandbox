@@ -161,7 +161,7 @@ _EMAIL = {
            "Password: {password}\n\n"
            "Keep this e-mail somewhere safe. In a few minutes your agent writes the text of the pages "
            "from your answers{then}.\n\n"
-           "User guide for your website and its panel (PDF, in Spanish):\n{guide}\n\n"
+           "User guide for your website and its panel (PDF):\n{guide}\n\n"
            "{domain}"
            "Best regards,\nBigLobster\n"),
 }
@@ -180,7 +180,7 @@ def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optiona
     to = questionnaire.get("notify_email")
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=payload["panel_password"], guide=guides.USER_GUIDE_URL, then="" if alone(order) else _THEN[lang],
+        password=payload["panel_password"], guide=guides.user_guide_url(lang), then="" if alone(order) else _THEN[lang],
         domain=_DOMAIN[lang].format(link=link) if (link := domain.link_for(order["order_id"], lang)) else ""))
     if result["sent"]:
         return result["to"]

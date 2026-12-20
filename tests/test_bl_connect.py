@@ -1524,15 +1524,15 @@ def test_a_site_launch_gives_the_user_guide_on_the_page_and_by_mail(client, laun
     _launch_to_choices(client)
     _finish(client)
     done = client.get("/conectar").text
-    assert f'<a href="{guides.USER_GUIDE_URL}" rel="noreferrer">descarga la guía de uso (PDF)</a>' in done
-    assert f"Guía de uso de tu web y su panel (PDF):\n{guides.USER_GUIDE_URL}" in launch["mails"][0]["body"]
-    assert guides.USER_GUIDE_URL.startswith("https://biglobster.top/")
+    url = "https://biglobster.top/guia-uso.pdf"
+    assert f'<a href="{url}" rel="noreferrer">descarga la guía de uso (PDF)</a>' in done
+    assert f"Guía de uso de tu web y su panel (PDF):\n{url}" in launch["mails"][0]["body"]
+    assert guides.user_guide_url("es") == url
 
 
-def test_the_english_panel_mail_says_the_guide_is_in_spanish(client, launch):
-    from hermes_cli.bl_connect import guides
-
+def test_an_english_site_launch_gets_the_english_guide(client, launch):
     _launch_to_choices(client, lang="en")
     _finish(client)
-    assert f"(PDF, in Spanish):\n{guides.USER_GUIDE_URL}" in launch["mails"][0]["body"]
-    assert "download the user guide (PDF, in Spanish)" in client.get("/conectar").text
+    url = "https://biglobster.top/user-guide.pdf"
+    assert f"User guide for your website and its panel (PDF):\n{url}" in launch["mails"][0]["body"]
+    assert f'<a href="{url}" rel="noreferrer">download the user guide (PDF)</a>' in client.get("/conectar").text

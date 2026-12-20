@@ -742,8 +742,9 @@ entry; restock replaces it meanwhile. The order shows up in the CEO's 09:00 dige
 warning is still immediate. The last page shows the panel URL and password, and both are
 e-mailed to `notify_email` (`tools/maintenance_mail.py`; if that fails the CEO hears it, never
 the password). Reopening the link shows them again.
-Both also link the user guide (`guides.USER_GUIDE_URL`, `https://biglobster.top/guia-uso.pdf`, Spanish
-only; the shop's welcome e-mail links it too). From the questionnaire on, every e-mail of the order
+Both also link the user guide in the order's language (`guides.user_guide_url`:
+`https://biglobster.top/guia-uso.pdf` or `/user-guide.pdf`, rebuilt by biglobster's user-guides
+workflow from bl-site-package; the shop's welcome e-mail links them too). From the questionnaire on, every e-mail of the order
 (chat, receptionist, a pending site, the reports) goes to `notify_email`, kept on the session's
 order as `contact_email` (`flow._report_email`), not to the link's `email` (2026-12-20).
 **An empty pool or a failed provision is never silent:** the CEO is pinged as by the webhook,

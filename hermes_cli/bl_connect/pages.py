@@ -312,7 +312,7 @@ _T = {
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
         "launch_guide": 'Everything you can do in your panel, step by step: <a href="{link}" rel="noreferrer">'
-                        "download the user guide (PDF, in Spanish)</a>. We also e-mail it to you.",
+                        "download the user guide (PDF)</a>. We also e-mail it to you.",
         "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and the rest sets itself up.",
         "launching_title": "We're getting everything up and running",
         "launching_text": ("It takes a few minutes. This page updates by itself and moves on as soon as it's ready. "
@@ -898,7 +898,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
         f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
-        f'<p>{t["launch_guide"].format(link=escape(guides.USER_GUIDE_URL))}</p>'
+        f'<p>{t["launch_guide"].format(link=escape(guides.user_guide_url(lang)))}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}'
