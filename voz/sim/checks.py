@@ -152,11 +152,12 @@ def check_order_tool(transcript):
         calls = _order_calls(turn)
         if not calls:
             continue
-        # The read-back and its «sí» may be one exchange earlier: since v16 Ali asks for the
-        # name and the callback number between the «sí» and the tool call.
+        # The read-back and its «sí» may be up to two exchanges earlier: since v16 Ali asks for
+        # the name and the callback number between the «sí» and the tool call, and the template
+        # (voz/agents/plantilla) may ask them in two turns.
         confirmed = False
         caller = index
-        for _ in range(2):
+        for _ in range(3):
             caller = _previous_turn(transcript, caller, "caller")
             if caller is None:
                 break

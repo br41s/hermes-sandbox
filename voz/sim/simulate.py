@@ -86,6 +86,9 @@ ORDER_TOOL = {
                 },
                 "nombre_cliente": {"type": "string"},
                 "telefono": {"type": "string"},
+                # As production's tool since 19/12: true for a business, false for a private
+                # customer, left out when unknown.
+                "empresa": {"type": "boolean"},
             },
             "required": ["lineas", "nombre_cliente"],
         },
