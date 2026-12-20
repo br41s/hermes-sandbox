@@ -24,6 +24,7 @@ WordPress's authorize screen answers). This server logs no request lines (uvicor
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import secrets
 import time
@@ -32,6 +33,7 @@ from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.background import BackgroundTask
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, pending, rules, sessions,
@@ -56,10 +58,16 @@ def _html(body: str, status: int = 200) -> HTMLResponse:
     return HTMLResponse(body, status_code=status, headers=_SECURITY_HEADERS)
 
 
-def _home(guide: Optional[str] = None) -> RedirectResponse:
+def _home(guide: Optional[str] = None, background: Optional[BackgroundTask] = None) -> RedirectResponse:
     """Back to the page; with ``guide``, to that service's screen (``guides.py``)."""
     target = f"/conectar?g={guide}" if guide and _GUIDE_KEY.fullmatch(guide) else "/conectar"
-    return RedirectResponse(target, status_code=303, headers=_SECURITY_HEADERS)
+    return RedirectResponse(target, status_code=303, headers=_SECURITY_HEADERS, background=background)
+
+
+logger = logging.getLogger(__name__)
+
+# A launching page older than this lost its setup (a restart mid-way): back to the last step.
+LAUNCH_GIVE_UP = 30 * 60
 
 
 # A service's screen key as it may appear in a URL (``guides.ORDER``); anything else is ignored.
@@ -158,7 +166,15 @@ async def connect_page(request: Request, o: Optional[str] = None, g: Optional[st
     if session_id is None or session is None:
         return _expired()
     notice = session.pop("notice", None)
-    if session.get("step") == "pending" and await _resume(session) and session.get("step") != "pending":
+    if session.get("step") == "launching" and (
+            await _resume(session) or time.time() - int(session.get("launching_since") or 0) > LAUNCH_GIVE_UP):
+        if session.get("step") == "launching":  # the process restarted under it: the claim stops a twin
+            session.pop("launch_form", None)
+            session.update(step="choices", notice="failed")
+        session.pop("launching_since", None)
+        notice = session.pop("notice", None)
+        await _save(session_id, session)
+    elif session.get("step") == "pending" and await _resume(session) and session.get("step") != "pending":
         await _save(session_id, session)  # pending.py finished it (or gave it up) since the last visit
     elif notice:  # left by a redirect: shown once, then forgotten
         await _save(session_id, session)
@@ -289,6 +305,35 @@ async def _action_restart(session: dict, _form: dict) -> Optional[str]:
 
 
 async def _action_finish(session: dict, form: dict) -> Optional[str]:
+    """«Poner en marcha»: the page answers at once with the launching page, and the setup runs
+    after the response (``_launch``). A Site Launch takes minutes (a pool instance, its setup, a
+    profile and its agents); held inside the request, a proxy cut it with a 502 (2026-12-20)."""
+    if session.get("step") != "choices":
+        return None
+    session["launch_form"] = {key: str(form.get(key) or "")[:10] for key in ("publish_mode", "runs_per_week")}
+    session.update(step="launching", launching_since=int(time.time()), launch_queued=True)
+    return None
+
+
+async def _launch(session_id: str) -> None:
+    """Run the setup ``_action_finish`` queued, on the stored session, and store where it ended."""
+    session = sessions.load(session_id)
+    if session is None or session.get("step") != "launching":
+        return
+    form = session.pop("launch_form", None) or {}
+    session.pop("launching_since", None)
+    session["step"] = "choices"
+    try:
+        notice = await _finish_now(session, form)
+    except Exception:  # never leave the customer on a page that refreshes forever
+        logger.exception("connect: the setup of order %s failed", session["order"].get("order_id"))
+        notice = "failed"  # the claim keeps a second press from provisioning twice
+    if notice:
+        session["notice"] = notice
+    await _save(session_id, session)
+
+
+async def _finish_now(session: dict, form: dict) -> Optional[str]:
     if session.get("step") != "choices":
         return None
     mode = form.get("publish_mode") if form.get("publish_mode") in PUBLISH_MODES else "draft"
@@ -339,8 +384,11 @@ async def connect_submit(request: Request):
     notice = await action(session, form)
     if notice:
         session["notice"] = notice
+    queued = session.pop("launch_queued", False)  # this press started it, not a repeat of it
     await _save(session_id, session)
-    return _home(form.get("g") or None)  # a form on a service's screen comes back to it
+    # «Poner en marcha» runs after the response is sent, so no proxy waits for it (_launch).
+    background = BackgroundTask(_launch, session_id) if queued else None
+    return _home(form.get("g") or None, background)  # a form on a service's screen comes back to it
 
 
 # ── the two return addresses ────────────────────────────────────────────────

@@ -125,6 +125,8 @@ MANUAL_AGENT_NAMES = {
 
 # How often a done page that waits on the host runner reloads itself (the runner polls every 5 minutes).
 REFRESH_SECONDS = 30
+# How often the launching page (the setup runs after «Poner en marcha» answered) reloads itself.
+LAUNCH_REFRESH_SECONDS = 8
 
 # Every customer-facing sentence, by language. The Spanish ones are the page's original text.
 _T = {
@@ -163,6 +165,9 @@ _T = {
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
         "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y el resto se configura solo.",
+        "launching_title": "Estamos poniéndolo todo en marcha",
+        "launching_text": ("Tarda unos minutos. Esta página se actualiza sola y pasa a la siguiente en cuanto esté "
+                           "listo. Si la cierras no pasa nada: vuelve a abrir el enlace de tu correo."),
         "pending_title": "Tu pedido está pagado",
         "refund_title": "Te devolvemos el pago",
         "refund_text": ("No hemos conseguido poner en marcha tu pedido en 48 horas, así que te devolvemos el pago. "
@@ -305,6 +310,9 @@ _T = {
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
         "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and the rest sets itself up.",
+        "launching_title": "We're getting everything up and running",
+        "launching_text": ("It takes a few minutes. This page updates by itself and moves on as soon as it's ready. "
+                           "If you close it, nothing is lost: open the link in your e-mail again."),
         "pending_title": "Your order is paid",
         "refund_title": "We are refunding your order",
         "refund_text": ("We couldn't get your order running within 48 hours, so we are refunding it. The money reaches "
@@ -545,7 +553,12 @@ def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[st
     messages = _MESSAGES.get(lang, MESSAGES)
     notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
     # Something on the done page is waiting on the host runner (voice_page.waiting): reload by itself.
-    refresh = f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}">' if ((session or {}).get("done") or {}).get("refresh") else ""
+    if (session or {}).get("step") == "launching":
+        refresh = f'<meta http-equiv="refresh" content="{LAUNCH_REFRESH_SECONDS}">'
+    elif ((session or {}).get("done") or {}).get("refresh"):
+        refresh = f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}">'
+    else:
+        refresh = ""
     return (
         f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">{refresh}'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -883,6 +896,13 @@ def _pending_step(session: dict, notice: Optional[str]) -> str:
     return _page(text(lang, "pending_title"), body, notice=notice, session=session)
 
 
+def _launching_step(session: dict, notice: Optional[str]) -> str:
+    """«Poner en marcha» answered at once; the setup runs after the response (``routes._launch``)."""
+    lang = _lang(session)
+    body = f'<div class="card"><p>{escape(text(lang, "launching_text"))}</p></div>'
+    return _page(text(lang, "launching_title"), body, step=_step_no(session, "choices"), notice=notice, session=session)
+
+
 def _refund_step(session: dict, notice: Optional[str]) -> str:
     """Given up after 48 hours: the payment comes back (the CEO refunds it on the MoR)."""
     lang = _lang(session)
@@ -1003,7 +1023,7 @@ def _unsupported_step(session: dict, notice: Optional[str]) -> str:
 _STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step,
                "choices": _choices_step, "done": _done_step, "existing": _existing_step,
                "unsupported": _unsupported_step, "questionnaire": _questionnaire_step, "pending": _pending_step,
-               "refund": _refund_step}
+               "refund": _refund_step, "launching": _launching_step}
 
 
 def unsupported_agents(agents: list[str], lang: str = "es") -> str:

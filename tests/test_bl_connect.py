@@ -1430,3 +1430,50 @@ def test_the_openrouter_step_explains_the_steps_and_the_spend(client, notes):
     assert "Credits → Add credits" in page and "¿Cuánto vas a gastar?" in page and "Límite recomendado" in page
     assert "Recepcionista telefónica" not in page  # its minutes only when the order has it
     assert page.index("Conectar OpenRouter</a>") < page.index("¿Cuánto vas a gastar?")
+
+
+def test_starting_answers_at_once_and_the_setup_runs_after_the_response(client, monkeypatch, notes):
+    """A Site Launch takes minutes: held inside the request, a proxy cut it with a 502."""
+    ran = []
+
+    async def later(session_id):
+        ran.append(session_id)
+
+    monkeypatch.setattr(routes, "_launch", later)
+    _stub_provision(monkeypatch, [])
+    _to_choices(client)
+    response = _finish(client)
+    assert response.status_code == 303 and ran == [client.cookies.get(sessions.COOKIE)]
+    page = client.get("/conectar").text
+    assert "Estamos poniéndolo todo en marcha" in page and 'http-equiv="refresh"' in page
+    assert _session(client)["step"] == "launching"
+    again = client.post("/conectar", data={"csrf": _session(client)["csrf"], "action": "finish",
+                                           "publish_mode": "draft", "runs_per_week": "3"})
+    assert again.status_code == 303 and len(ran) == 1  # a second press queues nothing
+
+
+def test_a_setup_that_crashes_after_the_response_never_leaves_the_page_spinning(client, monkeypatch, notes):
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(flow, "provision_site", boom)
+    _to_choices(client)
+    _finish(client)
+    session = _session(client)
+    assert session["step"] != "launching" and "launch_form" not in session
+    assert "Estamos poniéndolo todo en marcha" not in client.get("/conectar").text
+
+
+def test_a_launching_page_whose_setup_was_lost_goes_back_after_half_an_hour(client, monkeypatch, notes):
+    async def lost(session_id):
+        return None
+
+    monkeypatch.setattr(routes, "_launch", lost)
+    _to_choices(client)
+    _finish(client)
+    sid = client.cookies.get(sessions.COOKIE)
+    session = _session(client)
+    session["launching_since"] -= routes.LAUNCH_GIVE_UP + 1
+    sessions.save(sid, session)
+    page = client.get("/conectar").text
+    assert _session(client)["step"] == "choices" and "No hemos podido terminar la puesta en marcha" in page
