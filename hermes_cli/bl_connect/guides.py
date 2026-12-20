@@ -28,6 +28,12 @@ VIDEOS_FILENAME = "bl_connect_guide_videos.json"
 _VIDEO_HOSTS = ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be")
 
 # Display order of the screens; ``site-setup`` is the done page itself, never a screen of its own.
+# The user guide to the website and its panel (Spanish only), for a Site Launch customer: on the
+# done page and in the panel e-mail. Served by biglobster.top, where the shop's welcome e-mail
+# links it too (br41s/biglobster web/guia-uso.pdf, generated from bl-site-package's
+# INSTRUCCIONES-CLIENTE.md). Never on the customer's own site.
+USER_GUIDE_URL = "https://biglobster.top/guia-uso.pdf"
+
 ORDER = ("gap-hunter", "product-articles", "onboarding-content", "seo", "infographic", "content-updater",
          "translation-reviewer", "product-sheets", "shorts", "geo-scout", "maintenance", "chat", "voice")
 

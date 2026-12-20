@@ -25,7 +25,7 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import domain, flow, pending
+from hermes_cli.bl_connect import domain, flow, guides, pending
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
@@ -150,6 +150,7 @@ _EMAIL = {
            "Contraseña: {password}\n\n"
            "Guarda este correo en un lugar seguro. En unos minutos tu agente escribe los textos de las "
            "páginas a partir de tus respuestas{then}.\n\n"
+           "Guía de uso de tu web y su panel (PDF):\n{guide}\n\n"
            "{domain}"
            "Un saludo,\nBigLobster\n"),
     "en": ("Your BigLobster website is ready",
@@ -160,6 +161,7 @@ _EMAIL = {
            "Password: {password}\n\n"
            "Keep this e-mail somewhere safe. In a few minutes your agent writes the text of the pages "
            "from your answers{then}.\n\n"
+           "User guide for your website and its panel (PDF, in Spanish):\n{guide}\n\n"
            "{domain}"
            "Best regards,\nBigLobster\n"),
 }
@@ -178,7 +180,7 @@ def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optiona
     to = questionnaire.get("notify_email")
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=payload["panel_password"], then="" if alone(order) else _THEN[lang],
+        password=payload["panel_password"], guide=guides.USER_GUIDE_URL, then="" if alone(order) else _THEN[lang],
         domain=_DOMAIN[lang].format(link=link) if (link := domain.link_for(order["order_id"], lang)) else ""))
     if result["sent"]:
         return result["to"]

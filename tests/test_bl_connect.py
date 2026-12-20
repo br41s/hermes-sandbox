@@ -1499,3 +1499,40 @@ def test_screens_the_customer_enters_have_a_back_link(client, monkeypatch, notes
     assert routes.back_to_connect(request(sid), "ord_1", "chat") == "/conectar"  # no chat in this order
     assert routes.back_to_connect(request(sid), "ord_2") is None  # another order's page
     assert routes.back_to_connect(request(None), "ord_1") is None  # opened from an e-mail
+
+
+def test_a_site_launch_writes_to_the_questionnaires_address_not_the_buyers(client, launch, tmp_path):
+    """Test order 2026-12-20: the chat and receptionist mails went to the link's address and the panel
+    mail to the one typed in the questionnaire. Every mail now goes to the typed one."""
+    from hermes_cli.bl_connect import chat, voice
+
+    _open(client, site_launch=True, email="comprador@pago.example",
+          agents=["gap-hunter", "chat-assistant", "ai-receptionist"])
+    client.get("/conectar")
+    _answer(client, notify_email="avisos@tienda.example")
+    client.get("/conectar/openrouter", params={"code": "good"})
+    _finish(client)
+    assert launch["mails"][0]["to"] == "avisos@tienda.example"
+    assert json.loads((tmp_path / chat.CHAT_FILENAME).read_text())["chats"]["ord_1"]["email"] == "avisos@tienda.example"
+    assert json.loads((tmp_path / voice.VOICE_FILENAME).read_text())["voices"]["ord_1"]["email"] == "avisos@tienda.example"
+    assert flow._report_email({"email": "comprador@pago.example", "contact_email": "no es un correo"}) == "comprador@pago.example"
+
+
+def test_a_site_launch_gives_the_user_guide_on_the_page_and_by_mail(client, launch):
+    from hermes_cli.bl_connect import guides
+
+    _launch_to_choices(client)
+    _finish(client)
+    done = client.get("/conectar").text
+    assert f'<a href="{guides.USER_GUIDE_URL}" rel="noreferrer">descarga la guía de uso (PDF)</a>' in done
+    assert f"Guía de uso de tu web y su panel (PDF):\n{guides.USER_GUIDE_URL}" in launch["mails"][0]["body"]
+    assert guides.USER_GUIDE_URL.startswith("https://biglobster.top/")
+
+
+def test_the_english_panel_mail_says_the_guide_is_in_spanish(client, launch):
+    from hermes_cli.bl_connect import guides
+
+    _launch_to_choices(client, lang="en")
+    _finish(client)
+    assert f"(PDF, in Spanish):\n{guides.USER_GUIDE_URL}" in launch["mails"][0]["body"]
+    assert "download the user guide (PDF, in Spanish)" in client.get("/conectar").text

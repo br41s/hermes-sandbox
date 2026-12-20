@@ -299,6 +299,9 @@ async def _action_questionnaire(session: dict, form: dict) -> Optional[str]:
     session["questionnaire"] = answers
     if problem:
         return problem
+    # Every later e-mail of this order (chat, receptionist, a pending site, the reports) goes to the
+    # address the customer typed here, not the buyer's from the link: one inbox, the one they chose.
+    session["order"] = {**session["order"], "contact_email": answers["notify_email"]}
     verifier, challenge = flow.pkce_pair()
     session.update(step="openrouter", publish_modes=list(PUBLISH_MODES), pkce_verifier=verifier,
                    openrouter_link=flow.openrouter_link(challenge))

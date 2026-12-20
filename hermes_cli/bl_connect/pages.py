@@ -164,6 +164,8 @@ _T = {
         "launch_emailed": "Guarda esta contraseña: también te la hemos enviado a {to}.",
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
+        "launch_guide": 'Todo lo que puedes hacer en tu panel, paso a paso: <a href="{link}" rel="noreferrer">'
+                        "descarga la guía de uso (PDF)</a>. También te la enviamos por correo.",
         "launch_domain": "¿Quieres tu web en tu propio dominio (tuempresa.es)? <a href=\"{link}\" rel=\"noreferrer\">Conéctalo aquí</a>: te decimos qué registros crear y el resto se configura solo.",
         "launching_title": "Estamos poniéndolo todo en marcha",
         "launching_text": ("Tarda unos minutos. Esta página se actualiza sola y pasa a la siguiente en cuanto esté "
@@ -309,6 +311,8 @@ _T = {
         "launch_emailed": "Keep this password: we've also sent it to {to}.",
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
+        "launch_guide": 'Everything you can do in your panel, step by step: <a href="{link}" rel="noreferrer">'
+                        "download the user guide (PDF, in Spanish)</a>. We also e-mail it to you.",
         "launch_domain": "Want your website on your own domain (yourcompany.com)? <a href=\"{link}\" rel=\"noreferrer\">Connect it here</a>: we tell you which records to create and the rest sets itself up.",
         "launching_title": "We're getting everything up and running",
         "launching_text": ("It takes a few minutes. This page updates by itself and moves on as soon as it's ready. "
@@ -894,6 +898,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
         f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
+        f'<p>{t["launch_guide"].format(link=escape(guides.USER_GUIDE_URL))}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}'
