@@ -83,6 +83,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from incidents.app_drift import app_drift_incidents
+from incidents.session_sources import cron_runs_in, image_extras
 from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
                               _WATCHER_USER_AGENT, _fetch_deploy_compare, _now,
@@ -485,50 +486,11 @@ def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
     unreadable: list[str] = []
     for db in dbs:
         try:
-            rows.extend(_cron_runs_in(db, since_epoch))
+            rows.extend(cron_runs_in(db, since_epoch))
         except Exception as exc:
             unreadable.append(f"{db}: {type(exc).__name__}: {exc}")
             continue
     return rows, unreadable
-
-
-_RUNS_PAGE = 200
-
-
-def _cron_runs_in(db: Path, since_epoch: float) -> list[tuple]:
-    """One store's ended ``cron_*`` runs started after ``since_epoch``, read through the storage layer
-    (``persistence_assembly``), newest first, paged until the listing reaches older runs."""
-    from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
-    from persistence.conversation.messages import TranscriptRead, TranscriptView
-    from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
-    from persistence.core.identity import SessionId
-    from persistence_assembly import open_persistence_reader
-
-    query = SessionQuery(include_children=True, include_hidden=True, include_subagents=True,
-                         include_archived=True, project_compression_tips=False, order=SessionOrder.STARTED_AT)
-    found: list[tuple] = []
-    with open_persistence_reader(db) as store:
-        offset = 0
-        while True:
-            entries = store.sessions.list_sessions(query, SessionWindow(limit=_RUNS_PAGE, offset=offset))
-            for entry in entries:
-                row = entry.as_list_row()
-                started_at = row.get("started_at")
-                if not isinstance(started_at, (int, float)) or started_at <= since_epoch:
-                    return found  # started_at order, newest first: the rest are older
-                session_id = str(row.get("id") or "")
-                if not session_id.startswith("cron_") or row.get("ended_at") is None:
-                    continue
-                cap_hit = any(
-                    wire.get("role") == "user" and isinstance(wire.get("content"), str)
-                    and wire["content"].startswith(MAX_ITERATIONS_SUMMARY_REQUEST)
-                    for wire in (message.as_wire_row() for message in store.messages.read_transcript(
-                        SessionId(session_id), TranscriptRead(view=TranscriptView.ALL))))
-                found.append((session_id, started_at, row.get("api_call_count"), row.get("model"),
-                              row.get("end_reason"), int(cap_hit)))
-            if len(entries) < _RUNS_PAGE:
-                return found
-            offset += _RUNS_PAGE
 
 
 def runaway_incidents(*, now: Optional[datetime] = None,
@@ -1299,21 +1261,6 @@ DEP_LOCKFILE_TIERS = {
 }
 DEP_UV_IN_IMAGE = "runtime (production image)"
 DEP_UV_ON_DEMAND = "runtime (on-demand install, not in image)"
-# The extras the Dockerfile bakes into /opt/hermes/.venv: `pm.build_env --all-extras`, every extra
-# pyproject.toml declares but its opt-in ones (upstream v1.0.8). Everything else in uv.lock arrives
-# through a lazy-installed extra, into /opt/data/installs/<key>/environments/<id>/venv, on first use.
-# Read from pyproject with pm's own rule, so it cannot drift from the build;
-# tests/test_dependency_alert_incident.py fails if the Dockerfile stops building --all-extras.
-def _image_extras(repo_dir: Path) -> tuple[str, ...]:
-    try:
-        from pm.features import declared_extras, opt_in_extras
-
-        skipped = set(opt_in_extras(repo_dir))
-        return tuple(extra for extra in declared_extras(repo_dir) if extra not in skipped)
-    except Exception:
-        return ("all",)
-
-
 def _norm_pkg(name: str) -> str:
     return name.lower().replace("_", "-").replace(".", "-")
 
@@ -1337,7 +1284,7 @@ def _uv_image_packages(lock_path: Path) -> Optional[set]:
     if root is None:
         return None
     seen: set = set()
-    extras = _image_extras(Path(lock_path).resolve().parent)
+    extras = image_extras(Path(lock_path).resolve().parent)
     stack = [("hermes-agent", None)] + [("hermes-agent", e) for e in extras]
     visited: set = set()
     while stack:

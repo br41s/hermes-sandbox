@@ -138,6 +138,14 @@ def repair_turn_tool_ids(agent, assistant_message, messages, *, initial=False) -
     return data if isinstance(data, dict) else None
 
 
+def _truncated_retries(agent) -> int:
+    """fork (#211): the truncated-arguments retry count; set on a truncation and on every clean turn."""
+    try:
+        return agent._truncated_tool_args_retries
+    except AttributeError:  # no truncation in this agent's life yet
+        return 0
+
+
 def validate_tool_calls(
     agent: Any, assistant_message: Any, finish_reason: str, *, messages: list[dict[str, Any]],
     conversation_history: Any, api_call_count: int, effective_task_id: Any,
@@ -257,10 +265,7 @@ def validate_tool_calls(
             # fork (#211): refusing on the FIRST occurrence left no recovery at all -- a
             # cron agent that wrote one oversized file simply died (BigLobster gap-hunter,
             # four runs lost to a single ~65K-token call). Ask for smaller writes, twice.
-            try:  # fork: set below and on every clean turn; absent until the first truncation
-                _trunc_retries = agent._truncated_tool_args_retries
-            except AttributeError:
-                _trunc_retries = 0
+            _trunc_retries = _truncated_retries(agent)
             if _trunc_retries < 2:
                 agent._truncated_tool_args_retries = _trunc_retries + 1
                 agent._invalid_json_retries = 0

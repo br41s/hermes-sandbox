@@ -32,8 +32,8 @@ def find(pattern: str, *, chat_id: str, after: float, db_path: Optional[Path] = 
         return None
     try:
         return _first_match(db_path, re.compile(pattern, re.IGNORECASE), str(chat_id), after)
-    except Exception as exc:
-        logger.warning("approval check on %s failed: %s", db_path, exc)
+    except Exception:  # an unreadable store is "no approval"; the traceback says why
+        logger.warning("approval check on %s failed", db_path, exc_info=True)
         return None
 
 

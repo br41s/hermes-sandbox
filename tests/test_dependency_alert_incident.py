@@ -217,13 +217,13 @@ def test_image_extras_match_the_dockerfile():
     set from pyproject with pm's rule; if the Dockerfile goes back to a hand-picked list, they drift."""
     from pathlib import Path
 
-    from incidents.sweep import _image_extras
+    from incidents.session_sources import image_extras
     from pm.features import declared_extras, opt_in_extras
 
     root = Path(__file__).resolve().parent.parent
     block = (root / "Dockerfile").read_text().split("pm.build_env --source", 1)[1].split("\n\n", 1)[0]
     assert "--all-extras" in block and "--extra " not in block
-    extras = _image_extras(root)
+    extras = image_extras(root)
     assert set(extras) == set(declared_extras(root)) - set(opt_in_extras(root))
     assert "observability" in extras and "kittentts" not in extras
 
