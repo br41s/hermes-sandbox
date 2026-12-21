@@ -165,6 +165,7 @@ describe('remote Bot Chat status', () => {
     canonical_session: { id: 'shared', last_active, message_count }
   })
 
+  // fork: its first import of session-tile is transformed cold inside the test, past 30 s on the fork's runners.
   it('shows a background Bot Chat reply only on its owning Classic tab until focus', async () => {
     const { SessionTileTabLead } = await import('@/app/chat/session-tile')
     const { $sessionTiles } = await import('@/store/session-states')
@@ -201,7 +202,7 @@ describe('remote Bot Chat status', () => {
         dispose()
       })
     }
-  })
+  }, 120_000)
 
   it.each(['tab', 'mark all', 'timeout'])('keeps a live reply read via %s before the next poll', async via => {
     const { dispose, publish, trackInboundActivity } = await liveStudio()
