@@ -148,6 +148,86 @@ def test_string_patch_target_is_a_dependency(tmp_path):
     assert result.files == ["tests/test_a.py"]
 
 
+def test_a_lazy_import_counts_one_hop_but_not_two(tmp_path):
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/a.py": "def load():\n    import pkg.b\n",
+        "pkg/b.py": "def load():\n    import pkg.c\n",
+        "pkg/c.py": "",
+        "tests/test_a.py": "import pkg.a\n",
+        "tests/test_b.py": "import pkg.b\n",
+        "tests/test_z.py": "",
+    }
+    durations = {"tests/test_a.py": 0.1, "tests/test_b.py": 0.1, "tests/test_z.py": 10.0}
+    result = _select(tmp_path, files, ["pkg/c.py"], durations=durations)
+    assert result.files == ["tests/test_b.py"]
+
+
+def test_eager_edges_around_one_lazy_edge_all_count(tmp_path):
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/a.py": "import pkg.b\n",
+        "pkg/b.py": "def load():\n    import pkg.c\n",
+        "pkg/c.py": "import pkg.d\n",
+        "pkg/d.py": "",
+        "tests/test_a.py": "import pkg.a\n",
+        "tests/test_z.py": "",
+    }
+    result = _select(
+        tmp_path, files, ["pkg/d.py"], durations={"tests/test_a.py": 0.1, "tests/test_z.py": 10.0}
+    )
+    assert result.files == ["tests/test_a.py"]
+
+
+def test_a_type_checking_import_is_lazy(tmp_path):
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/a.py": "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pkg.b\n",
+        "pkg/b.py": "def load():\n    import pkg.c\n",
+        "pkg/c.py": "",
+        "tests/test_a.py": "import pkg.a\n",
+        "tests/test_z.py": "",
+    }
+    result = _select(
+        tmp_path, files, ["pkg/c.py"], durations={"tests/test_a.py": 0.1, "tests/test_z.py": 10.0}
+    )
+    assert result.files == []
+
+
+@pytest.mark.parametrize("line", [
+    'sys.modules.get("pkg.mod")',
+    'sys.modules.pop("pkg.mod", None)',
+    'sys.modules["pkg.mod"]',
+    '"pkg.mod" in sys.modules',
+    'logging.getLogger("pkg.mod")',
+])
+def test_a_string_that_cannot_import_is_not_a_dependency(tmp_path, line):
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/mod.py": "",
+        "tests/test_a.py": f"import logging\nimport sys\n\n\ndef test_x():\n    {line}\n",
+        "tests/test_z.py": "",
+    }
+    result = _select(
+        tmp_path, files, ["pkg/mod.py"], durations={"tests/test_a.py": 0.1, "tests/test_z.py": 10.0}
+    )
+    assert result.files == []
+
+
+def test_a_data_string_file_keeps_its_imports_but_not_its_strings(tmp_path):
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/mod.py": "",
+        "pkg/real.py": "",
+        "hermes_logging.py": 'import pkg.real\nPREFIXES = {"gui": ("pkg.mod",)}\n',
+        "tests/test_a.py": "import hermes_logging\n",
+        "tests/test_z.py": "",
+    }
+    durations = {"tests/test_a.py": 0.1, "tests/test_z.py": 10.0}
+    assert _select(tmp_path, files, ["pkg/mod.py"], durations=durations).files == []
+    assert _select(tmp_path, files, ["pkg/real.py"], durations=durations).files == ["tests/test_a.py"]
+
+
 def test_changing_a_package_init_selects_submodule_importers(tmp_path):
     files = {
         "pkg/__init__.py": "",
@@ -354,11 +434,30 @@ def test_slices_scale_with_the_selected_time(tmp_path):
         tmp_path,
         files,
         ["pkg/mod.py"],
+        durations={"tests/test_a.py": 1.0, "tests/test_z.py": 24.0},
+        full_slices=8,
+    )
+    assert result.mode == "selected"
+    # 4% of the suite at a fifth of a full slice's load each: ceil(8 * 0.04 / 0.2) = 2.
+    assert result.slices == 2
+
+
+def test_a_selection_near_the_full_share_gets_every_slice(tmp_path):
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/mod.py": "",
+        "tests/test_a.py": "import pkg.mod\n",
+        "tests/test_z.py": "",
+    }
+    result = _select(
+        tmp_path,
+        files,
+        ["pkg/mod.py"],
         durations={"tests/test_a.py": 2.0, "tests/test_z.py": 8.0},
         full_slices=8,
     )
     assert result.mode == "selected"
-    assert result.slices == 2
+    assert result.slices == 8
 
 
 def test_slices_never_drop_below_one(tmp_path):
