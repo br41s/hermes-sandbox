@@ -139,7 +139,9 @@ function discoverUnits() {
       units.push({ pkg: pkg.location, script: 'check' })
     }
   }
-  return units
+  // fork: workspaces this run leaves out (js-tests.yml sets it from its `desktop` input).
+  const skipped = (process.env.HERMES_CI_SKIP_WORKSPACES || '').split(',').map((s) => s.trim()).filter(Boolean)
+  return units.filter((unit) => !skipped.includes(unit.pkg))
 }
 
 /** @param {{pkg: string, script: string, args: string[]}} unit */
