@@ -384,7 +384,6 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "::test_ci_budget_workflow_step_guards_with_hash_files_and_runs_cleanly",
     "tests/ci/test_check_ci_budgets.py"
     "::test_every_ci_workflow_job_is_budgeted_or_explicitly_exempt",
-    "tests/ci/test_gha_expr.py::test_docker_yml_cache_key_renders",
     "tests/ci/test_required_results.py::test_gate_scripts_run_from_the_gate_jobs_sparse_checkout",
     "tests/scripts/test_release_failure_report.py"
     "::test_only_a_blocking_infra_red_reruns_and_auto_waived_legs_never_do",
