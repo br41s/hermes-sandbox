@@ -46,11 +46,14 @@ UPSTREAM_REMOTE = "upstream"
 # merge PR (where upstream_merge.py excuses what is exactly upstream's).
 _DIFF_CHECKS = {"blob-size", "ty", "health"}
 _TAIL_LINES = 15
+_GIT_TIMEOUT = 600   # a merge of a few thousand upstream commits takes ~10 s
+_CHECK_TIMEOUT = 900  # one guard on the whole tree
 _LIST_LIMIT = 25
 
 
 def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=REPO, text=True, encoding="utf-8", capture_output=True, check=check)
+    return subprocess.run(["git", *args], cwd=REPO, text=True, encoding="utf-8", capture_output=True, check=check,
+                          timeout=_GIT_TIMEOUT)
 
 
 # ── target ──────────────────────────────────────────────────────────────────────────────────
@@ -98,7 +101,8 @@ def _fork_added(base: str, head: str) -> list[str]:
 
 def _collisions(ref: str) -> list[str]:
     proc = subprocess.run([sys.executable, str(REPO / "scripts" / "check_fork_collisions.py"), "--ref", ref],
-                          cwd=REPO, text=True, encoding="utf-8", capture_output=True, check=False)
+                          cwd=REPO, text=True, encoding="utf-8", capture_output=True, check=False,
+                          timeout=_GIT_TIMEOUT)
     if proc.returncode == 0:
         return []
     if proc.returncode == 1:
@@ -155,8 +159,13 @@ def tree_checks(check_script: Path) -> list[str]:
 def _run_checks(root: Path, names: list[str]) -> dict[str, tuple[bool, list[str]]]:
     out: dict[str, tuple[bool, list[str]]] = {}
     for name in names:
-        proc = subprocess.run([sys.executable, "scripts/check", "--only", name], cwd=root,
-                              text=True, encoding="utf-8", capture_output=True, check=False)
+        try:
+            proc = subprocess.run([sys.executable, "scripts/check", "--only", name], cwd=root,
+                                  text=True, encoding="utf-8", capture_output=True, check=False,
+                                  timeout=_CHECK_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            out[name] = (False, [f"{name}: did not finish in {_CHECK_TIMEOUT}s"])
+            continue
         lines = [ln.rstrip() for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
         out[name] = (proc.returncode == 0, lines)
     return out
@@ -264,7 +273,7 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
     prev = (previous or {}).get("problems", {})
     new = {k: set(v) - set(prev.get(k, [])) for k, v in problems.items()}
     red = any(problems.values())
-    was_red = bool(previous) and (any(prev.values()) or previous.get("broken"))
+    was_red = bool(previous) and (any(prev.values()) or bool((previous or {}).get("broken")))
 
     lines = [f"{'🔴' if red else '✅'} Upstream rehearsal: fork main + {label}, "
              f"{state.get('upstream_commits', 0)} upstream commits since the last merge."]
@@ -290,6 +299,7 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
     if not red and not broken_steps:
         lines.append("Merges clean, lints and the full suite pass: merging now would be routine.")
     send = bool(broken_steps) or any(new.values()) or (not red and was_red)
+    send = bool(send)
     remember = {"problems": problems, "broken": bool(broken_steps)}
     return "\n".join(lines), send, remember
 
@@ -304,6 +314,51 @@ def _load(path: str | None):
     if not p.is_file() or not p.stat().st_size:
         return None
     return json.loads(p.read_text(encoding="utf-8-sig"))
+
+
+def _cmd_resolve_target(args: argparse.Namespace) -> None:
+    print(resolve_target(args.target, _git("tag", "--list").stdout.split()))
+
+
+def _cmd_merge(args: argparse.Namespace) -> None:
+    label = args.target.removeprefix(f"{UPSTREAM_REMOTE}/")
+    state = merge(resolve_target(args.target, _git("tag", "--list").stdout.split()), label)
+    Path(args.out).write_text(json.dumps(state, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in state.items() if k != "fork_tests"}, indent=1))
+
+
+def _cmd_lint(args: argparse.Namespace) -> None:
+    result = lint(Path(args.baseline) if args.baseline else None)
+    Path(args.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+    for name, r_ in result["checks"].items():
+        note = " (also fails on main)" if r_["fails_on_main"] else ""
+        print(f"{'ok  ' if r_['ok'] else 'FAIL'} {name}{note}")
+
+
+def _cmd_failed_files(args: argparse.Namespace) -> None:
+    text = "\n".join(Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in args.logs)
+    print("\n".join(failed_files(text)))
+
+
+def _cmd_report(args: argparse.Namespace) -> None:
+    failed: list[str] = []
+    for p in args.failed:
+        failed += [ln.strip() for ln in Path(p).read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
+    text, send, remember = report(_load(args.state), _load(args.lint), failed,
+                                  _load(args.previous), args.tests_ran)
+    Path(args.out).write_text(text + "\n", encoding="utf-8")
+    Path(args.remember).write_text(json.dumps(remember, indent=1), encoding="utf-8")
+    print(text)
+    print(f"send={'true' if send else 'false'}")
+
+
+_COMMANDS = {
+    "resolve-target": _cmd_resolve_target,
+    "merge": _cmd_merge,
+    "lint": _cmd_lint,
+    "failed-files": _cmd_failed_files,
+    "report": _cmd_report,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -330,34 +385,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
-        if args.cmd == "resolve-target":
-            tags = _git("tag", "--list").stdout.split()
-            print(resolve_target(args.target, tags))
-        elif args.cmd == "merge":
-            label = args.target.removeprefix(f"{UPSTREAM_REMOTE}/")
-            state = merge(resolve_target(args.target, _git("tag", "--list").stdout.split()), label)
-            Path(args.out).write_text(json.dumps(state, indent=1), encoding="utf-8")
-            print(json.dumps({k: v for k, v in state.items() if k != "fork_tests"}, indent=1))
-        elif args.cmd == "lint":
-            result = lint(Path(args.baseline) if args.baseline else None)
-            Path(args.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
-            for name, r_ in result["checks"].items():
-                note = " (also fails on main)" if r_["fails_on_main"] else ""
-                print(f"{'ok  ' if r_['ok'] else 'FAIL'} {name}{note}")
-        elif args.cmd == "failed-files":
-            text = "\n".join(Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in args.logs)
-            print("\n".join(failed_files(text)))
-        elif args.cmd == "report":
-            failed: list[str] = []
-            for p in args.failed:
-                failed += [ln.strip() for ln in Path(p).read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
-            text, send, remember = report(_load(args.state), _load(args.lint), failed,
-                                          _load(args.previous), args.tests_ran)
-            Path(args.out).write_text(text + "\n", encoding="utf-8")
-            Path(args.remember).write_text(json.dumps(remember, indent=1), encoding="utf-8")
-            print(text)
-            print(f"send={'true' if send else 'false'}")
-    except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        _COMMANDS[args.cmd](args)
+    except (ValueError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         detail = getattr(exc, "stderr", "") or ""
         print(f"upstream-rehearsal {args.cmd}: {exc}\n{detail}"[:3000], file=sys.stderr)
         return 2
