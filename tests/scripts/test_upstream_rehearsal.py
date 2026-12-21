@@ -72,6 +72,7 @@ def repo(tmp_path, rehearsal, monkeypatch):
     _git(tmp_path, "commit", "-qm", "fork work")
     monkeypatch.setattr(rehearsal, "REPO", tmp_path)
     monkeypatch.setattr(rehearsal, "_collisions", lambda ref: [])
+    monkeypatch.setattr(rehearsal, "_default_changes", lambda fork, target: ["ON x.y: false → true"])
     return tmp_path
 
 
@@ -87,6 +88,7 @@ class TestMerge:
         assert (repo / "c.py").is_file()
         assert state["fork_tests"] == ["tests/test_fork_thing.py"]
         assert state["upstream_commits"] == 1
+        assert state["defaults"] == ["ON x.y: false → true"]
 
     def test_already_merged_is_up_to_date(self, rehearsal, repo):
         _git(repo, "merge", "-q", "-s", "ours", "-m", "merged", "up")
@@ -184,3 +186,12 @@ class TestReport:
     def test_up_to_date_is_quiet(self, rehearsal):
         text, send, _ = rehearsal.report({**STATE, "up_to_date": True}, None, [], None, tests_ran=False)
         assert not send and "already contains" in text
+
+
+    def test_a_changed_default_is_news_not_red(self, rehearsal):
+        clean = {**STATE, "conflicts": [], "defaults": ["ON plugins.auto_apply: false → true"]}
+        text, send, remember = rehearsal.report(clean, LINT_GREEN, [], None, tests_ran=True)
+        assert send and text.startswith("✅")
+        assert "ON plugins.auto_apply: false → true  [NEW]" in text
+        _, send_again, _ = rehearsal.report(clean, LINT_GREEN, [], remember, tests_ran=True)
+        assert not send_again

@@ -121,6 +121,11 @@ Open a PR titled `Upstream merge: <tag>` against `main`. The body covers:
   line each with its config key or command, then the defaults that changed under us.
   Mark the ones that touch something we run (a profile, a plugin, a cron job). Only
   what the notes state; say so when a tag has none;
+- **every config default that changed**, from
+  `python3 scripts/upstream_default_changes.py <previous UPSTREAM_VERSION> <tag>` (it reads
+  upstream's own `DEFAULT_CONFIG` at both tags), the `ON` lines first: for each, say whether
+  production should keep it or pin it off in `config_pins.py` (v1.0.8 turned
+  `plugins.auto_apply` on and only a commit subject showed it);
 - each conflict and how it was resolved: union, ours, theirs, or re-anchored;
 - gate results, naming any new failing test files;
 - the patch count before and after (section 0b), and what the merge freed or added;

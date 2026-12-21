@@ -38,6 +38,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
+import upstream_default_changes
 from upstream_drift import _is_release_tag, _version_key
 
 UPSTREAM_REMOTE = "upstream"
@@ -142,7 +143,21 @@ def merge(target: str, label: str) -> dict:
             _git("commit", "--no-edit", "-q")
     state["merged_sha"] = _git("rev-parse", "HEAD").stdout.strip()
     state["collisions"] = _collisions(target_sha)
+    state["defaults"] = _default_changes(fork_sha, target_sha)
     return state
+
+
+def _default_changes(fork_sha: str, target_sha: str) -> list[str]:
+    """Config defaults upstream changed since the release fork main is on. A list of lines; one
+    line saying why when the comparison could not run."""
+    try:
+        recorded = _git("show", f"{fork_sha}:UPSTREAM_VERSION").stdout.strip()
+        rows = upstream_default_changes.changes(upstream_default_changes.defaults_at(recorded),
+                                                upstream_default_changes.defaults_at(target_sha),
+                                                upstream_default_changes.pinned_keys())
+    except (RuntimeError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        return [f"(could not compare defaults: {str(exc).splitlines()[0][:200]})"]
+    return [upstream_default_changes.describe(r) for r in rows if r["key"] != "_config_version"]
 
 
 # ── lint ────────────────────────────────────────────────────────────────────────────────────
@@ -237,6 +252,7 @@ def _problems(state: dict, lint_result: dict | None, failed: list[str] | None) -
         "collisions": list(state.get("collisions", [])),
         "lint": sorted(n for n, r in checks.items() if not r.get("ok")),
         "tests": sorted(failed or []),
+        "defaults": list(state.get("defaults", [])),
     }
 
 
@@ -272,8 +288,10 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
         broken_steps.append("tests")
     prev = (previous or {}).get("problems", {})
     new = {k: set(v) - set(prev.get(k, [])) for k, v in problems.items()}
-    red = any(problems.values())
-    was_red = bool(previous) and (any(prev.values()) or bool((previous or {}).get("broken")))
+    # A changed default is news, not a break: it is reported when new but never turns the run red.
+    red = any(v for k, v in problems.items() if k != "defaults")
+    was_red = bool(previous) and (any(v for k, v in prev.items() if k != "defaults")
+                                   or bool((previous or {}).get("broken")))
 
     lines = [f"{'🔴' if red else '✅'} Upstream rehearsal: fork main + {label}, "
              f"{state.get('upstream_commits', 0)} upstream commits since the last merge."]
@@ -296,6 +314,11 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
     if problems["tests"]:
         lines.append(f"\nTest files failing ({len(problems['tests'])}):")
         lines += _bullets(problems["tests"], new["tests"], set(state.get("fork_tests", [])))
+    if problems["defaults"]:
+        on = sum(1 for d in problems["defaults"] if d.startswith("ON "))
+        lines.append(f"\nConfig defaults upstream changed ({len(problems['defaults'])}, {on} turn something on;"
+                     " check each against production):")
+        lines += _bullets(problems["defaults"], new["defaults"])
     if not red and not broken_steps:
         lines.append("Merges clean, lints and the full suite pass: merging now would be routine.")
     send = bool(broken_steps) or any(new.values()) or (not red and was_red)

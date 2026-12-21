@@ -62,7 +62,9 @@ checked, then runs every tree guard of `scripts/check`, ruff and the full test s
 NEW broke since the previous night (a conflicted file, a lint check, a failing test file,
 each marked fork or upstream test), when it is green again, or when the rehearsal itself
 failed; every run's report is in the job summary. Run it by hand with `target: release` or a
-tag (`v1.0.9`) to rehearse exactly the merge you are about to make. The weekly merge starts
+tag (`v1.0.9`) to rehearse exactly the merge you are about to make. Its report also lists every config
+default upstream changed since our release (`scripts/upstream_default_changes.py`), the ones
+that turn something on first, and a key `config_pins.py` already pins says so. The weekly merge starts
 from what it has already reported: fix a fork-side break in its own PR the day it shows up,
 not inside the merge.
 
