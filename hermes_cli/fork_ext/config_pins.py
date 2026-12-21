@@ -56,6 +56,11 @@ OVERRIDES = {
     # whose dispatcher workers acted outside the Explorador's limits (one registered BigLobster
     # on agentes.ai). Read fresh on every dispatcher tick (gateway/kanban_watchers_common.py).
     ("kanban", "auto_decompose"): False,
+    # Plugin updates wait for a deploy (owner, 2026-12-21). Upstream v1.0.8 turned
+    # plugins.auto_apply on by default (unset means on), so the gateway would pull and apply
+    # plugin updates in production between deploys, untested and unreviewed. Forced off on
+    # main and every profile; the hourly check still logs when updates exist.
+    ("plugins", "auto_apply"): False,
 }
 
 # Forced on every NAMED profile, never on main (stage 3 step 5, ops/multiplex-stage3-plan.md).

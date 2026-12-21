@@ -429,3 +429,14 @@ def test_main_trusts_docker_bridge_proxies_for_forwarded_headers(home):
     assert "dashboard" not in _cfg(home / "profiles" / "grow-shop" / "config.yaml")
     seed = yaml.safe_load((REPO_ROOT / "docker" / "config.yaml").read_text(encoding="utf-8"))
     assert seed["dashboard"]["trusted_proxies"] == br.DASHBOARD_TRUSTED_PROXIES
+
+
+def test_plugin_updates_never_auto_apply(home):
+    """Owner, 2026-12-21: upstream v1.0.8 defaults plugins.auto_apply on; production keeps it off."""
+    (home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"auto_apply": True}}), encoding="utf-8")
+    _profile(home, "bl-shoroban", cfg={})
+    br.reconcile_configs(home, {}, profiles_src=home / "none")
+    assert _cfg(home / "config.yaml")["plugins"]["auto_apply"] is False
+    assert _cfg(home / "profiles" / "bl-shoroban" / "config.yaml")["plugins"]["auto_apply"] is False
+    from hermes_cli.plugins_cadence import auto_apply_enabled
+    assert auto_apply_enabled(lambda section, key: _cfg(home / "config.yaml")[section][key]) is False
