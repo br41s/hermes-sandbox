@@ -69,6 +69,11 @@ python3 scripts/upstream_drift.py
   behind `main` or conflicts with it, merge `origin/main` into its branch first (a
   merge commit, never a rebase), resolve with the same splice hunt and gate as step 2,
   and push.
+- Read the last **Upstream rehearsal** run's summary (Actions tab) before merging: it
+  lists the conflicts, lint checks and test files that broke on upstream `main` and which
+  are new. Rehearse the exact tag with `gh api -X POST
+  repos/br41s/hermes-sandbox/actions/workflows/upstream-rehearsal.yml/dispatches -f ref=main
+  -f inputs[target]=<tag>` when its last run is older than the tag.
 - **If every tag is merged and no such PR is open, stop.** Reply
   "Upstream: up to date on <tag>", with no branch and no PR.
 

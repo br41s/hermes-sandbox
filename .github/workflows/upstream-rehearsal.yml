@@ -1,0 +1,293 @@
+name: Upstream rehearsal
+
+# fork: every night, merge upstream into fork main on a scratch branch and run our lints and the
+# full test suite on the result, so a break is seen the day upstream lands it instead of in the
+# next merge PR (PR 715: 27 conflicts and two new lint checks, all of them days old).
+# scripts/upstream_rehearsal.py holds the logic and explains it; nothing here reaches main.
+#
+# The merged tree is pushed to the `upstream-rehearsal` branch (force, every night) so the test
+# jobs can check it out; a push made with GITHUB_TOKEN triggers no other workflow. It is also a
+# ready starting point for the real merge.
+#
+# Telegram only when something NEW broke, when it is all green again, or when the rehearsal
+# itself failed. The weekly Upstream drift message stays the heartbeat. Same secrets as
+# upstream-drift.yml: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional TELEGRAM_THREAD_ID.
+
+on:
+  schedule:
+    - cron: '43 1 * * *'   # 01:43 UTC nightly; off the hour, where GitHub queues
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to merge: main (upstream's branch), release (its newest release tag), or a tag such as v1.0.9"
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-rehearsal
+  cancel-in-progress: false
+
+env:
+  TARGET: ${{ inputs.target || 'main' }}
+
+jobs:
+  merge:
+    name: Merge upstream into a scratch branch
+    if: github.repository == 'br41s/hermes-sandbox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # push the scratch branch
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
+      fork_sha: ${{ steps.merge.outputs.fork_sha }}
+      up_to_date: ${{ steps.merge.outputs.up_to_date }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0   # merge-base and merge need the real history
+
+      - name: Merge
+        id: merge
+        run: |
+          git config user.name "upstream-rehearsal"
+          git config user.email "upstream-rehearsal@users.noreply.github.com"
+          git remote add -t main upstream https://github.com/NousResearch/hermes-agent.git
+          git fetch --quiet --tags upstream
+          python3 scripts/upstream_rehearsal.py merge --target "$TARGET" --out state.json
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json
+          s = json.load(open("state.json", encoding="utf-8"))
+          print(f"sha={s['merged_sha']}")
+          print(f"fork_sha={s['fork_sha']}")
+          print(f"up_to_date={'true' if s['up_to_date'] else 'false'}")
+          EOF
+
+      - name: Push the merged tree
+        if: steps.merge.outputs.up_to_date == 'false'
+        run: git push --force origin HEAD:refs/heads/upstream-rehearsal
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-state
+          path: state.json
+          retention-days: 7
+
+  lint:
+    name: Lint the merged tree
+    needs: merge
+    if: needs.merge.outputs.up_to_date == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-pm
+        id: setup
+        with:
+          cache-python: true
+          save-tools-cache: 'false'
+          save-python-cache: 'false'
+          prune-python-cache: true
+
+      - name: Install pinned ruff
+        uses: ./.github/actions/retry
+        with:
+          command: python -m scripts.ci.python_packages "$(python -m scripts.code_health --print-pins)"
+
+      # Fork CI does not run every guard scripts/check knows, so some already fail on main:
+      # judge them on fork main too and report only what the merge adds. The baseline lives
+      # outside the workspace, where the merged tree's guards cannot see it.
+      - name: Check out fork main beside it
+        env:
+          FORK_SHA: ${{ needs.merge.outputs.fork_sha }}
+        run: git worktree add --detach "$RUNNER_TEMP/baseline" "$FORK_SHA"
+
+      - name: Run the tree checks one by one
+        run: python scripts/upstream_rehearsal.py lint --out lint.json --baseline "$RUNNER_TEMP/baseline"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-lint
+          path: lint.json
+          retention-days: 7
+
+  generate:
+    name: Generate test slices
+    needs: merge
+    if: needs.merge.outputs.up_to_date == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+
+      - name: Restore duration cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test_durations.json
+          key: test-durations
+          restore-keys: |
+            test-durations-
+
+      - name: Generate test slices (full suite)
+        id: matrix
+        run: echo "matrix=$(python3 scripts/run_tests_parallel.py --generate-slices 8)" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test slice ${{ matrix.slice.index }}
+    needs: [merge, generate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45   # tests.yml's slice bound
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.generate.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+
+      - name: Install ripgrep (prebuilt binary)
+        run: |
+          set -euo pipefail
+          RG_VERSION=15.1.0
+          RG_SHA256=1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599
+          RG_TARBALL=ripgrep-${RG_VERSION}-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --retry 3 --retry-all-errors --retry-delay 5 -o "$RG_TARBALL" \
+            "https://github.com/BurntSushi/ripgrep/releases/download/${RG_VERSION}/${RG_TARBALL}"
+          echo "${RG_SHA256}  ${RG_TARBALL}" | sha256sum -c -
+          tar -xzf "$RG_TARBALL"
+          sudo mv "ripgrep-${RG_VERSION}-x86_64-unknown-linux-musl/rg" /usr/local/bin/rg
+
+      - name: Set up locked Python and test dependencies
+        uses: ./.github/actions/setup-pm
+        with:
+          packages: pnpm
+          extras: '["all", "anthropic", "bedrock", "mistral", "fal", "modal", "daytona", "vercel", "parallel-web", "keychain"]'
+          test-environment: 'true'
+          prune-python-cache: true
+          save-tools-cache: 'false'
+          save-python-cache: 'false'
+          save-node-cache: 'false'
+
+      - name: Run tests
+        env:
+          HERMES_TEST_FILE_TIMEOUT: "600"
+          OPENROUTER_API_KEY: ""
+          OPENAI_API_KEY: ""
+          NOUS_API_KEY: ""
+          SLICE_FILES: ${{ matrix.slice.files }}
+        run: |
+          set -o pipefail
+          scripts/run_tests.sh --files "$SLICE_FILES" 2>&1 | tee "test-${{ matrix.slice.index }}.log"
+
+      - name: List failing files
+        if: ${{ !cancelled() }}
+        run: python3 scripts/upstream_rehearsal.py failed-files "test-${{ matrix.slice.index }}.log" > "failed-${{ matrix.slice.index }}.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: rehearsal-failed-${{ matrix.slice.index }}
+          path: failed-${{ matrix.slice.index }}.txt
+          retention-days: 7
+
+  report:
+    name: Report
+    needs: [merge, lint, generate, test]
+    if: ${{ always() && github.repository == 'br41s/hermes-sandbox' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          sparse-checkout: scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: rehearsal-*
+          merge-multiple: true
+          path: results
+
+      - name: Restore last night
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: previous.json
+          key: upstream-rehearsal-state
+          restore-keys: |
+            upstream-rehearsal-state-
+
+      - name: Write the report
+        id: report
+        env:
+          TESTS_RAN: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
+          MATRIX: ${{ needs.generate.outputs.matrix }}
+        run: |
+          shopt -s nullglob
+          failed=(results/failed-*.txt)
+          slices=$(python3 -c 'import json, os; print(len(json.loads(os.environ.get("MATRIX") or "{}").get("slice", [])))')
+          ran=()
+          if [ "$TESTS_RAN" = "true" ] && [ "${#failed[@]}" -ge 1 ] && [ "${#failed[@]}" -eq "$slices" ]; then ran=(--tests-ran); fi
+          set +e
+          python3 scripts/upstream_rehearsal.py report \
+            --state results/state.json --lint results/lint.json \
+            --failed "${failed[@]}" "${ran[@]}" \
+            --previous previous.json --out report.txt --remember remember.json > out.txt
+          rc=$?
+          set -e
+          cat out.txt
+          if [ "$rc" -ne 0 ]; then
+            echo "❌ Upstream rehearsal FAILED: the report step crashed (exit $rc)." > report.txt
+            echo "send=true" >> out.txt
+          fi
+          grep '^send=' out.txt | tail -1 >> "$GITHUB_OUTPUT"
+          { echo '```'; cat report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remember tonight
+        if: hashFiles('remember.json') != ''
+        run: mv remember.json previous.json
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: hashFiles('previous.json') != ''
+        with:
+          path: previous.json
+          key: upstream-rehearsal-state-${{ github.run_id }}
+
+      - name: Send to Telegram
+        if: steps.report.outputs.send == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID repo secrets are not set"
+            exit 1
+          fi
+          head -c 3800 report.txt > message.txt
+          printf '\n%s\n' "$RUN_URL" >> message.txt
+          args=(--data-urlencode "chat_id=$TELEGRAM_CHAT_ID"
+                --data-urlencode "text@message.txt"
+                --data-urlencode "disable_web_page_preview=true")
+          if [ -n "$TELEGRAM_THREAD_ID" ]; then
+            args+=(--data-urlencode "message_thread_id=$TELEGRAM_THREAD_ID")
+          fi
+          resp=$(curl -sS --retry 3 --retry-delay 5 \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" "${args[@]}")
+          if ! printf '%s' "$resp" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") else 1)'; then
+            echo "::error::Telegram refused the message: $(printf '%s' "$resp" | head -c 300)"
+            exit 1
+          fi

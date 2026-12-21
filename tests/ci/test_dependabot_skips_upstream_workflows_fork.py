@@ -33,6 +33,7 @@ FORK_WORKFLOWS = frozenset(
         "shorts-studio.yml",
         "supply-chain-audit.yml",
         "upstream-drift.yml",
+        "upstream-rehearsal.yml",
         "uv-lockfile-check.yml",
     }
 )
