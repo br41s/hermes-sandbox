@@ -60,7 +60,8 @@ def push(order: dict, payload: dict) -> Optional[str]:
         body = {"service_plan": json.dumps(plan_for(order), ensure_ascii=False), "author": "hermes"}
         status, saved = domain._json_call("POST", f"{url}/api/site/texts", body,
                                           {"Authorization": f"Bearer {token}"})
-    except Exception as error:  # never the reason a paid order fails
+    except (OSError, ValueError, TypeError, KeyError) as error:  # never the reason a paid order fails
+        _log.warning("service_plan push for %s failed", rec["profile"], exc_info=True)
         return f"{type(error).__name__}: {error}"[:200]
     if status != 200 or not (isinstance(saved, dict) and saved.get("success")):
         return f"saving service_plan at {url} answered {status}"
