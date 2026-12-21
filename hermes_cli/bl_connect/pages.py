@@ -208,6 +208,8 @@ _T = {
         "site_question": "¿Cuál es la dirección de tu web?",
         "site_placeholder": "tutienda.es",
         "continue": "Continuar",
+        "enter_hint": "o pulsa <b>Intro ↵</b>",
+        "type_here": "Escribe aquí tu respuesta…",
         "site_title": "Conecta tu web",
         "wp_connected": "Tu WordPress está conectado.",
         "openrouter_how": (
@@ -355,6 +357,8 @@ _T = {
         "site_question": "What is your website's address?",
         "site_placeholder": "yourshop.com",
         "continue": "Continue",
+        "enter_hint": "or press <b>Enter ↵</b>",
+        "type_here": "Type your answer here…",
         "site_title": "Connect your site",
         "wp_connected": "Your WordPress is connected.",
         "openrouter_how": (
@@ -480,26 +484,103 @@ def text(lang: str, key: str) -> str:
 
 
 _STYLE = """
-body{margin:0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f3ee;color:#1d1b19}
-main{max-width:34rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
-h1{font-size:1.6rem;line-height:1.2;margin:0 0 .5rem}
-h2{font-size:1.1rem;margin:0 0 .4rem}
-.card h2+p{margin-top:0}
-.steps{display:flex;gap:.4rem;margin:0 0 1.75rem;padding:0;list-style:none;font-size:.85rem;color:#6b645c}
-.steps li{flex:1;border-top:4px solid #ddd5ca;padding-top:.35rem}
-.steps li.done,.steps li.now{border-color:#c2410c;color:#1d1b19}
-.card{background:#fff;border-radius:16px;padding:1.5rem;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-label{display:block;font-weight:600;margin:1rem 0 .35rem}
-input[type=text],input[type=url],input[type=email],input[type=tel],input[type=password],select{width:100%;box-sizing:border-box;padding:.7rem .8rem;font:inherit;border:1px solid #c9c0b4;border-radius:10px}
-.choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;font-weight:400}
-.button{display:inline-block;margin-top:1.25rem;padding:.8rem 1.3rem;border:0;border-radius:999px;background:#c2410c;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
-.back{margin:0 0 1rem}.back a{color:#c2410c;text-decoration:none;font-weight:600}
-.link{background:none;border:0;padding:0;color:#c2410c;font:inherit;text-decoration:underline;cursor:pointer}
-.notice{background:#fff4e5;border-left:4px solid #c2410c;padding:.8rem 1rem;border-radius:8px;margin:0 0 1.25rem}
-.ok{background:#ecf7ee;border-left-color:#2f7d43}
+:root{--accent:#c2410c;--accent-dark:#9a3412;--tint:#fdf0e7;--ink:#1d1b19;--muted:#6b645c;--line:#e4dcd1;--ground:#f6f3ee;--ok:#2f7d43}
+*{box-sizing:border-box}
+@view-transition{navigation:auto}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:18px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--ground);color:var(--ink);-webkit-font-smoothing:antialiased}
+.progress{position:fixed;inset:0 0 auto;height:4px;background:rgba(194,65,12,.12);z-index:2}
+.progress span{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0;transition:width .6s cubic-bezier(.2,.7,.2,1)}
+.brand{position:absolute;top:1rem;left:1.25rem;margin:0;font-weight:800;letter-spacing:-.01em;font-size:.95rem;color:var(--ink)}
+.brand i{font-style:normal;color:var(--accent)}
+main{min-height:100vh;min-height:100svh;max-width:38rem;margin:0 auto;padding:4.5rem 1.25rem 4rem;display:flex;flex-direction:column;justify-content:center}
+main>*{animation:rise .55s cubic-bezier(.2,.7,.2,1) both}
+main>:nth-child(2){animation-delay:.05s}main>:nth-child(3){animation-delay:.1s}main>:nth-child(4){animation-delay:.15s}
+main>:nth-child(5){animation-delay:.2s}main>:nth-child(n+6){animation-delay:.25s}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+::view-transition-old(root){animation:.25s ease both leave}
+::view-transition-new(root){animation:.35s cubic-bezier(.2,.7,.2,1) both enter}
+@keyframes leave{to{opacity:0;transform:translateY(-24px)}}
+@keyframes enter{from{opacity:0;transform:translateY(24px)}}
+h1{font-size:clamp(1.7rem,1.2rem + 2.2vw,2.35rem);line-height:1.15;letter-spacing:-.02em;margin:0 0 .9rem}
+h2{font-size:1.15rem;letter-spacing:-.01em;margin:0 0 .4rem}
+h3{font-size:1.05rem;margin:1.25rem 0 .4rem}
+main>p{font-size:1.1rem;color:#3d3833}
+a{color:var(--accent)}
+.steps{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;margin:0 0 1.5rem;padding:0;list-style:none;counter-reset:step;font-size:.85rem;color:var(--muted)}
+.steps li{counter-increment:step;display:flex;align-items:center;gap:.4rem}
+.steps li::before{content:counter(step);display:inline-grid;place-items:center;width:1.45rem;height:1.45rem;border-radius:50%;border:1.5px solid var(--line);font-size:.75rem;font-weight:700}
+.steps li.now{color:var(--ink);font-weight:700}
+.steps li.now::before{border-color:var(--accent);background:var(--accent);color:#fff}
+.steps li.done::before{content:"✓";border-color:var(--accent);color:var(--accent)}
+.kicker{margin:0 0 .5rem;font-size:.9rem;font-weight:700;color:var(--accent);letter-spacing:.02em}
+.kicker a{font-weight:600;color:var(--muted)}
+.card{background:#fff;border-radius:20px;padding:1.75rem;box-shadow:0 1px 2px rgba(29,27,25,.05),0 8px 30px -12px rgba(29,27,25,.12)}
+.card>:first-child{margin-top:0}.card>:last-child{margin-bottom:0}
+.card+.card{margin-top:1.25rem}
+label{display:block;font-weight:650;font-size:1.05rem;margin:1.4rem 0 .35rem}
+input[type=text],input[type=url],input[type=email],input[type=tel],input[type=password],select,textarea{width:100%;padding:.55rem .1rem;font:inherit;font-size:1.2rem;color:var(--ink);background:transparent;border:0;border-bottom:2px solid var(--line);border-radius:0;transition:border-color .2s,background-color .2s}
+input::placeholder,textarea::placeholder{color:#b3aa9f}
+input:focus,select:focus,textarea:focus{outline:0;border-bottom-color:var(--accent)}
+select{appearance:none;-webkit-appearance:none;padding-right:2rem;cursor:pointer;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23c2410c' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .3rem center}
+form{counter-reset:choice}
+.q{counter-increment:q;transition:opacity .25s}
+.qform{counter-reset:q}
+.qform .q>label{display:flex;gap:.6rem}
+.qform .q>label::before{content:counter(q) " →";flex:none;padding-top:.15rem;color:var(--accent);font-size:.85rem;font-weight:700}
+.qform:has(.q :focus) .q:not(:focus-within){opacity:.45}
+.choice{counter-increment:choice;display:flex;gap:.8rem;align-items:flex-start;margin:.6rem 0;padding:.85rem 1rem;font-size:1rem;font-weight:500;border:1.5px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;transition:border-color .2s,background-color .2s,transform .15s}
+.choice:hover{border-color:#d8b9a3}
+.choice:active{transform:scale(.99)}
+.choice:has(:checked){border-color:var(--accent);background:var(--tint)}
+.choice:has(:focus-visible){outline:3px solid rgba(194,65,12,.35);outline-offset:2px}
+.choice:has(:disabled){opacity:.5;cursor:not-allowed}
+.choice input{appearance:none;-webkit-appearance:none;flex:none;margin:.1rem 0 0;width:1.6rem;height:1.6rem;border:1.5px solid #cdbfb1;border-radius:6px;display:grid;place-items:center;font:inherit;font-size:.8rem;font-weight:800;color:var(--muted);background:#fff}
+.choice input[type=radio]::before{content:counter(choice,upper-alpha)}
+.choice input:checked{background:var(--accent);border-color:var(--accent);color:#fff}
+.choice input[type=checkbox]:checked::before{content:"✓"}
+.button{display:inline-flex;align-items:center;gap:.5rem;margin-top:1.5rem;padding:.85rem 1.5rem;border:0;border-radius:999px;background:var(--accent);color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;box-shadow:0 6px 18px -8px rgba(194,65,12,.7);transition:background-color .2s,transform .15s,box-shadow .2s}
+.button:hover{background:var(--accent-dark);transform:translateY(-1px)}
+.button:active{transform:translateY(1px);box-shadow:none}
+.button:focus-visible,.link:focus-visible,a:focus-visible{outline:3px solid rgba(194,65,12,.4);outline-offset:3px}
+.button.next::after{content:"→";transition:transform .2s}
+.button.next:hover::after{transform:translateX(3px)}
+.enter{display:none;margin-left:.9rem;font-size:.85rem;color:var(--muted)}
+.enter b{font-weight:700;color:var(--ink)}
+@media (hover:hover) and (pointer:fine){.enter{display:inline}}
+.back{position:absolute;top:.9rem;right:1.25rem;margin:0}
+.back a{color:var(--muted);text-decoration:none;font-weight:600;font-size:.95rem}
+.back a:hover{color:var(--accent)}
+.link{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-size:.95rem;text-decoration:underline;cursor:pointer}
+.notice{background:#fff4e5;border-left:4px solid var(--accent);padding:.85rem 1.1rem;border-radius:10px;margin:0 0 1.25rem;font-size:1rem}
+main>.notice[role=alert]{animation:rise .5s both,nudge .45s .5s}
+@keyframes nudge{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+.ok{background:#ecf7ee;border-left-color:var(--ok)}
+.check{width:3.5rem;height:3.5rem;margin:0 0 1rem;color:var(--ok)}
+.check circle{stroke-dasharray:160;stroke-dashoffset:160;animation:draw .7s .1s ease-out forwards}
+.check path{stroke-dasharray:40;stroke-dashoffset:40;animation:draw .4s .65s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.secret{display:inline-block;margin-top:.25rem;padding:.35rem .7rem;border-radius:8px;background:var(--ground);border:1px dashed #cdbfb1;font-size:1.1em;user-select:all;word-break:break-all}
+.services{list-style:none;margin:1rem 0 0;padding:0}
+.services li+li{margin-top:.5rem}
+.services a{display:flex;align-items:center;gap:.75rem;padding:.85rem 1rem;border:1.5px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;font-weight:650;transition:border-color .2s,background-color .2s}
+.services a:hover{border-color:var(--accent);background:var(--tint)}
+.services a::after{content:"→";margin-left:.25rem;color:var(--accent)}
+.services .name{flex:1}
+.pill{flex:none;font-size:.78rem;font-weight:700;padding:.2rem .6rem;border-radius:999px;background:#ecf7ee;color:var(--ok)}
+.pill.todo{background:#fff1e3;color:var(--accent-dark)}
+.pill.info{background:var(--ground);color:var(--muted)}
 table.cost{width:100%;border-collapse:collapse;font-size:.9rem}
-.cost th,.cost td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid #eee5da;vertical-align:top}
-small,.muted{color:#6b645c}
+.cost th,.cost td{text-align:left;padding:.5rem;border-bottom:1px solid #eee5da;vertical-align:top}
+.cost th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+details{margin-top:1.5rem;border-top:1px solid var(--line);padding-top:1rem}
+summary{cursor:pointer;font-weight:650}
+code,pre{font-size:.9em}
+pre{white-space:pre-wrap;word-break:break-all;background:var(--ground);padding:.75rem;border-radius:10px}
+small,.muted{color:var(--muted)}
+.muted{font-size:.95rem}
+@media (max-width:480px){body{font-size:17px}.card{padding:1.35rem;border-radius:16px}main{justify-content:flex-start;padding-top:3.75rem}.back{top:.85rem}}
+@media (prefers-reduced-motion:reduce){*,::before,::after,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}}
 """
 
 
@@ -549,7 +630,10 @@ def _steps(session: dict, current: int) -> str:
     items = "".join(
         f'<li class="{"done" if i < current else "now" if i == current else ""}">{escape(text(lang, "step_" + step))}</li>'
         for i, step in enumerate(_step_ids(session)))
-    return f'<ol class="steps" aria-label="{text(lang, "steps_label")}">{items}</ol>'
+    total = len(_step_ids(session))
+    width = round(100 * min(current, total) / total) if total else 100
+    return (f'<div class="progress" aria-hidden="true"><span style="width:{width}%"></span></div>'
+            f'<ol class="steps" aria-label="{text(lang, "steps_label")}">{items}</ol>')
 
 
 # The «back» link of a page the customer enters and leaves (a service's screen, the domain and
@@ -565,7 +649,10 @@ def back_link(href: Optional[str], lang: str) -> str:
 
 
 def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[str] = None,
-          session: Optional[dict] = None, lang: Optional[str] = None, back: Optional[str] = None) -> str:
+          session: Optional[dict] = None, lang: Optional[str] = None, back: Optional[str] = None,
+          check: bool = False, kicker: str = "") -> str:
+    """One page of the flow. ``check`` draws the animated tick above the title (a finished setup);
+    ``kicker`` is a line of HTML shown just above it (a service's «2 de 4»)."""
     lang = lang or _lang(session or {})
     messages = _MESSAGES.get(lang, MESSAGES)
     notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
@@ -580,11 +667,25 @@ def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[st
         f'<!DOCTYPE html><html lang="{lang}"><head><meta charset="utf-8">{refresh}'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="robots" content="noindex,nofollow">'
-        f"<title>{escape(title)} · BigLobster</title><style>{_STYLE}</style></head><body><main>"
+        f"<title>{escape(title)} · BigLobster</title><style>{_STYLE}</style></head><body>"
+        '<p class="brand" aria-hidden="true">Big<i>Lobster</i></p><main>'
         f"{back_link(back, lang)}{_steps(session or {}, step) if step is not None else ''}"
-        f"<h1>{escape(title)}</h1>{notice_html}{body}"
+        f"{_CHECK if check else ''}{kicker}<h1>{escape(title)}</h1>{notice_html}{body}"
         "</main></body></html>"
     )
+
+
+# The finished-setup tick: inline SVG, so the CSP (no img from anywhere but here) needs nothing.
+_CHECK = ('<svg class="check" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="25" fill="none" '
+          'stroke="currentColor" stroke-width="3"/><path d="M17 29l7.5 7.5L39.5 21" fill="none" stroke="currentColor" '
+          'stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
+def _submit(label: str, t: dict, enter: bool = False) -> str:
+    """The form's main button, with an arrow; ``enter`` adds «o pulsa Intro ↵» (one-field forms, on a
+    computer only: CSS hides it on touch screens)."""
+    hint = f'<span class="enter">{t["enter_hint"]}</span>' if enter else ""
+    return f'<button class="button next" type="submit">{label}</button>{hint}'
 
 
 def _csrf(session: dict) -> str:
@@ -634,7 +735,7 @@ def _site_step(session: dict, notice: Optional[str]) -> str:
         f'<label for="url">{t["site_question"]}</label>'
         f'<input id="url" name="url" type="text" inputmode="url" autocomplete="url" required '
         f'placeholder="{t["site_placeholder"]}" value="{escape(site.get("typed", ""))}">'
-        f'<button class="button" type="submit">{t["continue"]}</button></form></div>'
+        f'{_submit(t["continue"], t, enter=True)}</form></div>'
     )
     return _page(t["site_title"], body, step=_step_no(session, "site"), notice=notice, session=session)
 
@@ -648,7 +749,7 @@ def _panel_step(session: dict, notice: Optional[str]) -> str:
         + f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="panel">'
         f'<label for="panel">{t["panel_label"]}</label>'
         '<input id="panel" name="panel_password" type="password" autocomplete="current-password" required>'
-        f'<button class="button" type="submit">{t["panel_button"]}</button></form>'
+        f'{_submit(t["panel_button"], t, enter=True)}</form>'
         f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="restart">'
         f'<p><button class="link" type="submit">{t["change_site"]}</button></p></form></div>'
     )
@@ -661,13 +762,17 @@ def _connected_key(session: dict) -> str:
     return "bl_connected" if _bl_site(session) else "wp_connected"
 
 
-def _field(t_fields: dict, key: str, value: str, required: bool = False, options: str = "") -> str:
+def _field(t_fields: dict, key: str, value: str, required: bool = False, options: str = "",
+           placeholder: str = "") -> str:
+    """One question of the questionnaire: its label (numbered by CSS) and its field, in a ``.q`` block
+    that stays bright while it has the focus and dims while another has it."""
     label = f'<label for="q_{key}">{escape(t_fields[key])}</label>'
     if options:
-        return f'{label}<select id="q_{key}" name="{key}"{" required" if required else ""}>{options}</select>'
+        return f'<div class="q">{label}<select id="q_{key}" name="{key}"{" required" if required else ""}>{options}</select></div>'
     kind = _FIELD_TYPES.get(key, "text")
-    return (f'{label}<input id="q_{key}" name="{key}" type="{kind}" maxlength="300"'
-            f'{" required" if required else ""} value="{escape(value)}">')
+    hint = f' placeholder="{escape(placeholder)}"' if placeholder else ""
+    return (f'<div class="q">{label}<input id="q_{key}" name="{key}" type="{kind}" maxlength="300"'
+            f'{" required" if required else ""} value="{escape(value)}"{hint}></div>')
 
 
 def _options(names: dict[str, str], chosen: str, placeholder: str) -> str:
@@ -688,28 +793,31 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
     answers = session.get("questionnaire") or {}
     if "notify_email" not in answers and isinstance(order.get("email"), str):
         answers = {**answers, "notify_email": order["email"].strip()}
+    def _q(t_fields, key, value, required=False, options=""):
+        return _field(t_fields, key, value, required, options, placeholder=t["type_here"])
+
     sectors = {s: (SECTOR_NAMES_EN.get(s, s) if lang == "en" else s) for s in SECTORS}
     biz_types = {b: BIZ_TYPE_NAMES[lang].get(b, b) for b in BIZ_TYPES}
     optional = "".join(
-        _field(fields, key, answers.get(key, ""),
+        _q(fields, key, answers.get(key, ""),
                options=_options(biz_types, answers.get(key, ""), t["choose"]) if key == "biz_type" else "")
         for key in OPTIONAL_FIELDS if key not in SHOWN_OPTIONAL)
-    legal = "".join(_field(fields, key, answers.get(key, ""), required=True) for key in LEGAL_FIELDS) + "".join(
-        _field(fields, key, answers.get(key, "")) for key in SHOWN_OPTIONAL)
+    legal = "".join(_q(fields, key, answers.get(key, ""), required=True) for key in LEGAL_FIELDS) + "".join(
+        _q(fields, key, answers.get(key, "")) for key in SHOWN_OPTIONAL)
     count = t["count_3"]
     body = (
         f"<p>{_hello_launch(session, t).format(name=escape(order['client_name']), count=count, extras=_extras(session, t))}</p>"
-        f'<div class="card">{t["questionnaire_intro"]}<form method="post" action="/conectar">{_csrf(session)}'
+        f'<div class="card">{t["questionnaire_intro"]}<form class="qform" method="post" action="/conectar">{_csrf(session)}'
         '<input type="hidden" name="action" value="questionnaire">'
-        + _field(fields, "company_name", answers.get("company_name", ""), required=True)
-        + _field(fields, "sector", "", required=True,
+        + _q(fields, "company_name", answers.get("company_name", ""), required=True)
+        + _q(fields, "sector", "", required=True,
                  options=_options(sectors, answers.get("sector", ""), t["choose"]))
-        + _field(fields, "notify_email", answers.get("notify_email", ""), required=True)
-        + f'<p style="margin-top:1.25rem"><strong>{t["legal_title"]}</strong></p>'
+        + _q(fields, "notify_email", answers.get("notify_email", ""), required=True)
+        + f'<h2 style="margin-top:2rem">{t["legal_title"]}</h2>'
         f'<p class="muted">{t["legal_hint"]}</p>{legal}'
-        + f'<details style="margin-top:1.25rem"><summary><strong>{t["optional_summary"]}</strong></summary>'
+        + f'<details><summary>{t["optional_summary"]}</summary>'
         f'<p class="muted">{t["optional_hint"]}</p>{optional}</details>'
-        f'<button class="button" type="submit">{t["continue"]}</button></form></div>'
+        f'{_submit(t["continue"], t)}</form></div>'
     )
     return _page(t["questionnaire_title"], body, step=_step_no(session, "questionnaire"), notice=notice,
                  session=session)
@@ -762,7 +870,7 @@ def _openrouter_step(session: dict, notice: Optional[str]) -> str:
     intro, _, _press = t["openrouter_body"].rpartition("<p>")  # the steps below replace «Pulsa el botón…»
     body = (
         f'<p class="notice ok">{t[_connected_key(session)]}</p><div class="card">{intro}{voice_cost}{t["openrouter_how"]}'
-        f'<a class="button" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a>'
+        f'<a class="button next" href="{escape(session["openrouter_link"])}" rel="noreferrer">{t["openrouter_button"]}</a>'
         f'{_cost_table(lang, bool(session.get("voice")))}</div>'
     )
     return _page(t["openrouter_title"], body, step=_step_no(session, "openrouter"), notice=notice, session=session)
@@ -789,7 +897,7 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         body = (
             f'<p class="notice ok">{t["openrouter_connected"]}</p><div class="card"><p>{alone_text}</p>'
             f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
-            f'<button class="button" type="submit">{finish}</button></form></div>'
+            f'{_submit(finish, t)}</form></div>'
         )
         return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
     runs = int(session["order"].get("runs_per_week") or 2)
@@ -812,7 +920,7 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         f"<fieldset style=\"border:0;padding:0;margin:0\"><legend><strong>{t['mode_legend']}</strong></legend>{mode_html}</fieldset>"
         f'<label for="runs">{t["runs_label"]}</label><select id="runs" name="runs_per_week">{_run_options(t, runs)}</select>'
         f'<p class="muted">{t["runs_hint"]}</p>'
-        f'<button class="button" type="submit">{t["finish_button"]}</button></form></div>'
+        f'{_submit(t["finish_button"], t)}</form></div>'
     )
     return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
 
@@ -896,14 +1004,14 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'<p>{t["launch_panel"]}</p>'
         f'<p>{t["launch_panel_label"]}: <a href="{escape(done.get("panel_url", ""))}" rel="noreferrer">'
         f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
-        f'<code style="font-size:1.1em;user-select:all">{escape(done.get("panel_password", ""))}</code></p>'
+        f'<code class="secret">{escape(done.get("panel_password", ""))}</code></p>'
         f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
         f'<p>{t["launch_guide"].format(link=escape(guides.user_guide_url(lang)))}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}'
     )
-    return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
+    return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
 
 
 def _pending_step(session: dict, notice: Optional[str]) -> str:
@@ -946,17 +1054,17 @@ def _guides_list(session: dict) -> str:
     items = []
     for key in keys:
         if guides.needs_you(key, done):
-            state = f'<strong>{escape(guides.text(lang, "needs_you"))}</strong>'
+            state, kind = guides.text(lang, "needs_you"), "pill todo"
         elif key == "geo-scout":
-            state = escape(guides.text(lang, "ongoing"))
+            state, kind = guides.text(lang, "ongoing"), "pill info"
         else:
-            state = escape(guides.text(lang, "working"))
-        items.append(f'<li><a href="/conectar?g={escape(key)}">{escape(guides.name(key, lang))}</a> · '
-                     f'<span class="muted">{state}</span></li>')
+            state, kind = guides.text(lang, "working"), "pill"
+        items.append(f'<li><a href="/conectar?g={escape(key)}"><span class="name">{escape(guides.name(key, lang))}</span>'
+                     f'<span class="{kind}">{escape(state)}</span></a></li>')
     first = guides.name(keys[0], lang)
-    return (f'<div class="card" style="margin-top:1.25rem"><h2>{escape(guides.text(lang, "list_title"))}</h2>'
-            f'<p>{escape(guides.text(lang, "list_intro"))}</p><ul>{"".join(items)}</ul>'
-            f'<a class="button" href="/conectar?g={escape(keys[0])}">'
+    return (f'<div class="card"><h2>{escape(guides.text(lang, "list_title"))}</h2>'
+            f'<p>{escape(guides.text(lang, "list_intro"))}</p><ul class="services">{"".join(items)}</ul>'
+            f'<a class="button next" href="/conectar?g={escape(keys[0])}">'
             f'{escape(guides.text(lang, "start").format(name=first))}</a></div>')
 
 
@@ -987,20 +1095,21 @@ def _guide_step(session: dict, notice: Optional[str]) -> str:
     video_html = (f'<p><a class="button" href="{escape(video)}" target="_blank" rel="noopener noreferrer">'
                   f'{escape(guides.text(lang, "video"))}</a></p>' if video else "")
     if i + 1 < len(keys):
-        nxt = (f'<a class="button" href="/conectar?g={escape(keys[i + 1])}">'
+        nxt = (f'<a class="button next" href="/conectar?g={escape(keys[i + 1])}">'
                f'{escape(guides.text(lang, "next").format(name=guides.name(keys[i + 1], lang)))}</a>')
     else:
         nxt = f'<a class="button" href="/conectar">{escape(guides.text(lang, "back"))}</a>'
+    kicker = (f'<p class="kicker">{escape(guides.text(lang, "of").format(i=i + 1, n=len(keys)))} · '
+              f'<a href="/conectar">{escape(guides.text(lang, "all"))}</a></p>')
     body = (
-        f'<p class="muted">{escape(guides.text(lang, "of").format(i=i + 1, n=len(keys)))} · '
-        f'<a href="/conectar">{escape(guides.text(lang, "all"))}</a></p>'
         f'<div class="card"><h2>{escape(guides.text(lang, "what"))}</h2><p>{escape(p["what"] or "")}</p>'
         f'<h2>{escape(guides.text(lang, "when"))}</h2>{when}{video_html}</div>'
-        f'<div class="card" style="margin-top:1.25rem"><h2>{escape(guides.text(lang, "todo"))}</h2>{todo}</div>'
+        f'<div class="card"><h2>{escape(guides.text(lang, "todo"))}</h2>{todo}</div>'
         f"<p>{nxt}</p>"
     )
     back = f"/conectar?g={keys[i - 1]}" if i > 0 else "/conectar"
-    return _page(p["name"] or "", body, step=_step_no(session, "done"), notice=notice, session=session, back=back)
+    return _page(p["name"] or "", body, step=_step_no(session, "done"), notice=notice, session=session, back=back,
+                 kicker=kicker)
 
 
 def _done_step(session: dict, notice: Optional[str]) -> str:
@@ -1015,7 +1124,7 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
         body = (f'<div class="card"><p>{escape(t[key].format(url=done.get("site_url", "")))}</p>'
                 f'{done.get("chat_html", "")}{done.get("voice_html", "")}'
                 f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>{_guides_list(session)}')
-        return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
+        return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
     pace = _pace(int(done.get("runs_per_week") or 0), bool(done.get("first_article")), lang)
     mode = (t["mode_draft_bl" if bl_site else "mode_draft"] if done.get("publish_mode") == "draft" else t["mode_live"])
     body = (
@@ -1023,7 +1132,7 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
         f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>{_guides_list(session)}'
     )
-    return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session)
+    return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
 
 
 def _existing_step(session: dict, notice: Optional[str]) -> str:
