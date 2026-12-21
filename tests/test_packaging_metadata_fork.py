@@ -97,6 +97,8 @@ _UPSTREAM_FIXTURE_PIN_FILES = {
     "tests/pm/test_previous_generation_extras.py",
     # upstream v0.23.6: a local plugin's own pyproject, written as loader fixture data.
     "tests/pm/test_plugins_state.py",
+    # upstream v1.0.8: deliberately stale google-auth / httplib2 / pyasn1 versions the installer repairs.
+    "tests/gateway/test_google_chat_oauth_dependencies.py",
 }
 
 
