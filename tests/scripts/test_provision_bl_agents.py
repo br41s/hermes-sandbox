@@ -1150,3 +1150,61 @@ def test_a_spending_limit_is_told_apart_from_a_rejected_key(code, body, budget):
     assert isinstance(error, prov.KeyValidationError)
     assert isinstance(error, prov.KeyBudgetError) is budget
     assert f"HTTP {code}" in str(error) and body[:20] in str(error)
+
+
+# ── the site's own model: OpenRouter can refuse it for one account ─────────
+
+def _model_calls(monkeypatch, refused: dict):
+    from scripts import provision_bl_client as prov
+
+    calls = []
+
+    def call(key, model):
+        calls.append(model)
+        if model in refused:
+            raise refused[model]
+    monkeypatch.setattr(prov, "_validate_model_call", call)
+    monkeypatch.setattr(prov, "default_model", lambda: "deepseek/fleet")
+    return calls
+
+
+def test_the_site_keeps_its_own_model_when_the_key_can_call_it(monkeypatch):
+    from scripts import provision_bl_client as prov
+
+    calls = _model_calls(monkeypatch, {})
+    assert prov._site_agent_model("sk-or-x") == (None, "") and calls == [prov.SITE_AGENT_MODEL]
+
+
+def test_a_refused_site_model_falls_back_to_the_fleet_model(monkeypatch):
+    """bl-prueba-smart2, 2026-12-21: Haiku answered 403 (provider ToS) on the customer's account, so
+    every translation failed and /es and /en were 404s."""
+    from scripts import provision_bl_client as prov
+
+    tos = prov.KeyValidationError("HTTP 403 — prohibited due to a violation of provider Terms Of Service")
+    _model_calls(monkeypatch, {prov.SITE_AGENT_MODEL: tos})
+    model, note = prov._site_agent_model("sk-or-x")
+    assert model == "deepseek/fleet" and "Terms Of Service" in note and "deepseek/fleet instead" in note
+
+
+def test_both_refused_keeps_the_default_and_says_so(monkeypatch):
+    from scripts import provision_bl_client as prov
+
+    no = prov.KeyValidationError("HTTP 403 — nope")
+    _model_calls(monkeypatch, {prov.SITE_AGENT_MODEL: no, "deepseek/fleet": no})
+    model, note = prov._site_agent_model("sk-or-x")
+    assert model is None and "could not be used either" in note
+
+
+def test_a_spending_limit_on_the_site_model_is_not_hidden(monkeypatch):
+    from scripts import provision_bl_client as prov
+
+    _model_calls(monkeypatch, {prov.SITE_AGENT_MODEL: prov.KeyBudgetError("HTTP 402")})
+    with pytest.raises(prov.KeyBudgetError):
+        prov._site_agent_model("sk-or-x")
+
+
+def test_the_site_model_mirrors_the_sites_default():
+    """bl-site-package's DEFAULT_AGENT_MODEL; a change there must change this too."""
+    from scripts import provision_bl_client as prov
+
+    assert prov.SITE_AGENT_MODEL == "anthropic/claude-haiku-5.5"

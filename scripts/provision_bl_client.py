@@ -495,6 +495,37 @@ def _job_model(agent_key: str) -> dict:
     return {"model": pin, "provider": "openrouter"} if pin else {}
 
 
+# The model a new bl-site-package site runs its panel agent and its translations on
+# (bl-site-package src/ai/agent-config.js DEFAULT_AGENT_MODEL), mirrored here.
+SITE_AGENT_MODEL = "anthropic/claude-haiku-5.5"
+
+
+def _site_agent_model(openrouter_key: str) -> tuple[str | None, str]:
+    """The ``ai_model`` to write on a new site: None keeps the site's own default when this key
+    can call it, else the fleet's model when that one answers. OpenRouter can refuse a model for
+    one account only (403 «prohibited due to a violation of provider Terms Of Service» on Haiku,
+    bl-prueba-smart2 2026-12-21), and then every translation failed and /es, /en were 404s.
+    Returns ``(model, note)``; the note names what was refused, for the report. A spending limit
+    is not the model's fault: :class:`KeyBudgetError` propagates."""
+    try:
+        _validate_model_call(openrouter_key, SITE_AGENT_MODEL)
+        return None, ""
+    except KeyBudgetError:
+        raise
+    except KeyValidationError as exc:
+        refused = str(exc)
+    except (ValueError, OSError):  # OpenRouter unreachable: the base model check above just answered
+        return None, ""
+    fallback = default_model()
+    try:
+        _validate_model_call(openrouter_key, fallback)
+    except KeyBudgetError:
+        raise
+    except (ValueError, OSError) as exc:  # KeyValidationError included: refused, or unreachable
+        return None, f"{refused}; the fallback {fallback} could not be used either: {exc}"
+    return fallback, f"{refused}; the site uses {fallback} instead"
+
+
 def _validate_agent_pins(openrouter_key: str, agents: list[str]) -> None:
     """Check every distinct agent pin is callable, like the base model."""
     for pin in _pinned_models(agents):
@@ -1111,12 +1142,17 @@ def provision(
     # retried provision after a later failure re-converges rather than 409ing.
     site_setup_report = None
     if "site-setup" in agents:
+        # The site's own agent and translations call OpenRouter on this key too.
+        site_model, site_model_note = (None, "") if skip_key_check else _site_agent_model(openrouter_key)
         site_setup_report = apply_site_template(
             site_url,
             panel_password,
             questionnaire,
             openrouter_key,
+            ai_model=site_model,
         )
+        if site_model_note:
+            site_setup_report["site_model_note"] = site_model_note
 
     profile_dir = create_profile(  # profile-create: ok — this script writes SOUL, config and .env itself
         canon, no_skills=True, description=f"bl-site-package rental: {client_name}")

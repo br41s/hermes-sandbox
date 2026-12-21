@@ -550,6 +550,10 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
         )
         return {"status": "failed", "code": code, "detail": detail}
 
+    model_note = ((result or {}).get("site_setup") or {}).get("site_model_note")
+    if model_note:  # OpenRouter refused the site's own model on this key: translations and the panel agent
+        _notify_ceo(f"⚠️ {label} {order.order_id} ({order.client_name}): the site's agent model was "
+                    f"refused on the customer's OpenRouter key.\n{model_note}")
     remaining = _free_instance_count()
     if record.get("via") != "connect":  # a connect order's success is in the 09:00 digest (bl_connect/notices.py)
         _notify_ceo(
