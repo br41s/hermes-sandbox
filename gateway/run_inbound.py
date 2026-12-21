@@ -1,3 +1,4 @@
+# health: allow FILE_LINES -- upstream v1.0.8 ships this file at exactly 2000 lines; the only fork lines are the turn-start ack (a plugin hook would need upstream to add one, ops/upstream-decoupling.md)
 """Inbound message pipeline (_handle_message, text/media preparation, durable-turn markers, plugin injection) for GatewayRunner.
 
 Split out of ``gateway/run.py``; bound onto ``GatewayRunner`` via the MRO.
