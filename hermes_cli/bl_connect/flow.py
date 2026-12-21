@@ -223,7 +223,7 @@ def add_site_agents(order: dict, session: dict,
     rest are added (``result["dropped"]``); a refusal of the whole order (``AddRefused``:
     ``not_owner``, ``no_profile``) comes back as its own code.
     """
-    from scripts.provision_bl_client import AddRefused, KeyValidationError, add_agents  # health: allow PLC0415 -- see unsupported_agents
+    from scripts.provision_bl_client import AddRefused, KeyBudgetError, KeyValidationError, add_agents  # health: allow PLC0415 -- see unsupported_agents
 
     site = session["site"]
     try:
@@ -236,6 +236,8 @@ def add_site_agents(order: dict, session: dict,
         )
     except AddRefused as exc:
         return exc.code, str(exc), None
+    except KeyBudgetError as exc:  # the key works; its spending limit or credit does not
+        return "openrouter_budget", str(exc), None
     except KeyValidationError as exc:
         return "invalid_api_key", str(exc), None
     except ValueError as exc:
@@ -309,6 +311,26 @@ def redeem_openrouter_code(code: str, verifier: str) -> Optional[str]:
     return key if isinstance(key, str) and key.startswith("sk-or-") else None
 
 
+def check_openrouter_key(key: str) -> tuple[Optional[str], str]:
+    """Whether a key just connected can spend: the same one-token call the setup makes later
+    (``_validate_model_call``, on the fleet's model, billed to the customer). ``(None, "")`` when
+    it can, or when OpenRouter could not be reached (the setup checks again); else
+    ``("openrouter_budget" | "invalid_api_key", OpenRouter's own words)``. Checked here so a
+    spending limit shows up before the customer answers the last screen, not after «Poner en
+    marcha»."""
+    from scripts.provision_bl_client import KeyBudgetError, KeyValidationError, _validate_model_call, default_model  # health: allow PLC0415 -- see unsupported_agents
+
+    try:
+        _validate_model_call(key, default_model())
+    except KeyBudgetError as exc:
+        return "openrouter_budget", str(exc)
+    except KeyValidationError as exc:
+        return "invalid_api_key", str(exc)
+    except (ValueError, OSError) as exc:  # OpenRouter unreachable: not the customer's fault, the setup checks again
+        _log.info("connect: could not check a new OpenRouter key: %s", exc)
+    return None, ""
+
+
 # ── step 3: provisioning ────────────────────────────────────────────────────
 
 # The platforms this page provisions on, by ``detect``'s name.
@@ -349,7 +371,7 @@ def provision_site(order: dict, session: dict, publish_mode: str,
     The site the customer connected: WordPress with the approved Application Password, or
     bl-site-package with the panel password the page checked (``site["platform"]``).
     """
-    from scripts.provision_bl_client import KeyValidationError, provision  # health: allow PLC0415 -- see unsupported_agents
+    from scripts.provision_bl_client import KeyBudgetError, KeyValidationError, provision  # health: allow PLC0415 -- see unsupported_agents
 
     site = session["site"]
     bl_site = site.get("platform") == "bl-site"
@@ -375,6 +397,8 @@ def provision_site(order: dict, session: dict, publish_mode: str,
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None
+    except KeyBudgetError as exc:  # the key works; its spending limit or credit does not
+        return "openrouter_budget", str(exc), None
     except KeyValidationError as exc:
         return "invalid_api_key", str(exc), None
     except ValueError as exc:

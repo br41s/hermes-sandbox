@@ -1125,3 +1125,28 @@ def test_write_config_disables_the_plugins_a_rental_never_uses(tmp_path):
     _write_config(tmp_path, model="deepseek/deepseek-v4-flash")
     cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
     assert set(TENANT_DISABLED_PLUGINS) <= set(cfg["plugins"]["disabled"])
+
+
+# ── OpenRouter refusals: a spending limit is not a bad key ─────────────────
+
+def _http_error(code: int, body: str):
+    import io
+    import urllib.error
+
+    return urllib.error.HTTPError("https://openrouter.ai", code, "x", {}, io.BytesIO(body.encode()))
+
+
+@pytest.mark.parametrize("code,body,budget", [
+    (403, '{"error":{"message":"Workspace daily budget of $2.00 exceeded"}}', True),
+    (403, '{"error":{"message":"Key limit exceeded"}}', True),
+    (402, '{"error":{"message":"Insufficient credits"}}', True),
+    (401, '{"error":{"message":"User not found"}}', False),
+    (403, '{"error":{"message":"Forbidden"}}', False),
+])
+def test_a_spending_limit_is_told_apart_from_a_rejected_key(code, body, budget):
+    from scripts import provision_bl_client as prov
+
+    error = prov._openrouter_refusal(_http_error(code, body), "Model 'm' is not callable on this key")
+    assert isinstance(error, prov.KeyValidationError)
+    assert isinstance(error, prov.KeyBudgetError) is budget
+    assert f"HTTP {code}" in str(error) and body[:20] in str(error)

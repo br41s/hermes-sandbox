@@ -344,6 +344,7 @@ _STATUS_BY_CODE = {
     "invalid_questionnaire": 400,
     "invalid_order": 400,
     "invalid_api_key": 400,
+    "openrouter_budget": 400,
     "slug_collision": 409,
     "site_already_claimed": 409,
     "no_instance_available": 503,
@@ -573,7 +574,7 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
     application) and must not block the dashboard's event loop.
     """
     from scripts.bl_site_setup import SiteSetupError
-    from scripts.provision_bl_client import DEFAULT_RUNS_PER_WEEK, KeyValidationError, provision
+    from scripts.provision_bl_client import DEFAULT_RUNS_PER_WEEK, KeyBudgetError, KeyValidationError, provision
 
     try:
         result = provision(
@@ -598,6 +599,8 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None
+    except KeyBudgetError as exc:  # the key works; its spending limit or credit does not
+        return "openrouter_budget", str(exc), None
     except KeyValidationError as exc:
         return "invalid_api_key", str(exc), None
     except SiteSetupError as exc:

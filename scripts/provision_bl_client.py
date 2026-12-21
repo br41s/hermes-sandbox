@@ -557,6 +557,25 @@ class KeyValidationError(ValueError):
     """
 
 
+class KeyBudgetError(KeyValidationError):
+    """The key is real but may not spend right now: no credit left (402), or a spending limit
+    reached (403 «Workspace daily budget of $2.00 exceeded», «Key limit exceeded»). The customer
+    raises the limit or adds credit and retries with the SAME key; connecting OpenRouter again
+    would only mint another key under the same limit (Smart Servicios, 2026-12-21)."""
+
+
+_BUDGET_WORDS = ("budget", "limit", "credit", "insufficient")
+
+
+def _openrouter_refusal(exc: urllib.error.HTTPError, what: str) -> KeyValidationError:
+    """The error for OpenRouter's refusal ``exc``: :class:`KeyBudgetError` for a spending limit or
+    no credit, else :class:`KeyValidationError`. The message keeps OpenRouter's own words (never
+    the key, which no OpenRouter error body carries)."""
+    body = exc.read().decode(errors="replace")[:500]
+    budget = exc.code == 402 or (exc.code == 403 and any(w in body.lower() for w in _BUDGET_WORDS))
+    return (KeyBudgetError if budget else KeyValidationError)(f"{what}: HTTP {exc.code} — {body}")
+
+
 def _validate_openrouter_key(key: str) -> None:
     req = urllib.request.Request(
         "https://openrouter.ai/api/v1/auth/key",
@@ -567,7 +586,7 @@ def _validate_openrouter_key(key: str) -> None:
             if resp.status != 200:
                 raise KeyValidationError(f"OpenRouter key check returned HTTP {resp.status}")
     except urllib.error.HTTPError as exc:
-        raise KeyValidationError(f"OpenRouter key rejected: HTTP {exc.code} — {exc.read().decode(errors='replace')}")
+        raise _openrouter_refusal(exc, "OpenRouter key rejected") from exc
     except urllib.error.URLError as exc:
         raise ValueError(f"Could not reach OpenRouter to validate the key: {exc.reason}")
 
@@ -636,10 +655,7 @@ def _validate_model_call(key: str, model: str) -> None:
             if resp.status != 200:
                 raise KeyValidationError(f"Model check for '{model}' returned HTTP {resp.status}")
     except urllib.error.HTTPError as exc:
-        raise KeyValidationError(
-            f"Model '{model}' is not callable on this key: HTTP {exc.code} — "
-            f"{exc.read().decode(errors='replace')}"
-        )
+        raise _openrouter_refusal(exc, f"Model '{model}' is not callable on this key") from exc
     except urllib.error.URLError as exc:
         raise ValueError(f"Could not reach OpenRouter to validate the model: {exc.reason}")
 
