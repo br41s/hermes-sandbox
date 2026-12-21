@@ -1,8 +1,10 @@
 """The packaged desktop app's update pause for the gateways that run from its MSIX package."""
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -277,20 +279,23 @@ def test_cancel_leaves_a_gateway_that_went_back_to_its_own_planned_restart(tmp_p
 
 @pytest.fixture
 def start(tmp_path, monkeypatch):
-    """Start a real process whose executable lies in this package's folder (a copy of ``sleep``)."""
+    """Start a real process whose executable lies in this package's folder (a copy of the interpreter)."""
     folder = tmp_path / "pf" / "WindowsApps" / OLD
     folder.mkdir(parents=True)
+    interpreter = os.path.realpath(sys.executable)  # read before the patch below
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "pf"))
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
     monkeypatch.setattr("sys.executable", str(folder / "python"))
     procs = []
 
     def _start(exe: str, seconds: float) -> subprocess.Popen:
+        # A copy of this interpreter, not of ``sleep``: ubuntu-26.04's coreutils is one multi-call
+        # binary that refuses to run under any other name ("unknown program 'gateway'").
         if not (folder / exe).exists():
-            shutil.copy(shutil.which("sleep") or "/bin/sleep", folder / exe)
-        # argv[0] stays "sleep": a multi-call coreutils (uutils on newer runners) dispatches on it.
-        procs.append(subprocess.Popen(["sleep", str(seconds)], executable=str(folder / exe),
-                                      stdin=subprocess.DEVNULL))
+            shutil.copy(interpreter, folder / exe)
+        procs.append(subprocess.Popen(
+            [str(folder / exe), "-S", "-c", "import time, sys; time.sleep(float(sys.argv[1]))", str(seconds)],
+            stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONHOME": sys.base_prefix}))
         return procs[-1]
 
     yield _start
