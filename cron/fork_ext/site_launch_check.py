@@ -70,9 +70,10 @@ def snapshot(site_url: str, get: Callable[[str], object] = _get) -> Optional[tup
         posts = get(f"{site_url}/api/blog/posts")
     except Exception:  # health: allow BLE001 -- the pages alone still tell
         posts = None
-    if isinstance(posts, dict):
-        posts = posts.get("posts") or posts.get("data") or []
-    ids = tuple(sorted(str(p.get("id") or p.get("slug")) for p in posts or [] if isinstance(p, dict)))
+    items = (posts.get("posts") or posts.get("data")) if isinstance(posts, dict) else posts
+    if not isinstance(items, list):
+        items = []
+    ids = tuple(sorted(str(p.get("id") or p.get("slug")) for p in items if isinstance(p, dict)))
     return pages, ids
 
 
@@ -105,12 +106,9 @@ def _remove_token_leftovers(home: Optional[Path]) -> None:
 
 
 def _profile_home() -> Optional[Path]:
-    try:
-        from hermes_constants import get_hermes_home
+    from hermes_constants import get_hermes_home
 
-        return Path(get_hermes_home())
-    except Exception:  # health: allow BLE001
-        return None
+    return Path(get_hermes_home())
 
 
 def checked(job: dict, run: Callable[[], tuple], *, site_url: Optional[Callable[[], str]] = None,
