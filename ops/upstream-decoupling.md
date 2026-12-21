@@ -32,7 +32,7 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 | Dead (X): `holds_messaging_adapter` wrapper, stale hy3 "recommended" tag | `gateway/profile_routing.py`, `hermes_cli/models_catalog_static.py` | — | PR #600 |
 | `social` toolset off by default | `tools/toolsets.py` (one of its two hunks; `_DEFAULT_OFF_TOOLSETS`) | `register_tool(default_platforms=("explicit-only",))`, as `plugins/bl_site` | PR (2026-12-21) |
 | Dead (X): Seedream 4 in the FAL image catalog (#325) | `tools/image_generation_catalog.py` | — | PR (2026-12-21): unreachable since boot forces `image_gen.provider: openrouter` on every profile (FAL dropped, 2026-12-16) |
-| Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/*`, `web/src/lib/api.ts`, `terminal_backends/*` | — | todo; check each with Brais's panel use before dropping |
+| Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/{af,ga,hu}.ts`, `web/src/lib/api.ts`, `terminal_backends/*` | — | i18n done (2026-12-21, leftovers of the cron Copy/Export patch); `api.ts` already upstream's; terminal log keys todo |
 
 ## Wave 2 — upstream PRs (each needs Brais's OK: it publishes under his account)
 
