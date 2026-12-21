@@ -257,7 +257,10 @@ def validate_tool_calls(
             # fork (#211): refusing on the FIRST occurrence left no recovery at all -- a
             # cron agent that wrote one oversized file simply died (BigLobster gap-hunter,
             # four runs lost to a single ~65K-token call). Ask for smaller writes, twice.
-            _trunc_retries = getattr(agent, "_truncated_tool_args_retries", 0)
+            try:  # fork: set below and on every clean turn; absent until the first truncation
+                _trunc_retries = agent._truncated_tool_args_retries
+            except AttributeError:
+                _trunc_retries = 0
             if _trunc_retries < 2:
                 agent._truncated_tool_args_retries = _trunc_retries + 1
                 agent._invalid_json_retries = 0

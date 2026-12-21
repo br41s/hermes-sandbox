@@ -253,7 +253,7 @@ async def contact_conversations(contact_id: str):
 async def conversation_messages(session_id: str, limit: int = Query(500, ge=1, le=2000)):
     """Return a session's messages (role/content/timestamp) for the thread view."""
     from persistence.conversation.messages import TranscriptRead
-    from persistence.core.identity import SessionId
+    from persistence import SessionId
 
     try:
         transcript = _get_session_db().messages.read_transcript(SessionId(session_id), TranscriptRead())

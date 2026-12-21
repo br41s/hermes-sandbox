@@ -43,7 +43,7 @@ _PAGE = 200
 def _first_match(db_path: Path, rx: re.Pattern, chat_id: str, after: float) -> Optional[dict[str, Any]]:
     from persistence.conversation.messages import TranscriptRead, TranscriptView
     from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
-    from persistence.core.identity import SessionId
+    from persistence import SessionId
     from persistence_assembly import open_persistence_reader
 
     query = SessionQuery(sources=("telegram",), include_children=True, include_hidden=True,

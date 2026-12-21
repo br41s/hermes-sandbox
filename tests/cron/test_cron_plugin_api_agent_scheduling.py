@@ -186,7 +186,8 @@ def test_managed_toolsets_and_scheduling_agree_with_cron(tmp_path, monkeypatch, 
         with _run_job_patches(home) as (db, agent):
             _run_owned_job(job, home, db)
         kwargs = agent.call_args.kwargs
-        assert set(kwargs["enabled_toolsets"]) == {"file", "cronjob"}
+        # fork: the bundled shorts plugin's toolset is on by default on every platform.
+        assert set(kwargs["enabled_toolsets"]) - {"shorts"} == {"file", "cronjob"}
         assert "memory" in kwargs["disabled_toolsets"]
         assert ("cronjob" not in kwargs["disabled_toolsets"]) is has_config
     finally:

@@ -1299,14 +1299,19 @@ DEP_LOCKFILE_TIERS = {
 }
 DEP_UV_IN_IMAGE = "runtime (production image)"
 DEP_UV_ON_DEMAND = "runtime (on-demand install, not in image)"
-# The extras the Dockerfile bakes into /opt/hermes/.venv (`pm.build_env --extra
-# ...`). Everything else in uv.lock arrives through a lazy-installed extra,
-# into /opt/data/installs/<key>/environments/<id>/venv, on first use (fal-client
-# and its msgpack are the example). tests/test_dependency_alert_incident.py
-# fails if this drifts from the Dockerfile.
-DEP_IMAGE_EXTRAS = ("all", "messaging", "otlp", "anthropic", "bedrock",
-                    "azure-identity", "matrix", "matrix-e2ee", "google-chat", "fal", "documents",
-                    "observability")
+# The extras the Dockerfile bakes into /opt/hermes/.venv: `pm.build_env --all-extras`, every extra
+# pyproject.toml declares but its opt-in ones (upstream v1.0.8). Everything else in uv.lock arrives
+# through a lazy-installed extra, into /opt/data/installs/<key>/environments/<id>/venv, on first use.
+# Read from pyproject with pm's own rule, so it cannot drift from the build;
+# tests/test_dependency_alert_incident.py fails if the Dockerfile stops building --all-extras.
+def _image_extras(repo_dir: Path) -> tuple[str, ...]:
+    try:
+        from pm.features import declared_extras, opt_in_extras
+
+        skipped = set(opt_in_extras(repo_dir))
+        return tuple(extra for extra in declared_extras(repo_dir) if extra not in skipped)
+    except Exception:
+        return ("all",)
 
 
 def _norm_pkg(name: str) -> str:
@@ -1332,7 +1337,8 @@ def _uv_image_packages(lock_path: Path) -> Optional[set]:
     if root is None:
         return None
     seen: set = set()
-    stack = [("hermes-agent", None)] + [("hermes-agent", e) for e in DEP_IMAGE_EXTRAS]
+    extras = _image_extras(Path(lock_path).resolve().parent)
+    stack = [("hermes-agent", None)] + [("hermes-agent", e) for e in extras]
     visited: set = set()
     while stack:
         name, extra = stack.pop()
