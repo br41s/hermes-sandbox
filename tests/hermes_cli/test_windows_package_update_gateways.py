@@ -288,7 +288,9 @@ def start(tmp_path, monkeypatch):
     def _start(exe: str, seconds: float) -> subprocess.Popen:
         if not (folder / exe).exists():
             shutil.copy(shutil.which("sleep") or "/bin/sleep", folder / exe)
-        procs.append(subprocess.Popen([str(folder / exe), str(seconds)], stdin=subprocess.DEVNULL))
+        # argv[0] stays "sleep": a multi-call coreutils (uutils on newer runners) dispatches on it.
+        procs.append(subprocess.Popen(["sleep", str(seconds)], executable=str(folder / exe),
+                                      stdin=subprocess.DEVNULL))
         return procs[-1]
 
     yield _start
