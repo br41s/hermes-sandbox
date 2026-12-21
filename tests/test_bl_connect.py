@@ -1152,6 +1152,26 @@ def test_the_chosen_languages_reach_the_sites_first_setup(client, launch, tmp_pa
         "de", ["de", "es", "en"])
 
 
+def test_languages_picked_screen_by_screen_survive_to_the_end(client, launch):
+    """The final check re-reads the stored answers, which carry site_languages and no checkbox:
+    it must not fold them again into an empty list (auditor, PR 710)."""
+    _open_launch(client)
+    _screen(client, 0)
+    _screen(client, 1, company_name=ANSWERS["company_name"])
+    _screen(client, 2, sector=ANSWERS["sector"])
+    _screen(client, 3, default_language="de", lang_es="1", lang_en="1")
+    _screen(client, 4, site_style="calida")
+    for screen, key in ((5, "notify_email"), (6, "legal_name"), (7, "legal_id"), (8, "legal_address")):
+        _screen(client, screen, **{key: ANSWERS[key]})
+    _screen(client, 9)
+    _screen(client, 10)
+    _screen(client, 11)
+    session = _session(client)
+    assert session["step"] == "openrouter"
+    assert session["questionnaire"]["default_language"] == "de"
+    assert session["questionnaire"]["site_languages"] == "es,en"
+
+
 def test_every_questionnaire_field_is_on_exactly_one_screen():
     flat = [key for keys in site_launch.SCREENS for key in keys]
     assert sorted(flat) == sorted({*site_launch.REQUIRED_FIELDS, *site_launch.OPTIONAL_FIELDS})

@@ -446,12 +446,14 @@ async def connect_submit(request: Request):
 
 # ── the look previews ───────────────────────────────────────────────────────
 
-_STYLE_DIR = Path(__file__).resolve().parent / "estilos"
+# Under hermes_cli/assets/, which package-data already ships (assets/**/*), so a sealed install
+# keeps them too.
+_STYLE_DIR = Path(__file__).resolve().parent.parent / "assets" / "bl_connect" / "estilos"
 
 
 @router.get("/conectar/estilo/{name}.webp")
 async def style_preview(name: str):
-    """One look's preview for the questionnaire (``estilos/<style>.webp``): served from here, so
+    """One look's preview for the questionnaire (``_STYLE_DIR``/<style>.webp): served from here, so
     the page's CSP (``img-src 'self'``) needs nothing. Only the five fixed names."""
     if name not in site_launch.SITE_STYLES:
         return Response(status_code=404)

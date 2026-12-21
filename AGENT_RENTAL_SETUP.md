@@ -737,7 +737,7 @@ steps in all). The questionnaire asks one question per screen (`site_launch.SCRE
 welcome, the company name, the sector, the site's languages (the main one and the others,
 sent to the first-run `/setup` as `defaultLanguage` / `languages`, the only place the default
 can be set; the site-setup agent writes in the main one and the site translates the rest), its
-look (the five `site_style` layouts, each with a preview from `hermes_cli/bl_connect/estilos/`,
+look (the five `site_style` layouts, each with a preview from `hermes_cli/assets/bl_connect/estilos/`,
 sent as `siteStyle`), each other required field and `legal_email` / `biz_phone` alone, then
 the other optional fields together. The previews are the reference content (`seed-demo.mjs`)
 rendered in each style, hero game off and default accent: re-take them when a layout changes. Each screen is checked as it is answered, «Atrás» keeps what was typed, and
