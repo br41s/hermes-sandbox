@@ -28,11 +28,12 @@ import logging
 import re
 import secrets
 import time
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 
 from hermes_cli import bl_rental_webhook as rental
@@ -441,6 +442,21 @@ async def connect_submit(request: Request):
     # «Poner en marcha» runs after the response is sent, so no proxy waits for it (_launch).
     background = BackgroundTask(_launch, session_id) if queued else None
     return _home(form.get("g") or None, background)  # a form on a service's screen comes back to it
+
+
+# ── the look previews ───────────────────────────────────────────────────────
+
+_STYLE_DIR = Path(__file__).resolve().parent / "estilos"
+
+
+@router.get("/conectar/estilo/{name}.webp")
+async def style_preview(name: str):
+    """One look's preview for the questionnaire (``estilos/<style>.webp``): served from here, so
+    the page's CSP (``img-src 'self'``) needs nothing. Only the five fixed names."""
+    if name not in site_launch.SITE_STYLES:
+        return Response(status_code=404)
+    return Response((_STYLE_DIR / f"{name}.webp").read_bytes(), media_type="image/webp",
+                    headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 # ── the two return addresses ────────────────────────────────────────────────
