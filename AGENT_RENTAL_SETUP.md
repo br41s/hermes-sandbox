@@ -733,7 +733,10 @@ legal needs them, LSSI art. 10; the schema itself still requires only the first 
 retry provisions) and `legal_email` and `biz_phone` are optional; every other field optional
 under «Más datos para tu web»; a logo or old-site address must be a public https
 host, since this server downloads the logo), then OpenRouter, and the choices step (three
-steps in all).
+steps in all). The questionnaire asks one question per screen (`site_launch.SCREENS`): a
+welcome, each required field and `legal_email` / `biz_phone` alone, then the other optional
+fields together. Each screen is checked as it is answered, «Atrás» keeps what was typed, and
+the whole schema check runs on the last screen.
  «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed
 from the pool, a panel password generated, `provision()` runs with `site-setup` plus the
