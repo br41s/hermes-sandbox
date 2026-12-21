@@ -116,3 +116,18 @@ def test_download_bytes_reads_a_local_path(tmp_path):
 def test_download_bytes_raises_for_a_missing_local_path():
     with pytest.raises(RuntimeError, match="Could not read local image file"):
         publish._download_bytes("/no/such/file.png")
+
+
+def test_site_context_on_a_bl_site_reads_the_public_config_without_the_token(monkeypatch):
+    # The Site Launch job has no terminal: this is how it reads the site it fills (2026-12-21).
+    calls = []
+
+    def fake_http(method, url, body=None, token=None, headers=None, timeout=None):
+        calls.append((method, url, token))
+        return {"company_name": "Smart", "default_language": "de", "page_index_title": ""}
+
+    monkeypatch.setattr(publish, "_http_json", fake_http)
+    out = json.loads(publish._READ_ACTIONS["site_context"]("https://cliente.example", "jwt-token", None))
+
+    assert out["default_language"] == "de"
+    assert calls == [("GET", "https://cliente.example/api/site/config", None)]
