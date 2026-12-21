@@ -61,9 +61,11 @@ FORK_TOOLS = {"bl_site_product", "product_enrich", "bl_site_publish", "shorts_re
 #
 # shorts left this set on 2026-12-13 with its WordPress lane's list: the two prompts make the
 # same calls, and the WordPress list is checked against them below.
+#
+# site-setup left this set on 2026-12-21: its first real run (bl-prueba-smart) had no
+# bl_site_publish, spent its 90 turns over the shell and published nothing.
 AGENTS_WITHOUT_THEIR_TOOLS = {
     "onboarding-content",
-    "site-setup",
 }
 
 
@@ -184,3 +186,13 @@ def test_wordpress_shorts_can_render_and_hook_but_not_reach_the_site_another_way
     reachable = reachable_from(toolsets)
     assert {"bl_site_publish", "shorts_render", "video_generate", "write_file", "todo_list"} <= reachable
     assert not {"terminal", "execute_code", "send_message"} & reachable
+
+
+def test_site_launch_carries_what_its_prompt_calls_and_no_shell():
+    _source, _display, _kind, toolsets = AGENT_SOURCES["site-setup"]
+    reachable = reachable_from(toolsets)
+
+    assert {"bl_site_publish", "image_generate", "web_extract", "todo_list"} <= reachable
+    # It reads the site through bl_site_publish site_context: a shell is how it ended up
+    # saving the panel token to disk.
+    assert not {"terminal", "execute_code"} & reachable

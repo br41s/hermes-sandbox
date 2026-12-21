@@ -478,7 +478,17 @@ _READ_ACTIONS = {
     "list_translations": lambda site_url, token, _post_id: _list_posts(site_url, token, translations=True),
     "site_manifest": lambda site_url, token, _post_id: _site_manifest(site_url, token),
     "get_post": lambda site_url, token, post_id: _get_post(site_url, token, post_id),
+    "site_context": lambda site_url, _token, _post_id: _site_config(site_url),
 }
+
+
+def _site_config(site_url: str) -> str:
+    """The site's PUBLIC config (``GET /api/site/config`` without a token): company, sector,
+    legal and business data, every page field and the languages. Read without the panel token on
+    purpose: the authenticated answer adds settings an agent has no use for. Until 2026-12-21 a
+    bl-site agent had to fetch this over the shell, so the Site Launch job, which has no terminal,
+    could not read the site it was filling (bl-prueba-smart, nothing published)."""
+    return json.dumps(_http_json("GET", f"{site_url}/api/site/config"))
 
 
 def _new_post_status() -> tuple[str, str, str]:
@@ -784,10 +794,9 @@ def bl_site_publish(
         return tool_error(
             f"Unknown action '{action}'. Use 'create_blog_post', 'update_blog_post', "
             "'propose_edit', 'update_page_text', 'get_post', 'list_posts', "
-            "'list_translations', 'upload_image' or 'site_manifest'. ('site_context' and "
-            "'search_products' (and the SEO reads 'seo_inventory', 'get_page', 'sitemap', 'fix_link', "
-            "'set_meta_description') are for WordPress sites; here read /api/site/config and "
-            "/api/products instead.)"
+            "'list_translations', 'upload_image', 'site_manifest' or 'site_context'. "
+            "('search_products' (and the SEO reads 'seo_inventory', 'get_page', 'sitemap', 'fix_link', "
+            "'set_meta_description') are for WordPress sites; here read /api/products instead.)"
         )
     except RuntimeError as e:
         return tool_error(str(e))
@@ -830,6 +839,9 @@ BL_SITE_PUBLISH_SCHEMA = {
         "Use action='site_manifest' to read what this site can do: its live languages, which "
         "pages are real, and capabilities such as 'revisions', 'translations', 'products', "
         "'inline_svg' and 'test_mode', plus 'publish_mode' ('live' or 'draft'). Read-only. "
+        "On a bl-site site, action='site_context' returns its public config: company, sector, legal "
+        "and business data, every page_* field (empty = not written yet) and default_language / "
+        "site_languages. Read-only. "
         "On a WordPress site (site_manifest 'platform' = 'wordpress') two more read-only actions "
         "replace the site's own API: action='site_context' returns its name, published pages, "
         "post categories and shop categories, each with its real URL; action='search_products' "
