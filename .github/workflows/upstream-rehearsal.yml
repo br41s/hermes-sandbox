@@ -43,6 +43,7 @@ jobs:
       contents: write   # push the scratch branch
     outputs:
       sha: ${{ steps.merge.outputs.sha }}
+      fork_sha: ${{ steps.merge.outputs.fork_sha }}
       up_to_date: ${{ steps.merge.outputs.up_to_date }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +63,7 @@ jobs:
           import json
           s = json.load(open("state.json", encoding="utf-8"))
           print(f"sha={s['merged_sha']}")
+          print(f"fork_sha={s['fork_sha']}")
           print(f"up_to_date={'true' if s['up_to_date'] else 'false'}")
           EOF
 
@@ -100,8 +102,16 @@ jobs:
         with:
           command: python -m scripts.ci.python_packages "$(python -m scripts.code_health --print-pins)"
 
+      # Fork CI does not run every guard scripts/check knows, so some already fail on main:
+      # judge them on fork main too and report only what the merge adds. The baseline lives
+      # outside the workspace, where the merged tree's guards cannot see it.
+      - name: Check out fork main beside it
+        env:
+          FORK_SHA: ${{ needs.merge.outputs.fork_sha }}
+        run: git worktree add --detach "$RUNNER_TEMP/baseline" "$FORK_SHA"
+
       - name: Run the tree checks one by one
-        run: python scripts/upstream_rehearsal.py lint --out lint.json
+        run: python scripts/upstream_rehearsal.py lint --out lint.json --baseline "$RUNNER_TEMP/baseline"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

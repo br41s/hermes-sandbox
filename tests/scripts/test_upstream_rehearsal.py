@@ -125,6 +125,15 @@ def test_failed_files_of_a_green_log_is_empty(rehearsal):
     assert rehearsal.failed_files("=== Summary: 10 files, 50 tests passed, 0 failed in 3.0s ===\n") == []
 
 
+def test_new_findings_ignore_moved_lines_and_counts(rehearsal):
+    main = ["=== shebangs (failed) ===", "ops/a.sh:1: use #!/usr/bin/env bash",
+            "docker/x:531: use #!/usr/bin/env bash", "Bash shebang check: 2 violation(s)"]
+    merged = ["=== shebangs (failed) ===", "ops/a.sh:1: use #!/usr/bin/env bash",
+              "docker/x:540: use #!/usr/bin/env bash", "tools/new.sh:1: use #!/usr/bin/env bash",
+              "Bash shebang check: 3 violation(s)"]
+    assert rehearsal.new_findings(merged, main) == ["tools/new.sh:1: use #!/usr/bin/env bash"]
+
+
 STATE = {"target": "main", "target_sha": "a" * 40, "upstream_commits": 120,
          "conflicts": ["agent/x.py"], "collisions": [], "fork_tests": ["tests/test_fork.py"]}
 LINT_RED = {"checks": {"ruff": {"ok": True, "tail": []},

@@ -152,13 +152,46 @@ def tree_checks(check_script: Path) -> list[str]:
     return [n for n in names if n not in _DIFF_CHECKS]
 
 
-def lint() -> dict:
-    results: dict[str, dict] = {}
-    for name in tree_checks(REPO / "scripts" / "check"):
-        proc = subprocess.run([sys.executable, "scripts/check", "--only", name], cwd=REPO,
+def _run_checks(root: Path, names: list[str]) -> dict[str, tuple[bool, list[str]]]:
+    out: dict[str, tuple[bool, list[str]]] = {}
+    for name in names:
+        proc = subprocess.run([sys.executable, "scripts/check", "--only", name], cwd=root,
                               text=True, encoding="utf-8", capture_output=True, check=False)
-        tail = (proc.stdout + proc.stderr).strip().splitlines()[-_TAIL_LINES:]
-        results[name] = {"ok": proc.returncode == 0, "tail": tail if proc.returncode else []}
+        lines = [ln.rstrip() for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
+        out[name] = (proc.returncode == 0, lines)
+    return out
+
+
+_LINE_NO = re.compile(r":\d+(?::\d+)?\b|\b\d+ (?:violation|literal|error|finding)s?\b")
+
+
+def _finding_key(line: str) -> str:
+    """A finding line with its line numbers and counts blanked, so the same finding a few
+    lines lower after the merge is not new."""
+    return _LINE_NO.sub("#", line)
+
+
+def new_findings(merged: list[str], main: list[str]) -> list[str]:
+    seen = {_finding_key(ln) for ln in main}
+    return [ln for ln in merged if _finding_key(ln) not in seen]
+
+
+def lint(baseline: Path | None = None) -> dict:
+    """Run the tree checks on the merged tree and, when given, on fork main's tree. A check
+    that already fails on main (fork CI does not run every guard scripts/check knows) is
+    reported only for the findings the merge adds."""
+    names = tree_checks(REPO / "scripts" / "check")
+    merged = _run_checks(REPO, names)
+    main = _run_checks(baseline, names) if baseline is not None else {}
+    results: dict[str, dict] = {}
+    for name, (ok, lines) in merged.items():
+        main_ok, main_lines = main.get(name, (True, []))
+        added = lines if main_ok else new_findings(lines, main_lines)
+        results[name] = {
+            "ok": ok or (not main_ok and not added),
+            "fails_on_main": not main_ok,
+            "tail": added[-_TAIL_LINES:] if not ok else [],
+        }
     return {"checks": results}
 
 
@@ -283,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--out", required=True)
     lt = sub.add_parser("lint", help="run the tree lint checks and write their results")
     lt.add_argument("--out", required=True)
+    lt.add_argument("--baseline", help="a checkout of fork main to tell old failures from new")
     f = sub.add_parser("failed-files", help="list the failing test files of run_tests logs")
     f.add_argument("logs", nargs="+")
     r = sub.add_parser("report", help="write the message and tomorrow's state")
@@ -305,10 +339,11 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.out).write_text(json.dumps(state, indent=1), encoding="utf-8")
             print(json.dumps({k: v for k, v in state.items() if k != "fork_tests"}, indent=1))
         elif args.cmd == "lint":
-            result = lint()
+            result = lint(Path(args.baseline) if args.baseline else None)
             Path(args.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
             for name, r_ in result["checks"].items():
-                print(f"{'ok  ' if r_['ok'] else 'FAIL'} {name}")
+                note = " (also fails on main)" if r_["fails_on_main"] else ""
+                print(f"{'ok  ' if r_['ok'] else 'FAIL'} {name}{note}")
         elif args.cmd == "failed-files":
             text = "\n".join(Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in args.logs)
             print("\n".join(failed_files(text)))
