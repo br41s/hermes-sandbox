@@ -422,6 +422,8 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "::test_waive_refuses_a_build_job_and_a_green_or_absent_job",
     "tests/scripts/test_stable_release.py"
     "::test_a_not_applicable_windows_arm_reads_as_skipped_never_as_a_pass",
+    # upstream v1.0.8: reads the buildx cache-key steps of upstream's docker.yml (the fork's has none).
+    "tests/ci/test_cache_write_scopes.py::test_image_builds_share_one_layer_disk_per_image_across_events",
 })
 
 
