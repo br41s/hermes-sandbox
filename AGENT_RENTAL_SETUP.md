@@ -734,8 +734,13 @@ retry provisions) and `legal_email` and `biz_phone` are optional; every other fi
 under «Más datos para tu web»; a logo or old-site address must be a public https
 host, since this server downloads the logo), then OpenRouter, and the choices step (three
 steps in all). The questionnaire asks one question per screen (`site_launch.SCREENS`): a
-welcome, each required field and `legal_email` / `biz_phone` alone, then the other optional
-fields together. Each screen is checked as it is answered, «Atrás» keeps what was typed, and
+welcome, the company name, the sector, the site's languages (the main one and the others,
+sent to the first-run `/setup` as `defaultLanguage` / `languages`, the only place the default
+can be set; the site-setup agent writes in the main one and the site translates the rest), its
+look (the five `site_style` layouts, each with a preview from `hermes_cli/assets/bl_connect/estilos/`,
+sent as `siteStyle`), each other required field and `legal_email` / `biz_phone` alone, then
+the other optional fields together. The previews are the reference content (`seed-demo.mjs`)
+rendered in each style, hero game off and default accent: re-take them when a layout changes. Each screen is checked as it is answered, «Atrás» keeps what was typed, and
 the whole schema check runs on the last screen.
  «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed

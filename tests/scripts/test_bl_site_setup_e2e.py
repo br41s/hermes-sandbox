@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from scripts.bl_site_setup import SiteSetupError, apply_site_template
+from scripts.bl_site_setup import SiteSetupError, apply_site_template, validate_answers
 
 ANSWERS = {
     "company_name": "Fontanería García",
@@ -259,3 +259,33 @@ def test_a_retry_on_a_configured_pool_instance_signs_in_with_the_key(site, tmp_p
     report = apply_site_template(url, "panel-pw-123", ANSWERS, "sk-or-v1-test")
 
     assert report["setup_completed"] is False and state["login_key_sent"] == POOL_KEY
+
+
+def test_the_chosen_languages_go_to_the_first_setup(site):
+    """Only /setup may write the default language, so they travel with it, default first."""
+    url, state = site
+    report = apply_site_template(
+        url, "panel-pw-123", {**ANSWERS, "default_language": "de", "site_languages": "es,en"}, "sk-or-v1-test")
+    assert state["setup"]["defaultLanguage"] == "de" and state["setup"]["languages"] == ["de", "es", "en"]
+    assert report["languages"] == ["de", "es", "en"]
+    assert "default_language" not in state["texts"] and "site_languages" not in state["texts"]
+
+
+def test_spanish_alone_sends_no_languages_as_before(site):
+    url, state = site
+    apply_site_template(url, "panel-pw-123", {**ANSWERS, "default_language": "es"}, "sk-or-v1-test")
+    assert "languages" not in state["setup"] and "defaultLanguage" not in state["setup"]
+    assert "siteStyle" not in state["setup"]
+
+
+def test_the_chosen_look_goes_to_the_first_setup(site):
+    url, state = site
+    apply_site_template(url, "panel-pw-123", {**ANSWERS, "site_style": "despacho"}, "sk-or-v1-test")
+    assert state["setup"]["siteStyle"] == "despacho" and "site_style" not in state["texts"]
+
+
+@pytest.mark.parametrize("answers", [{"default_language": "fr"}, {"site_languages": "es,es"},
+                                     {"site_languages": "it"}, {"site_style": "brutalist"}])
+def test_an_unknown_language_is_refused(answers):
+    with pytest.raises(SiteSetupError):
+        validate_answers({**ANSWERS, **answers})
