@@ -83,3 +83,22 @@ def test_a_broken_fence_never_fails_the_form():
         async with hold.during() as admitted:
             assert not admitted
     asyncio.run(run())
+
+
+def test_a_touch_while_the_hold_expires_keeps_exactly_one_reservation():
+    """The release happens under the hold's own lock: a touch racing the expiry either keeps the
+    old reservation or takes a new one, never ends with the flag and the fence apart."""
+    import threading
+
+    fence, clock = RetirementFence(), Clock()
+    hold = _hold(fence, clock)
+    for _ in range(200):
+        hold.touch()
+        clock.t += 61.0
+        racer = threading.Thread(target=hold.touch)
+        racer.start()
+        hold._expire()
+        racer.join()
+        assert fence.active_count() == (1 if hold.held else 0)
+        hold.release_now()
+        assert fence.active_count() == 0

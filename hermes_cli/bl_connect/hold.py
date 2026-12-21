@@ -93,18 +93,20 @@ class SignupHold:
             if left > 0:
                 self._arm(left)  # touched since the timer started
                 return
+            # Released under the same lock as ``_held``, so no touch() can see the flag and the
+            # fence disagree (RetirementFence.release takes only its own lock).
             self._held = False
-        self._release()
+            self._release()
 
     def release_now(self) -> None:
         """Drop the hold at once (tests, shutdown)."""
         with self._lock:
             timer, self._timer = self._timer, None
-            held, self._held = self._held, False
+            if self._held:
+                self._held = False
+                self._release()
         if timer is not None:
             timer.cancel()
-        if held:
-            self._release()
 
     def _release(self) -> None:
         try:
