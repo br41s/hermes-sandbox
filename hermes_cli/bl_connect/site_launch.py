@@ -185,13 +185,16 @@ def _rental_order(order: dict, inputs: dict) -> rental.RentalOrder:
         openrouter_key=inputs["openrouter_key"], agents=agents_for(order), questionnaire=questionnaire,
         old_site_url=questionnaire.get("old_site_url") or None, runs_per_week=inputs["runs_per_week"],
         publish_mode=inputs["publish_mode"], customer_lang="en" if order.get("lang") == "en" else "es",
+        panel_password=inputs.get("panel_password") or None,  # the customer's own, from the first step
     )
 
 
 async def provision(order: dict, inputs: dict, quiet: bool = False) -> dict[str, Any]:
     """Provision the free website and its agents through the webhook's own path.
 
-    ``inputs``: ``questionnaire``, ``openrouter_key``, ``publish_mode`` and ``runs_per_week``.
+    ``inputs``: ``questionnaire``, ``openrouter_key``, ``publish_mode``, ``runs_per_week`` and the
+    ``panel_password`` the customer chose on the first step (absent in a session started before
+    that step existed: the webhook then generates one, shown on the done page and e-mailed).
     Returns ``provision_order``'s outcome. A failure keeps the inputs in the order record for
     ``pending``'s automatic retries, and the CEO hears of it once, on the first (``quiet``: a
     retry, which never tells); a first success e-mails the panel (``outcome["emailed"]``).
@@ -207,7 +210,8 @@ async def provision(order: dict, inputs: dict, quiet: bool = False) -> dict[str,
         outcome = await rental.provision_order(
             rental_order, record={"via": "connect", "site_launch": True, **carried}, label=LABEL, retry_hint=RETRY_HINT,
             payload_extra={"platform": "bl-site", "site_launch": True, "publish_mode": inputs["publish_mode"],
-                           "runs_per_week": inputs["runs_per_week"]},
+                           "runs_per_week": inputs["runs_per_week"],
+                           "password_chosen": bool(inputs.get("panel_password"))},
             quiet_failures=True)
     if outcome["status"] == "failed":
         first = await pending.keep(order, inputs, outcome["code"], outcome["detail"])
@@ -215,7 +219,7 @@ async def provision(order: dict, inputs: dict, quiet: bool = False) -> dict[str,
             pending.first_failure(order, outcome["code"], outcome["detail"], "(Site Launch)")
     elif outcome["status"] == "provisioned" and not outcome.get("replay"):
         outcome["emailed"] = await asyncio.to_thread(send_panel_email, order, inputs["questionnaire"],
-                                                     outcome["payload"])
+                                                     outcome["payload"], bool(inputs.get("panel_password")))
         # «Mi servicio» in the panel: what was contracted. Logged, never fatal.
         problem = await asyncio.to_thread(service_plan.push, order, outcome["payload"])
         if problem:
@@ -231,8 +235,8 @@ _EMAIL = {
            "Tu web ya está en marcha: {site}\n\n"
            "Entra en tu panel para verla y cambiar lo que quieras:\n"
            "Panel: {panel}\n"
-           "Contraseña: {password}\n\n"
-           "Guarda este correo en un lugar seguro. En unos minutos tu agente escribe los textos de las "
+           "{password}\n"
+           "En unos minutos tu agente escribe los textos de las "
            "páginas a partir de tus respuestas{then}.\n\n"
            "Guía de uso de tu web y su panel (PDF):\n{guide}\n\n"
            "{domain}"
@@ -242,13 +246,21 @@ _EMAIL = {
            "Your website is up and running: {site}\n\n"
            "Sign in to your panel to see it and change anything you like:\n"
            "Panel: {panel}\n"
-           "Password: {password}\n\n"
-           "Keep this e-mail somewhere safe. In a few minutes your agent writes the text of the pages "
+           "{password}\n"
+           "In a few minutes your agent writes the text of the pages "
            "from your answers{then}.\n\n"
            "User guide for your website and its panel (PDF):\n{guide}\n\n"
            "{domain}"
            "Best regards,\nBigLobster\n"),
 }
+# The password line. The customer chose it on the first step, so it is never in the e-mail: a
+# password next to a login link to a brand-new address sent every one to spam (2026-12-21). Only a
+# session started before that step existed still gets a generated one, sent as before.
+_PASSWORD = {"es": ("Entra con la contraseña que elegiste al empezar. Si la olvidas, responde a este "
+                    "correo y te ayudamos.\n"),
+             "en": "Sign in with the password you chose at the start. If you forget it, reply to this e-mail.\n"}
+_PASSWORD_SENT = {"es": "Contraseña: {password}\nGuarda este correo en un lugar seguro.\n",
+                  "en": "Password: {password}\nKeep this e-mail somewhere safe.\n"}
 # What follows the page texts in that e-mail: nothing for a website sold on its own.
 _THEN = {"es": ", y después tus agentes empiezan a publicar", "en": ", and then your agents start publishing"}
 # The link to put the website on the customer's own domain (domain.py).
@@ -256,21 +268,23 @@ _DOMAIN = {"es": "¿Quieres tu web en tu propio dominio (tuempresa.es)? Conécta
            "en": "Want your website on your own domain (yourcompany.com)? Connect it here:\n{link}\n\n"}
 
 
-def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optional[str]:
+def send_panel_email(order: dict, questionnaire: dict, payload: dict, chosen: bool = False) -> Optional[str]:
     """E-mail the panel to ``notify_email``; the masked address when it left, else None (and the
-    CEO hears it, so someone sends the password by hand)."""
+    CEO hears it). ``chosen``: the customer chose the password, so the e-mail does not carry it."""
     lang = "en" if order.get("lang") == "en" else "es"
     subject, body = _EMAIL[lang]
     to = questionnaire.get("notify_email")
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=payload["panel_password"], guide=guides.user_guide_url(lang), then="" if alone(order) else _THEN[lang],
+        password=_PASSWORD[lang] if chosen else _PASSWORD_SENT[lang].format(password=payload["panel_password"]),
+        guide=guides.user_guide_url(lang), then="" if alone(order) else _THEN[lang],
         domain=_DOMAIN[lang].format(link=link) if (link := domain.link_for(order["order_id"], lang)) else ""))
     if result["sent"]:
         return result["to"]
     rental._notify_ceo(f"⚠️ {LABEL} {order['order_id']} ({order['client_name']}): the e-mail with the panel "
-                       f"password did not leave ({result['error']}: {result.get('detail') or ''}). The customer "
-                       f"saw it on the page; send {payload['panel_url']} and its password by hand.")
+                       f"did not leave ({result['error']}: {result.get('detail') or ''}). The customer saw the "
+                       f"panel on the page; send {payload['panel_url']} by hand"
+                       + ("." if chosen else " with its password."))
     return None
 
 

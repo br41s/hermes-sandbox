@@ -34,6 +34,9 @@ MESSAGES = {
     "unreachable": "No hemos podido abrir esa web desde aquí. Comprueba la dirección y que la web esté en línea.",
     "unknown": "No reconocemos la plataforma de esa web. Escríbenos y lo vemos contigo.",
     "too_many": "Demasiados intentos con este enlace. Escríbenos y lo resolvemos.",
+    "password_short": "La contraseña necesita al menos 10 caracteres.",
+    "password_long": "La contraseña puede tener como mucho 200 caracteres.",
+    "password_mismatch": "Las dos contraseñas no coinciden. Escríbela otra vez en los dos campos.",
     "app_passwords_off": (
         "Tu WordPress tiene desactivadas las «contraseñas de aplicación», que es como nos das acceso sin "
         "darnos tu contraseña. Suele desactivarlas un plugin de seguridad (Wordfence, iThemes, All In One "
@@ -74,6 +77,9 @@ MESSAGES_EN = {
     "unreachable": "We couldn't open that website from here. Check the address and that the site is online.",
     "unknown": "We don't recognise that website's platform. Write to us and we'll look at it with you.",
     "too_many": "Too many attempts with this link. Write to us and we'll sort it out.",
+    "password_short": "The password needs at least 10 characters.",
+    "password_long": "The password can have at most 200 characters.",
+    "password_mismatch": "The two passwords don't match. Type it again in both fields.",
     "app_passwords_off": (
         "Your WordPress has «application passwords» turned off, which is how you give us access without "
         "giving us your password. A security plugin usually turns them off (Wordfence, iThemes, All In One "
@@ -147,7 +153,14 @@ _T = {
         "openrouter_voice": ("<p>Tu recepcionista telefónica también habla con OpenRouter, en la misma cuenta: cada "
                              "llamada se paga por minuto de conversación. Te recomendamos poner un límite de gasto a "
                              "la clave al autorizarla.</p>"),
-        "count_3": "tres",
+        "count_3": "tres", "count_4": "cuatro",
+        "step_password": "Contraseña",
+        "password_title": "Crea la contraseña de tu panel",
+        "password_intro": ("Primero, la contraseña con la que entrarás en el panel de tu web. Elígela tú y "
+                           "guárdala: no te la enviaremos por correo. Al menos 10 caracteres."),
+        "password_label": "Contraseña", "password2_label": "Repite la contraseña",
+        "password_next": "Guardar y seguir",
+        "launch_chosen": "Entra con la contraseña que elegiste al empezar.",
         "questionnaire_title": "Cuéntanos sobre tu empresa",
         "questionnaire_intro": ("<p>Con estos datos montamos tu web: inicio, quiénes somos, servicios, contacto y blog. "
                                 "Los datos de tu empresa salen tal cual los escribas; los textos de las páginas los "
@@ -298,7 +311,14 @@ _T = {
         "openrouter_voice": ("<p>Your phone receptionist talks through OpenRouter too, on the same account: each "
                              "call is paid per minute of conversation. We recommend setting a spending limit on "
                              "the key when you authorize it.</p>"),
-        "count_3": "three",
+        "count_3": "three", "count_4": "four",
+        "step_password": "Password",
+        "password_title": "Create your panel password",
+        "password_intro": ("First, the password you'll sign in to your website's panel with. Choose it and keep "
+                           "it: we won't e-mail it to you. At least 10 characters."),
+        "password_label": "Password", "password2_label": "Repeat the password",
+        "password_next": "Save and continue",
+        "launch_chosen": "Sign in with the password you chose at the start.",
         "questionnaire_title": "Tell us about your company",
         "questionnaire_intro": ("<p>We build your website from these details: home, about us, services, contact and "
                                 "blog. Your company's details appear exactly as you type them; your agent writes "
@@ -674,7 +694,7 @@ def _bl_site(session: dict) -> bool:
 
 
 def _step_ids(session: dict) -> tuple[str, ...]:
-    first = ("questionnaire",) if session.get("site_launch") else ("site", "authorize")
+    first = ("password", "questionnaire") if session.get("site_launch") else ("site", "authorize")
     key = () if _adding(session) else ("openrouter",)  # a site's profile already has its OpenRouter key
     return (*first, *key, "choices")
 
@@ -891,10 +911,8 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
                 f'{inner}<div class="actions">{_submit(button, t, enter=enter)}{back_button}</div></form>')
 
     if screen == 0:
-        count = t["count_3"]
-        hello = _hello_launch(session, t).format(name=escape(order["client_name"]), count=count,
-                                                 extras=_extras(session, t))
-        body = (f"<p>{hello}</p>{t['questionnaire_intro']}"
+        hello = "" if session.get("launch_password") else f"<p>{_hello(session, t)}</p>"  # else said on the password step
+        body = (f"{hello}{t['questionnaire_intro']}"
                 f'<p class="muted">{escape(t["q_time"].format(n=total))}</p>'
                 + form("", t["q_start"], back=False))
         return _page(t["questionnaire_title"], body, step=step, notice=notice, session=session)
@@ -930,6 +948,27 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
                  f'placeholder="{escape(t["type_here"])}" value="{escape(answers.get(key, ""))}">')
     body = (f'<p class="hint">{escape(hint)}</p>' if hint else "") + form(field, t["q_ok"], enter=key != "sector")
     return _page(question, body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
+
+
+def _hello(session: dict, t: dict) -> str:
+    """«Hola, X. En cuatro pasos…»: the greeting on the first page of a Site Launch."""
+    count = t.get(f"count_{len(_step_ids(session))}", str(len(_step_ids(session))))
+    return _hello_launch(session, t).format(name=escape(session["order"]["client_name"]), count=count,
+                                            extras=_extras(session, t))
+
+
+def _password_step(session: dict, notice: Optional[str]) -> str:
+    """A Site Launch's first step: the customer chooses the panel password (``routes._action_password``)."""
+    t = _T[_lang(session)]
+    field = ('<div class="q"><label for="q_{name}">{label}</label><input id="q_{name}" name="{name}" type="password" '
+             'autocomplete="new-password" minlength="10" maxlength="200" required></div>')
+    body = (f'<p>{_hello(session, t)}</p><p>{escape(t["password_intro"])}</p>'
+            f'<form class="one" method="post" action="/conectar">{_csrf(session)}'
+            '<input type="hidden" name="action" value="password">'
+            + field.format(name="password", label=escape(t["password_label"]))
+            + field.format(name="password2", label=escape(t["password2_label"]))
+            + f'<div class="actions">{_submit(t["password_next"], t)}</div></form>')
+    return _page(t["password_title"], body, step=_step_no(session, "password"), notice=notice, session=session)
 
 
 def _styles_field(answers: dict, lang: str, fields: dict) -> str:
@@ -1138,14 +1177,17 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
     pace = _pace(int(done.get("runs_per_week") or 0), False, lang)
     mode = t["mode_draft_bl"] if done.get("publish_mode") == "draft" else t["mode_live"]
     agents = "" if site_alone(session) else f"{pace}<p>{escape(mode)}</p>"
-    kept = t["launch_emailed"].format(to=done["emailed_to"]) if done.get("emailed_to") else t["launch_keep"]
+    panel_link = (f'{t["launch_panel_label"]}: <a href="{escape(done.get("panel_url", ""))}" rel="noreferrer">'
+                  f'{escape(done.get("panel_url", ""))}</a>')
+    if done.get("panel_password"):  # generated (a session from before the password step): shown and e-mailed
+        kept = t["launch_emailed"].format(to=done["emailed_to"]) if done.get("emailed_to") else t["launch_keep"]
+        panel = (f'<p>{panel_link}<br>{t["launch_password_label"]}: '
+                 f'<code class="secret">{escape(done["panel_password"])}</code></p><p class="notice">{escape(kept)}</p>')
+    else:  # the customer chose it: never shown again
+        panel = f'<p>{panel_link}</p><p>{escape(t["launch_chosen"])}</p>'
     body = (
         f'<div class="card"><p>{t["launch_working"].format(url=escape(done.get("site_url", "")))}</p>'
-        f'<p>{t["launch_panel"]}</p>'
-        f'<p>{t["launch_panel_label"]}: <a href="{escape(done.get("panel_url", ""))}" rel="noreferrer">'
-        f'{escape(done.get("panel_url", ""))}</a><br>{t["launch_password_label"]}: '
-        f'<code class="secret">{escape(done.get("panel_password", ""))}</code></p>'
-        f'<p class="notice">{escape(kept)}</p><p>{t["launch_pages"]}</p>'
+        f'<p>{t["launch_panel"]}</p>{panel}<p>{t["launch_pages"]}</p>'
         f'<p>{t["launch_guide"].format(link=escape(guides.user_guide_url(lang)))}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
@@ -1292,6 +1334,7 @@ def _unsupported_step(session: dict, notice: Optional[str]) -> str:
 _STEP_PAGES = {"site": _site_step, "openrouter": _openrouter_step,
                "choices": _choices_step, "done": _done_step, "existing": _existing_step,
                "unsupported": _unsupported_step, "questionnaire": _questionnaire_step, "pending": _pending_step,
+               "password": _password_step,
                "refund": _refund_step, "launching": _launching_step}
 
 
