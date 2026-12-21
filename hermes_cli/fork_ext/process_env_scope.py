@@ -77,6 +77,20 @@ def process_env_fallback() -> dict[str, str]:
     return {k: v for k, v in _launch_env().items() if k != FLAG and not _is_global_env(k)}
 
 
+def launch_env_layer(hermes_home: Path, process_home: "bool | None") -> "dict[str, str] | None":
+    """``process_env_fallback()`` as ``secret_snapshot.Layer.LAUNCH_ENV`` for the launch profile only.
+
+    ``agent.secret_scope.build_profile_secret_scope`` passes it as ``launch_env``. That layer is the lowest
+    in upstream's precedence, so the ``.env``, secret sources, the allow-all bridge and the managed ``.env``
+    still win, exactly as the ``setdefault`` this replaced (upstream v1.0.8 moved the scope build into
+    ``hermes_cli/secret_snapshot.py``). ``None`` for any other home or with the flag off."""
+    if not enabled():
+        return None
+    from hermes_cli import profile_env
+    owned = profile_env.is_process_home(hermes_home) if process_home is None else process_home
+    return process_env_fallback() if owned else None
+
+
 # ── the production probe ───────────────────────────────────────────────────────
 
 
