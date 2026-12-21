@@ -37,7 +37,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, pending, rules, sessions,
+from hermes_cli.bl_connect import (chat, domain, flow, hold, notices, order_link, pages, pending, rules, sessions,
                                    site_launch, voice, voice_page)
 from tools.site_adapters.base import PUBLISH_MODES
 
@@ -134,6 +134,7 @@ async def renew_link(request: Request):
 async def _save(session_id: str, session: dict) -> None:
     async with sessions.lock:
         await asyncio.to_thread(sessions.save, session_id, session)
+    hold.signups.touch()  # a customer is mid sign-up: the dashboard waits to restart (hold.py)
 
 
 def _same(given: str, expected: str) -> bool:
@@ -376,7 +377,10 @@ async def _launch(session_id: str) -> None:
     session.pop("launching_since", None)
     session["step"] = "choices"
     try:
-        notice = await _finish_now(session, form)
+        # Creating the profile installs plugins and publishes a new dependency generation: the
+        # dashboard must not restart under the setup that caused it (hold.py).
+        async with hold.signups.during():
+            notice = await _finish_now(session, form)
     except Exception:  # never leave the customer on a page that refreshes forever
         logger.exception("connect: the setup of order %s failed", session["order"].get("order_id"))
         notice = "failed"  # the claim keeps a second press from provisioning twice

@@ -360,6 +360,31 @@ def _ensure_gsc_server(cfg: dict, label: str, environ: Mapping[str, str], is_ren
     return changed
 
 
+# Plugins a rented website profile never uses, which upstream would otherwise install into every
+# new home: the default plugin installer (``default: true`` catalog entries) and the left-core
+# migrator both treat ``plugins.disabled`` as the owner's choice and install nothing it names.
+# Each install rebuilt the shared dependencies, and each rebuild restarted the dashboard that serves
+# /conectar mid sign-up (2026-12-21, Smart Servicios: hermes-mobile-app-connector, qqbot, weixin).
+# Registry keys, so the left-core predicates (which read ``platforms/<x>``) match too.
+TENANT_DISABLED_PLUGINS = ("hermes-mobile-app-connector", "platforms/qqbot", "platforms/weixin")
+
+
+def _disable_tenant_unused_plugins(cfg: dict, label: str, environ: Mapping[str, str], is_rented: bool) -> bool:
+    if not is_rented:
+        return False
+    plugins_cfg = _section(cfg, "plugins")
+    enabled = plugins_cfg.get("enabled")
+    disabled = plugins_cfg.get("disabled")
+    if not isinstance(disabled, list):
+        disabled = []
+    wanted = enabled if isinstance(enabled, list) else []
+    missing = [name for name in TENANT_DISABLED_PLUGINS if name not in disabled and name not in wanted]
+    if not missing:
+        return False
+    plugins_cfg["disabled"] = [*disabled, *missing]
+    return True
+
+
 _PROFILE_PHASES = (
     _pin_fixed_keys,
     _drop_image_model_pins,
@@ -370,6 +395,7 @@ _PROFILE_PHASES = (
     _pin_request_timeout,
     _enable_langfuse,
     _ensure_gsc_server,
+    _disable_tenant_unused_plugins,
 )
 
 

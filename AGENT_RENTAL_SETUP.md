@@ -337,6 +337,23 @@ is confined to its own folder"). In practice:
   `/opt/data` outside the profile can be read, listed or written.
 - When writing or changing a rental prompt, never point it at another directory.
 
+### A new rental gets no plugins it never uses, and the dashboard waits for it
+
+Creating a rental's profile used to install upstream's default and left-core plugins into it
+(the mobile app connector, QQ Bot, Weixin), and every install rebuilt the shared dependencies.
+Each rebuild retires the dashboard, which serves `/conectar`, so on 2026-12-21 a Site Launch
+customer saw 502s while their own setup ran. Three things now hold:
+
+- `provision()` writes the profile's `config.yaml` with its schema stamp (`_config_version`).
+  Unstamped, the file read as a home from before every core split, so the left-core migrator
+  installed plugins into it and the config never migrated.
+- Every rented profile lists `TENANT_DISABLED_PLUGINS` (`hermes_cli/fork_ext/config_pins.py`) in
+  `plugins.disabled`, written at provisioning and re-asserted on every boot. Upstream treats that
+  list as the owner's choice: neither installer adds a plugin it names. Langfuse stays enabled.
+- The connect page reserves admission on upstream's retirement fence while a sign-up is active
+  (any step in the last 20 minutes) and for the whole setup run (`hermes_cli/bl_connect/hold.py`).
+  The dashboard still moves to a new dependency generation, just after the customer is done.
+
 ## Off-Site GEO Scout — the customer's weekly e-mail
 
 Owner's decision, 2026-12-14: "Off-Site GEO Scout needs to deliver to the customer's email."
