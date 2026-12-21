@@ -686,7 +686,7 @@ def _write_config(profile_dir: Path, model: str, *, environ=None) -> Path:
 
     previous = {}
     if config_path.exists():
-        previous = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        previous = yaml.safe_load(config_path.read_text(encoding="utf-8-sig")) or {}
     if isinstance(previous, dict) and "_config_version" in previous:
         data = {"_config_version": previous["_config_version"], **data}
     else:

@@ -22,7 +22,7 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Callable, Optional
+from typing import AsyncGenerator, Callable, Optional, Protocol
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,15 @@ logger = logging.getLogger(__name__)
 IDLE_SECONDS = 20 * 60
 
 
-def _fence():
+class Fence(Protocol):
+    """What this module uses of ``hermes_cli.backend_retirement.RetirementFence``."""
+
+    def acquire(self) -> bool: ...
+
+    def release(self) -> None: ...
+
+
+def _fence() -> Fence:
     from hermes_cli.backend_retirement import retirement
 
     return retirement
@@ -40,7 +48,7 @@ def _fence():
 class SignupHold:
     """One fence reservation while sign-ups are active, released :data:`IDLE_SECONDS` after the last."""
 
-    def __init__(self, *, idle_seconds: float = IDLE_SECONDS, fence: Optional[Callable[[], object]] = None,
+    def __init__(self, *, idle_seconds: float = IDLE_SECONDS, fence: Optional[Callable[[], Fence]] = None,
                  now: Callable[[], float] = time.monotonic) -> None:
         self._idle = idle_seconds
         self._fence = fence or _fence
@@ -105,7 +113,7 @@ class SignupHold:
             logger.debug("connect: could not release the dashboard", exc_info=True)
 
     @asynccontextmanager
-    async def during(self) -> AsyncIterator[bool]:
+    async def during(self) -> AsyncGenerator[bool, None]:
         """Hold for the whole of one setup run, however long it takes."""
         try:
             admitted = bool(self._fence().acquire())
