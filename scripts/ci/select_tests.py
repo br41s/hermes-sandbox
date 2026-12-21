@@ -45,7 +45,7 @@ import os
 import posixpath
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -123,8 +123,26 @@ FULL_SUITE_BASENAMES: frozenset[str] = frozenset({
     "setup.cfg",
     "tox.ini",
 })
+# Files whose module-name strings are data, not imports: their import statements still count,
+# their string constants do not. Each one is imported, directly or through the root conftest,
+# by thousands of tests, so a single data string in it links all of them to that module and
+# everything the module reaches. tests/ci/test_select_tests_tree_fork.py holds the real tree to
+# a narrow selection, so a new hub like these fails main's full run instead of silently making
+# every PR run the whole suite again.
+DATA_STRING_FILES: frozenset[str] = frozenset({
+    "hermes_logging.py",  # COMPONENT_PREFIXES: logger-name prefixes per log file
+    "tests/_fixtures/pooled_state_reset.py",  # (module, attrs) tables read via sys.modules
+})
+# Lazy edges (an import inside a function, a module named in a string) a path from a test to a
+# changed module may use. Zero would miss a test whose code calls into the change; unlimited
+# selected every test (see _reachable).
+LAZY_HOPS: int = 1
 # Above this fraction of the suite's estimated time, a selection saves nothing.
 FULL_SHARE: float = 0.4
+# A selected slice aims at this fraction of a full slice's load. A full slice runs ~25 min, so
+# 0.2 is ~5 min of tests per slice: a selection gets as many slices as that takes, up to the
+# full count. Scaling slices by the selected share alone gave an 18% selection 2 slices (~18 min).
+SLICE_TARGET_SHARE: float = 0.2
 
 
 def parse_changed(raw: str | None) -> list[str] | None:
@@ -182,15 +200,91 @@ def _longest_known_module(value: str, known: frozenset[str]) -> str | None:
     return None
 
 
-def _collect_names(tree: ast.AST, package: str, known: frozenset[str]) -> set[str]:
-    """Every module name a file mentions, before rename mapping and filtering.
+def _is_sys_modules(node: ast.AST) -> bool:
+    """``sys.modules`` as an expression."""
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "modules"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "sys"
+    )
 
-    ``ast.walk`` rather than module-level iteration, so an import inside a
-    function or a ``try`` block still counts: the test imports it on the path
-    it exercises.
+
+def _non_import_strings(tree: ast.AST) -> set[int]:
+    """Ids of string constants whose position proves they import nothing.
+
+    A module name read from ``sys.modules`` (``.get``, ``.pop``, ``[...]``,
+    ``in``) touches a module only if something else already imported it, and a
+    logger name is just a name. Counting either as an import turned one test
+    fixture that resets ~60 modules by name, and one logging table of
+    component prefixes, into edges from every test to most of the tree
+    (2026-12: every PR ran the full suite).
     """
-    names: set[str] = set()
+    skip: set[int] = set()
     for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            reads_sys_modules = isinstance(func, ast.Attribute) and _is_sys_modules(func.value)
+            names_a_logger = (isinstance(func, ast.Attribute) and func.attr == "getLogger") or (
+                isinstance(func, ast.Name) and func.id == "getLogger"
+            )
+            if reads_sys_modules or names_a_logger:
+                skip.update(id(arg) for arg in node.args[:1])
+        elif isinstance(node, ast.Subscript) and _is_sys_modules(node.value):
+            skip.add(id(node.slice))
+        elif isinstance(node, ast.Compare) and any(
+            _is_sys_modules(right) for right in node.comparators
+        ):
+            skip.add(id(node.left))
+    return skip
+
+
+def _is_type_checking(node: ast.If) -> bool:
+    """``if TYPE_CHECKING:`` / ``if typing.TYPE_CHECKING:``, which never runs."""
+    test = node.test
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+def _lazy_node_ids(tree: ast.AST) -> set[int]:
+    """Ids of every node that does not run when the module is imported.
+
+    Function and lambda bodies run only when called, and ``if TYPE_CHECKING``
+    never runs. Class bodies and module-level ``try``/``if`` blocks run at
+    import, so they stay eager.
+    """
+    lazy: set[int] = set()
+    stack: list[tuple[ast.AST, bool]] = [(tree, False)]
+    while stack:
+        node, inside = stack.pop()
+        if inside:
+            lazy.add(id(node))
+        for child in ast.iter_child_nodes(node):
+            child_lazy = inside or isinstance(
+                child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+            ) or (isinstance(node, ast.If) and _is_type_checking(node) and child in node.body)
+            stack.append((child, child_lazy))
+    return lazy
+
+
+def _collect_names(
+    tree: ast.AST, package: str, known: frozenset[str], *, strings: bool = True,
+) -> tuple[set[str], set[str]]:
+    """Every module name a file mentions, as (eager, lazy), before rename mapping.
+
+    Eager names are imported when the module itself is imported. Lazy names
+    are imported inside a function (or only for type checkers), or named by a
+    string constant (``mock.patch("a.b")``, ``import_module("a.b")``): they
+    load only on the path that calls them. ``strings=False`` keeps import
+    statements only, for the files in ``DATA_STRING_FILES``.
+    """
+    eager: set[str] = set()
+    lazy: set[str] = set()
+    skip = _non_import_strings(tree) if strings else set()
+    lazy_ids = _lazy_node_ids(tree)
+    for node in ast.walk(tree):
+        names = lazy if id(node) in lazy_ids else eager
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -206,11 +300,16 @@ def _collect_names(tree: ast.AST, package: str, known: frozenset[str]) -> set[st
                 if alias.name == "*":
                     continue
                 names.add(f"{base}.{alias.name}" if base else alias.name)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        elif (
+            strings
+            and isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in skip
+        ):
             module = _longest_known_module(node.value, known)
             if module:
-                names.add(module)
-    return names
+                lazy.add(module)
+    return eager, lazy - eager
 
 
 def _resolve_module(
@@ -288,10 +387,15 @@ def _parse_graph(
     known: frozenset[str],
     changed_set: set[str],
     moves: Mapping[str, str],
-) -> tuple[dict[str, set[str]], dict[str, str]] | str:
-    """Read and parse every Python file once, building the import graph."""
-    # module -> modules it imports (every file parsed exactly once).
+) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, str]] | str:
+    """Read and parse every Python file once, building the eager and lazy import graphs.
+
+    A test file's own lazy names are eager: the test body is the path it
+    exercises, so its in-function imports and patch targets always run.
+    """
+    # module -> modules it imports at import time / only when called (each file parsed once).
     dependencies: dict[str, set[str]] = {}
+    lazy_dependencies: dict[str, set[str]] = {}
     texts: dict[str, str] = {}
 
     for path in py_paths:
@@ -313,20 +417,33 @@ def _parse_graph(
             dependencies[module] = set()
             continue
 
-        found: set[str] = set()
         package = _package_name(path, module)
-        for name in _collect_names(tree, package, known):
-            resolved = _resolve_module(name, known, moves)
-            if resolved is None and package:
-                # A bare `import _helper` of a sibling: pytest's rootdir insertion and a script
-                # run by path put the file's own directory on sys.path. Without this edge, a
-                # product change reached only through such a helper would skip its tests.
-                resolved = _resolve_module(f"{package}.{name}", known, moves)
-            if resolved:
-                found.add(resolved)
-        dependencies[module] = found
+        strings = path not in DATA_STRING_FILES
+        eager_names, lazy_names = _collect_names(tree, package, known, strings=strings)
+        if posixpath.basename(path).startswith("test_"):
+            eager_names, lazy_names = eager_names | lazy_names, set()
+        eager = _resolve_all(eager_names, package, known, moves)
+        dependencies[module] = eager
+        lazy_dependencies[module] = _resolve_all(lazy_names, package, known, moves) - eager
 
-    return dependencies, texts
+    return dependencies, lazy_dependencies, texts
+
+
+def _resolve_all(
+    names: set[str], package: str, known: frozenset[str], moves: Mapping[str, str],
+) -> set[str]:
+    """Resolve collected names to known modules, dropping the unknown."""
+    found: set[str] = set()
+    for name in names:
+        resolved = _resolve_module(name, known, moves)
+        if resolved is None and package:
+            # A bare `import _helper` of a sibling: pytest's rootdir insertion and a script
+            # run by path put the file's own directory on sys.path. Without this edge, a
+            # product change reached only through such a helper would skip its tests.
+            resolved = _resolve_module(f"{package}.{name}", known, moves)
+        if resolved:
+            found.add(resolved)
+    return found
 
 
 def _add_structural_edges(
@@ -403,24 +520,46 @@ def _seeds(
     return seeds, orphan_trees
 
 
-def _reachable(seeds: set[str], dependencies: Mapping[str, set[str]]) -> set[str]:
-    """Walk reverse edges so every module that imports a seed is reachable."""
+def _reachable(
+    seeds: set[str],
+    dependencies: Mapping[str, set[str]],
+    lazy_dependencies: Mapping[str, set[str]] | None = None,
+) -> set[str]:
+    """Every module that reaches a seed through eager edges and at most ``LAZY_HOPS`` lazy ones.
+
+    Counted transitively, lazy edges fuse the tree: on 2026-12-21 2,666 of 4,138
+    production modules sat in one import cycle (``hermes_cli.main`` imports every
+    subcommand in a function, and hundreds of modules import ``main`` the same way),
+    so a change anywhere in it selected every test. Eager edges are what importing a
+    module really loads; a lazy edge is a call path that may or may not run.
+    """
     reverse: dict[str, set[str]] = {}
     for module, deps in dependencies.items():
         for dependency in deps:
             reverse.setdefault(dependency, set()).add(module)
+    lazy_reverse: dict[str, set[str]] = {}
+    for module, deps in (lazy_dependencies or {}).items():
+        for dependency in deps:
+            lazy_reverse.setdefault(dependency, set()).add(module)
 
-    # Selected = every test that transitively depends on a seed; walk the
-    # reverse edges from the seeds instead of each test's forward closure.
-    reachable = set(seeds)
-    stack = list(seeds)
-    while stack:
-        module = stack.pop()
+    # Selected = every test that depends on a seed; walk the reverse edges from the
+    # seeds instead of each test's forward closure. ``hops`` holds the fewest lazy
+    # edges any path to a module used, so a module is revisited only on a cheaper path.
+    hops: dict[str, int] = dict.fromkeys(seeds, 0)
+    queue = deque(seeds)
+    while queue:
+        module = queue.popleft()
+        used = hops[module]
         for dependent in reverse.get(module, ()):
-            if dependent not in reachable:
-                reachable.add(dependent)
-                stack.append(dependent)
-    return reachable
+            if hops.get(dependent, LAZY_HOPS + 1) > used:
+                hops[dependent] = used
+                queue.append(dependent)
+        if used < LAZY_HOPS:
+            for dependent in lazy_reverse.get(module, ()):
+                if hops.get(dependent, LAZY_HOPS + 1) > used + 1:
+                    hops[dependent] = used + 1
+                    queue.append(dependent)
+    return set(hops)
 
 
 def _mentioned(
@@ -483,7 +622,7 @@ def _finish(
 
     slice_count = min(
         full_slices,
-        max(1, math.ceil(full_slices * selected_time / suite_time)),
+        max(1, math.ceil(full_slices * selected_time / suite_time / SLICE_TARGET_SHARE)),
     )
     files = sorted(selected)
     reason = (
@@ -532,7 +671,7 @@ def select(
         parsed = _parse_graph(repo_root, py_paths, module_paths, known, changed_set, moves)
         if isinstance(parsed, str):
             return Selection("full", parsed, [], full_slices)
-        dependencies, texts = parsed
+        dependencies, lazy_dependencies, texts = parsed
 
         _add_structural_edges(dependencies, known, py_set, test_paths, module_paths)
 
@@ -546,7 +685,7 @@ def select(
             return Selection("full", seeded, [], full_slices)
         seeds, orphan_trees = seeded
 
-        reachable = _reachable(seeds, dependencies)
+        reachable = _reachable(seeds, dependencies, lazy_dependencies)
 
         for path in test_paths:
             module = module_paths.get(path) or _module_name(path)
