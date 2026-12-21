@@ -109,7 +109,12 @@ def _baseline_gaps(root: Path) -> list[str]:
         raise ValueError("invalid recorded dependency state")
     shipped = (_facts().get("venv") or {}).get("extras") or []
     have = {_extra_key(extra) for extra in recorded}
-    return sorted({extra for extra in _carried(Venv(root), shipped) if _extra_key(extra) not in have})
+    # An image built with every extra records gated ones it never installed (neutts under
+    # Python 3.14): restoring one fails the whole refresh, which leaves the gateway on the
+    # fallback environment without the plugins' dependencies.
+    from pm.extras import extra_supported
+    return sorted({extra for extra in _carried(Venv(root), shipped)
+                   if _extra_key(extra) not in have and extra_supported(extra)})
 
 
 def _image_covers_selection(root: Path, missing: list[str]) -> bool:

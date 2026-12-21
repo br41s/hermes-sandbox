@@ -148,6 +148,28 @@ def test_refresh_restores_baked_extras_a_volume_lost(install, monkeypatch, recor
     assert calls == [(["all", "messaging", "otlp"], {"explicit": True, "automatic": ["all", "messaging", "otlp"]})]
 
 
+def test_refresh_never_restores_an_extra_this_platform_cannot_carry(install, monkeypatch):
+    # The image records every extra, gated ones included; asking for neutts on Python 3.14
+    # refused the whole refresh (production, 2026-12-21).
+    import pm.client
+    import pm.extras
+    import pm.install
+    from pm.environments import runtime_facts_path
+    from pm.lock import Facts
+    from pm.recovery import refresh_dependencies
+
+    root, store = install
+    Facts(store / "facts.json").record_state("venv", "image", ["all", "messaging", "otlp"])
+    Facts(runtime_facts_path(root)).record_state("venv", "lazy", ["all"])
+    monkeypatch.setattr(pm.extras, "extra_supported", lambda extra, **kwargs: extra != "otlp")
+    calls = []
+    monkeypatch.setattr(pm.client, "sync_venv", lambda extras=None, **kwargs: calls.append(extras))
+    monkeypatch.setattr(pm.install, "venv_is_current", lambda **kwargs: True)
+
+    assert refresh_dependencies(root) == "restored messaging"
+    assert calls == [["messaging"]]
+
+
 def test_refresh_leaves_a_complete_selection_alone(install, monkeypatch):
     import pm.client
     import pm.install
