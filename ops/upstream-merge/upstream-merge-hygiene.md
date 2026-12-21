@@ -53,6 +53,19 @@ release is unmerged, it merges it on a branch per this runbook and opens one
 The drift report below is the watchdog behind it: if it says "merge is due" while
 no such PR is open, the Routine isn't running.
 
+**Every night, a rehearsal shows what the next merge will break** (since 2026-12-21,
+after the v1.0.8 merge met 27 conflicts and two new lint checks, all of them days old).
+`.github/workflows/upstream-rehearsal.yml` merges upstream `main` into fork `main` on the
+`upstream-rehearsal` branch, keeping our side of each conflict so the tree can still be
+checked, then runs every tree guard of `scripts/check`, ruff and the full test suite on it
+(`scripts/upstream_rehearsal.py` holds the logic). It writes to Telegram only when something
+NEW broke since the previous night (a conflicted file, a lint check, a failing test file,
+each marked fork or upstream test), when it is green again, or when the rehearsal itself
+failed; every run's report is in the job summary. Run it by hand with `target: release` or a
+tag (`v1.0.9`) to rehearse exactly the merge you are about to make. The weekly merge starts
+from what it has already reported: fix a fork-side break in its own PR the day it shows up,
+not inside the merge.
+
 `scripts/upstream_drift.py` reports **on every run** — "up to date", "behind,
 merge not due yet", or "merge is due" (the OLDEST unmerged upstream tag is
 older than 30 days). One Telegram message a week, never zero:

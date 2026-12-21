@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""fork: rehearse tonight's upstream merge, so each break is seen the day it lands.
+
+WHY. The v1.0.3..v1.0.8 merge (PR 715) took 27 conflicted files and two new upstream lint
+checks that refused fork code nobody had touched; every one of them had been sitting upstream
+for days, unseen until the merge PR ran. ``upstream_drift.py`` says HOW FAR behind we are once
+a week; this says WHAT WILL BREAK, every night, while the change that broke it is one day old
+and its author's commit message still explains it.
+
+WHAT IT DOES (``.github/workflows/upstream-rehearsal.yml`` drives it; nothing reaches ``main``):
+
+  1. ``merge``  merges the target (upstream ``main`` by default, or a release tag) into fork
+                ``main`` on a scratch branch. Conflicted paths are recorded, then the merge is
+                redone keeping OUR side of each conflicting hunk (``-X ours``), so the tree can
+                still be linted and tested: a conflict no longer hides every other break behind
+                it. Fork/upstream name collisions (``check_fork_collisions.py``) are recorded too.
+  2. ``lint``   runs every tree guard of ``scripts/check`` (the blocking lint lane) and ruff on
+                the merged tree, one at a time, so the report names the guard that failed.
+  3. CI runs the full test suite on the merged tree in slices; ``failed-files`` reads each
+     slice's log back into a list of failing test files.
+  4. ``report`` compares tonight with the last night (a cached JSON) and writes the Telegram
+                text. It asks for a message only when something NEW broke, when it is all green
+                again after a red night, or when the rehearsal itself failed: a list that
+                repeats every night until the next merge would be read once and then muted.
+
+Exit codes: 0 done (whatever the rehearsal found), 2 the step itself failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+
+from upstream_drift import _is_release_tag, _version_key
+
+UPSTREAM_REMOTE = "upstream"
+# Checks of scripts/check that judge a diff against a base, not the tree. For a merge of a
+# day of upstream they would judge upstream's own day, so the rehearsal leaves them to the
+# merge PR (where upstream_merge.py excuses what is exactly upstream's).
+_DIFF_CHECKS = {"blob-size", "ty", "health"}
+_TAIL_LINES = 15
+_LIST_LIMIT = 25
+
+
+def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=REPO, text=True, encoding="utf-8", capture_output=True, check=check)
+
+
+# ── target ──────────────────────────────────────────────────────────────────────────────────
+
+
+def resolve_target(target: str, tags: list[str]) -> str:
+    """The ref to merge for a target name: ``main`` (upstream's branch), ``release`` (its
+    newest release tag) or one release tag spelled exactly. Anything else is refused: the name
+    arrives from a manual dispatch and is passed to git."""
+    if target == "main":
+        return f"{UPSTREAM_REMOTE}/main"
+    releases = sorted((t for t in tags if _is_release_tag(t)), key=_version_key)
+    if target == "release":
+        if not releases:
+            raise ValueError("upstream has no release tag")
+        return releases[-1]
+    if _is_release_tag(target) and target in releases:
+        return target
+    raise ValueError(f"unknown target {target!r}: use main, release or an upstream release tag")
+
+
+# ── merge ───────────────────────────────────────────────────────────────────────────────────
+
+
+def _unmerged() -> list[str]:
+    out = _git("diff", "--name-only", "--diff-filter=U").stdout
+    return sorted({line for line in out.splitlines() if line})
+
+
+def _keep_ours(paths: list[str]) -> None:
+    """Settle what ``-X ours`` cannot (modify/delete, add/add of whole files): keep our file
+    when we have one, else take the deletion."""
+    for path in paths:
+        if _git("checkout", "--ours", "--", path, check=False).returncode == 0:
+            _git("add", "--", path)
+        else:
+            _git("rm", "-q", "--cached", "--ignore-unmatch", "--", path)
+            (REPO / path).unlink(missing_ok=True)
+
+
+def _fork_added(base: str, head: str) -> list[str]:
+    out = _git("diff", "--name-only", "--diff-filter=A", base, head).stdout
+    return sorted(line for line in out.splitlines() if line)
+
+
+def _collisions(ref: str) -> list[str]:
+    proc = subprocess.run([sys.executable, str(REPO / "scripts" / "check_fork_collisions.py"), "--ref", ref],
+                          cwd=REPO, text=True, encoding="utf-8", capture_output=True, check=False)
+    if proc.returncode == 0:
+        return []
+    if proc.returncode == 1:
+        return [line.strip() for line in proc.stdout.splitlines() if line.strip()][:_LIST_LIMIT]
+    return [f"(collision check could not run: exit {proc.returncode})"]
+
+
+def merge(target: str, label: str) -> dict:
+    fork_sha = _git("rev-parse", "HEAD").stdout.strip()
+    target_sha = _git("rev-parse", f"{target}^{{commit}}").stdout.strip()
+    merge_base = _git("merge-base", "HEAD", target_sha).stdout.strip()
+    message = f"Rehearsal: merge upstream {label} ({target_sha[:11]}) into fork main ({fork_sha[:11]})"
+    state = {
+        "target": label,
+        "target_sha": target_sha,
+        "fork_sha": fork_sha,
+        "merge_base": merge_base,
+        "upstream_commits": int(_git("rev-list", "--count", f"{merge_base}..{target_sha}").stdout.strip() or 0),
+        "conflicts": [],
+        "merged_sha": "",
+        "up_to_date": False,
+    }
+    if merge_base == target_sha:
+        state["up_to_date"] = True
+        return state
+    # Fork-added test files, to tell a fork test that broke from an upstream one.
+    state["fork_tests"] = [p for p in _fork_added(merge_base, fork_sha) if p.startswith("tests/")]
+    first = _git("merge", "--no-ff", "--no-edit", "-m", message, target_sha, check=False)
+    if first.returncode != 0:
+        state["conflicts"] = _unmerged()
+        if not state["conflicts"]:
+            raise RuntimeError(f"git merge failed without conflicts:\n{first.stderr[-2000:]}")
+        _git("merge", "--abort")
+        second = _git("merge", "--no-ff", "--no-edit", "-X", "ours", "-m", message, target_sha, check=False)
+        if second.returncode != 0:
+            _keep_ours(_unmerged())
+            _git("commit", "--no-edit", "-q")
+    state["merged_sha"] = _git("rev-parse", "HEAD").stdout.strip()
+    state["collisions"] = _collisions(target_sha)
+    return state
+
+
+# ── lint ────────────────────────────────────────────────────────────────────────────────────
+
+
+def tree_checks(check_script: Path) -> list[str]:
+    """The tree-judging checks the merged tree's own scripts/check knows, in its order."""
+    import runpy
+
+    names = runpy.run_path(str(check_script), run_name="scripts_check")["_CHECKS"]
+    return [n for n in names if n not in _DIFF_CHECKS]
+
+
+def lint() -> dict:
+    results: dict[str, dict] = {}
+    for name in tree_checks(REPO / "scripts" / "check"):
+        proc = subprocess.run([sys.executable, "scripts/check", "--only", name], cwd=REPO,
+                              text=True, encoding="utf-8", capture_output=True, check=False)
+        tail = (proc.stdout + proc.stderr).strip().splitlines()[-_TAIL_LINES:]
+        results[name] = {"ok": proc.returncode == 0, "tail": tail if proc.returncode else []}
+    return {"checks": results}
+
+
+# ── test logs ───────────────────────────────────────────────────────────────────────────────
+
+# run_tests_parallel.py's failure report: a "=== N files <cause> ===" header, then one
+# "  tests/path.py  (detail)" line per file. The header for crashes, collection errors, test
+# failures, ERRORs and non-zero exits all start with "=== <n> file".
+_BUCKET = re.compile(r"^=== \d+ files? (?!passed)")
+_FILE_LINE = re.compile(r"^  (tests/\S+\.py)\b")
+
+
+def failed_files(text: str) -> list[str]:
+    found: list[str] = []
+    in_bucket = False
+    for line in text.splitlines():
+        if line.startswith("==="):
+            in_bucket = bool(_BUCKET.match(line)) and "FLAKY" not in line
+            continue
+        if in_bucket and (m := _FILE_LINE.match(line)):
+            found.append(m.group(1))
+        elif in_bucket and not line.startswith("  "):
+            in_bucket = False
+    return sorted(set(found))
+
+
+# ── report ──────────────────────────────────────────────────────────────────────────────────
+
+
+def _problems(state: dict, lint_result: dict | None, failed: list[str] | None) -> dict[str, list[str]]:
+    checks = (lint_result or {}).get("checks", {})
+    return {
+        "conflicts": list(state.get("conflicts", [])),
+        "collisions": list(state.get("collisions", [])),
+        "lint": sorted(n for n, r in checks.items() if not r.get("ok")),
+        "tests": sorted(failed or []),
+    }
+
+
+def _bullets(items: list[str], new: set[str], fork: set[str] | None = None) -> list[str]:
+    lines = []
+    for item in items[:_LIST_LIMIT]:
+        tags = []
+        if item in new:
+            tags.append("NEW")
+        if fork is not None:
+            tags.append("fork test" if item in fork else "upstream test")
+        lines.append(f"  • {item}" + (f"  [{', '.join(tags)}]" if tags else ""))
+    if len(items) > _LIST_LIMIT:
+        lines.append(f"  … and {len(items) - _LIST_LIMIT} more (see the run)")
+    return lines
+
+
+def report(state: dict | None, lint_result: dict | None, failed: list[str] | None,
+           previous: dict | None, tests_ran: bool) -> tuple[str, bool, dict]:
+    """(message, send it?, the state to remember for tomorrow)."""
+    if not state or not state.get("target_sha"):
+        return ("❌ Upstream rehearsal FAILED: the merge step did not finish — the check itself, "
+                "not upstream.", True, previous or {})
+    label = f"upstream {state['target']} ({state['target_sha'][:11]})"
+    if state.get("up_to_date"):
+        return (f"✅ Upstream rehearsal: fork main already contains {label}.", False,
+                {"problems": {}, "broken": False})
+    problems = _problems(state, lint_result, failed)
+    broken_steps = []
+    if lint_result is None:
+        broken_steps.append("lint")
+    if not tests_ran:
+        broken_steps.append("tests")
+    prev = (previous or {}).get("problems", {})
+    new = {k: set(v) - set(prev.get(k, [])) for k, v in problems.items()}
+    red = any(problems.values())
+    was_red = bool(previous) and (any(prev.values()) or previous.get("broken"))
+
+    lines = [f"{'🔴' if red else '✅'} Upstream rehearsal: fork main + {label}, "
+             f"{state.get('upstream_commits', 0)} upstream commits since the last merge."]
+    if broken_steps:
+        lines.append(f"❌ Could not run: {', '.join(broken_steps)} (see the run); "
+                     "the list below is incomplete.")
+    if problems["conflicts"]:
+        lines.append(f"\nConflicts ({len(problems['conflicts'])}; linted and tested with our side kept):")
+        lines += _bullets(problems["conflicts"], new["conflicts"])
+    if problems["collisions"]:
+        lines.append(f"\nName collisions with upstream ({len(problems['collisions'])}):")
+        lines += _bullets(problems["collisions"], new["collisions"])
+    if problems["lint"]:
+        lines.append(f"\nLint checks failing ({len(problems['lint'])}):")
+        lines += _bullets(problems["lint"], new["lint"])
+        for name in problems["lint"]:
+            if name in new["lint"]:
+                tail = (lint_result or {}).get("checks", {}).get(name, {}).get("tail", [])
+                lines += [f"    {name}: {t}" for t in tail[-5:]]
+    if problems["tests"]:
+        lines.append(f"\nTest files failing ({len(problems['tests'])}):")
+        lines += _bullets(problems["tests"], new["tests"], set(state.get("fork_tests", [])))
+    if not red and not broken_steps:
+        lines.append("Merges clean, lints and the full suite pass: merging now would be routine.")
+    send = bool(broken_steps) or any(new.values()) or (not red and was_red)
+    remember = {"problems": problems, "broken": bool(broken_steps)}
+    return "\n".join(lines), send, remember
+
+
+# ── CLI ─────────────────────────────────────────────────────────────────────────────────────
+
+
+def _load(path: str | None):
+    if not path:
+        return None
+    p = Path(path)
+    if not p.is_file() or not p.stat().st_size:
+        return None
+    return json.loads(p.read_text(encoding="utf-8-sig"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("resolve-target", help="print the git ref for a target name")
+    t.add_argument("target")
+    m = sub.add_parser("merge", help="merge the target into HEAD and write the state JSON")
+    m.add_argument("--target", required=True)
+    m.add_argument("--out", required=True)
+    lt = sub.add_parser("lint", help="run the tree lint checks and write their results")
+    lt.add_argument("--out", required=True)
+    f = sub.add_parser("failed-files", help="list the failing test files of run_tests logs")
+    f.add_argument("logs", nargs="+")
+    r = sub.add_parser("report", help="write the message and tomorrow's state")
+    r.add_argument("--state")
+    r.add_argument("--lint")
+    r.add_argument("--failed", nargs="*", default=[])
+    r.add_argument("--tests-ran", action="store_true")
+    r.add_argument("--previous")
+    r.add_argument("--out", required=True)
+    r.add_argument("--remember", required=True)
+    args = ap.parse_args(argv)
+
+    try:
+        if args.cmd == "resolve-target":
+            tags = _git("tag", "--list").stdout.split()
+            print(resolve_target(args.target, tags))
+        elif args.cmd == "merge":
+            label = args.target.removeprefix(f"{UPSTREAM_REMOTE}/")
+            state = merge(resolve_target(args.target, _git("tag", "--list").stdout.split()), label)
+            Path(args.out).write_text(json.dumps(state, indent=1), encoding="utf-8")
+            print(json.dumps({k: v for k, v in state.items() if k != "fork_tests"}, indent=1))
+        elif args.cmd == "lint":
+            result = lint()
+            Path(args.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+            for name, r_ in result["checks"].items():
+                print(f"{'ok  ' if r_['ok'] else 'FAIL'} {name}")
+        elif args.cmd == "failed-files":
+            text = "\n".join(Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in args.logs)
+            print("\n".join(failed_files(text)))
+        elif args.cmd == "report":
+            failed: list[str] = []
+            for p in args.failed:
+                failed += [ln.strip() for ln in Path(p).read_text(encoding="utf-8-sig").splitlines() if ln.strip()]
+            text, send, remember = report(_load(args.state), _load(args.lint), failed,
+                                          _load(args.previous), args.tests_ran)
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+            Path(args.remember).write_text(json.dumps(remember, indent=1), encoding="utf-8")
+            print(text)
+            print(f"send={'true' if send else 'false'}")
+    except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, "stderr", "") or ""
+        print(f"upstream-rehearsal {args.cmd}: {exc}\n{detail}"[:3000], file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
