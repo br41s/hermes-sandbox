@@ -1053,37 +1053,94 @@ def _pool(tmp_path):
     return json.loads((tmp_path / rental.INSTANCES_FILENAME).read_text())["instances"][0]
 
 
+def _screen(client, screen, direction="next", **answers):
+    data = {"csrf": _csrf(client), "action": "q_step", "screen": str(screen), **answers}
+    if direction == "back":
+        data["dir"] = "back"
+    client.post("/conectar", data=data)
+    return client.get("/conectar").text
+
+
 def test_a_site_launch_link_asks_the_questionnaire_not_the_site(client, launch):
     page = _open_launch(client)
     assert "Cuéntanos sobre tu empresa" in page and 'name="url"' not in page
     assert "En tres pasos tu web y tus agentes quedan en marcha" in page
-    assert 'name="notify_email" type="email" maxlength="300" required value="dueno@tienda.example"' in page
-    for sector in bl_site_setup.SECTORS:
-        assert f'<option value="{sector}">' in page
-    assert "<details" in page and 'name="logo_url"' in page
-    shown, collapsed = page.split("<details", 1)
-    for key in site_launch.LEGAL_FIELDS:
-        assert f'name="{key}" type="text" maxlength="300" required' in shown
-    assert 'name="biz_phone"' in shown and 'name="biz_phone"' not in collapsed
-    assert "Datos legales de tu empresa" in shown
+    assert "Son 9 preguntas cortas" in page and 'name="screen" value="0"' in page
     assert ">Tu web</li>" in page and "Autorizar" not in page
 
 
-@pytest.mark.parametrize(("answers", "code_text"), [
-    ({"company_name": ""}, "el sector, el correo y los datos legales"),
-    ({"legal_id": ""}, "razón social, NIF o CIF y domicilio fiscal"),
-    ({"notify_email": "dos@a.example, tres@b.example"}, "Ese correo no parece válido"),
-    ({"sector": "Astronáutica"}, "Revisa el sector"),
-    ({"biz_type": "Castle"}, "Revisa el sector y el tipo de negocio"),
-    ({"logo_url": "http://tienda.example/logo.png"}, "debe empezar por https://"),
-    ({"logo_url": "https://127.0.0.1/logo.png"}, "debe empezar por https://"),
+def test_the_questionnaire_asks_one_question_per_screen(client, launch):
+    _open_launch(client)
+    page = _screen(client, 0)
+    assert "Pregunta 1 de 9" in page and "¿Cómo se llama tu empresa?" in page
+    assert 'name="company_name"' in page and 'name="sector"' not in page and " required" in page
+    page = _screen(client, 1, company_name="Tienda Ejemplo SL")
+    assert "Pregunta 2 de 9" in page
+    for sector in bl_site_setup.SECTORS:
+        assert f'<option value="{sector}">' in page
+    page = _screen(client, 2, sector="Distribución")
+    assert 'name="notify_email"' in page and 'value="dueno@tienda.example"' in page  # prefilled from the order
+    for screen, key in ((3, "notify_email"), (4, "legal_name"), (5, "legal_id"), (6, "legal_address")):
+        page = _screen(client, screen, **{key: ANSWERS[key]})
+    assert 'name="legal_email"' in page and " required" not in page.split('name="legal_email"')[1].split(">")[0]
+    page = _screen(client, 7)  # optional: empty moves on
+    page = _screen(client, 8, biz_phone="+34 982 000 000")
+    assert "Más datos para tu web (opcional)" in page and 'name="logo_url"' in page and 'name="biz_city"' in page
+    assert _session(client)["step"] == "questionnaire"
+    _screen(client, 9, biz_city="Lugo")
+    session = _session(client)
+    assert session["step"] == "openrouter" and "q_screen" not in session
+    assert session["order"]["contact_email"] == "dueno@tienda.example"
+
+
+def test_a_required_question_left_empty_stays_on_its_screen(client, launch):
+    _open_launch(client)
+    _screen(client, 0)
+    page = _screen(client, 1, company_name="   ")
+    assert "Esta pregunta es obligatoria" in page and _session(client)["q_screen"] == 1
+
+
+def test_back_keeps_what_was_typed_without_checking_it(client, launch):
+    _open_launch(client)
+    _screen(client, 0)
+    _screen(client, 1, company_name="Tienda Ejemplo SL")
+    page = _screen(client, 2, direction="back", sector="Distribución")
+    assert _session(client)["q_screen"] == 1 and 'value="Tienda Ejemplo SL"' in page
+    assert _session(client)["questionnaire"]["sector"] == "Distribución"
+    page = _screen(client, 1, direction="back", company_name="")  # back never asks for a required answer
+    assert "obligatoria" not in page and _session(client)["q_screen"] == 0
+
+
+def test_a_bad_email_on_its_screen_is_refused_there(client, launch):
+    _open_launch(client)
+    page = _screen(client, 3, notify_email="dos@a.example, tres@b.example")
+    assert "Ese correo no parece válido" in page and _session(client)["q_screen"] == 3
+
+
+def test_every_questionnaire_field_is_on_exactly_one_screen():
+    flat = [key for keys in site_launch.SCREENS for key in keys]
+    assert sorted(flat) == sorted({*site_launch.REQUIRED_FIELDS, *site_launch.OPTIONAL_FIELDS})
+    assert len(flat) == len(set(flat)) and site_launch.SCREENS[0] == ()
+    assert set(pages.QUESTIONS["es"]) == set(pages.QUESTIONS["en"]) == {k for keys in site_launch.SCREENS[1:-1] for k in keys}
+
+
+@pytest.mark.parametrize(("answers", "code_text", "key"), [
+    ({"company_name": ""}, "el sector, el correo y los datos legales", "company_name"),
+    ({"legal_id": ""}, "razón social, NIF o CIF y domicilio fiscal", "legal_id"),
+    ({"notify_email": "dos@a.example, tres@b.example"}, "Ese correo no parece válido", "notify_email"),
+    ({"sector": "Astronáutica"}, "Revisa el sector", "sector"),
+    ({"biz_type": "Castle"}, "Revisa el sector y el tipo de negocio", "biz_type"),
+    ({"logo_url": "http://tienda.example/logo.png"}, "debe empezar por https://", "logo_url"),
+    ({"logo_url": "https://127.0.0.1/logo.png"}, "debe empezar por https://", "logo_url"),
 ])
-def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, launch, answers, code_text):
+def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, launch, answers, code_text, key):
+    """The whole questionnaire in one post (a tab open over the deploy): the problem's screen shows."""
     _open_launch(client)
     _answer(client, **answers)
     page = client.get("/conectar").text
-    assert code_text in page and _session(client)["step"] == "questionnaire"
-    assert "Lugo" in page  # what they typed is kept
+    session = _session(client)
+    assert code_text in page and session["step"] == "questionnaire"
+    assert f'name="{key}"' in page and session["questionnaire"]["biz_city"] == "Lugo"  # what they typed is kept
 
 
 def test_the_questionnaire_asks_exactly_the_schema_and_labels_it_in_both_languages():
@@ -1201,8 +1258,11 @@ def test_a_panel_email_that_does_not_leave_reaches_the_ceo(client, launch, monke
 
 def test_an_english_site_launch_is_english_throughout(client, launch):
     page = _open_launch(client, lang="en")
-    assert "Tell us about your company" in page and ">Distribution</option>" in page
-    assert 'value="Distribución"' in page and "More details for your site (optional)" in page
+    assert "Tell us about your company" in page and ">Start</button>" in page
+    page = _screen(client, 1, company_name="Tienda Ejemplo SL")
+    assert "Question 2 of 9" in page and ">Distribution</option>" in page and 'value="Distribución"' in page
+    page = _screen(client, 8)  # the last optional question, left empty
+    assert "More details for your site (optional)" in page and "Last of 9, optional" in page
     _answer(client)
     client.get("/conectar/openrouter", params={"code": "good"})
     _finish(client)
@@ -1302,7 +1362,7 @@ def test_a_restart_in_a_site_launch_goes_back_to_the_questionnaire_not_a_site(cl
     session = _session(client)
     assert session["step"] == "questionnaire" and "pkce_verifier" not in session
     page = client.get("/conectar").text
-    assert 'name="url"' not in page and "Tienda Ejemplo SL" in page
+    assert 'name="url"' not in page and session["questionnaire"]["company_name"] == "Tienda Ejemplo SL"
 
 
 def test_a_site_launch_with_the_receptionist_names_it_and_its_call_cost(client, launch):
