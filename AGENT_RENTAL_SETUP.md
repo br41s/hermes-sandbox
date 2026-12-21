@@ -725,7 +725,13 @@ flow 4 and BigLobster's flow 2 are never touched: only orders from the connect p
 Maintenance, mandatory since 2026-12-19 because it hosts the site, plus two more yearly agents,
 `biglobster/src/offer.js` `isFreeWebsitePack`) sends a
 link with `site_launch: true` and bl-site agent keys in `agents` (`hermes_cli/bl_connect/site_launch.py`).
-The page then has no site step: **the Site Launch questionnaire** comes first
+The page then has no site step. **First the customer chooses the panel password** (10 to 200
+characters, typed twice; `routes._action_password`, 2026-12-21). The website is set up with it
+(`RentalOrder.panel_password`), Hermes keeps it in the order record as before, and the result
+carries `password_chosen: true`. Neither the welcome e-mail nor the done page shows it: a password
+in clear next to a login link to a brand-new pool address sent every welcome e-mail to Gmail's
+spam. A session started before this step has none, so the webhook generates one, and the e-mail
+and done page carry it as before. Then **the Site Launch questionnaire**
 (`scripts/bl_site_setup.py`'s schema, the same `validate_answers`; company name, sector as a
 select of `SECTORS`, `notify_email` prefilled from the link's `email`; then «Datos legales de tu
 empresa», where `legal_name`, `legal_id` and `legal_address` are required by the page (the aviso

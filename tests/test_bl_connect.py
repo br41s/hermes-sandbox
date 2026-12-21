@@ -1034,9 +1034,18 @@ def launch(notes, tmp_path, monkeypatch):
     return state
 
 
+PANEL_PW = "mi-clave-de-panel-1"
+
+
+def _choose_password(client, password=PANEL_PW, again=None):
+    client.post("/conectar", data={"csrf": _csrf(client), "action": "password", "password": password,
+                                   "password2": password if again is None else again})
+    return client.get("/conectar").text
+
+
 def _open_launch(client, **order):
     _open(client, site_launch=True, email="dueno@tienda.example", **order)
-    return client.get("/conectar").text
+    return _choose_password(client)  # the first step: the panel password
 
 
 def _answer(client, **answers):
@@ -1061,10 +1070,23 @@ def _screen(client, screen, direction="next", **answers):
     return client.get("/conectar").text
 
 
+def test_a_site_launch_starts_with_the_customers_own_panel_password(client, launch):
+    _open(client, site_launch=True, email="dueno@tienda.example")
+    page = client.get("/conectar").text
+    assert "Crea la contraseña de tu panel" in page and 'name="password2"' in page and 'name="url"' not in page
+    assert "En cuatro pasos tu web y tus agentes quedan en marcha" in page
+    assert "Las dos contraseñas no coinciden" in _choose_password(client, again="otra-clave-larga")
+    assert "al menos 10 caracteres" in _choose_password(client, "corta")
+    assert "como mucho 200" in _choose_password(client, "x" * 201)
+    assert "launch_password" not in _session(client) and _session(client)["step"] == "password"
+    page = _choose_password(client)
+    assert _session(client)["launch_password"] == PANEL_PW and "Cuéntanos sobre tu empresa" in page
+
+
 def test_a_site_launch_link_asks_the_questionnaire_not_the_site(client, launch):
     page = _open_launch(client)
     assert "Cuéntanos sobre tu empresa" in page and 'name="url"' not in page
-    assert "En tres pasos tu web y tus agentes quedan en marcha" in page
+    assert "En cuatro pasos" not in page  # the greeting was on the password step
     assert "Son 9 preguntas cortas" in page and 'name="screen" value="0"' in page
     assert ">Tu web</li>" in page and "Autorizar" not in page
 
@@ -1163,7 +1185,7 @@ def test_a_site_launch_provisions_a_pool_instance_through_the_webhooks_path(clie
     _finish(client, publish_mode="live", runs_per_week="2")
     [run] = launch["runs"]
     order = run["order"]
-    assert run["site_url"] == POOL_SITE and len(run["password"]) >= 20
+    assert run["site_url"] == POOL_SITE and run["password"] == PANEL_PW  # the customer's own
     assert order.agents == ["site-setup", "gap-hunter", "maintenance"]
     assert order.questionnaire == ANSWERS and order.openrouter_key == "sk-or-v1-test"
     assert (order.runs_per_week, order.publish_mode, order.customer_lang) == (2, "live", "es")
@@ -1173,16 +1195,19 @@ def test_a_site_launch_provisions_a_pool_instance_through_the_webhooks_path(clie
     assert record["result"]["panel_url"] == f"{POOL_SITE}/panel"
     assert not any(n.startswith("✅") for n in notes)  # a success waits for the 09:00 digest
     [mail] = launch["mails"]
-    assert mail["to"] == "dueno@tienda.example" and run["password"] in mail["body"] and POOL_SITE in mail["body"]
+    # never the password (spam, 2026-12-21): the customer chose it on the first step
+    assert mail["to"] == "dueno@tienda.example" and POOL_SITE in mail["body"] and PANEL_PW not in mail["body"]
+    assert "Entra con la contraseña que elegiste al empezar" in mail["body"]
+    assert record["result"]["panel_password"] == PANEL_PW and record["result"]["password_chosen"] is True
     session = _session(client)
-    assert session["step"] == "done" and not {"openrouter_key", "questionnaire"} & set(session)
+    assert session["step"] == "done" and not {"openrouter_key", "questionnaire", "launch_password"} & set(session)
     done = client.get("/conectar").text
-    assert "¡Tu web está lista!" in done and f"{POOL_SITE}/panel" in done and run["password"] in done
-    assert "también te la hemos enviado a d***@tienda.example" in done
+    assert "¡Tu web está lista!" in done and f"{POOL_SITE}/panel" in done and PANEL_PW not in done
+    assert "Entra con la contraseña que elegiste al empezar." in done
     reopened = TestClient(client.app, follow_redirects=False)
     _open(reopened, site_launch=True)
     again = reopened.get("/conectar").text
-    assert run["password"] in again and "Guarda esta contraseña en un lugar seguro." in again
+    assert "¡Tu web está lista!" in again and PANEL_PW not in again
     assert len(launch["runs"]) == 1 and len(launch["mails"]) == 1
 
 
@@ -1251,9 +1276,26 @@ def test_a_panel_email_that_does_not_leave_reaches_the_ceo(client, launch, monke
     _launch_to_choices(client)
     _finish(client)
     done = client.get("/conectar").text
-    assert "Guarda esta contraseña en un lugar seguro." in done
+    assert "Entra con la contraseña que elegiste al empezar." in done
     assert any("did not leave (smtp_not_configured" in n for n in notes)
     assert not any(launch["runs"][0]["password"] in n for n in notes)
+
+
+def test_a_session_from_before_the_password_step_still_gets_its_generated_password(monkeypatch):
+    """A tab opened before the deploy has no chosen password: the webhook generates one, and the
+    e-mail and the done page carry it as before, or the customer could never sign in."""
+    sent = []
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: sent.append(body) or {
+        "sent": True, "to": "d***@tienda.example", "error": None})
+    order = {"order_id": "ord_9", "client_name": "Tienda", "agents": [], "site_launch": True}
+    payload = {"site_url": POOL_SITE, "panel_url": f"{POOL_SITE}/panel", "panel_password": "generada-123"}
+    site_launch.send_panel_email(order, {"notify_email": "dueno@tienda.example"}, payload)
+    site_launch.send_panel_email(order, {"notify_email": "dueno@tienda.example"}, payload, chosen=True)
+    assert "Contraseña: generada-123" in sent[0] and "generada-123" not in sent[1]
+    record = {"status": "provisioned", "result": {**payload, "site_launch": True}}
+    assert routes._done_facts(record)["panel_password"] == "generada-123"
+    record["result"]["password_chosen"] = True
+    assert "panel_password" not in routes._done_facts(record)
 
 
 def test_an_english_site_launch_is_english_throughout(client, launch):
@@ -1275,7 +1317,7 @@ def test_a_site_launch_link_takes_bl_site_agents_and_refuses_unknown_ones(client
     assert "Cuéntanos sobre tu empresa" in _open_launch(client, agents=["translation-reviewer", "seo"])
     other = TestClient(client.app, follow_redirects=False)
     _open(other, site_launch=True, agents=["made-up-agent"])  # the free website still goes on, the agent refunded
-    assert _session(other)["step"] == "questionnaire" and _session(other)["unavailable"] == ["Made Up Agent"]
+    assert _session(other)["step"] == "password" and _session(other)["unavailable"] == ["Made Up Agent"]
     assert any("💸" in n and "made-up-agent" in n for n in notes)
 
 
@@ -1368,8 +1410,10 @@ def test_a_restart_in_a_site_launch_goes_back_to_the_questionnaire_not_a_site(cl
 def test_a_site_launch_with_the_receptionist_names_it_and_its_call_cost(client, launch):
     """The receptionist is set up by the page itself, so the order is still «alone» for the
     provisioner; the words must not read as a website-only order."""
-    page = _open_launch(client, agents=["ai-receptionist"])
-    assert "En tres pasos quedan en marcha tu web y tu recepcionista telefónica." in page
+    _open(client, site_launch=True, email="dueno@tienda.example", agents=["ai-receptionist"])
+    page = client.get("/conectar").text
+    assert "En cuatro pasos quedan en marcha tu web y tu recepcionista telefónica." in page
+    _choose_password(client)
     _answer(client)
     openrouter = client.get("/conectar").text
     assert "cada llamada se paga por minuto de conversación" in openrouter
@@ -1387,8 +1431,10 @@ def test_a_site_launch_without_the_receptionist_never_mentions_calls(client, lau
 
 def test_a_site_launch_sold_alone_is_a_valid_order_with_nothing_to_choose(client, launch):
     """BigLobster's ``agent-website-launch`` with no add-on: no agents, ``website-launch`` in manual."""
-    page = _open_launch(client, agents=[], manual=["website-launch"])
-    assert "En tres pasos tu web queda en marcha." in page and "tus agentes" not in page
+    _open(client, site_launch=True, email="dueno@tienda.example", agents=[], manual=["website-launch"])
+    page = client.get("/conectar").text
+    assert "En cuatro pasos tu web queda en marcha." in page and "tus agentes" not in page
+    _choose_password(client)
     _answer(client)
     client.get("/conectar/openrouter", params={"code": "good"})
     choices = client.get("/conectar").text
@@ -1398,7 +1444,7 @@ def test_a_site_launch_sold_alone_is_a_valid_order_with_nothing_to_choose(client
     [run] = launch["runs"]
     assert run["order"].agents == ["site-setup"]
     done = client.get("/conectar").text
-    assert "¡Tu web está lista!" in done and run["password"] in done
+    assert "¡Tu web está lista!" in done and run["password"] not in done
     assert "activamos" not in done and "Escribirán" not in done  # no «Site Launch lo activamos nosotros»
     [mail] = launch["mails"]
     assert "tus agentes" not in mail["body"] and "a partir de tus respuestas.\n" in mail["body"]
@@ -1568,7 +1614,7 @@ def test_a_site_launch_writes_to_the_questionnaires_address_not_the_buyers(clien
 
     _open(client, site_launch=True, email="comprador@pago.example",
           agents=["gap-hunter", "chat-assistant", "ai-receptionist"])
-    client.get("/conectar")
+    _choose_password(client)
     _answer(client, notify_email="avisos@tienda.example")
     client.get("/conectar/openrouter", params={"code": "good"})
     _finish(client)

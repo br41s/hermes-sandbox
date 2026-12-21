@@ -162,8 +162,8 @@ async def connect_page(request: Request, o: Optional[str] = None, g: Optional[st
             session["chat"] = True
         if wants_voice:
             session["voice"] = True
-        if launch:  # the free website: no site to type, the Site Launch questionnaire instead
-            session.update(site_launch=True, step="questionnaire")
+        if launch:  # the free website: no site to type; the panel password first, then the questionnaire
+            session.update(site_launch=True, step="password")
         await _refund_manual(order)
         if not await _resume(session) and await _set_aside(session, "bl-site" if launch else None):
             session["step"] = "unsupported"  # nothing here this page can set up: refunded, before any step
@@ -290,6 +290,25 @@ def _after_site_proof(session: dict) -> None:
         return
     verifier, challenge = flow.pkce_pair()
     session.update(step="openrouter", pkce_verifier=verifier, openrouter_link=flow.openrouter_link(challenge))
+
+
+PASSWORD_MIN, PASSWORD_MAX = 10, 200  # the site itself refuses under 8 (bl-site-package /api/setup)
+
+
+async def _action_password(session: dict, form: dict) -> Optional[str]:
+    """The first step of a Site Launch: the customer chooses the panel password. The website is
+    set up with it and Hermes keeps it for the agents, so no e-mail ever carries it."""
+    if session.get("step") != "password":
+        return None
+    password = str(form.get("password") or "")[:PASSWORD_MAX + 1]  # one past the cap: refused, never truncated
+    if len(password) > PASSWORD_MAX:
+        return "password_long"
+    if len(password) < PASSWORD_MIN or not password.strip():
+        return "password_short"
+    if not secrets.compare_digest(password.encode("utf-8"), str(form.get("password2") or "").encode("utf-8")):
+        return "password_mismatch"
+    session.update(launch_password=password, step="questionnaire")
+    return None
 
 
 async def _action_questionnaire(session: dict, form: dict) -> Optional[str]:
@@ -419,7 +438,8 @@ async def _action_voice_test(session: dict, _form: dict) -> Optional[str]:
     return "voice_not_ready" if error == "not_ready" else None
 
 
-_ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire,
+_ACTIONS = {"site": _action_site, "panel": _action_panel, "password": _action_password,
+            "questionnaire": _action_questionnaire,
             "q_step": _action_q_step, "restart": _action_restart,
             "finish": _action_finish, "voice_number": _action_voice_number, "voice_test": _action_voice_test}
 
@@ -529,8 +549,9 @@ def _done_facts(record: dict) -> Optional[dict]:
         if result.get(key):
             facts[key] = result[key]
     if result.get("site_launch"):  # the free website: the page shows its panel again
-        facts.update(site_launch=True, panel_url=result.get("panel_url", ""),
-                     panel_password=result.get("panel_password", ""))
+        facts.update(site_launch=True, panel_url=result.get("panel_url", ""))
+        if not result.get("password_chosen"):  # the customer chose it: the page never shows it again
+            facts["panel_password"] = result.get("panel_password", "")
     return facts
 
 
@@ -600,7 +621,7 @@ async def _record_order(order_id: str, entry: dict[str, Any]) -> None:
 
 PLATFORM_LABELS = {"wordpress": "WordPress", "bl-site": "bl-site"}
 # What the session holds between steps that the profile's .env holds afterwards.
-_SECRETS = ("wp", "panel_password", "openrouter_key", "openrouter_link", "publish_modes")
+_SECRETS = ("wp", "panel_password", "launch_password", "openrouter_key", "openrouter_link", "publish_modes")
 
 
 async def _set_aside(session: dict, platform: Optional[str]) -> bool:
@@ -647,6 +668,8 @@ async def _provision_site_launch(session: dict, mode: str, runs: int) -> Optiona
     order = session["order"]
     inputs = {"questionnaire": session["questionnaire"], "openrouter_key": session["openrouter_key"],
               "publish_mode": mode, "runs_per_week": runs}
+    if session.get("launch_password"):  # the customer's own (a session from before that step has none)
+        inputs["panel_password"] = session["launch_password"]
     outcome = await site_launch.provision(order, inputs)
     if outcome["status"] == "in_progress":
         return "in_progress"
