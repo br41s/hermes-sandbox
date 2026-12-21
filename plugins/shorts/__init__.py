@@ -276,11 +276,21 @@ def check_shorts_available() -> bool:
     return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 
+# Off on every platform unless a job names the toolset, like plugins/bl_site and plugins/social.
+# A plugin toolset is otherwise on everywhere, so both schemas rode in every chat and every cron
+# run of every profile. Every job that renders or publishes shorts lists ``shorts`` itself
+# (scripts/setup_shorts_jobs.py, the Flow jobs, provision_bl_client.py's AGENT_SOURCES; checked in
+# the pod on 2026-12-21). Upstream has no "default off" flag for plugin toolsets yet
+# (ops/upstream-decoupling.md, wave 3), so it defaults on only for a platform no surface has.
+EXPLICIT_ONLY = ("explicit-only",)
+
+
 def register(ctx) -> None:
     """Register the shorts tool. Called once by the plugin loader."""
     ctx.register_tool(
         name="shorts_render",
         toolset="shorts",
+        default_platforms=EXPLICIT_ONLY,
         schema=SHORTS_RENDER_SCHEMA,
         handler=handle_shorts_render,
         check_fn=check_shorts_available,
@@ -297,6 +307,7 @@ def register(ctx) -> None:
     ctx.register_tool(
         name="shorts_studio",
         toolset="shorts",
+        default_platforms=EXPLICIT_ONLY,
         schema=SHORTS_STUDIO_SCHEMA,
         handler=handle_shorts_studio,
         check_fn=check_studio_available,

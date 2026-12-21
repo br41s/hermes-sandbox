@@ -1,11 +1,11 @@
-"""The bundled ``shorts`` plugin's toolset behaves like any other plugin toolset.
+"""The bundled ``shorts`` plugin's toolset is a plugin toolset that is off unless a job names it.
 
-``plugins/shorts/`` registers ``shorts_render`` and ``shorts_studio`` under ``toolset="shorts"``,
-and ``shorts`` is not one of upstream's static ``TOOLSETS``: it reaches a run the way every
-plugin toolset does. These are the answers every run depends on: the rented "Social Shorts"
-cron job (``scripts/provision_bl_client.py``, ``AGENT_SOURCES["shorts"]`` sets no toolsets)
-keeps it, a saved list that names it keeps it, an explicit empty list gets no plugin toolset,
-and the shared metrics never export its names.
+``plugins/shorts/`` registers ``shorts_render`` and ``shorts_studio`` under ``toolset="shorts"``
+for the ``explicit-only`` platform, like ``plugins/bl_site`` and ``plugins/social``. Every job that
+renders or publishes a short lists ``shorts`` itself (``scripts/setup_shorts_jobs.py``, the Flow
+jobs, ``provision_bl_client.py`` ``AGENT_SOURCES``; checked in the pod on 2026-12-21), so a
+default-on toolset only added two schemas to every other chat and cron run. A list that names it
+keeps it, nothing else gets it, and the shared metrics never export its names.
 """
 
 import pytest
@@ -36,19 +36,20 @@ class TestShortsToolsetIsAPluginToolset:
     def test_validate_toolset_accepts_it(self, loaded_plugin_manager):
         assert toolsets.validate_toolset("shorts") is True
 
-    def test_cron_default_gets_it(self, loaded_plugin_manager):
-        """What the rented "Social Shorts" job relies on: no enabled_toolsets, cron's default."""
-        assert "shorts" in toolsets._get_platform_tools({}, "cron")
+    def test_registered_explicit_only(self, loaded_plugin_manager):
+        assert plugins_mod.get_plugin_toolset_default_platforms().get("shorts") == frozenset({"explicit-only"})
+
+    def test_no_platform_gets_it_by_default(self, loaded_plugin_manager):
+        for platform in ("cli", "telegram", "cron"):
+            assert "shorts" not in toolsets._get_platform_tools({}, platform), platform
 
     def test_explicit_list_naming_it_keeps_it(self, loaded_plugin_manager):
         config = {"platform_toolsets": {"cron": ["shorts", "file"]}}
         assert "shorts" in toolsets._get_platform_tools(config, "cron")
 
-    def test_explicit_list_without_it_keeps_todays_answer(self, loaded_plugin_manager):
-        """Today's answer, unchanged: a saved list that does not name it still gets it, because a
-        plugin toolset is on by default until unchecking records it in ``known_plugin_toolsets``."""
+    def test_explicit_list_without_it_does_not_get_it(self, loaded_plugin_manager):
         config = {"platform_toolsets": {"cron": ["file"]}}
-        assert "shorts" in toolsets._get_platform_tools(config, "cron")
+        assert "shorts" not in toolsets._get_platform_tools(config, "cron")
 
     def test_explicit_empty_list_gets_no_shorts(self, loaded_plugin_manager):
         config = {"platform_toolsets": {"cron": []}}
