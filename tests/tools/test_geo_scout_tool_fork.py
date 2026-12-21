@@ -81,7 +81,7 @@ def test_the_brief_reaches_the_customer_once_in_plain_spanish(profile, smtp):
     msg = message_from_string(message["data"], policy=default)
     assert msg["Subject"] == "Toldos García: dónde conseguir que te mencionen esta semana"
     assert msg["Auto-Submitted"] == "auto-generated"
-    body = msg.get_content().replace("\r\n", "\n")
+    body = msg.get_body(("plain",)).get_content().replace("\r\n", "\n")
     assert "DÓNDE RESPONDER\nForo de Bricolaje: https://www.forobricolaje.example/t/toldos-viento/123" in body
     assert f"-----\n{BRIEF['asset']}\n-----" in body
     assert "lo publicas tú" in body
@@ -140,7 +140,7 @@ def test_a_week_with_nothing_worth_it_says_so_honestly(profile, smtp):
     assert result["sent"] is True
     msg = message_from_string(smtp.messages[0]["data"], policy=default)
     assert msg["Subject"] == "Toldos García: esta semana no hay una oportunidad que merezca la pena"
-    assert "Por qué: Los hilos abiertos eran de 2019." in msg.get_content()
+    assert "Por qué: Los hilos abiertos eran de 2019." in msg.get_body(("plain",)).get_content()
     assert call(action="context")["already_pitched"][-1]["platform"] == "-"
 
 
@@ -149,7 +149,7 @@ def test_the_community_section_is_monthly(profile, smtp):
                  "why": "Los buscadores la citan.", "rules": "Se permite firmar con la empresa.",
                  "how_to_join": "Registro con correo."}
     assert brief(community=community)["sent"] is True
-    body = message_from_string(smtp.messages[0]["data"], policy=default).get_content()
+    body = message_from_string(smtp.messages[0]["data"], policy=default).get_body(("plain",)).get_content()
     assert "UNA COMUNIDAD EN LA QUE MERECE LA PENA ESTAR" in body and "Quién está: Instaladores" in body
     profile["clock"]["now"] = DEC_14 + timedelta(days=7)
     assert call(action="context")["community_due"] is False
@@ -161,7 +161,7 @@ def test_english_customers_get_english_headings(profile, smtp):
     assert brief()["sent"] is True
     msg = message_from_string(smtp.messages[0]["data"], policy=default)
     assert msg["Subject"] == "Toldos García: where to get mentioned this week"
-    assert "TEXT TO PASTE" in msg.get_content()
+    assert "TEXT TO PASTE" in msg.get_body(("plain",)).get_content()
 
 
 def test_without_an_address_nothing_is_sent_and_the_pitch_stays_available(profile, smtp):

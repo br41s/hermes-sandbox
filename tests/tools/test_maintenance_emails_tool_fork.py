@@ -65,7 +65,7 @@ def test_a_wordpress_customer_gets_the_daily_report_once(wp_profile, smtp):
     msg = message_from_string(message["data"], policy=default)
     # recent()'s first post links to /dos/, which the fixture does not serve: one warning.
     assert msg["Subject"] == "Revisión diaria de tu web — tienda.example — 13/12/2026: todo lo crítico funciona, 1 aviso"
-    body = msg.get_content().replace("\r\n", "\n")
+    body = msg.get_body(("plain",)).get_content().replace("\r\n", "\n")
     assert "PUNTOS CRÍTICOS\n- Ninguno: todo lo crítico funciona." in body
     assert f"AVISOS\n- Enlace roto en {SITE}/uno/: {SITE}/dos/ (código 404)." in body
     assert report["daily_critical"]["orders"]["status"] == "skipped"

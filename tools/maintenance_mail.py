@@ -30,6 +30,7 @@ returns: the result goes into the job's output.
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import smtplib
@@ -106,7 +107,29 @@ def _message(conf: dict, to: str, subject: str, body: str) -> EmailMessage:
     # RFC 3834: an automatic message, so autoresponders and vacation replies stay quiet.
     msg["Auto-Submitted"] = "auto-generated"
     msg.set_content(body, charset="utf-8")
+    # Our relay (Brevo) turns a text-only message into HTML-only, drops the text part and adds
+    # its tracking pixel, which reads to Gmail as a newsletter: 2026-12-21, every mantenimiento@
+    # mail landed in spam with DKIM, SPF and DMARC passing. With both parts it keeps the text.
+    msg.add_alternative(_html(body), subtype="html", charset="utf-8")
     return msg
+
+
+# Matched on escaped text: a quote is "&quot;" / "&#x27;" by then, so it ends the link too.
+_URL_RE = re.compile(r"https://(?:(?!&quot;|&#x27;)[^\s<>\"'])+")
+
+
+def _html(body: str) -> str:
+    """The same text as minimal HTML: escaped, line breaks kept, https links clickable."""
+    def link(match: re.Match) -> str:
+        url = match.group(0)
+        trail = url[len(url.rstrip(".,;:)")):]  # "visita https://x.es." keeps its full stop
+        url = url[:len(url) - len(trail)]
+        return f'<a href="{url}">{url}</a>{trail}'
+
+    lines = [_URL_RE.sub(link, html.escape(line, quote=True)) for line in (body or "").splitlines()]
+    return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head>'
+            '<body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5">'
+            + "<br>\n".join(lines) + "</body></html>\n")
 
 
 def _clean(error: BaseException, conf: dict) -> str:
@@ -130,7 +153,7 @@ def _open(conf: dict, factory: Optional[SmtpFactory]) -> smtplib.SMTP:
 
 def send(to: Optional[str], subject: str, body: str, *, conf: Optional[dict] = None,
          smtp_factory: Optional[SmtpFactory] = None) -> dict:
-    """Send one plain-text message to ``to``, blind-copied to ``OPERATOR_EMAIL`` when set.
+    """Send one message (text, with the same text as HTML) to ``to``, blind-copied to ``OPERATOR_EMAIL`` when set.
 
     Returns ``{"sent", "channel", "to", "operator_copied", "error", "detail"}``; ``error`` is
     one of ``no_recipient``, ``invalid_recipient``, ``smtp_not_configured``, ``smtp_error``

@@ -1,6 +1,6 @@
 """Website Maintenance's own SMTP sender (tools/maintenance_mail.py), against a fake SMTP server.
 
-What these pin: one plain-text Spanish message to the customer only, the operator in the
+What these pin: one Spanish message (text, plus the same text as HTML) to the customer only, the operator in the
 envelope and never in a header, a BigLobster sender, settings from the service env only, and
 a send that never raises and never echoes the password.
 """
@@ -44,8 +44,25 @@ def test_a_plain_text_spanish_message_reaches_the_customer_only(smtp):
     assert msg["From"] == SENDER and msg["To"] == "cliente@tienda.example"
     assert msg["Subject"] == "Revisión diaria de tu web — tienda.example"
     assert msg["Auto-Submitted"] == "auto-generated"
-    assert msg.get_content_type() == "text/plain" and msg.get_content_charset() == "utf-8"
-    assert "formulario, carrito y botones" in msg.get_content()
+    assert msg.get_content_type() == "multipart/alternative"
+    text = msg.get_body(("plain",))
+    assert text.get_content_charset() == "utf-8"
+    assert "formulario, carrito y botones" in text.get_content()
+
+
+def test_the_text_also_goes_as_html_so_the_relay_keeps_the_text_part(smtp):
+    """Brevo makes a text-only message HTML-only with a tracking pixel, which Gmail files as
+    spam (2026-12-21). Both parts, same text: the HTML escaped, links clickable."""
+    mail.send("cliente@tienda.example", "Tu web está lista",
+              "Hola, <Tienda> & Cía:\nPanel: https://s-x.sites.biglobster.top/panel.\n",
+              conf=conf(smtp.port), smtp_factory=NoTlsSMTP)
+    msg = parsed(smtp.messages[0])
+    assert [p.get_content_type() for p in msg.iter_parts()] == ["text/plain", "text/html"]
+    html = msg.get_body(("html",)).get_content()
+    assert "Hola, &lt;Tienda&gt; &amp; Cía:<br>" in html
+    assert ('<a href="https://s-x.sites.biglobster.top/panel">'
+            'https://s-x.sites.biglobster.top/panel</a>.') in html
+    assert "<Tienda>" not in html
 
 
 def test_the_operator_copy_is_blind(smtp):
