@@ -19,11 +19,19 @@ from plugins.social.inbox import (
 )
 
 
+# Off on every platform unless a job names the toolset: only BigLobster's Community cron job asks
+# for it. Upstream has no "default off" flag for plugin toolsets yet (ops/upstream-decoupling.md,
+# wave 3), so it defaults on only for a platform no surface has, like plugins/bl_site. This used to
+# be a ``social`` entry in upstream's ``tools/toolsets.py`` ``_DEFAULT_OFF_TOOLSETS``.
+EXPLICIT_ONLY = ("explicit-only",)
+
+
 def register(ctx) -> None:
     """Register the social inbox tool. Called once by the plugin loader."""
     ctx.register_tool(
         name="social_inbox",
         toolset="social",
+        default_platforms=EXPLICIT_ONLY,
         schema=SOCIAL_INBOX_SCHEMA,
         handler=handle_social_inbox,
         check_fn=check_social_available,
