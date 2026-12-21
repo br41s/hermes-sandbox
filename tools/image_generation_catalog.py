@@ -70,14 +70,6 @@ FAL_MODELS: dict[str, dict[str, Any]] = {
         },
         max_reference_images=9,
     ),
-    # fork (#325): Seedream 4 on fal, so a BYOK tenant whose FAL_KEY bills its own artwork
-    # reaches the same illustrator the fleet uses via OpenRouter (seedream-4.5) instead of
-    # falling back to klein, which draws a visibly different picture from the same brief.
-    # Without an entry the id is unusable: _resolve_fal_model silently falls back to default.
-    "fal-ai/bytedance/seedream/v4/text-to-image": _model(
-        "Seedream 4", "~11s", "Flat vector and editorial illustration; follows a palette brief closely",
-        "see fal pricing", defaults={"num_images": 1}, supports={"prompt", "image_size", "num_images", "seed"},
-    ),
     "fal-ai/z-image/turbo": _model(
         "Z-Image Turbo", "~2s", "Bilingual EN/CN, 6B", "$0.005/MP",
         defaults={  # prompt expansion off: avoids the extra per-request charge
