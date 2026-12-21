@@ -127,6 +127,15 @@ article and declare it in their final report instead. If you edit these
 prompts, keep that framing — a prompt that implies a human reviewer is asking
 its agent for a lower bar than the one production actually needs.
 
+**A Site Launch run that published nothing fails** (`cron/fork_ext/site_launch_check.py`,
+2026-12-21). The job reads the site through `bl_site_publish` `site_context` (the public config)
+and has no terminal. Around each run the fork compares every `page_*` field and the published
+posts before and after: unchanged means the run is reported as failed, with the agent's report
+after the reason, instead of `ok`. A report wrapped in `[SILENT]` is delivered without the marker,
+and `cache/scratch/jwt.txt` is deleted from the profile. The first real run (bl-prueba-smart) had
+no `bl_site_publish`, read the site over the shell with a panel token it saved there, spent its 90
+turns and ended `ok` with a silenced report.
+
 Onboarding Content Agent is the odd one out: it's a **one-shot** job, not a
 recurring daily job like the other two. It runs once, scans the client's old
 site (`--old-site-url`), and bulk-populates the new site's blank pages —
