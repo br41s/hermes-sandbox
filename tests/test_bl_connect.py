@@ -53,7 +53,12 @@ def notes(tmp_path, monkeypatch):
         "problem": None})
     monkeypatch.setattr(flow, "check_wordpress", lambda url, user, pw: ([], ["live", "draft"]))
     monkeypatch.setattr(flow, "redeem_openrouter_code", lambda code, verifier: "sk-or-v1-test" if code == "good" else None)
+    monkeypatch.setattr(flow, "check_openrouter_key", lambda key: KEY_CHECK.get(key, (None, "")))
+    KEY_CHECK.clear()
     return sent
+
+
+KEY_CHECK: dict = {}  # a connected key's check (flow.check_openrouter_key), by key; absent = it can spend
 
 
 @pytest.fixture
@@ -398,6 +403,16 @@ def test_a_pending_order_finishes_on_a_retry_and_the_page_follows(client, monkey
 def test_the_connect_paths_are_public_and_the_eval_agrees():
     connect = {"/conectar", "/conectar/wp", "/conectar/openrouter", "/conectar/reglas", "/conectar/nuevo-enlace"}
     assert connect <= set(PUBLIC_API_PATHS) and connect <= set(EXPECTED_PUBLIC)
+
+
+def test_every_look_preview_passes_the_panel_gate_and_nothing_else_under_it():
+    """The previews were behind the dashboard's sign-in, so the customer saw five empty frames (2026-12-21)."""
+    from hermes_cli.dashboard_auth.middleware import _path_is_public
+
+    previews = {f"/conectar/estilo/{code}.webp" for code in site_launch.SITE_STYLES}
+    assert previews <= set(PUBLIC_API_PATHS) and previews <= set(EXPECTED_PUBLIC)
+    assert {p for p in PUBLIC_API_PATHS if p.startswith("/conectar/estilo/")} == previews
+    assert all(_path_is_public(p) for p in previews) and not _path_is_public("/conectar/estilo/otro.webp")
 
 
 # ── 5. WordPress helpers ────────────────────────────────────────────────────
@@ -1324,6 +1339,56 @@ def test_a_bad_key_of_the_customers_own_stays_on_the_last_step(client, launch, t
     _finish(client)
     assert _session(client)["step"] == "openrouter" and _pool(tmp_path)["status"] == "free"
     assert "Vuelve a conectar OpenRouter" in client.get("/conectar").text
+
+
+BUDGET = "Model 'm' is not callable on this key: HTTP 403 — Workspace daily budget of $2.00 exceeded"
+
+
+def test_a_spending_limit_keeps_the_key_and_the_last_step(client, launch, tmp_path):
+    """Smart Servicios, 2026-12-21: a workspace's daily budget read as «tu clave no funciona», and
+    each reconnection minted another key under the same budget."""
+    launch["outcome"] = ("openrouter_budget", BUDGET, None)
+    _launch_to_choices(client)
+    _finish(client)
+    session = _session(client)
+    assert session["step"] == "choices" and session["openrouter_key"] == "sk-or-v1-test"
+    page = client.get("/conectar").text
+    assert "límite de gasto" in page and "Vuelve a conectar OpenRouter" not in page
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["code"] == "openrouter_budget" and "Workspace daily budget" in order["detail"]
+    launch["outcome"] = None  # the customer raised the limit: the same key, the same button
+    _finish(client)
+    assert _session(client)["step"] == "done" and launch["runs"][-1]["order"].openrouter_key == "sk-or-v1-test"
+
+
+def test_the_refusal_is_recorded_without_the_key(client, launch, tmp_path):
+    launch["outcome"] = ("invalid_api_key", "HTTP 401 — sk-or-v1-abcdef123 is not valid", None)
+    _launch_to_choices(client)
+    _finish(client)
+    order = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert order["code"] == "invalid_api_key" and "HTTP 401" in order["detail"] and "abcdef123" not in order["detail"]
+
+
+def test_a_spending_limit_shows_when_openrouter_is_connected(client, launch):
+    KEY_CHECK["sk-or-v1-test"] = ("openrouter_budget", BUDGET)
+    _launch_to_choices(client)
+    session = _session(client)
+    assert session["step"] == "choices" and session["openrouter_key"] == "sk-or-v1-test"
+    assert "límite de gasto" in client.get("/conectar").text
+
+
+def test_a_key_that_cannot_call_the_model_is_asked_again_when_connected(client, launch):
+    KEY_CHECK["sk-or-v1-test"] = ("invalid_api_key", "HTTP 401 — User not found")
+    _launch_to_choices(client)
+    session = _session(client)
+    assert session["step"] == "openrouter" and "openrouter_key" not in session
+    assert "Vuelve a conectar OpenRouter" in client.get("/conectar").text
+
+
+def test_the_email_question_no_longer_promises_the_password():
+    for lang in ("es", "en"):
+        hint = " ".join(pages.QUESTIONS[lang]["notify_email"]).lower()
+        assert "contraseña" not in hint and "password" not in hint
 
 
 def test_a_panel_email_that_does_not_leave_reaches_the_ceo(client, launch, monkeypatch, notes):

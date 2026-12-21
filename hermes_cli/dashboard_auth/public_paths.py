@@ -63,6 +63,14 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # order's own address, never to one in the request and never onto the page; once an hour per
     # order (notices.renewal_due). Those, not this allowlist, are the boundary.
     "/conectar/nuevo-enlace",
+    # fork: the questionnaire's look previews (routes.style_preview). Static images, the same for
+    # everyone, of a demo site; the page that shows them is the signed-link one above. Exact paths,
+    # one per style (site_launch.SITE_STYLES, held equal by a test), never a prefix.
+    "/conectar/estilo/calida.webp",
+    "/conectar/estilo/editorial.webp",
+    "/conectar/estilo/studio.webp",
+    "/conectar/estilo/despacho.webp",
+    "/conectar/estilo/clasico.webp",
     # fork: what happens to a paid order before /conectar ends (hermes_cli/bl_connect/notices.py).
     # NOT cookie-gated: the notice carries the order's own signed connect token (verified like the
     # page's link), the sweep an HMAC over "<timestamp>.<raw body>" keyed on

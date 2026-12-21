@@ -521,9 +521,18 @@ async def openrouter_return(request: Request, code: Optional[str] = None):
     if session is None or session.get("step") != "openrouter" or not session.get("pkce_verifier"):
         return _expired()
     key = await asyncio.to_thread(flow.redeem_openrouter_code, code, session["pkce_verifier"]) if code else None
-    if key:
+    problem, detail = await asyncio.to_thread(flow.check_openrouter_key, key) if key else (None, "")
+    if key and problem == "invalid_api_key":  # a key that cannot call the model: connect again
+        logger.info("connect: a new OpenRouter key was refused: %s", _redacted(detail))
+        session["notice"] = _back_to_openrouter(session)
+    elif key:
+        # A spending limit or no credit keeps the key: the customer raises it in OpenRouter and
+        # carries on; «Poner en marcha» checks again. Another connection would mint another key
+        # under the same limit.
         session.update(step="choices", openrouter_key=key)
         session.pop("pkce_verifier", None)
+        if problem:
+            session["notice"] = problem
     else:
         session["notice"] = "openrouter_failed"
     await _save(session_id, session)
@@ -669,6 +678,33 @@ async def _refund_manual(order: dict) -> None:
         pending.refund_part(order, {name: "manual" for name in names})
 
 
+_KEY_SHAPE = re.compile(r"sk-or-[A-Za-z0-9_-]+")
+
+
+def _redacted(detail: str) -> str:
+    """OpenRouter's refusal, shortened, with anything shaped like a key taken out, for the order
+    record and the log."""
+    return _KEY_SHAPE.sub("sk-or-…", str(detail or ""))[:300]
+
+
+async def _key_refused(session: dict, outcome: dict) -> Optional[str]:
+    """The notice for a setup OpenRouter refused because of the customer's own key, recorded with
+    OpenRouter's words; None for any other failure. ``invalid_api_key`` sends the customer to
+    connect OpenRouter again; ``openrouter_budget`` (a spending limit or no credit) keeps the key
+    and the page on «Poner en marcha», which retries with it."""
+    code = outcome.get("code")
+    if code not in ("invalid_api_key", "openrouter_budget"):
+        return None
+    order = session["order"]
+    await _record_order(order["order_id"], {"status": "failed", "code": code, "via": "connect",
+                                            "detail": _redacted(outcome.get("detail", "")),
+                                            "failed_at": int(time.time()), "slug": order["slug"]})
+    if code == "openrouter_budget":
+        session["step"] = "choices"
+        return code
+    return _back_to_openrouter(session)
+
+
 def _back_to_openrouter(session: dict) -> str:
     """The customer's new key does not work (no credit, or revoked): connect OpenRouter again."""
     verifier, challenge = flow.pkce_pair()
@@ -696,10 +732,9 @@ async def _provision_site_launch(session: dict, mode: str, runs: int) -> Optiona
     if outcome["status"] == "in_progress":
         return "in_progress"
     if outcome["status"] == "failed":
-        if outcome["code"] == "invalid_api_key":  # the customer's own key: theirs to fix here
-            await _record_order(order["order_id"], {"status": "failed", "code": "invalid_api_key", "via": "connect",
-                                                    "failed_at": int(time.time()), "slug": order["slug"]})
-            return _back_to_openrouter(session)
+        notice = await _key_refused(session, outcome)  # the customer's own key: theirs to fix here
+        if notice:
+            return notice
         _to_pending(session)
         return None
     done = _done_facts({"status": "provisioned", "result": outcome["payload"]}) or {}
@@ -748,10 +783,9 @@ async def _provision(session: dict, mode: str, runs: int) -> Optional[str]:
         session["step"] = "site"
         return "not_owner"
     if outcome["status"] == "failed":
-        if outcome["code"] == "invalid_api_key" and not session["site"].get("add_to"):
-            await _record_order(order["order_id"], {"status": "failed", "code": "invalid_api_key", "via": "connect",
-                                                    "failed_at": int(time.time()), "slug": order["slug"]})
-            return _back_to_openrouter(session)
+        notice = None if session["site"].get("add_to") else await _key_refused(session, outcome)
+        if notice:
+            return notice
         if await pending.keep(order, inputs, outcome["code"], outcome["detail"]):
             label = PLATFORM_LABELS.get(platform, platform)
             pending.first_failure(order, outcome["code"], outcome["detail"], f"for {label} {session['site']['url']}")

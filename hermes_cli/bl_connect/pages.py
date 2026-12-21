@@ -53,6 +53,10 @@ MESSAGES = {
     "site_error": "Tu WordPress ha dado un error al comprobar el acceso. Vuelve a intentarlo en unos minutos.",
     "openrouter_failed": "OpenRouter no ha confirmado la conexión. Vuelve a pulsar el botón para intentarlo otra vez.",
     "invalid_api_key": "Tu clave de OpenRouter no funciona. Vuelve a conectar OpenRouter para intentarlo otra vez.",
+    "openrouter_budget": (
+        "Tu cuenta de OpenRouter está conectada, pero no deja gastar ahora: ha llegado a su límite de gasto "
+        "o no le queda saldo. Sube el límite o añade saldo en openrouter.ai (Settings → Credits, o el "
+        "presupuesto de tu workspace) y vuelve a pulsar el botón de abajo. No hace falta volver a conectarla."),
     "in_progress": "Ya estamos preparando tus agentes. Recarga la página en un minuto.",
     "failed": "No hemos podido terminar la puesta en marcha. Vuelve a intentarlo en unos minutos.",
     "panel_login_refused": "Tu panel no acepta esa contraseña. Escríbela tal como la usas para entrar en tu panel y vuelve a probar.",
@@ -96,6 +100,10 @@ MESSAGES_EN = {
     "site_error": "Your WordPress returned an error while we checked the access. Try again in a few minutes.",
     "openrouter_failed": "OpenRouter didn't confirm the connection. Press the button again to retry.",
     "invalid_api_key": "Your OpenRouter key doesn't work. Connect OpenRouter again to retry.",
+    "openrouter_budget": (
+        "Your OpenRouter account is connected, but it can't spend right now: it has reached its spending "
+        "limit or has no credit left. Raise the limit or add credit at openrouter.ai (Settings → Credits, or "
+        "your workspace's budget) and press the button below again. No need to connect it again."),
     "in_progress": "We're already setting up your agents. Reload the page in a minute.",
     "failed": "We couldn't finish the setup. Try again in a few minutes.",
     "panel_login_refused": "Your panel doesn't accept that password. Type it exactly as you use it to sign in to your panel and try again.",
@@ -500,7 +508,7 @@ QUESTIONS = {
         "site_style": ("¿Qué aspecto quieres para tu web?",
                        "Así se ve cada estilo con una web de ejemplo. Lo puedes cambiar cuando quieras en tu panel."),
         "notify_email": ("¿A qué correo te escribimos?",
-                         "Ahí te llegan la contraseña de tu panel y los avisos de tu web."),
+                         "Ahí te llegan los avisos de tu web y los informes de tus agentes."),
         "legal_name": ("¿Cuál es la razón social?",
                        "El nombre legal del titular. Sale en el aviso legal de tu web, que la ley exige."),
         "legal_id": ("¿Y su NIF o CIF?", "También para el aviso legal."),
@@ -517,7 +525,7 @@ QUESTIONS = {
         "site_style": ("What should your website look like?",
                        "This is each style on a sample website. You can change it any time in your panel."),
         "notify_email": ("Which e-mail should we write to?",
-                         "Your panel's password and your site's notifications go there."),
+                         "Your site's notifications and your agents' reports go there."),
         "legal_name": ("What's the registered company name?",
                        "The holder's legal name. It goes in your site's legal notice, which the law requires."),
         "legal_id": ("And its tax ID?", "Also for the legal notice."),

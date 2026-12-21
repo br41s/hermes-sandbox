@@ -77,6 +77,13 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     "/conectar/reglas",
     # A new order link for an expired one, e-mailed to the order's own address (fork-specific).
     "/conectar/nuevo-enlace",
+    # The questionnaire's look previews (routes.style_preview): five fixed static images of a demo
+    # site, the same for everyone; any other name is a 404. Read-only, nothing per customer.
+    "/conectar/estilo/calida.webp",
+    "/conectar/estilo/editorial.webp",
+    "/conectar/estilo/studio.webp",
+    "/conectar/estilo/despacho.webp",
+    "/conectar/estilo/clasico.webp",
     # What happens to a paid order before /conectar ends (fork-specific; hermes_cli/bl_connect/notices.py).
     # The notice records an order only for a connect token that order_link.verify accepts (HMAC keyed
     # on BL_RENTAL_WEBHOOK_SECRET, refused while unset); the sweep sends customer reminders and needs
