@@ -837,8 +837,8 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
     answers = session.get("questionnaire") or {}
     if "notify_email" not in answers and isinstance(order.get("email"), str):
         answers = {**answers, "notify_email": order["email"].strip()}
-    screen = session.get("q_screen") if isinstance(session.get("q_screen"), int) else 0
-    screen = min(max(screen, 0), len(SCREENS) - 1)
+    raw = session.get("q_screen")
+    screen = min(max(raw, 0), len(SCREENS) - 1) if isinstance(raw, int) else 0
     total = len(SCREENS) - 1  # the welcome is not a question
     step = _step_no(session, "questionnaire")
     sub = screen / len(SCREENS)
