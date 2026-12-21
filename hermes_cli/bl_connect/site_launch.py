@@ -55,7 +55,7 @@ OPTIONAL_FIELDS = (
 LANGUAGE_FIELDS = ("default_language", "site_languages")
 LANGUAGES = ("es", "de", "en")
 # The site's look, on the screen after the languages, each with a preview
-# (``estilos/<style>.webp``, the reference content rendered in that style).
+# (``hermes_cli/assets/bl_connect/estilos/<style>.webp``, the reference content rendered in that style).
 SITE_STYLES = ("calida", "clasico", "editorial", "studio", "despacho")
 # Optional, but asked next to the legal data instead of inside the collapsed block.
 SHOWN_OPTIONAL = ("legal_email", "biz_phone")
@@ -93,8 +93,11 @@ def agents_for(order: dict) -> list[str]:
 
 def _with_languages(form: dict[str, str]) -> dict[str, str]:
     """A form that carries the language screen (``default_language``) with its checkboxes
-    (``lang_es``…) folded into ``site_languages``: the other languages, in a fixed order."""
-    if "default_language" not in form:
+    (``lang_es``…) folded into ``site_languages``: the other languages, in a fixed order.
+
+    Stored answers already carry ``site_languages`` and no checkbox, so they pass through: folding
+    them again at the final check would empty the list (auditor, PR 710)."""
+    if "default_language" not in form or "site_languages" in form:
         return form
     default = str(form.get("default_language") or "").strip().lower()
     others = ",".join(c for c in LANGUAGES if c != default and form.get(f"lang_{c}"))
