@@ -72,6 +72,14 @@ def duplicate_call_notice(agent, tool_call, args, result, *, name: str = "") -> 
         logger.debug("duplicate-call notice: unreadable arguments", exc_info=True)
         return ""
 
+    # The model call this result answers. Repeats inside one batch are upstream's (its guardrail
+    # stubs an identical result in call order, whichever finishes first), so only a repeat from an
+    # earlier call is noted here; without a counter every repeat counts, as before.
+    try:
+        turn = vars(agent).get("_api_call_count")
+    except TypeError:
+        turn = None
+
     with _DUP_REGISTRY_LOCK:
         registry = getattr(agent, "_cross_turn_tool_calls", None)
         if registry is None:
@@ -83,12 +91,14 @@ def duplicate_call_notice(agent, tool_call, args, result, *, name: str = "") -> 
                 return ""
         entry = registry.get(arg_sig)
         if entry is None:
-            registry[arg_sig] = [1, res_sig]
+            registry[arg_sig] = [1, res_sig, turn]
             return ""
         entry[0] += 1
         count = entry[0]
         prior_res, entry[1] = entry[1], res_sig
+        same_batch = turn is not None and entry[2] == turn
+        entry[2] = turn
 
-    if prior_res != res_sig:
+    if prior_res != res_sig or same_batch:
         return ""
     return _DUP_NOTICE.format(count=count)

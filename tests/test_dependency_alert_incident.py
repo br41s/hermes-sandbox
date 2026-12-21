@@ -192,14 +192,14 @@ def test_photon_sidecar_lock_is_runtime_not_unknown():
 
 
 def test_uv_lazy_extra_package_is_not_claimed_to_be_in_the_image():
-    """grpclib sits behind the `modal` extra, which the image does not bake: it
-    installs on first use. aiohttp is in the image. (msgpack was the example until
-    upstream v0.23.0 baked the `fal` extra into the image.)"""
+    """torch sits behind the opt-in `kittentts` extra, which --all-extras leaves out: it
+    installs on first use. aiohttp is in the image. (grpclib, behind `modal`, was the example
+    until upstream v1.0.8 baked every non-opt-in extra.)"""
     inc = dependency_alert_incidents(alerts=[
-        _alert(1, "CVE-1", "high", "grpclib", "0.4.8"),
+        _alert(1, "CVE-1", "high", "torch", "2.9.0"),
         _alert(2, "CVE-2", "high", "aiohttp", "3.14.1")])
     detail = {i.title.split("—")[1].split()[0]: i.detail for i in inc}
-    assert "reachability: runtime (on-demand install, not in image)" in detail["grpclib"]
+    assert "reachability: runtime (on-demand install, not in image)" in detail["torch"]
     assert "reachability: runtime (production image)" in detail["aiohttp"]
 
 
@@ -213,16 +213,19 @@ def test_unreadable_uv_lock_does_not_claim_image_membership(monkeypatch, tmp_pat
 
 
 def test_image_extras_match_the_dockerfile():
-    """DEP_IMAGE_EXTRAS is a copy of the Dockerfile's `pm.build_env --extra`
-    list; if they drift the tier labels silently go wrong."""
-    import re
+    """The image is built with `pm.build_env --all-extras`, and the tier labels read the same
+    set from pyproject with pm's rule; if the Dockerfile goes back to a hand-picked list, they drift."""
     from pathlib import Path
 
-    from incidents.sweep import DEP_IMAGE_EXTRAS
+    from incidents.session_sources import image_extras
+    from pm.features import declared_extras, opt_in_extras
 
-    dockerfile = (Path(__file__).resolve().parent.parent / "Dockerfile").read_text()
-    block = dockerfile.split("pm.build_env --source", 1)[1].split("\n\n", 1)[0]
-    assert set(re.findall(r"--extra (\S+)", block)) == set(DEP_IMAGE_EXTRAS)
+    root = Path(__file__).resolve().parent.parent
+    block = (root / "Dockerfile").read_text().split("pm.build_env --source", 1)[1].split("\n\n", 1)[0]
+    assert "--all-extras" in block and "--extra " not in block
+    extras = image_extras(root)
+    assert set(extras) == set(declared_extras(root)) - set(opt_in_extras(root))
+    assert "observability" in extras and "kittentts" not in extras
 
 
 # --- fail-closed: a refused API must not look like an empty queue -------------

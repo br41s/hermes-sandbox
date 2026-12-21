@@ -384,7 +384,6 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "::test_ci_budget_workflow_step_guards_with_hash_files_and_runs_cleanly",
     "tests/ci/test_check_ci_budgets.py"
     "::test_every_ci_workflow_job_is_budgeted_or_explicitly_exempt",
-    "tests/ci/test_gha_expr.py::test_docker_yml_cache_key_renders",
     "tests/ci/test_required_results.py::test_gate_scripts_run_from_the_gate_jobs_sparse_checkout",
     "tests/scripts/test_release_failure_report.py"
     "::test_only_a_blocking_infra_red_reruns_and_auto_waived_legs_never_do",
@@ -423,6 +422,8 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "::test_waive_refuses_a_build_job_and_a_green_or_absent_job",
     "tests/scripts/test_stable_release.py"
     "::test_a_not_applicable_windows_arm_reads_as_skipped_never_as_a_pass",
+    # upstream v1.0.8: reads the buildx cache-key steps of upstream's docker.yml (the fork's has none).
+    "tests/ci/test_cache_write_scopes.py::test_image_builds_share_one_layer_disk_per_image_across_events",
 })
 
 

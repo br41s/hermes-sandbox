@@ -99,6 +99,7 @@ import urllib.request
 import zoneinfo
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -973,7 +974,7 @@ def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[s
             schedule, job_timezone = _job_schedule(
                 canon, agent_key, schedule_kind, runs_per_week, maint_ready_hour, maint_tz, first_now)
             job_model = _job_model(agent_key)
-            job_kwargs = dict(
+            job_kwargs: dict[str, Any] = dict(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
                 deliver=deliver,
                 prompt_source=source,

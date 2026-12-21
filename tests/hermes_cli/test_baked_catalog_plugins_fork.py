@@ -133,5 +133,8 @@ def test_the_venv_pin_is_the_plugins_own():
     lock = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
     assert re.search(r'name = "langfuse"\nversion = "' + re.escape(extra.group(1)) + '"', lock)
     dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert "--extra observability" in dockerfile and "AS catalog_plugins" in dockerfile
+    # Since upstream v1.0.8 the image bakes every declared extra but [tool.hermes] opt-in-extras (--all-extras).
+    opt_in = re.search(r'^opt-in-extras = \[([^\]]*)\]$', pyproject, re.MULTILINE)
+    assert "--all-extras" in dockerfile and "AS catalog_plugins" in dockerfile
+    assert opt_in is None or '"observability"' not in opt_in.group(1)
     assert "/opt/hermes/vendor-plugins" in dockerfile

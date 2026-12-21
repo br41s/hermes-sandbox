@@ -83,6 +83,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from incidents.app_drift import app_drift_incidents
+from incidents.session_sources import cron_runs_in, image_extras
 from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
                               _WATCHER_USER_AGENT, _fetch_deploy_compare, _now,
@@ -457,7 +458,7 @@ def _session_dbs(home: Optional[Path] = None) -> list[Path]:
 
 def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
     """((session_id, started_at, api_call_count, model, end_reason, cap_hit) rows,
-    unreadable_dbs).
+    unreadable_dbs), read through the storage layer.
 
     ``cap_hit`` is 1 when the session holds the ``user`` row run_agent appends
     when the iteration cap cuts a run short (``handle_max_iterations`` in
@@ -485,20 +486,7 @@ def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
     unreadable: list[str] = []
     for db in dbs:
         try:
-            import sqlite3
-            from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            try:
-                rows.extend(con.execute(
-                    "SELECT s.id, s.started_at, s.api_call_count, s.model, s.end_reason,"
-                    " EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id"
-                    "         AND m.role = 'user' AND instr(m.content, ?) = 1)"
-                    " FROM sessions s"
-                    " WHERE s.id LIKE 'cron_%' AND s.started_at > ? AND s.ended_at IS NOT NULL",
-                    (MAX_ITERATIONS_SUMMARY_REQUEST, since_epoch),
-                ).fetchall())
-            finally:
-                con.close()
+            rows.extend(cron_runs_in(db, since_epoch))
         except Exception as exc:
             unreadable.append(f"{db}: {type(exc).__name__}: {exc}")
             continue
@@ -1273,16 +1261,6 @@ DEP_LOCKFILE_TIERS = {
 }
 DEP_UV_IN_IMAGE = "runtime (production image)"
 DEP_UV_ON_DEMAND = "runtime (on-demand install, not in image)"
-# The extras the Dockerfile bakes into /opt/hermes/.venv (`pm.build_env --extra
-# ...`). Everything else in uv.lock arrives through a lazy-installed extra,
-# into /opt/data/installs/<key>/environments/<id>/venv, on first use (fal-client
-# and its msgpack are the example). tests/test_dependency_alert_incident.py
-# fails if this drifts from the Dockerfile.
-DEP_IMAGE_EXTRAS = ("all", "messaging", "otlp", "anthropic", "bedrock",
-                    "azure-identity", "matrix", "matrix-e2ee", "google-chat", "fal", "documents",
-                    "observability")
-
-
 def _norm_pkg(name: str) -> str:
     return name.lower().replace("_", "-").replace(".", "-")
 
@@ -1306,7 +1284,8 @@ def _uv_image_packages(lock_path: Path) -> Optional[set]:
     if root is None:
         return None
     seen: set = set()
-    stack = [("hermes-agent", None)] + [("hermes-agent", e) for e in DEP_IMAGE_EXTRAS]
+    extras = image_extras(Path(lock_path).resolve().parent)
+    stack = [("hermes-agent", None)] + [("hermes-agent", e) for e in extras]
     visited: set = set()
     while stack:
         name, extra = stack.pop()

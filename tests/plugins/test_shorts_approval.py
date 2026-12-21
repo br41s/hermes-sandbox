@@ -3,8 +3,6 @@ chat in the gateway's own state.db counts as "the owner said so".
 """
 from __future__ import annotations
 
-import sqlite3
-
 import pytest
 
 from plugins.shorts import approval
@@ -13,19 +11,20 @@ CARPETA = "2026-11-14_es-seo"
 
 
 def _db(tmp_path, rows):
-    """A state.db with only the columns the approval query uses; ``rows`` are
-    (session_id, source, chat_id, role, content, timestamp)."""
-    path = tmp_path / "state.db"
-    conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, chat_id TEXT)")
-    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL)")
-    for sid, source, chat, role, content, ts in rows:
-        conn.execute("INSERT OR IGNORE INTO sessions (id, source, chat_id) VALUES (?, ?, ?)", (sid, source, chat))
-        conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
-                     (sid, role, content, ts))
-    conn.commit()
-    conn.close()
-    return path
+    """A real session store; ``rows`` are (session_id, source, chat_id, role, content, timestamp)."""
+    from persistence.conversation.messages import NewMessage
+    from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence, profile_scope
+
+    made: set[str] = set()
+    with open_persistence(profile_scope(home=tmp_path), eager=True) as store:
+        for sid, source, chat, role, content, ts in rows:
+            if sid not in made:
+                store.sessions.create(NewSession(session_id=SessionId(sid), source=source, chat_id=chat))
+                made.add(sid)
+            store.messages.append(SessionId(sid), NewMessage(role=role, content=content, timestamp=ts))
+    return tmp_path / "state.db"
 
 
 def _find(db, target=CARPETA, chat_id="42", after=100.0):
