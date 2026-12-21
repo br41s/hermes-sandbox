@@ -8,11 +8,11 @@ on:
         description: Commit to test and build. Empty keeps the triggering commit.
         type: string
         default: ''
-      # fork: ci.yml still passes this. Upstream v0.23.x replaced the per-package npm matrix
-      # (where the fork could drop the ~20 min apps/desktop leg) with one pnpm job that checks
-      # every workspace, so it is accepted and unused until the fork splits that job again.
+      # fork: false leaves the apps/desktop checks out (HERMES_CI_SKIP_WORKSPACES, read by
+      # run-workspace-checks.mjs). The fork ships no desktop app; ci.yml passes true only on a PR
+      # that touches apps/desktop/ or apps/shared/ (scripts/ci/classify_changes.py `desktop`).
       desktop:
-        description: Unused (see comment)
+        description: Run the apps/desktop checks
         type: boolean
         default: true
       base_sha:
@@ -192,6 +192,7 @@ jobs:
       - name: Run all workspace checks
         env:
           OXLINT_WARN_BASE: ${{ steps.lint-base.outputs.base }}
+          HERMES_CI_SKIP_WORKSPACES: ${{ !inputs.desktop && 'apps/desktop' || '' }}  # fork
         run: just check-js-ci --shard "${{ matrix.shard }}/${{ strategy.job-total }}"
       - name: Check the checkout is clean
         # Last step of every job (tests/ci/test_clean_worktree_check.py): a test or CI step that
