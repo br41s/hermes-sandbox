@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from typing import Callable
 
 from cron.fork_ext.profile_scope import _refuse_legacy_profile_record, _satellite_store_context
+from cron.fork_ext.site_launch_check import checked as _site_launch_checked
 
 try:
     import fcntl
@@ -113,7 +114,7 @@ def guarded_run_job(job: dict, impl: Callable, **kwargs) -> tuple:
         # the lock again would find it held and skip: every agent job would succeed silently.
         _refuse_legacy_profile_record(job)
         with _satellite_store_context(job_id):
-            return impl(job, **kwargs)
+            return impl(job, **kwargs)  # the outer call below judges this run (site_launch_check)
     with _job_run_lock(job_id) as acquired:
         if not acquired:
             logger.info(
@@ -123,4 +124,5 @@ def guarded_run_job(job: dict, impl: Callable, **kwargs) -> tuple:
             return True, "", "", None
         _refuse_legacy_profile_record(job)
         with _satellite_store_context(job_id):
-            return impl(job, **kwargs)
+            # A Site Launch run that published nothing fails instead of reading as ok.
+            return _site_launch_checked(job, lambda: impl(job, **kwargs))

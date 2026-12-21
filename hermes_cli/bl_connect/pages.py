@@ -471,6 +471,8 @@ FIELD_LABELS = {
         "biz_facebook": "Facebook (dirección de tu página)", "biz_instagram": "Instagram (dirección de tu perfil)",
         "legal_name": "Razón social", "legal_id": "NIF o CIF", "legal_address": "Domicilio fiscal",
         "legal_email": "Correo para asuntos legales", "old_site_url": "Tu web anterior, si tienes una (https)",
+        "default_language": "Idioma principal de tu web", "site_languages": "¿Y en qué otros idiomas, además?",
+        "site_style": "Apariencia de tu web",
     },
     "en": {
         "company_name": "Your company's name", "sector": "Sector",
@@ -482,6 +484,8 @@ FIELD_LABELS = {
         "biz_facebook": "Facebook (your page's address)", "biz_instagram": "Instagram (your profile's address)",
         "legal_name": "Registered company name", "legal_id": "Tax ID", "legal_address": "Registered address",
         "legal_email": "E-mail for legal matters", "old_site_url": "Your old website, if you have one (https)",
+        "default_language": "Your website's main language", "site_languages": "Which other languages, too?",
+        "site_style": "Your website's look",
     },
 }
 # The questionnaire's screens ask in words, one question each (``site_launch.SCREENS``): the
@@ -490,6 +494,11 @@ QUESTIONS = {
     "es": {
         "company_name": ("¿Cómo se llama tu empresa?", "Tal cual quieres que salga en tu web."),
         "sector": ("¿A qué se dedica?", "Elige el sector que más se parezca: con él escribimos los textos de tus páginas."),
+        "default_language": ("¿En qué idioma quieres tu web?",
+                             "Tus páginas se escriben en el idioma principal y tu web las traduce sola a los demás. "
+                             "El panel de gestión está siempre en español."),
+        "site_style": ("¿Qué aspecto quieres para tu web?",
+                       "Así se ve cada estilo con una web de ejemplo. Lo puedes cambiar cuando quieras en tu panel."),
         "notify_email": ("¿A qué correo te escribimos?",
                          "Ahí te llegan la contraseña de tu panel y los avisos de tu web."),
         "legal_name": ("¿Cuál es la razón social?",
@@ -502,6 +511,11 @@ QUESTIONS = {
     "en": {
         "company_name": ("What's your company called?", "Exactly as you want it on your website."),
         "sector": ("What does it do?", "Pick the closest sector: we write your pages' text from it."),
+        "default_language": ("Which language do you want your website in?",
+                             "Your pages are written in the main language and your website translates them into "
+                             "the others by itself. The management panel is always in Spanish."),
+        "site_style": ("What should your website look like?",
+                       "This is each style on a sample website. You can change it any time in your panel."),
         "notify_email": ("Which e-mail should we write to?",
                          "Your panel's password and your site's notifications go there."),
         "legal_name": ("What's the registered company name?",
@@ -512,6 +526,23 @@ QUESTIONS = {
         "biz_phone": ("A contact phone number?", "Optional: it shows on your site. You can leave it empty."),
     },
 }
+# The site's looks (bl-site-package's LAYOUTS and its /setup wizard's words): name, one line.
+STYLE_NAMES = {
+    "es": {"calida": ("Cálida", "Cercana: formas redondeadas, fondo crema e imagen orgánica."),
+           "clasico": ("Clásico", "Sobria y directa: fondo blanco, tipografía clásica, sin adornos."),
+           "editorial": ("Editorial", "Como una revista: cabecera centrada, grandes titulares y secciones numeradas."),
+           "studio": ("Studio", "Atrevida y gráfica: bloques de color, mayúsculas y sombras marcadas."),
+           "despacho": ("Despacho", "Profesional y de confianza: barra de contacto, ficha en portada y pie oscuro.")},
+    "en": {"calida": ("Cálida", "Friendly: rounded shapes, a cream background and organic imagery."),
+           "clasico": ("Clásico", "Plain and direct: white background, classic type, no frills."),
+           "editorial": ("Editorial", "Like a magazine: centred header, big headlines and numbered sections."),
+           "studio": ("Studio", "Bold and graphic: colour blocks, capitals and strong shadows."),
+           "despacho": ("Despacho", "Professional and trustworthy: contact bar, contact card on the home page, dark footer.")},
+}
+
+# Each language by its own name, as a speaker of it would look for it.
+LANGUAGE_NAMES = {"es": "Español", "de": "Deutsch", "en": "English"}
+
 # How the two enums read; the values sent are the schema's own (``SECTORS``, ``BIZ_TYPES``).
 SECTOR_NAMES_EN = {"Alimentación": "Food", "Belleza y estética": "Beauty", "Comercio": "Retail",
                    "Construcción": "Construction", "Distribución": "Distribution",
@@ -633,6 +664,15 @@ code,pre{font-size:.9em}
 pre{white-space:pre-wrap;word-break:break-all;background:var(--ground);padding:.75rem;border-radius:10px}
 small,.muted{color:var(--muted)}
 .muted{font-size:.95rem}
+.styles{border:0;padding:0;margin:0 0 .5rem;display:grid;gap:.9rem;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
+main:has(.styles){max-width:56rem}
+.choice.style{flex-direction:column;gap:.6rem;margin:0;padding:.6rem;font-size:.95rem}
+.choice.style img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--line);aspect-ratio:64/43;background:var(--ground)}
+.choice.style span{display:flex;gap:.6rem;align-items:flex-start;flex-wrap:wrap}
+.choice.style span strong{margin-right:.15rem}
+.langs{border:0;padding:0;margin:0 0 1rem}
+.langs legend{font-weight:650;font-size:1.05rem;margin:1.25rem 0 .25rem;padding:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .hint{margin:-.25rem 0 1.25rem;font-size:1.05rem;color:var(--muted)}
 .one>input:not([type=hidden]),.one>select{font-size:clamp(1.3rem,1rem + 1.4vw,1.75rem);padding:.6rem .1rem;border-bottom-color:#d6c8b8}
 .one .actions{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.25rem;margin-top:.25rem}
@@ -889,6 +929,15 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         return _page(t["optional_summary"], body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
     key = keys[0]
     question, hint = QUESTIONS[lang][key]
+    kicker = f'<p class="kicker">{escape(t["q_of"].format(i=screen, n=total))}</p>'
+    if key == "site_style":
+        body = ((f'<p class="hint">{escape(hint)}</p>' if hint else "")
+                + form(_styles_field(answers, lang, fields), t["q_ok"]))
+        return _page(question, body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
+    if key == "default_language":
+        body = ((f'<p class="hint">{escape(hint)}</p>' if hint else "")
+                + form(_languages_field(answers, lang, fields), t["q_ok"]))
+        return _page(question, body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
     attrs = (f'id="q_{key}" name="{key}" aria-label="{escape(question)}" autofocus'
              f'{" required" if key in REQUIRED_FIELDS else ""}')
     if key == "sector":
@@ -897,7 +946,6 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
     else:
         field = (f'<input {attrs} type="{_FIELD_TYPES.get(key, "text")}" maxlength="300" '
                  f'placeholder="{escape(t["type_here"])}" value="{escape(answers.get(key, ""))}">')
-    kicker = f'<p class="kicker">{escape(t["q_of"].format(i=screen, n=total))}</p>'
     body = (f'<p class="hint">{escape(hint)}</p>' if hint else "") + form(field, t["q_ok"], enter=key != "sector")
     return _page(question, body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
 
@@ -921,6 +969,37 @@ def _password_step(session: dict, notice: Optional[str]) -> str:
             + field.format(name="password2", label=escape(t["password2_label"]))
             + f'<div class="actions">{_submit(t["password_next"], t)}</div></form>')
     return _page(t["password_title"], body, step=_step_no(session, "password"), notice=notice, session=session)
+
+
+def _styles_field(answers: dict, lang: str, fields: dict) -> str:
+    """The look screen: one card per style, each with its preview (``routes.style_preview``)."""
+    from hermes_cli.bl_connect.site_launch import SITE_STYLES  # health: allow PLC0415 -- as in _questionnaire_step
+
+    chosen = answers.get("site_style") if answers.get("site_style") in SITE_STYLES else SITE_STYLES[0]
+    cards = "".join(
+        f'<label class="choice style"><img src="/conectar/estilo/{code}.webp" width="640" height="430" alt="" '
+        f'loading="lazy"><span><input type="radio" name="site_style" value="{code}"{" checked" if code == chosen else ""}>'
+        f'<strong>{escape(STYLE_NAMES[lang][code][0])}</strong> {escape(STYLE_NAMES[lang][code][1])}</span></label>'
+        for code in SITE_STYLES)
+    return (f'<fieldset class="styles"><legend class="sr">{escape(fields["site_style"])}</legend>{cards}</fieldset>')
+
+
+def _languages_field(answers: dict, lang: str, fields: dict) -> str:
+    """The language screen: the main language (one of three cards) and the others (checkboxes).
+    The page's own language is the main one until the customer picks another."""
+    from hermes_cli.bl_connect.site_launch import LANGUAGES  # health: allow PLC0415 -- as in _questionnaire_step
+
+    default = answers.get("default_language") if answers.get("default_language") in LANGUAGES else lang
+    others = set((answers.get("site_languages") or "").split(","))
+    main = "".join(
+        f'<label class="choice"><input type="radio" name="default_language" value="{code}"'
+        f'{" checked" if code == default else ""}>{escape(LANGUAGE_NAMES[code])}</label>' for code in LANGUAGES)
+    extra = "".join(
+        f'<label class="choice"><input type="checkbox" name="lang_{code}" value="1"'
+        f'{" checked" if code in others and code != default else ""}>{escape(LANGUAGE_NAMES[code])}</label>'
+        for code in LANGUAGES)
+    return (f'<fieldset class="langs"><legend class="sr">{escape(fields["default_language"])}</legend>{main}</fieldset>'
+            f'<fieldset class="langs"><legend>{escape(fields["site_languages"])}</legend>{extra}</fieldset>')
 
 
 def _hello_launch(session: dict, t: dict) -> str:

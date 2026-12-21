@@ -232,11 +232,18 @@ AGENT_SOURCES = {
     # scripts/bl_site_setup.py BEFORE the job is scheduled, and this prompt
     # only writes copy into the same fixed five-page field list. Needs no
     # --old-site-url: a buyer with no previous site is the normal case.
+    #
+    # Its list is what the prompt calls: bl_site_publish (site_context to read the site, the
+    # page fields, upload_image, create_blog_post), image_generate, web_extract for the old
+    # site, todo. `file` for notes in its own home. No terminal: with
+    # the cron default (None) the job had no bl_site_publish at all, read the site over the shell
+    # with a panel token it saved to disk, spent its 90 turns and published nothing
+    # (bl-prueba-smart, 2026-12-21).
     "site-setup": (
         "site-setup/bl-site-package-site-setup.prompt",
         "Site Launch",
         "once",
-        None,
+        ["bl_site_publish", "image_gen", "web", "file", "todo"],
     ),
     # The "Content Updater" subscription product. The only rented agent whose
     # job is CHANGING prose that is already live — every other one here adds.
@@ -678,6 +685,20 @@ def _write_config(profile_dir: Path, model: str, *, environ=None) -> Path:
                           is_rented=True)
 
     config_path = profile_dir / "config.yaml"
+    # Keep the schema stamp. ``create_profile`` may already have written a stamped file, and this one
+    # replaces it; an unstamped config.yaml reads as a home from before every core split, so the
+    # left-core migrator installed plugins into the new profile and its config never migrated
+    # (Smart Servicios, 2026-12-21). A new file gets its first stamp the way upstream gives one.
+    from hermes_cli.config_version_stamp import stamp_new_config
+
+    previous = {}
+    if config_path.exists():
+        previous = yaml.safe_load(config_path.read_text(encoding="utf-8-sig")) or {}
+    if isinstance(previous, dict) and "_config_version" in previous:
+        data = {"_config_version": previous["_config_version"], **data}
+    else:
+        stamp_new_config(profile_dir, data)
+        data = {"_config_version": data.pop("_config_version"), **data}
     config_path.write_text(
         yaml.safe_dump(data, sort_keys=False, default_flow_style=False),
         encoding="utf-8",

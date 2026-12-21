@@ -113,6 +113,18 @@ VERBATIM_FIELDS = {
 
 REQUIRED_ANSWERS = ("company_name", "sector", "notify_email")
 
+# The site's languages (bl-site-package's SUPPORTED_LANGUAGES). Not config copies: they go to
+# the first-run /setup as `defaultLanguage` and `languages`, because only /setup may write the
+# default language (changing it later would move every URL). `site_languages` is the other
+# languages, comma-separated, as the connect page asks them. Both unset, or Spanish alone, is
+# the single-language Spanish site, byte for byte as before.
+LANGUAGES = ("es", "de", "en")
+LANGUAGE_ANSWERS = ("default_language", "site_languages")
+
+# The site's look (bl-site-package's LAYOUTS), chosen with a preview on the connect page and
+# sent to /setup as `siteStyle`; unset, /setup gives a new site Cálida.
+SITE_STYLES = ("calida", "clasico", "editorial", "studio", "despacho")
+
 # bl-site-package caps the logo at 2 MB and accepts only raster formats
 # (SVG is excluded there on purpose — inline <script> in an SVG served from
 # /uploads is stored XSS). Mirror both limits client-side so a bad logo URL
@@ -282,7 +294,7 @@ def _validate_answers(answers: dict) -> dict:
     if not isinstance(answers, dict):
         raise SiteSetupError("answers must be an object")
 
-    known = set(REQUIRED_ANSWERS) | set(VERBATIM_FIELDS) | {"logo_url", "old_site_url"}
+    known = set(REQUIRED_ANSWERS) | set(VERBATIM_FIELDS) | {"logo_url", "old_site_url", *LANGUAGE_ANSWERS, "site_style"}
     unknown = sorted(set(answers) - known)
     if unknown:
         raise SiteSetupError(
@@ -309,7 +321,23 @@ def _validate_answers(answers: dict) -> dict:
         raise SiteSetupError(f"biz_type must be one of {list(BIZ_TYPES)}, got '{cleaned['biz_type']}'")
     if "@" not in cleaned["notify_email"]:
         raise SiteSetupError(f"notify_email doesn't look like an address: '{cleaned['notify_email']}'")
+    if cleaned.get("site_style", "calida") not in SITE_STYLES:
+        raise SiteSetupError(f"site_style must be one of {list(SITE_STYLES)}, got '{cleaned['site_style']}'")
+    if cleaned.get("default_language", "es") not in LANGUAGES:
+        raise SiteSetupError(f"default_language must be one of {list(LANGUAGES)}, got '{cleaned['default_language']}'")
+    if "site_languages" in cleaned:
+        codes = [c.strip().lower() for c in cleaned["site_languages"].split(",") if c.strip()]
+        if not codes or any(c not in LANGUAGES for c in codes) or len(set(codes)) != len(codes):
+            raise SiteSetupError(f"site_languages must be codes from {list(LANGUAGES)}, got '{cleaned['site_languages']}'")
+        cleaned["site_languages"] = ",".join(codes)
     return cleaned
+
+
+def site_languages(cleaned: dict) -> tuple[str, list[str]]:
+    """``(default, languages)`` for /setup: the default first, then the others in order, once each."""
+    default = cleaned.get("default_language", "es")
+    others = [c for c in (cleaned.get("site_languages") or "").split(",") if c and c != default]
+    return default, [default, *others]
 
 
 def apply_site_template(
@@ -356,19 +384,21 @@ def apply_site_template(
     # A pool instance has Turnstile on, so its key is needed for the setup AND for every login.
     automation_key = _pool_automation_key(site_url)
     key_header = {"X-Automation-Key": automation_key} if automation_key else None
+    default_language, languages = site_languages(cleaned)
+    report["languages"] = languages
     if not status.get("configured"):
+        setup = {
+            "companyName": cleaned["company_name"],
+            "sector": cleaned["sector"],
+            "panelPassword": panel_password,
+            "openrouterApiKey": openrouter_key,
+        }
+        if languages != ["es"]:  # a plain Spanish site sends nothing, as before
+            setup.update(defaultLanguage=default_language, languages=languages)
+        if cleaned.get("site_style"):
+            setup["siteStyle"] = cleaned["site_style"]
         try:
-            _http_json(
-                "POST",
-                f"{site_url}/api/setup/complete",
-                {
-                    "companyName": cleaned["company_name"],
-                    "sector": cleaned["sector"],
-                    "panelPassword": panel_password,
-                    "openrouterApiKey": openrouter_key,
-                },
-                headers=key_header,
-            )
+            _http_json("POST", f"{site_url}/api/setup/complete", setup, headers=key_header)
             report["setup_completed"] = True
         except urllib.error.HTTPError as exc:
             if exc.code != 409:

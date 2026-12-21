@@ -28,15 +28,16 @@ import logging
 import re
 import secrets
 import time
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import (chat, domain, flow, notices, order_link, pages, pending, rules, sessions,
+from hermes_cli.bl_connect import (chat, domain, flow, hold, notices, order_link, pages, pending, rules, sessions,
                                    site_launch, voice, voice_page)
 from tools.site_adapters.base import PUBLISH_MODES
 
@@ -133,6 +134,7 @@ async def renew_link(request: Request):
 async def _save(session_id: str, session: dict) -> None:
     async with sessions.lock:
         await asyncio.to_thread(sessions.save, session_id, session)
+    hold.signups.touch()  # a customer is mid sign-up: the dashboard waits to restart (hold.py)
 
 
 def _same(given: str, expected: str) -> bool:
@@ -394,7 +396,10 @@ async def _launch(session_id: str) -> None:
     session.pop("launching_since", None)
     session["step"] = "choices"
     try:
-        notice = await _finish_now(session, form)
+        # Creating the profile installs plugins and publishes a new dependency generation: the
+        # dashboard must not restart under the setup that caused it (hold.py).
+        async with hold.signups.during():
+            notice = await _finish_now(session, form)
     except Exception:  # never leave the customer on a page that refreshes forever
         logger.exception("connect: the setup of order %s failed", session["order"].get("order_id"))
         notice = "failed"  # the claim keeps a second press from provisioning twice
@@ -461,6 +466,23 @@ async def connect_submit(request: Request):
     # «Poner en marcha» runs after the response is sent, so no proxy waits for it (_launch).
     background = BackgroundTask(_launch, session_id) if queued else None
     return _home(form.get("g") or None, background)  # a form on a service's screen comes back to it
+
+
+# ── the look previews ───────────────────────────────────────────────────────
+
+# Under hermes_cli/assets/, which package-data already ships (assets/**/*), so a sealed install
+# keeps them too.
+_STYLE_DIR = Path(__file__).resolve().parent.parent / "assets" / "bl_connect" / "estilos"
+
+
+@router.get("/conectar/estilo/{name}.webp")
+async def style_preview(name: str):
+    """One look's preview for the questionnaire (``_STYLE_DIR``/<style>.webp): served from here, so
+    the page's CSP (``img-src 'self'``) needs nothing. Only the five fixed names."""
+    if name not in site_launch.SITE_STYLES:
+        return Response(status_code=404)
+    return Response((_STYLE_DIR / f"{name}.webp").read_bytes(), media_type="image/webp",
+                    headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 # ── the two return addresses ────────────────────────────────────────────────

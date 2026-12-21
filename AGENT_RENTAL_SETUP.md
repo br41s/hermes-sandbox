@@ -127,6 +127,15 @@ article and declare it in their final report instead. If you edit these
 prompts, keep that framing — a prompt that implies a human reviewer is asking
 its agent for a lower bar than the one production actually needs.
 
+**A Site Launch run that published nothing fails** (`cron/fork_ext/site_launch_check.py`,
+2026-12-21). The job reads the site through `bl_site_publish` `site_context` (the public config)
+and has no terminal. Around each run the fork compares every `page_*` field and the published
+posts before and after: unchanged means the run is reported as failed, with the agent's report
+after the reason, instead of `ok`. A report wrapped in `[SILENT]` is delivered without the marker,
+and `cache/scratch/jwt.txt` is deleted from the profile. The first real run (bl-prueba-smart) had
+no `bl_site_publish`, read the site over the shell with a panel token it saved there, spent its 90
+turns and ended `ok` with a silenced report.
+
 Onboarding Content Agent is the odd one out: it's a **one-shot** job, not a
 recurring daily job like the other two. It runs once, scans the client's old
 site (`--old-site-url`), and bulk-populates the new site's blank pages —
@@ -327,6 +336,23 @@ is confined to its own folder"). In practice:
 - Scripts under `/opt/hermes` (the validator, palette tools) can be read and run; nothing under
   `/opt/data` outside the profile can be read, listed or written.
 - When writing or changing a rental prompt, never point it at another directory.
+
+### A new rental gets no plugins it never uses, and the dashboard waits for it
+
+Creating a rental's profile used to install upstream's default and left-core plugins into it
+(the mobile app connector, QQ Bot, Weixin), and every install rebuilt the shared dependencies.
+Each rebuild retires the dashboard, which serves `/conectar`, so on 2026-12-21 a Site Launch
+customer saw 502s while their own setup ran. Three things now hold:
+
+- `provision()` writes the profile's `config.yaml` with its schema stamp (`_config_version`).
+  Unstamped, the file read as a home from before every core split, so the left-core migrator
+  installed plugins into it and the config never migrated.
+- Every rented profile lists `TENANT_DISABLED_PLUGINS` (`hermes_cli/fork_ext/config_pins.py`) in
+  `plugins.disabled`, written at provisioning and re-asserted on every boot. Upstream treats that
+  list as the owner's choice: neither installer adds a plugin it names. Langfuse stays enabled.
+- The connect page reserves admission on upstream's retirement fence while a sign-up is active
+  (any step in the last 20 minutes) and for the whole setup run (`hermes_cli/bl_connect/hold.py`).
+  The dashboard still moves to a new dependency generation, just after the customer is done.
 
 ## Off-Site GEO Scout — the customer's weekly e-mail
 
@@ -740,8 +766,13 @@ retry provisions) and `legal_email` and `biz_phone` are optional; every other fi
 under «Más datos para tu web»; a logo or old-site address must be a public https
 host, since this server downloads the logo), then OpenRouter, and the choices step (three
 steps in all). The questionnaire asks one question per screen (`site_launch.SCREENS`): a
-welcome, each required field and `legal_email` / `biz_phone` alone, then the other optional
-fields together. Each screen is checked as it is answered, «Atrás» keeps what was typed, and
+welcome, the company name, the sector, the site's languages (the main one and the others,
+sent to the first-run `/setup` as `defaultLanguage` / `languages`, the only place the default
+can be set; the site-setup agent writes in the main one and the site translates the rest), its
+look (the five `site_style` layouts, each with a preview from `hermes_cli/assets/bl_connect/estilos/`,
+sent as `siteStyle`), each other required field and `legal_email` / `biz_phone` alone, then
+the other optional fields together. The previews are the reference content (`seed-demo.mjs`)
+rendered in each style, hero game off and default accent: re-take them when a layout changes. Each screen is checked as it is answered, «Atrás» keeps what was typed, and
 the whole schema check runs on the last screen.
  «Poner en marcha» calls the rental webhook's own
 `bl_rental_webhook.provision_order` (one code path, not a fork): a blank instance is claimed

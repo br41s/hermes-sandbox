@@ -161,13 +161,11 @@ _GUIDES: dict[str, dict[str, tuple[str, str, str, Optional[str]]]] = {
     },
     "maintenance": {
         "es": ("Website Maintenance",
-               "Revisa tu web cada día: que esté en línea, que los formularios funcionen y que no haya enlaces "
-               "rotos, y arregla lo que puede.",
+               "{maintenance_what}",
                "Te escribe por correo solo si encuentra algo importante, y el día 1 de cada mes te manda un "
                "resumen.{maintenance_extra}", None),
         "en": ("Website Maintenance",
-               "Checks your website every day: that it's online, that its forms work and that no link is "
-               "broken, and fixes what it can.",
+               "{maintenance_what}",
                "It e-mails you only when it finds something important, and on the 1st of each month it sends "
                "you a summary.{maintenance_extra}", None),
     },
@@ -197,14 +195,36 @@ _WHERE = {
     "es": {"blog_bl": "en tu panel, en Blog", "blog_wp": "en tu WordPress, en Entradas",
            "history_bl": "Si un cambio no te gusta, lo deshaces desde tu panel (Historial).",
            "history_wp": "WordPress guarda la versión anterior en las revisiones de cada entrada.",
+           # What Website Maintenance does, by platform: on a BigLobster website it is also the
+           # hosting (the site runs on our servers); on WordPress the hosting stays the customer's.
+           "maint_what_bl": ("Tu web vive en nuestros servidores, en Europa, y nos ocupamos de que siga en marcha: el "
+                             "alojamiento, el certificado https y las actualizaciones de la web van incluidos. Cada día "
+                             "comprueba que esté en línea, que los formularios y los pedidos lleguen, que no haya enlaces "
+                             "rotos y que cargue rápido, arregla lo que puede y guarda una copia de seguridad (las tres "
+                             "últimas), para recuperarla si algo se rompe. Tú no tienes que pensar en la web: si algo "
+                             "falla, lo sabemos antes que tus clientes."),
+           "maint_what_wp": ("Cada día comprueba que tu web esté en línea, que los formularios funcionen, que no haya "
+                             "enlaces rotos, que el certificado https no caduque y que cargue rápido, arregla lo que "
+                             "puede y guarda una copia de seguridad (las tres últimas), para recuperarla si algo se "
+                             "rompe. Tú no tienes que pensar en la web: si algo falla, lo sabemos antes que tus "
+                             "clientes."),
            "maint_bl": (" Cada mañana te llega también un correo que empieza por «TEST:»: es la prueba diaria de que "
-                        "tu formulario funciona, no tienes que responderlo. Y guarda una copia de seguridad de tu web "
-                        "cada día.")},
+                        "tu formulario funciona, no tienes que responderlo.")},
     "en": {"blog_bl": "in your panel, under Blog", "blog_wp": "in your WordPress, under Posts",
            "history_bl": "If you don't like a change, you undo it from your panel (History).",
            "history_wp": "WordPress keeps the previous version in each post's revisions.",
+           "maint_what_bl": ("Your website lives on our servers, in Europe, and we keep it running: hosting, the https "
+                             "certificate and the website's updates are included. Every day it checks that it's online, "
+                             "that forms and orders get through, that no link is broken and that it loads fast, fixes "
+                             "what it can and keeps a backup (the last three), to restore if something breaks. You "
+                             "don't have to think about your website: if something fails, we know before your "
+                             "customers do."),
+           "maint_what_wp": ("Every day it checks that your website is online, that its forms work, that no link is "
+                             "broken, that the https certificate doesn't expire and that it loads fast, fixes what it "
+                             "can and keeps a backup (the last three), to restore if something breaks. You don't have "
+                             "to think about your website: if something fails, we know before your customers do."),
            "maint_bl": (" Every morning you also get an e-mail starting with «TEST:»: it's the daily proof that your "
-                        "form works, there's no need to answer it. And it backs your website up every day.")},
+                        "form works, there's no need to answer it.")},
 }
 
 _T = {
@@ -283,6 +303,8 @@ def parts(key: str, lang: str, bl_site: bool) -> dict[str, Optional[str]]:
     when = when.format(where_blog=where["blog_bl" if bl_site else "blog_wp"],
                        history=where["history_bl" if bl_site else "history_wp"],
                        maintenance_extra=where["maint_bl"] if bl_site else "")
+    if key == "maintenance":
+        what = what.format(maintenance_what=where["maint_what_bl" if bl_site else "maint_what_wp"])
     return {"name": title, "what": what, "when": when, "todo": todo}
 
 

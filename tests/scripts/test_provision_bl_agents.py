@@ -1094,3 +1094,34 @@ def test_a_geo_scout_rental_without_an_address_says_nobody_gets_it(tmp_path, mon
 def test_other_agents_get_no_customer_name(tmp_path, monkeypatch):
     env = _env(Path(_provision_wordpress(tmp_path, monkeypatch)["env_path"]))
     assert "CUSTOMER_NAME" not in env and "CUSTOMER_LANG" not in env and "MAINT_TZ" not in env
+
+
+# --- The written config keeps its schema stamp (Smart Servicios, 2026-12-21) ---
+#
+# An unstamped config.yaml reads as a home from before every core split: the left-core migrator
+# installed plugins into the new rental and its config never migrated.
+
+def test_write_config_stamps_a_new_file(tmp_path):
+    from hermes_cli.config import DEFAULT_CONFIG
+
+    _write_config(tmp_path, model="deepseek/deepseek-v4-flash")
+    cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg["_config_version"] == DEFAULT_CONFIG["_config_version"]
+    assert cfg["model"]["default"] == "deepseek/deepseek-v4-flash"
+
+
+def test_write_config_keeps_the_stamp_profile_create_wrote(tmp_path):
+    (tmp_path / "config.yaml").write_text("_config_version: 7\nmodel:\n  default: seed/model\n",
+                                          encoding="utf-8")
+    _write_config(tmp_path, model="deepseek/deepseek-v4-flash")
+    cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert cfg["_config_version"] == 7  # its own migrations bring it forward, as for any home
+    assert cfg["model"]["default"] == "deepseek/deepseek-v4-flash"
+
+
+def test_write_config_disables_the_plugins_a_rental_never_uses(tmp_path):
+    from hermes_cli.fork_ext.config_pins import TENANT_DISABLED_PLUGINS
+
+    _write_config(tmp_path, model="deepseek/deepseek-v4-flash")
+    cfg = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert set(TENANT_DISABLED_PLUGINS) <= set(cfg["plugins"]["disabled"])

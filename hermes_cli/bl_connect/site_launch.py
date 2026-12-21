@@ -25,7 +25,7 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import domain, flow, guides, pending
+from hermes_cli.bl_connect import domain, flow, guides, pending, service_plan
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
@@ -46,8 +46,17 @@ OPTIONAL_FIELDS = (
     "legal_email", "biz_phone",
     "logo_url", "whatsapp_number", "biz_type", "biz_street", "biz_city", "biz_postal_code",
     "biz_region", "biz_country", "biz_hours", "biz_price_range", "biz_facebook", "biz_instagram",
-    "old_site_url",
+    "old_site_url", "default_language", "site_languages", "site_style",
 )
+# The site's languages, asked on a screen of their own right after the sector: the main one
+# (a radio) and the others (one checkbox each, ``lang_<code>``), sent to the first-run /setup
+# (``bl_site_setup.site_languages``). Not asking meant every site came out in Spanish, and a
+# customer who wanted German first had no way to say so (Smart Servicios, 2026-12-21).
+LANGUAGE_FIELDS = ("default_language", "site_languages")
+LANGUAGES = ("es", "de", "en")
+# The site's look, on the screen after the languages, each with a preview
+# (``hermes_cli/assets/bl_connect/estilos/<style>.webp``, the reference content rendered in that style).
+SITE_STYLES = ("calida", "clasico", "editorial", "studio", "despacho")
 # Optional, but asked next to the legal data instead of inside the collapsed block.
 SHOWN_OPTIONAL = ("legal_email", "biz_phone")
 # Addresses this server or an agent will fetch: public hosts only, like the site the
@@ -59,8 +68,10 @@ _MAX_ANSWER = 300
 # welcome, then each required field and each shown optional one on a screen of its own, then the
 # rest of the optional ones together. Every field is on exactly one screen (a test holds this).
 SCREENS: tuple[tuple[str, ...], ...] = (
-    (), *((key,) for key in (*REQUIRED_FIELDS, *SHOWN_OPTIONAL)),
-    tuple(key for key in OPTIONAL_FIELDS if key not in SHOWN_OPTIONAL),
+    (), ("company_name",), ("sector",), LANGUAGE_FIELDS, ("site_style",),
+    *((key,) for key in (*REQUIRED_FIELDS, *SHOWN_OPTIONAL) if key not in ("company_name", "sector")),
+    tuple(key for key in OPTIONAL_FIELDS
+          if key not in SHOWN_OPTIONAL and key not in LANGUAGE_FIELDS and key != "site_style"),
 )
 
 
@@ -80,7 +91,21 @@ def agents_for(order: dict) -> list[str]:
     return [SITE_SETUP, *[a for a in order["agents"] if a != SITE_SETUP]]
 
 
+def _with_languages(form: dict[str, str]) -> dict[str, str]:
+    """A form that carries the language screen (``default_language``) with its checkboxes
+    (``lang_es``…) folded into ``site_languages``: the other languages, in a fixed order.
+
+    Stored answers already carry ``site_languages`` and no checkbox, so they pass through: folding
+    them again at the final check would empty the list (auditor, PR 710)."""
+    if "default_language" not in form or "site_languages" in form:
+        return form
+    default = str(form.get("default_language") or "").strip().lower()
+    others = ",".join(c for c in LANGUAGES if c != default and form.get(f"lang_{c}"))
+    return {**form, "site_languages": others}
+
+
 def _clean(form: dict[str, str], keys) -> dict[str, str]:
+    form = _with_languages(form)
     answers = {}
     for key in keys:
         value = " ".join(str(form.get(key) or "").split())[:_MAX_ANSWER]
@@ -101,6 +126,10 @@ def check_screen(screen: int, form: dict[str, str]) -> tuple[dict[str, str], Opt
         return answers, "questionnaire_email"
     if any(key in answers and not flow.host_is_public(answers[key]) for key in URL_FIELDS if key in keys):
         return answers, "questionnaire_url"
+    if "site_style" in keys and answers.get("site_style", "calida") not in SITE_STYLES:
+        return answers, "questionnaire_invalid"
+    if "default_language" in keys and answers.get("default_language", "es") not in LANGUAGES:
+        return answers, "questionnaire_invalid"
     return answers, None
 
 
@@ -118,6 +147,12 @@ def screen_for(problem: str, answers: dict[str, str]) -> int:
         return screen_of("notify_email")
     if problem == "questionnaire_invalid" and answers.get("sector") not in SECTORS:
         return screen_of("sector")
+    if problem == "questionnaire_invalid" and (
+            answers.get("default_language", "es") not in LANGUAGES
+            or any(c not in LANGUAGES for c in (answers.get("site_languages") or "es").split(","))):
+        return screen_of("default_language")
+    if problem == "questionnaire_invalid" and answers.get("site_style", "calida") not in SITE_STYLES:
+        return screen_of("site_style")
     return len(SCREENS) - 1
 
 
@@ -185,6 +220,10 @@ async def provision(order: dict, inputs: dict, quiet: bool = False) -> dict[str,
     elif outcome["status"] == "provisioned" and not outcome.get("replay"):
         outcome["emailed"] = await asyncio.to_thread(send_panel_email, order, inputs["questionnaire"],
                                                      outcome["payload"], bool(inputs.get("panel_password")))
+        # «Mi servicio» in the panel: what was contracted. Logged, never fatal.
+        problem = await asyncio.to_thread(service_plan.push, order, outcome["payload"])
+        if problem:
+            _log.warning("%s %s: service_plan not written: %s", LABEL, order["order_id"], problem)
     return outcome
 
 

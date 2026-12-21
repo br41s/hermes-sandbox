@@ -1087,29 +1087,37 @@ def test_a_site_launch_link_asks_the_questionnaire_not_the_site(client, launch):
     page = _open_launch(client)
     assert "Cuéntanos sobre tu empresa" in page and 'name="url"' not in page
     assert "En cuatro pasos" not in page  # the greeting was on the password step
-    assert "Son 9 preguntas cortas" in page and 'name="screen" value="0"' in page
+    assert "Son 11 preguntas cortas" in page and 'name="screen" value="0"' in page
     assert ">Tu web</li>" in page and "Autorizar" not in page
 
 
 def test_the_questionnaire_asks_one_question_per_screen(client, launch):
     _open_launch(client)
     page = _screen(client, 0)
-    assert "Pregunta 1 de 9" in page and "¿Cómo se llama tu empresa?" in page
+    assert "Pregunta 1 de 11" in page and "¿Cómo se llama tu empresa?" in page
     assert 'name="company_name"' in page and 'name="sector"' not in page and " required" in page
     page = _screen(client, 1, company_name="Tienda Ejemplo SL")
-    assert "Pregunta 2 de 9" in page
+    assert "Pregunta 2 de 11" in page
     for sector in bl_site_setup.SECTORS:
         assert f'<option value="{sector}">' in page
     page = _screen(client, 2, sector="Distribución")
+    assert "¿En qué idioma quieres tu web?" in page and 'name="default_language" value="es" checked' in page
+    assert 'name="lang_de"' in page and "Deutsch" in page
+    page = _screen(client, 3, default_language="es")  # Spanish alone: the site of before
+    assert "¿Qué aspecto quieres para tu web?" in page and 'name="site_style" value="calida" checked' in page
+    for style in site_launch.SITE_STYLES:
+        assert f'src="/conectar/estilo/{style}.webp"' in page
+    page = _screen(client, 4, site_style="editorial")
+    assert _session(client)["questionnaire"]["site_style"] == "editorial"
     assert 'name="notify_email"' in page and 'value="dueno@tienda.example"' in page  # prefilled from the order
-    for screen, key in ((3, "notify_email"), (4, "legal_name"), (5, "legal_id"), (6, "legal_address")):
+    for screen, key in ((5, "notify_email"), (6, "legal_name"), (7, "legal_id"), (8, "legal_address")):
         page = _screen(client, screen, **{key: ANSWERS[key]})
     assert 'name="legal_email"' in page and " required" not in page.split('name="legal_email"')[1].split(">")[0]
-    page = _screen(client, 7)  # optional: empty moves on
-    page = _screen(client, 8, biz_phone="+34 982 000 000")
+    page = _screen(client, 9)  # optional: empty moves on
+    page = _screen(client, 10, biz_phone="+34 982 000 000")
     assert "Más datos para tu web (opcional)" in page and 'name="logo_url"' in page and 'name="biz_city"' in page
-    assert _session(client)["step"] == "questionnaire"
-    _screen(client, 9, biz_city="Lugo")
+    assert 'name="default_language"' not in page and _session(client)["step"] == "questionnaire"
+    _screen(client, 11, biz_city="Lugo")
     session = _session(client)
     assert session["step"] == "openrouter" and "q_screen" not in session
     assert session["order"]["contact_email"] == "dueno@tienda.example"
@@ -1135,15 +1143,62 @@ def test_back_keeps_what_was_typed_without_checking_it(client, launch):
 
 def test_a_bad_email_on_its_screen_is_refused_there(client, launch):
     _open_launch(client)
-    page = _screen(client, 3, notify_email="dos@a.example, tres@b.example")
-    assert "Ese correo no parece válido" in page and _session(client)["q_screen"] == 3
+    page = _screen(client, 5, notify_email="dos@a.example, tres@b.example")
+    assert "Ese correo no parece válido" in page and _session(client)["q_screen"] == 5
+
+
+def test_the_language_screen_keeps_the_main_language_and_the_others(client, launch):
+    _open_launch(client)
+    page = _screen(client, 3, default_language="de", lang_es="1", lang_en="1", lang_de="1")
+    answers = _session(client)["questionnaire"]
+    assert answers["default_language"] == "de" and answers["site_languages"] == "es,en"
+    page = _screen(client, 4, direction="back", site_style="calida")
+    assert 'name="default_language" value="de" checked' in page and 'name="lang_en" value="1" checked' in page
+    assert 'name="lang_de" value="1">' in page  # the main one is never also an «other»
+    page = _screen(client, 3, default_language="fr")
+    assert "Revisa el sector" in page and _session(client)["q_screen"] == 3
+
+
+def test_an_english_link_starts_with_english_as_the_main_language(client, launch):
+    _open_launch(client, lang="en")
+    page = _screen(client, 2, sector="Distribución")
+    assert 'name="default_language" value="en" checked' in page and "Which language do you want your website in?" in page
+
+
+def test_the_chosen_languages_reach_the_sites_first_setup(client, launch, tmp_path, monkeypatch):
+    """Both go to provision() in the questionnaire, which bl_site_setup sends to /setup."""
+    _open_launch(client)
+    _answer(client, default_language="de", lang_es="1", lang_en="1")
+    assert _session(client)["questionnaire"]["site_languages"] == "es,en"
+    assert bl_site_setup.site_languages(bl_site_setup.validate_answers(_session(client)["questionnaire"])) == (
+        "de", ["de", "es", "en"])
+
+
+def test_languages_picked_screen_by_screen_survive_to_the_end(client, launch):
+    """The final check re-reads the stored answers, which carry site_languages and no checkbox:
+    it must not fold them again into an empty list (auditor, PR 710)."""
+    _open_launch(client)
+    _screen(client, 0)
+    _screen(client, 1, company_name=ANSWERS["company_name"])
+    _screen(client, 2, sector=ANSWERS["sector"])
+    _screen(client, 3, default_language="de", lang_es="1", lang_en="1")
+    _screen(client, 4, site_style="calida")
+    for screen, key in ((5, "notify_email"), (6, "legal_name"), (7, "legal_id"), (8, "legal_address")):
+        _screen(client, screen, **{key: ANSWERS[key]})
+    _screen(client, 9)
+    _screen(client, 10)
+    _screen(client, 11)
+    session = _session(client)
+    assert session["step"] == "openrouter"
+    assert session["questionnaire"]["default_language"] == "de"
+    assert session["questionnaire"]["site_languages"] == "es,en"
 
 
 def test_every_questionnaire_field_is_on_exactly_one_screen():
     flat = [key for keys in site_launch.SCREENS for key in keys]
     assert sorted(flat) == sorted({*site_launch.REQUIRED_FIELDS, *site_launch.OPTIONAL_FIELDS})
     assert len(flat) == len(set(flat)) and site_launch.SCREENS[0] == ()
-    assert set(pages.QUESTIONS["es"]) == set(pages.QUESTIONS["en"]) == {k for keys in site_launch.SCREENS[1:-1] for k in keys}
+    assert set(pages.QUESTIONS["es"]) == set(pages.QUESTIONS["en"]) == {keys[0] for keys in site_launch.SCREENS[1:-1]}
 
 
 @pytest.mark.parametrize(("answers", "code_text", "key"), [
@@ -1167,7 +1222,8 @@ def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, laun
 
 def test_the_questionnaire_asks_exactly_the_schema_and_labels_it_in_both_languages():
     asked = set(site_launch.REQUIRED_FIELDS) | set(site_launch.OPTIONAL_FIELDS)
-    schema = set(bl_site_setup.REQUIRED_ANSWERS) | set(bl_site_setup.VERBATIM_FIELDS) | {"logo_url", "old_site_url"}
+    schema = (set(bl_site_setup.REQUIRED_ANSWERS) | set(bl_site_setup.VERBATIM_FIELDS) | {"logo_url", "old_site_url"}
+              | set(bl_site_setup.LANGUAGE_ANSWERS) | {"site_style"})
     assert asked == schema and set(bl_site_setup.REQUIRED_ANSWERS) <= set(site_launch.REQUIRED_FIELDS)
     assert set(site_launch.REQUIRED_FIELDS) - set(bl_site_setup.REQUIRED_ANSWERS) == set(site_launch.LEGAL_FIELDS)
     assert set(site_launch.SHOWN_OPTIONAL) <= set(site_launch.OPTIONAL_FIELDS)
@@ -1302,9 +1358,9 @@ def test_an_english_site_launch_is_english_throughout(client, launch):
     page = _open_launch(client, lang="en")
     assert "Tell us about your company" in page and ">Start</button>" in page
     page = _screen(client, 1, company_name="Tienda Ejemplo SL")
-    assert "Question 2 of 9" in page and ">Distribution</option>" in page and 'value="Distribución"' in page
-    page = _screen(client, 8)  # the last optional question, left empty
-    assert "More details for your site (optional)" in page and "Last of 9, optional" in page
+    assert "Question 2 of 11" in page and ">Distribution</option>" in page and 'value="Distribución"' in page
+    page = _screen(client, 10)  # the last optional question, left empty
+    assert "More details for your site (optional)" in page and "Last of 11, optional" in page
     _answer(client)
     client.get("/conectar/openrouter", params={"code": "good"})
     _finish(client)
@@ -1642,3 +1698,19 @@ def test_an_english_site_launch_gets_the_english_guide(client, launch):
     url = "https://biglobster.top/user-guide.pdf"
     assert f"User guide for your website and its panel (PDF):\n{url}" in launch["mails"][0]["body"]
     assert f'<a href="{url}" rel="noreferrer">download the user guide (PDF)</a>' in client.get("/conectar").text
+
+
+def test_a_look_preview_is_served_for_the_five_styles_only(client):
+    for style in site_launch.SITE_STYLES:
+        answer = client.get(f"/conectar/estilo/{style}.webp")
+        assert answer.status_code == 200 and answer.headers["content-type"] == "image/webp"
+        assert answer.content[:4] == b"RIFF" and answer.content[8:12] == b"WEBP"
+    assert client.get("/conectar/estilo/..%2Froutes.webp").status_code == 404
+    assert client.get("/conectar/estilo/other.webp").status_code == 404
+    assert set(site_launch.SITE_STYLES) == set(bl_site_setup.SITE_STYLES) == set(pages.STYLE_NAMES["es"])
+
+
+def test_an_unknown_look_stays_on_its_screen(client, launch):
+    _open_launch(client)
+    page = _screen(client, 4, site_style="brutalist")
+    assert "Revisa el sector" in page and _session(client)["q_screen"] == 4
