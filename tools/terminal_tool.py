@@ -1506,7 +1506,6 @@ def _acquire_env(plan: _ExecPlan, task_id: Optional[str]) -> Any:
         if env is not None:
             return env
 
-        # fork: log the full key -- a routed profile's is "home:<path>", which [:8] cuts to "home:/op".
         logger.info("Creating new %s environment for task %s...", env_type, eff)
         try:
             new_env = _create_configured_env(

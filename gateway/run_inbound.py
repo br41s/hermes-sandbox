@@ -1,3 +1,4 @@
+# health: allow FILE_LINES -- fork seam only: the 2-line turn-start ack call; the logic lives in gateway/run.py _maybe_send_turn_start_ack
 """Inbound message pipeline (_handle_message, text/media preparation, durable-turn markers, plugin injection) for GatewayRunner.
 
 Split out of ``gateway/run.py``; bound onto ``GatewayRunner`` via the MRO.
@@ -1444,11 +1445,8 @@ class GatewayInboundMixin(
         start_reply_clock(source, internal=is_internal)
         self._persist_active_agents()
         _run_generation = self._begin_session_run_generation(_quick_key)
-        # fork: "message received" ack for this fresh turn (busy follow-ups never reach here).
-        # Fire-and-forget so it never delays the agent; tracked like every other background task,
-        # because the loop only holds a weak reference and a slow send can outlive this handler.
+        # fork: "message received" ack for a fresh turn, fire-and-forget (gateway/run.py _maybe_send_turn_start_ack)
         self._retain_background_task(asyncio.create_task(self._maybe_send_turn_start_ack(event, source)))
-
         stop_epoch = self._route_stop_epoch(_quick_key)  # ty: ignore[missing-attribute]  # GatewayRunner mixin
         try:
             from gateway.session_moa_turn import arm_admitted_moa

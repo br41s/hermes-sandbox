@@ -77,7 +77,7 @@ def process_env_fallback() -> dict[str, str]:
     return {k: v for k, v in _launch_env().items() if k != FLAG and not _is_global_env(k)}
 
 
-def launch_env_layer(hermes_home: Path, process_home: "bool | None") -> "dict[str, str] | None":
+def launch_env_layer(hermes_home: Path, process_home: bool | None) -> dict[str, str] | None:
     """``process_env_fallback()`` as ``secret_snapshot.Layer.LAUNCH_ENV`` for the launch profile only.
 
     ``agent.secret_scope.build_profile_secret_scope`` passes it as ``launch_env``. That layer is the lowest

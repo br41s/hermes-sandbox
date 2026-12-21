@@ -113,7 +113,7 @@ def connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), isolation_level=None, factory=ExitSafeConnection)
     conn.row_factory = sqlite3.Row
     try:
-        from hermes_state import apply_wal_with_fallback
+        from sqlite_support import apply_wal_with_fallback
 
         apply_wal_with_fallback(conn, db_label=f"crm.db ({path.name})")
     except Exception:
