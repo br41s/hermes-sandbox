@@ -728,9 +728,7 @@ CONFIGURABLE_TOOLSETS = [
 # OFF by default for new installs (still in _HERMES_CORE_TOOLS; the checklist won't pre-select them). x_search
 # auto-enables when xAI creds exist; its check_fn still gates the schema. ``spotify`` and ``a2a`` are plugin
 # toolsets (catalog / bundled plugin) that stay opt-in once installed.
-# fork: ``social`` (plugins/social) is BigLobster's community cron job's toolset; only that job asks for it.
-_DEFAULT_OFF_TOOLSETS = {"spotify", "discord", "discord_admin", "video", "video_gen", "x_search", "a2a", "kanban",
-                         "social"}
+_DEFAULT_OFF_TOOLSETS = {"spotify", "discord", "discord_admin", "video", "video_gen", "x_search", "a2a", "kanban"}
 
 # Configurable for resolution (saved lists, platform bundles) but never offered to users as a toggle:
 # ``context_engine`` carries the tools of the engine chosen in ``context.engine`` and is on whenever a

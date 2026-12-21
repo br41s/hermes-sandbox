@@ -290,7 +290,7 @@ export const hu: Translations = {
     next: "Következő",
     pause: "Szüneteltetés",
     resume: "Folytatás",
-    triggerNow: "Azonnali indítás",
+    triggerNow: "Indítás most",
     delivery: {
       local: "Helyi",
       telegram: "Telegram",

@@ -290,7 +290,7 @@ export const af: Translations = {
     next: "Volgende",
     pause: "Pouse",
     resume: "Hervat",
-    triggerNow: "Aktiveer nou",
+    triggerNow: "Voer nou uit",
     delivery: {
       local: "Plaaslik",
       telegram: "Telegram",

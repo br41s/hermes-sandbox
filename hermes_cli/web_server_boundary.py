@@ -163,11 +163,6 @@ def _is_accepted_host(
     - Any host when bound to 0.0.0.0 (explicit opt-in to non-loopback,
       no protection possible at this layer)
     """
-    # fork: when bound to all interfaces, no Host-layer protection is possible —
-    # accept any request, including those without a Host header (HTTP/1.0
-    # health probes from cloud providers like Zeabur, Fly.io, Railway, etc.).
-    if bound_host in {"0.0.0.0", "::"}:
-        return True
     host_only = _host_header_hostname(host_header)
     if not host_only:
         return False

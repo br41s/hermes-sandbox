@@ -30,7 +30,9 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 | Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | bundled dashboard-only plugin `plugins/cron-tools/` (own "Cron tools" tab, copies through upstream's `POST /api/cron/jobs`, no backend) | **done** (2026-12-10); the per-row button moved to the tab, Brais OK'd it |
 | `video_gen` model key | `plugins/video_gen/openrouter/__init__.py` | config only (`video_gen.model`; `docker/config.yaml` is first-boot only, so a `boot_reconcile` override) | todo; the file stays patched for the data policy until wave 2 item 8 lands, so do both together |
 | Dead (X): `holds_messaging_adapter` wrapper, stale hy3 "recommended" tag | `gateway/profile_routing.py`, `hermes_cli/models_catalog_static.py` | — | PR #600 |
-| Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/*`, `web/src/lib/api.ts`, `terminal_backends/*` | — | todo; check each with Brais's panel use before dropping |
+| `social` toolset off by default | `tools/toolsets.py` (one of its two hunks; `_DEFAULT_OFF_TOOLSETS`) | `register_tool(default_platforms=("explicit-only",))`, as `plugins/bl_site` | PR (2026-12-21) |
+| Dead (X): Seedream 4 in the FAL image catalog (#325) | `tools/image_generation_catalog.py` | — | PR (2026-12-21): unreachable since boot forces `image_gen.provider: openrouter` on every profile (FAL dropped, 2026-12-16) |
+| Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/{af,ga,hu}.ts`, `web/src/lib/api.ts`, `terminal_backends/*` | — | i18n done (2026-12-21, leftovers of the cron Copy/Export patch); `api.ts` already upstream's; terminal log keys todo |
 
 ## Wave 2 — upstream PRs (each needs Brais's OK: it publishes under his account)
 
@@ -39,8 +41,10 @@ on main (`implemented_on_main`), so re-check each item against a fresh `upstream
 porting it, and reproduce it there first.
 
 **PR candidates, in order** (small, high-confidence and generic first):
-1. Host-less HTTP/1.0 probes rejected even on a `0.0.0.0` bind (`hermes_cli/web_server_boundary.py`: the
-   `if not host_only: return False` runs before the all-interfaces branch). One line.
+1. ~~Host-less HTTP/1.0 probes on a `0.0.0.0` bind~~: dropped, not sent (2026-12-21). Upstream refuses a
+   request with no Host on purpose since #13530, and our reason (Zeabur's probes) left with Zeabur.
+   Items 2 and 3 already have open upstream PRs (#63121 cron, #144344 auxiliary, #155597 timezone):
+   nothing to send, ours goes when they land.
 2. `provider_routing.data_collection` missing on cron and auxiliary calls (`cron/scheduler.py` builds the
    agent without `provider_data_collection`; `agent/auxiliary_client.py` never sends it), then image/video.
    A privacy leak for anyone who sets `deny`.
@@ -128,7 +132,7 @@ per-job `profile` field is gone, then drop it).
 | Terminal spawn wrapper + file-access policy | tenant Landlock sandbox (`terminal_backends/*`, `agent/file_safety.py`, `tools/file_operations.py`). Highest risk: last |
 | `MessageEvent.topic_profile` | Telegram topic → profile routing (`plugins/platforms/telegram/adapter.py`) |
 | Extra hardline (never-approvable) command patterns from config or a plugin | `git commit --no-verify` / `-n` block in `approval/detection/patterns.py`. Not a `pre_tool_call` plugin: the hardline is fail-closed core, a plugin that fails to load fails open |
-| A "default off" flag for plugin toolsets (`register_tool(..., default_enabled=False)` or a manifest key) | `plugins/bl_site` registers with `default_platforms=("explicit-only",)` to stay off (#597); `social` in `_DEFAULT_OFF_TOOLSETS` (`tools/toolsets.py`) |
+| A "default off" flag for plugin toolsets (`register_tool(..., default_enabled=False)` or a manifest key) | `plugins/bl_site` (#597) and `plugins/social` register with `default_platforms=("explicit-only",)` to stay off |
 | Secret source for the frozen launch env / child env overlay | `agent/secret_scope.py`, `gateway/run.py`, `terminal_backends/local.py` (multiplex launch scope); try `register_secret_source` first |
 
 ## Wave 4 — the image and the package

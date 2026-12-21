@@ -298,7 +298,7 @@ export const ga: Translations = {
     next: "Ar aghaidh",
     pause: "Sos",
     resume: "Lean ar aghaidh",
-    triggerNow: "Cuir i ngníomh anois",
+    triggerNow: "Spreag anois",
     delivery: {
       local: "Áitiúil",
       telegram: "Telegram",
