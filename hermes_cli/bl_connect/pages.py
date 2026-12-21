@@ -163,7 +163,7 @@ _T = {
         "launch_working": "Tu web ya está en marcha en <strong>{url}</strong>.",
         "launch_panel": "Entra en tu panel para verla y cambiar lo que quieras:",
         "launch_panel_label": "Panel", "launch_password_label": "Contraseña",
-        "launch_emailed": "Guarda esta contraseña. Te hemos enviado a {to} el enlace a tu panel y otro para volver a verla una vez.",
+        "launch_emailed": "Guarda esta contraseña: también te la hemos enviado a {to}.",
         "launch_keep": "Guarda esta contraseña en un lugar seguro.",
         "launch_pages": "En unos minutos tu agente escribe los textos de las páginas a partir de tus respuestas.",
         "launch_guide": 'Todo lo que puedes hacer en tu panel, paso a paso: <a href="{link}" rel="noreferrer">'
@@ -314,7 +314,7 @@ _T = {
         "launch_working": "Your website is now live at <strong>{url}</strong>.",
         "launch_panel": "Sign in to your panel to see it and change anything you like:",
         "launch_panel_label": "Panel", "launch_password_label": "Password",
-        "launch_emailed": "Keep this password. We've sent {to} the link to your panel and another to see it once more.",
+        "launch_emailed": "Keep this password: we've also sent it to {to}.",
         "launch_keep": "Keep this password somewhere safe.",
         "launch_pages": "In a few minutes your agent writes the text of the pages from your answers.",
         "launch_guide": 'Everything you can do in your panel, step by step: <a href="{link}" rel="noreferrer">'

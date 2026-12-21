@@ -75,12 +75,6 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # page. A valid one only stores that order's own rules for its own assistant; nothing is
     # read back to the page but what the customer typed. If it grows another write, remove it.
     "/conectar/reglas",
-    # A Site Launch panel password, shown once from the welcome e-mail (fork-specific;
-    # hermes_cli/bl_connect/password_link.py). Without a genuine password token (HMAC keyed on
-    # BL_RENTAL_WEBHOOK_SECRET under its own "bl-password.v1." prefix, refused while unset) every
-    # request gets the "link used or expired" page. The GET shows only a button; the POST shows
-    # that order's own password once and spends the token's nonce. It never writes the password.
-    "/conectar/contrasena",
     # A new order link for an expired one, e-mailed to the order's own address (fork-specific).
     "/conectar/nuevo-enlace",
     # What happens to a paid order before /conectar ends (fork-specific; hermes_cli/bl_connect/notices.py).

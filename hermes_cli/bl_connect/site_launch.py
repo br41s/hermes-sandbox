@@ -25,7 +25,7 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import domain, flow, guides, password_link, pending
+from hermes_cli.bl_connect import domain, flow, guides, pending
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
@@ -191,9 +191,9 @@ _EMAIL = {
            "Hola, {name}:\n\n"
            "Tu web ya está en marcha: {site}\n\n"
            "Entra en tu panel para verla y cambiar lo que quieras:\n"
-           "Panel: {panel}\n\n"
-           "{password}"
-           "En unos minutos tu agente escribe los textos de las "
+           "Panel: {panel}\n"
+           "Contraseña: {password}\n\n"
+           "Guarda este correo en un lugar seguro. En unos minutos tu agente escribe los textos de las "
            "páginas a partir de tus respuestas{then}.\n\n"
            "Guía de uso de tu web y su panel (PDF):\n{guide}\n\n"
            "{domain}"
@@ -202,23 +202,14 @@ _EMAIL = {
            "Hi {name},\n\n"
            "Your website is up and running: {site}\n\n"
            "Sign in to your panel to see it and change anything you like:\n"
-           "Panel: {panel}\n\n"
-           "{password}"
-           "In a few minutes your agent writes the text of the pages "
+           "Panel: {panel}\n"
+           "Password: {password}\n\n"
+           "Keep this e-mail somewhere safe. In a few minutes your agent writes the text of the pages "
            "from your answers{then}.\n\n"
            "User guide for your website and its panel (PDF):\n{guide}\n\n"
            "{domain}"
            "Best regards,\nBigLobster\n"),
 }
-# The password is never in the e-mail (a password next to a login link to a new address is what
-# sent every one to spam, 2026-12-21): a one-time link to see it (password_link.py), or, without
-# the secret, a reply to this e-mail.
-_PASSWORD = {"es": ("Tu contraseña es la que viste al terminar. Si no la guardaste, puedes verla una vez "
-                    "aquí (el enlace caduca en 7 días):\n{link}\n\n"),
-             "en": ("Your password is the one you saw at the end. If you didn't keep it, you can see it "
-                    "once here (the link expires in 7 days):\n{link}\n\n")}
-_PASSWORD_REPLY = {"es": "Tu contraseña es la que viste al terminar. Si no la guardaste, responde a este correo.\n\n",
-                   "en": "Your password is the one you saw at the end. If you didn't keep it, reply to this e-mail.\n\n"}
 # What follows the page texts in that e-mail: nothing for a website sold on its own.
 _THEN = {"es": ", y después tus agentes empiezan a publicar", "en": ", and then your agents start publishing"}
 # The link to put the website on the customer's own domain (domain.py).
@@ -234,8 +225,7 @@ def send_panel_email(order: dict, questionnaire: dict, payload: dict) -> Optiona
     to = questionnaire.get("notify_email")
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=_PASSWORD[lang].format(link=pw_link) if (pw_link := password_link.link_for(order["order_id"], lang))
-        else _PASSWORD_REPLY[lang], guide=guides.user_guide_url(lang), then="" if alone(order) else _THEN[lang],
+        password=payload["panel_password"], guide=guides.user_guide_url(lang), then="" if alone(order) else _THEN[lang],
         domain=_DOMAIN[lang].format(link=link) if (link := domain.link_for(order["order_id"], lang)) else ""))
     if result["sent"]:
         return result["to"]

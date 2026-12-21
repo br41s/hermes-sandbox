@@ -1173,16 +1173,12 @@ def test_a_site_launch_provisions_a_pool_instance_through_the_webhooks_path(clie
     assert record["result"]["panel_url"] == f"{POOL_SITE}/panel"
     assert not any(n.startswith("✅") for n in notes)  # a success waits for the 09:00 digest
     [mail] = launch["mails"]
-    assert mail["to"] == "dueno@tienda.example" and POOL_SITE in mail["body"]
-    # never the password itself (spam, 2026-12-21): a one-time link to see it
-    assert run["password"] not in mail["body"] and "/conectar/contrasena?o=" in mail["body"]
-    token = mail["body"].split("/conectar/contrasena?o=")[1].split()[0]
-    assert order_link.verify_password(token)["order_id"] == "ord_1" and order_link.verify(token) is None
+    assert mail["to"] == "dueno@tienda.example" and run["password"] in mail["body"] and POOL_SITE in mail["body"]
     session = _session(client)
     assert session["step"] == "done" and not {"openrouter_key", "questionnaire"} & set(session)
     done = client.get("/conectar").text
     assert "¡Tu web está lista!" in done and f"{POOL_SITE}/panel" in done and run["password"] in done
-    assert "Te hemos enviado a d***@tienda.example el enlace a tu panel" in done
+    assert "también te la hemos enviado a d***@tienda.example" in done
     reopened = TestClient(client.app, follow_redirects=False)
     _open(reopened, site_launch=True)
     again = reopened.get("/conectar").text

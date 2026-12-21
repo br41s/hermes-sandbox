@@ -57,11 +57,6 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # BL_RENTAL_WEBHOOK_SECRET under its own prefix, refused while it is unset). It only stores the
     # customer's own rules for their own assistant.
     "/conectar/reglas",
-    # fork: a Site Launch panel password, shown once from the welcome e-mail
-    # (hermes_cli/bl_connect/password_link.py). NOT cookie-gated: every request carries the order's
-    # signed password token (HMAC keyed on BL_RENTAL_WEBHOOK_SECRET under its own prefix, refused
-    # while it is unset), whose nonce the POST spends; the GET shows only a button.
-    "/conectar/contrasena",
     # fork: a new order link for an expired one (hermes_cli/bl_connect/routes.py renew_link). NOT
     # cookie-gated: it acts only on a connect token this server signed (HMAC keyed on
     # BL_RENTAL_WEBHOOK_SECRET, refused while it is unset), re-signs it and e-mails it to the

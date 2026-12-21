@@ -24,9 +24,7 @@ signed the same way under its own prefix, ``bl-domain.v1.``, and carries only th
 language and its expiry: it can never open ``/conectar``, nor a connect link the domain page. The
 rules page's link (``/conectar/reglas?o=``, ``mint_rules``) is signed the same way under
 ``bl-rules.v1.`` and carries the same three fields: it opens neither ``/conectar`` nor
-``/conectar/dominio``. The panel password's link (``/conectar/contrasena?o=``, ``mint_password``)
-is signed under ``bl-password.v1.`` and carries the same three fields plus a nonce ``n``, which
-the page spends on first use (``password_link.py``). The page trusts nothing in the link it cannot check: the agents are
+``/conectar/dominio``. The page trusts nothing in the link it cannot check: the agents are
 re-checked against what the platform offers, and the slug against existing profiles.
 """
 
@@ -44,7 +42,6 @@ SECRET_ENV_VAR = "BL_RENTAL_WEBHOOK_SECRET"
 _SIGNED_PREFIX = b"bl-connect.v1."
 _DOMAIN_PREFIX = b"bl-domain.v1."
 _RULES_PREFIX = b"bl-rules.v1."
-_PASSWORD_PREFIX = b"bl-password.v1."
 _REQUIRED = ("order_id", "slug", "client_name", "agents", "exp")
 
 
@@ -130,23 +127,6 @@ def verify_rules(token: Any, now: Optional[float] = None) -> Optional[dict[str, 
     """``{"order_id", "lang", "exp"}`` of a genuine, unexpired rules token; None for anything else."""
     payload = _payload(token, _RULES_PREFIX, now)
     if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"]:
-        return None
-    return payload
-
-
-def mint_password(order_id: str, lang: str, exp: int, nonce: str, secret: Optional[bytes] = None) -> str:
-    """The panel password page's token for one provisioned order (``password_link.link_for``)."""
-    secret = secret or _secret()
-    if not secret:
-        raise RuntimeError(f"{SECRET_ENV_VAR} is not set.")
-    return _sign({"order_id": order_id, "lang": "en" if lang == "en" else "es", "exp": int(exp), "n": nonce},
-                 secret, _PASSWORD_PREFIX)
-
-
-def verify_password(token: Any, now: Optional[float] = None) -> Optional[dict[str, Any]]:
-    """``{"order_id", "lang", "exp", "n"}`` of a genuine, unexpired password token; None otherwise."""
-    payload = _payload(token, _PASSWORD_PREFIX, now)
-    if payload is None or not all(isinstance(payload.get(key), str) and payload[key] for key in ("order_id", "n")):
         return None
     return payload
 
