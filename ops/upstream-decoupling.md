@@ -41,8 +41,10 @@ on main (`implemented_on_main`), so re-check each item against a fresh `upstream
 porting it, and reproduce it there first.
 
 **PR candidates, in order** (small, high-confidence and generic first):
-1. Host-less HTTP/1.0 probes rejected even on a `0.0.0.0` bind (`hermes_cli/web_server_boundary.py`: the
-   `if not host_only: return False` runs before the all-interfaces branch). One line.
+1. ~~Host-less HTTP/1.0 probes on a `0.0.0.0` bind~~: dropped, not sent (2026-12-21). Upstream refuses a
+   request with no Host on purpose since #13530, and our reason (Zeabur's probes) left with Zeabur.
+   Items 2 and 3 already have open upstream PRs (#63121 cron, #144344 auxiliary, #155597 timezone):
+   nothing to send, ours goes when they land.
 2. `provider_routing.data_collection` missing on cron and auxiliary calls (`cron/scheduler.py` builds the
    agent without `provider_data_collection`; `agent/auxiliary_client.py` never sends it), then image/video.
    A privacy leak for anyone who sets `deny`.
