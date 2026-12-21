@@ -104,6 +104,12 @@ DELEGATE_SYSTEM_PROMPT = (
 )
 
 
+def _open_session_store():
+    """This profile's session store, through the storage layer (``persistence_assembly``)."""
+    from persistence_assembly import open_persistence, profile_scope
+    return open_persistence(profile_scope(), eager=True)
+
+
 def run_delegate_agent(
     task_id: str,
     prompt: str,
@@ -132,8 +138,6 @@ def run_delegate_agent(
     from run_agent import AIAgent
     from hermes_cli.config import load_config
     from hermes_cli.runtime_provider import resolve_runtime_provider
-    from hermes_state import SessionDB
-
     config = load_config()
     model_cfg = config.get("model")
     default_model = ""
@@ -145,9 +149,9 @@ def run_delegate_agent(
         default_model = model_cfg.strip()
 
     try:
-        session_db = SessionDB()
+        session_db = _open_session_store()
     except Exception:
-        logger.warning("Delegate: SessionDB unavailable, session will not be persisted")
+        logger.warning("Delegate: session store unavailable, session will not be persisted")
         session_db = None
 
     kwargs: dict[str, Any] = {
@@ -155,7 +159,7 @@ def run_delegate_agent(
         "quiet_mode": True,
         "session_id": task_id or str(uuid.uuid4()),
         "model": default_model,
-        "session_db": session_db,
+        "persistence": session_db,
         "ephemeral_system_prompt": ephemeral_system_prompt,
     }
     # Wire the configured fallback model so a profile-routed topic fails over
@@ -186,7 +190,8 @@ def run_delegate_agent(
     conversation_history = None
     if resume_history and session_db is not None and task_id:
         try:
-            full_history = session_db.get_messages_as_conversation(task_id)
+            from persistence.core.identity import SessionId
+            full_history = [m.as_openai_message() for m in session_db.messages.read_conversation(SessionId(task_id))]
             conversation_history = _bounded_resume_history(full_history)
             if full_history and conversation_history is not None:
                 logger.info(

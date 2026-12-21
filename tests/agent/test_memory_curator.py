@@ -1,6 +1,6 @@
 """Tests for agent/memory_curator.py — slice 1 read-only digest.
 
-The LLM fork (`_run_extraction`) and the session DB (`SessionDB`) are
+The LLM fork (`_run_extraction`) and the session store (`_open_store`) are
 monkeypatched so tests run fully offline with no credentials and no real
 session store.
 """
@@ -42,25 +42,42 @@ def mc_env(tmp_path, monkeypatch):
     return {"home": home, "mc": mc}
 
 
+class _Row:
+    def __init__(self, row: dict):
+        self._row = row
+
+    def as_list_row(self):
+        return dict(self._row)
+
+    def as_openai_message(self):
+        return dict(self._row)
+
+
 class _FakeDB:
-    """Minimal SessionDB stand-in."""
+    """Minimal stand-in for a persistence_assembly store handle."""
 
     def __init__(self, sessions: list[dict[str, Any]], messages: dict[str, list[dict]]):
+        self.sessions = self
+        self.messages = self
         self._sessions = sessions
         self._messages = messages
 
-    def list_sessions_rich(self, **kwargs):
-        return list(self._sessions)
+    def list_sessions(self, query, window=None, **kwargs):
+        return tuple(_Row(s) for s in self._sessions)
 
-    def get_messages_as_conversation(self, session_id, **kwargs):
-        return list(self._messages.get(session_id, []))
+    def read_conversation(self, session_id, request=None):
+        return tuple(_Row(m) for m in self._messages.get(session_id, []))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
 
 
 def _install_fake_db(monkeypatch, sessions, messages):
-    import hermes_state
-    monkeypatch.setattr(
-        hermes_state, "SessionDB", lambda *a, **k: _FakeDB(sessions, messages)
-    )
+    import agent.memory_curator as mc
+    monkeypatch.setattr(mc, "_open_store", lambda: _FakeDB(sessions, messages))
 
 
 # ---------------------------------------------------------------------------

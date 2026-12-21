@@ -280,16 +280,23 @@ def should_run_now(now: Optional[datetime] = None) -> bool:
 # Data gathering (pure I/O, no LLM)
 # ---------------------------------------------------------------------------
 
-def _recent_sessions(db, since: datetime, limit: int) -> list[dict[str, Any]]:
+def _open_store():
+    """This profile's session store, through the storage layer (``persistence_assembly``)."""
+    from persistence_assembly import open_persistence, profile_scope
+    return open_persistence(profile_scope(), eager=True)
+
+
+def _recent_sessions(store, since: datetime, limit: int) -> list[dict[str, Any]]:
     """Root sessions active since ``since``, most-recent first, noise excluded."""
     try:
-        rows = db.list_sessions_rich(
-            limit=limit + 10,
-            exclude_sources=list(_HIDDEN_SESSION_SOURCES),
-            order_by_last_active=True,
+        from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+        entries = store.sessions.list_sessions(
+            SessionQuery(exclude_sources=tuple(_HIDDEN_SESSION_SOURCES), order=SessionOrder.LAST_ACTIVE),
+            SessionWindow(limit=limit + 10),
         )
+        rows = [entry.as_list_row() for entry in entries]
     except Exception as e:
-        logger.debug("memory-curator: list_sessions_rich failed: %s", e)
+        logger.debug("memory-curator: list_sessions failed: %s", e)
         return []
 
     out: list[dict[str, Any]] = []
@@ -310,13 +317,13 @@ def _recent_sessions(db, since: datetime, limit: int) -> list[dict[str, Any]]:
     return out
 
 
-def _session_transcript(db, session_id: str, char_budget: int) -> str:
+def _session_transcript(store, session_id: str, char_budget: int) -> str:
     """Compact user/assistant transcript for one session, capped at char_budget."""
     try:
-        msgs = db.get_messages_as_conversation(session_id)
+        from persistence.core.identity import SessionId
+        msgs = [m.as_openai_message() for m in store.messages.read_conversation(SessionId(session_id))]
     except Exception as e:
-        logger.debug("memory-curator: get_messages_as_conversation(%s) failed: %s",
-                     session_id, e)
+        logger.debug("memory-curator: read_conversation(%s) failed: %s", session_id, e)
         return ""
 
     lines: list[str] = []
@@ -1044,21 +1051,20 @@ def run_memory_digest(
         return None
 
     try:
-        from hermes_state import SessionDB
-        db = SessionDB()
+        store = _open_store()
     except Exception as e:
-        logger.debug("memory-curator: SessionDB unavailable: %s", e)
+        logger.debug("memory-curator: session store unavailable: %s", e)
         return None
 
     since = now - timedelta(days=get_lookback_days())
-    sessions = _recent_sessions(db, since, get_max_sessions())
     transcripts: list[dict[str, str]] = []
-    for s in sessions:
-        text = _session_transcript(db, s.get("id", ""), DEFAULT_PER_SESSION_CHARS)
-        if text:
-            transcripts.append(
-                {"session_id": s.get("id", ""), "title": s.get("title") or "", "text": text}
-            )
+    with store:
+        for s in _recent_sessions(store, since, get_max_sessions()):
+            text = _session_transcript(store, s.get("id", ""), DEFAULT_PER_SESSION_CHARS)
+            if text:
+                transcripts.append(
+                    {"session_id": s.get("id", ""), "title": s.get("title") or "", "text": text}
+                )
 
     if not transcripts:
         proposals: list[dict[str, Any]] = []

@@ -6,7 +6,6 @@ rclone, GitHub Actions and YouTube are faked; nothing leaves the machine.
 from __future__ import annotations
 
 import json
-import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -185,18 +184,18 @@ def published(monkeypatch):
 
 
 def _messages(home: Path, rows: list[tuple[str, float]]) -> None:
-    """A real state.db with the owner's Telegram messages, one per (content, timestamp)."""
-    conn = sqlite3.connect(home / "state.db")
-    conn.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, chat_id TEXT)")
-    conn.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, session_id TEXT, "
-                 "role TEXT, content TEXT, timestamp REAL)")
-    for index, (content, timestamp) in enumerate(rows):
-        conn.execute("INSERT OR IGNORE INTO sessions (id, source, chat_id) VALUES (?, 'telegram', ?)",
-                     (f"tg-{index}", CHAT))
-        conn.execute("INSERT INTO messages (session_id, role, content, timestamp) "
-                     "VALUES (?, 'user', ?, ?)", (f"tg-{index}", content, timestamp))
-    conn.commit()
-    conn.close()
+    """A real session store with the owner's Telegram messages, one per (content, timestamp)."""
+    from persistence.conversation.messages import NewMessage
+    from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence, profile_scope
+
+    with open_persistence(profile_scope(home=home), eager=True) as store:
+        for index, (content, timestamp) in enumerate(rows):
+            session_id = f"tg-{index}"
+            if store.sessions.get(SessionId(session_id)) is None:
+                store.sessions.create(NewSession(session_id=SessionId(session_id), source="telegram", chat_id=CHAT))
+            store.messages.append(SessionId(session_id), NewMessage(role="user", content=content, timestamp=timestamp))
 
 
 def _seed(drive, carpeta=CARPETA, pack=PACK, footage=b"flow footage") -> None:

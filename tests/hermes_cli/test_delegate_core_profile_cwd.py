@@ -470,14 +470,25 @@ def test_resume_history_absent_by_default(tmp_path):
     assert "HERMES_DELEGATE_RESUME" not in captured["env"]
 
 
+class _Message:
+    def __init__(self, row):
+        self._row = row
+
+    def as_openai_message(self):
+        return dict(self._row)
+
+
 class _FakeSessionDB:
+    """Stand-in for a persistence_assembly store handle."""
+
     def __init__(self, history):
         self._history = history
+        self.messages = self
 
-    def get_messages_as_conversation(self, session_id):
+    def read_conversation(self, session_id):
         # Echo the session_id so the test can assert we loaded by the right key.
-        return [{"role": "assistant", "content": f"prior for {session_id}"}] \
-            if self._history else []
+        return (_Message({"role": "assistant", "content": f"prior for {session_id}"}),) \
+            if self._history else ()
 
 
 class _FakeAgent:
@@ -503,7 +514,7 @@ def _patch_agent_runtime(session_db, config=None):
     return [
         patch("hermes_cli.config.load_config",
               return_value=config if config is not None else {"model": "x/y"}),
-        patch("hermes_state.SessionDB", return_value=session_db),
+        patch("hermes_cli.delegate_core._open_session_store", return_value=session_db),
         patch("hermes_cli.runtime_provider.resolve_runtime_provider",
               side_effect=Exception("skip runtime resolution")),
         patch("run_agent.AIAgent", _FakeAgent),
@@ -725,7 +736,7 @@ def test_delegate_appends_fallback_notice_to_reply():
     patches = [
         patch("hermes_cli.config.load_config",
               return_value={"model": "openrouter/owl-alpha"}),
-        patch("hermes_state.SessionDB", return_value=_FakeSessionDB(history=False)),
+        patch("hermes_cli.delegate_core._open_session_store", return_value=_FakeSessionDB(history=False)),
         patch("hermes_cli.runtime_provider.resolve_runtime_provider",
               side_effect=Exception("skip")),
         patch("run_agent.AIAgent", _FallbackAgent),

@@ -457,7 +457,7 @@ def _session_dbs(home: Optional[Path] = None) -> list[Path]:
 
 def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
     """((session_id, started_at, api_call_count, model, end_reason, cap_hit) rows,
-    unreadable_dbs).
+    unreadable_dbs), read through the storage layer.
 
     ``cap_hit`` is 1 when the session holds the ``user`` row run_agent appends
     when the iteration cap cuts a run short (``handle_max_iterations`` in
@@ -485,24 +485,50 @@ def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
     unreadable: list[str] = []
     for db in dbs:
         try:
-            import sqlite3
-            from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            try:
-                rows.extend(con.execute(
-                    "SELECT s.id, s.started_at, s.api_call_count, s.model, s.end_reason,"
-                    " EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id"
-                    "         AND m.role = 'user' AND instr(m.content, ?) = 1)"
-                    " FROM sessions s"
-                    " WHERE s.id LIKE 'cron_%' AND s.started_at > ? AND s.ended_at IS NOT NULL",
-                    (MAX_ITERATIONS_SUMMARY_REQUEST, since_epoch),
-                ).fetchall())
-            finally:
-                con.close()
+            rows.extend(_cron_runs_in(db, since_epoch))
         except Exception as exc:
             unreadable.append(f"{db}: {type(exc).__name__}: {exc}")
             continue
     return rows, unreadable
+
+
+_RUNS_PAGE = 200
+
+
+def _cron_runs_in(db: Path, since_epoch: float) -> list[tuple]:
+    """One store's ended ``cron_*`` runs started after ``since_epoch``, read through the storage layer
+    (``persistence_assembly``), newest first, paged until the listing reaches older runs."""
+    from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
+    from persistence.conversation.messages import TranscriptRead, TranscriptView
+    from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence_reader
+
+    query = SessionQuery(include_children=True, include_hidden=True, include_subagents=True,
+                         include_archived=True, project_compression_tips=False, order=SessionOrder.STARTED_AT)
+    found: list[tuple] = []
+    with open_persistence_reader(db) as store:
+        offset = 0
+        while True:
+            entries = store.sessions.list_sessions(query, SessionWindow(limit=_RUNS_PAGE, offset=offset))
+            for entry in entries:
+                row = entry.as_list_row()
+                started_at = row.get("started_at")
+                if not isinstance(started_at, (int, float)) or started_at <= since_epoch:
+                    return found  # started_at order, newest first: the rest are older
+                session_id = str(row.get("id") or "")
+                if not session_id.startswith("cron_") or row.get("ended_at") is None:
+                    continue
+                cap_hit = any(
+                    wire.get("role") == "user" and isinstance(wire.get("content"), str)
+                    and wire["content"].startswith(MAX_ITERATIONS_SUMMARY_REQUEST)
+                    for wire in (message.as_wire_row() for message in store.messages.read_transcript(
+                        SessionId(session_id), TranscriptRead(view=TranscriptView.ALL))))
+                found.append((session_id, started_at, row.get("api_call_count"), row.get("model"),
+                              row.get("end_reason"), int(cap_hit)))
+            if len(entries) < _RUNS_PAGE:
+                return found
+            offset += _RUNS_PAGE
 
 
 def runaway_incidents(*, now: Optional[datetime] = None,

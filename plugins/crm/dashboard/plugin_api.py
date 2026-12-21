@@ -110,12 +110,12 @@ _session_db = None
 
 
 def _get_session_db():
-    """Lazily construct a shared SessionDB (per-profile default path)."""
+    """Lazily open this profile's session store through the storage layer (``persistence_assembly``)."""
     global _session_db
     if _session_db is None:
-        from hermes_state import SessionDB
+        from persistence_assembly import open_persistence, profile_scope
 
-        _session_db = SessionDB()
+        _session_db = open_persistence(profile_scope(), eager=True)
     return _session_db
 
 
@@ -252,8 +252,12 @@ async def contact_conversations(contact_id: str):
 @router.get("/conversations/{session_id}/messages")
 async def conversation_messages(session_id: str, limit: int = Query(500, ge=1, le=2000)):
     """Return a session's messages (role/content/timestamp) for the thread view."""
+    from persistence.conversation.messages import TranscriptRead
+    from persistence.core.identity import SessionId
+
     try:
-        rows = _get_session_db().get_messages(session_id)
+        transcript = _get_session_db().messages.read_transcript(SessionId(session_id), TranscriptRead())
+        rows = [row.as_wire_row() for row in transcript]
     except Exception as exc:
         log.warning("CRM: failed to load messages for %s: %s", session_id, exc)
         raise HTTPException(status_code=502, detail="could not load messages")

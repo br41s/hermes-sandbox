@@ -203,36 +203,35 @@ def test_missing_home_is_silent(tmp_path):
 # --- reading the marker from the session DB --------------------------------------
 
 
-def _bare_db(path):
-    import sqlite3
+def _store_with_runs(home, runs):
+    """A real session store; ``runs`` maps a session id to its (role, content) rows."""
+    from persistence.conversation.messages import NewMessage
+    from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence, profile_scope
 
-    con = sqlite3.connect(path)
-    con.execute("CREATE TABLE sessions (id TEXT, started_at REAL, ended_at REAL,"
-                " api_call_count INTEGER, model TEXT, end_reason TEXT)")
-    con.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT,"
-                " role TEXT, content TEXT)")
-    return con
+    with open_persistence(profile_scope(home=home), eager=True) as store:
+        for session_id, messages in runs.items():
+            store.sessions.create(NewSession(session_id=SessionId(session_id), source="cron", model="m"))
+            for role, content in messages:
+                store.messages.append(SessionId(session_id), NewMessage(role=role, content=content))
+            store.sessions.end(SessionId(session_id), "cron_complete")
 
 
 def test_recent_runs_reads_the_marker_by_its_shared_content(tmp_path):
     """The forced request is matched by ``MAX_ITERATIONS_SUMMARY_REQUEST``
     itself, as a prefix of a ``user`` row — the same constant run_agent
     appends, so the two cannot drift apart."""
-    con = _bare_db(tmp_path / "state.db")
-    far = 99999999999
-    con.execute("INSERT INTO sessions VALUES ('cron_cut_1', ?, ?, 90, 'm', 'cron_complete')", (far, far))
-    con.execute("INSERT INTO sessions VALUES ('cron_done_2', ?, ?, 85, 'm', 'cron_complete')", (far, far))
-    con.execute("INSERT INTO messages (session_id, role, content) VALUES"
-                " ('cron_cut_1', 'user', ?),"
-                " ('cron_cut_1', 'assistant', 'Summary: ...'),"
-                " ('cron_done_2', 'user', 'Write the sheets.'),"
-                # Same text in the wrong role, or quoted mid-message, is not the marker.
-                " ('cron_done_2', 'assistant', ?),"
-                " ('cron_done_2', 'user', ?),"
-                " ('cron_done_2', 'assistant', 'Report: 10 sheets done.')",
-                (MAX_ITERATIONS_SUMMARY_REQUEST, MAX_ITERATIONS_SUMMARY_REQUEST,
-                 "Note: " + MAX_ITERATIONS_SUMMARY_REQUEST))
-    con.commit(); con.close()
+    _store_with_runs(tmp_path, {
+        "cron_cut_1": [("user", MAX_ITERATIONS_SUMMARY_REQUEST), ("assistant", "Summary: ...")],
+        "cron_done_2": [
+            ("user", "Write the sheets."),
+            # Same text in the wrong role, or quoted mid-message, is not the marker.
+            ("assistant", MAX_ITERATIONS_SUMMARY_REQUEST),
+            ("user", "Note: " + MAX_ITERATIONS_SUMMARY_REQUEST),
+            ("assistant", "Report: 10 sheets done."),
+        ],
+    })
 
     rows, unreadable = _recent_runs([tmp_path / "state.db"], since_epoch=0)
     assert unreadable == []
@@ -240,6 +239,24 @@ def test_recent_runs_reads_the_marker_by_its_shared_content(tmp_path):
 
     out = runaway_incidents(home=tmp_path)
     assert [i.id for i in out] == ["runaway:cron_cut_1"]
+
+
+def test_recent_runs_skips_open_runs_and_other_sessions(tmp_path):
+    """Only ended ``cron_*`` sessions count: a run still going, or a chat, is not a run that hit the cap."""
+    from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence, profile_scope
+
+    _store_with_runs(tmp_path, {"cron_done_3": [("user", "go")]})
+    with open_persistence(profile_scope(home=tmp_path), eager=True) as store:
+        store.sessions.create(NewSession(session_id=SessionId("cron_open_4"), source="cron"))
+        store.sessions.create(NewSession(session_id=SessionId("tg-1"), source="telegram"))
+        store.sessions.end(SessionId("tg-1"), "user_exit")
+
+    rows, unreadable = _recent_runs([tmp_path / "state.db"], since_epoch=0)
+    assert unreadable == []
+    assert [r[0] for r in rows] == ["cron_done_3"]
+    assert _recent_runs([tmp_path / "state.db"], since_epoch=9_999_999_999)[0] == []
 
 
 # --- the signal must not go silently blind (auditor review, PR #237) ---------
@@ -269,12 +286,7 @@ def test_blind_incident_id_is_stable_within_a_day(tmp_path):
 def test_partial_read_failure_does_not_cry_blind(tmp_path):
     """One broken profile DB while another still reads is degraded, not blind —
     reporting it as blind would be a false alarm on every sweep."""
-    con = _bare_db(tmp_path / "state.db")
-    far = 99999999999
-    con.execute("INSERT INTO sessions VALUES ('cron_x_1', ?, ?, 90, 'm', 'cron_complete')", (far, far))
-    con.execute("INSERT INTO messages (session_id, role, content) VALUES ('cron_x_1', 'user', ?)",
-                (MAX_ITERATIONS_SUMMARY_REQUEST,))
-    con.commit(); con.close()
+    _store_with_runs(tmp_path, {"cron_x_1": [("user", MAX_ITERATIONS_SUMMARY_REQUEST)]})
     (tmp_path / "profiles" / "broken").mkdir(parents=True)
     (tmp_path / "profiles" / "broken" / "state.db").write_text("nope")
 
