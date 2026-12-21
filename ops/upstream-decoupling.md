@@ -30,6 +30,8 @@ files, ~2,800 changed lines**. Each was classified (three Sonnet reviewers, chec
 | Cron Copy / Export in the panel | `web/src/pages/CronPage.tsx`, `web/src/lib/api.ts`, 17 `web/src/i18n/*.ts` | bundled dashboard-only plugin `plugins/cron-tools/` (own "Cron tools" tab, copies through upstream's `POST /api/cron/jobs`, no backend) | **done** (2026-12-10); the per-row button moved to the tab, Brais OK'd it |
 | `video_gen` model key | `plugins/video_gen/openrouter/__init__.py` | config only (`video_gen.model`; `docker/config.yaml` is first-boot only, so a `boot_reconcile` override) | todo; the file stays patched for the data policy until wave 2 item 8 lands, so do both together |
 | Dead (X): `holds_messaging_adapter` wrapper, stale hy3 "recommended" tag | `gateway/profile_routing.py`, `hermes_cli/models_catalog_static.py` | — | PR #600 |
+| `social` toolset off by default | `tools/toolsets.py` (one of its two hunks; `_DEFAULT_OFF_TOOLSETS`) | `register_tool(default_platforms=("explicit-only",))`, as `plugins/bl_site` | PR (2026-12-21) |
+| Dead (X): Seedream 4 in the FAL image catalog (#325) | `tools/image_generation_catalog.py` | — | PR (2026-12-21): unreachable since boot forces `image_gen.provider: openrouter` on every profile (FAL dropped, 2026-12-16) |
 | Cosmetic (X): 3 i18n rewordings, `api.ts` type reorder, terminal log keys | `web/src/i18n/*`, `web/src/lib/api.ts`, `terminal_backends/*` | — | todo; check each with Brais's panel use before dropping |
 
 ## Wave 2 — upstream PRs (each needs Brais's OK: it publishes under his account)
@@ -128,7 +130,7 @@ per-job `profile` field is gone, then drop it).
 | Terminal spawn wrapper + file-access policy | tenant Landlock sandbox (`terminal_backends/*`, `agent/file_safety.py`, `tools/file_operations.py`). Highest risk: last |
 | `MessageEvent.topic_profile` | Telegram topic → profile routing (`plugins/platforms/telegram/adapter.py`) |
 | Extra hardline (never-approvable) command patterns from config or a plugin | `git commit --no-verify` / `-n` block in `approval/detection/patterns.py`. Not a `pre_tool_call` plugin: the hardline is fail-closed core, a plugin that fails to load fails open |
-| A "default off" flag for plugin toolsets (`register_tool(..., default_enabled=False)` or a manifest key) | `plugins/bl_site` registers with `default_platforms=("explicit-only",)` to stay off (#597); `social` in `_DEFAULT_OFF_TOOLSETS` (`tools/toolsets.py`) |
+| A "default off" flag for plugin toolsets (`register_tool(..., default_enabled=False)` or a manifest key) | `plugins/bl_site` (#597) and `plugins/social` register with `default_platforms=("explicit-only",)` to stay off |
 | Secret source for the frozen launch env / child env overlay | `agent/secret_scope.py`, `gateway/run.py`, `terminal_backends/local.py` (multiplex launch scope); try `register_secret_source` first |
 
 ## Wave 4 — the image and the package
