@@ -25,7 +25,7 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import domain, flow, guides, pending
+from hermes_cli.bl_connect import domain, flow, guides, pending, service_plan
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
@@ -216,6 +216,10 @@ async def provision(order: dict, inputs: dict, quiet: bool = False) -> dict[str,
     elif outcome["status"] == "provisioned" and not outcome.get("replay"):
         outcome["emailed"] = await asyncio.to_thread(send_panel_email, order, inputs["questionnaire"],
                                                      outcome["payload"])
+        # «Mi servicio» in the panel: what was contracted. Logged, never fatal.
+        problem = await asyncio.to_thread(service_plan.push, order, outcome["payload"])
+        if problem:
+            _log.warning("%s %s: service_plan not written: %s", LABEL, order["order_id"], problem)
     return outcome
 
 
