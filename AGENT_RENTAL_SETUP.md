@@ -772,6 +772,15 @@ since Site Launch implies `site-setup`). Every service secret this flow reads fr
 (`BL_SITE_AUTOMATION_KEY`, the Cloudflare Turnstile token and account) comes from the process env:
 under multiplex `get_env_value` refuses a read outside a profile's scope (`UnscopedSecretError`).
 
+**The panel e-mail never carries the password** (2026-12-21: a password next to a login link to a
+brand-new address sent every one to Gmail's spam). It carries a one-time link,
+`/conectar/contrasena?o=<token>` (`hermes_cli/bl_connect/password_link.py`): the order id, `lang`,
+7 days and a random nonce, signed under `bl-password.v1.` (`order_link.mint_password`). The GET
+shows only a button, since mail scanners fetch every link; the POST shows the panel and its
+password and spends the nonce in `bl_site_password_links.json` (nonces only). A spent or expired
+link tells the customer to reply to the e-mail. It never changes the password: Hermes signs in
+with the same one. The done page still shows it.
+
 **The customer's own domain** (plan §3c, step 7; `hermes_cli/bl_connect/domain.py`). The done page
 and the panel e-mail carry a second signed link, `/conectar/dominio?o=<token>`: the order id,
 `lang` and a year of validity, signed with the same secret under its own prefix (`bl-domain.v1.`,
