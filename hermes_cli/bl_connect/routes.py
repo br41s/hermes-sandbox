@@ -293,19 +293,57 @@ def _after_site_proof(session: dict) -> None:
 
 
 async def _action_questionnaire(session: dict, form: dict) -> Optional[str]:
+    """The whole questionnaire in one post (the page before one question per screen, a tab left
+    open over a deploy): kept, and on a problem the page shows that problem's screen."""
     if session.get("step") != "questionnaire":
         return None
     answers, problem = await asyncio.to_thread(site_launch.check_questionnaire, form)
     session["questionnaire"] = answers
     if problem:
+        session["q_screen"] = site_launch.screen_for(problem, answers)
         return problem
+    _accept_questionnaire(session, answers)
+    return None
+
+
+async def _action_q_step(session: dict, form: dict) -> Optional[str]:
+    """One screen of the questionnaire: keep its answers, then forward (checked) or back (not)."""
+    if session.get("step") != "questionnaire":
+        return None
+    screens = site_launch.SCREENS
+    raw = str(form.get("screen") or "")
+    if not raw.isdigit() or int(raw) >= len(screens):
+        return None
+    screen = int(raw)
+    values, problem = await asyncio.to_thread(site_launch.check_screen, screen, form)
+    answers = {k: v for k, v in (session.get("questionnaire") or {}).items() if k not in screens[screen]}
+    session["questionnaire"] = {**answers, **values}
+    if form.get("dir") == "back":
+        session["q_screen"] = max(0, screen - 1)
+        return None
+    session["q_screen"] = screen
+    if problem:
+        return problem
+    if screen + 1 < len(screens):
+        session["q_screen"] = screen + 1
+        return None
+    final, problem = await asyncio.to_thread(site_launch.check_questionnaire, session["questionnaire"])
+    session["questionnaire"] = final
+    if problem:
+        session["q_screen"] = site_launch.screen_for(problem, final)
+        return problem
+    _accept_questionnaire(session, final)
+    return None
+
+
+def _accept_questionnaire(session: dict, answers: dict) -> None:
+    session.pop("q_screen", None)
     # Every later e-mail of this order (chat, receptionist, a pending site, the reports) goes to the
     # address the customer typed here, not the buyer's from the link: one inbox, the one they chose.
     session["order"] = {**session["order"], "contact_email": answers["notify_email"]}
     verifier, challenge = flow.pkce_pair()
     session.update(step="openrouter", publish_modes=list(PUBLISH_MODES), pkce_verifier=verifier,
                    openrouter_link=flow.openrouter_link(challenge))
-    return None
 
 
 async def _action_restart(session: dict, _form: dict) -> Optional[str]:
@@ -381,7 +419,8 @@ async def _action_voice_test(session: dict, _form: dict) -> Optional[str]:
     return "voice_not_ready" if error == "not_ready" else None
 
 
-_ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire, "restart": _action_restart,
+_ACTIONS = {"site": _action_site, "panel": _action_panel, "questionnaire": _action_questionnaire,
+            "q_step": _action_q_step, "restart": _action_restart,
             "finish": _action_finish, "voice_number": _action_voice_number, "voice_test": _action_voice_test}
 
 

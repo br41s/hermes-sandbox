@@ -55,6 +55,14 @@ SHOWN_OPTIONAL = ("legal_email", "biz_phone")
 URL_FIELDS = ("logo_url", "old_site_url")
 _MAX_ANSWER = 300
 
+# The questionnaire one question per screen (the connect page, Typeform's way): screen 0 is the
+# welcome, then each required field and each shown optional one on a screen of its own, then the
+# rest of the optional ones together. Every field is on exactly one screen (a test holds this).
+SCREENS: tuple[tuple[str, ...], ...] = (
+    (), *((key,) for key in (*REQUIRED_FIELDS, *SHOWN_OPTIONAL)),
+    tuple(key for key in OPTIONAL_FIELDS if key not in SHOWN_OPTIONAL),
+)
+
 
 def is_site_launch(order: Optional[dict]) -> bool:
     """Whether a verified order link is for the free website (``site_launch: true``)."""
@@ -72,6 +80,47 @@ def agents_for(order: dict) -> list[str]:
     return [SITE_SETUP, *[a for a in order["agents"] if a != SITE_SETUP]]
 
 
+def _clean(form: dict[str, str], keys) -> dict[str, str]:
+    answers = {}
+    for key in keys:
+        value = " ".join(str(form.get(key) or "").split())[:_MAX_ANSWER]
+        if value:
+            answers[key] = value
+    return answers
+
+
+def check_screen(screen: int, form: dict[str, str]) -> tuple[dict[str, str], Optional[str]]:
+    """``(answers, problem)`` for one screen of ``SCREENS``: its filled fields, and a fixed code
+    when it cannot move on (``q_required``, or the same e-mail and address codes as the whole
+    questionnaire). The schema's own check still runs once, on the last screen."""
+    keys = SCREENS[screen]
+    answers = _clean(form, keys)
+    if any(key in REQUIRED_FIELDS and key not in answers for key in keys):
+        return answers, "q_required"
+    if "notify_email" in answers and not maintenance_mail.valid_address(answers["notify_email"]):
+        return answers, "questionnaire_email"
+    if any(key in answers and not flow.host_is_public(answers[key]) for key in URL_FIELDS if key in keys):
+        return answers, "questionnaire_url"
+    return answers, None
+
+
+def screen_for(problem: str, answers: dict[str, str]) -> int:
+    """The screen to show for a problem the whole questionnaire found: the first required field
+    left empty, the e-mail, or the field the schema refused (the sector, else the optional ones)."""
+    from scripts.bl_site_setup import SECTORS  # health: allow PLC0415 -- as in check_questionnaire
+
+    def screen_of(key: str) -> int:
+        return next(i for i, keys in enumerate(SCREENS) if key in keys)
+
+    if problem == "questionnaire_missing":
+        return screen_of(next((k for k in REQUIRED_FIELDS if k not in answers), REQUIRED_FIELDS[0]))
+    if problem == "questionnaire_email":
+        return screen_of("notify_email")
+    if problem == "questionnaire_invalid" and answers.get("sector") not in SECTORS:
+        return screen_of("sector")
+    return len(SCREENS) - 1
+
+
 def check_questionnaire(form: dict[str, str]) -> tuple[dict[str, str], Optional[str]]:
     """``(answers, problem)``: the filled fields, and a fixed code when they cannot be used.
 
@@ -81,11 +130,7 @@ def check_questionnaire(form: dict[str, str]) -> tuple[dict[str, str], Optional[
     """
     from scripts.bl_site_setup import SiteSetupError, validate_answers  # health: allow PLC0415 -- the provisioner's modules load only when a link is used, as in flow.unsupported_agents
 
-    answers = {}
-    for key in (*REQUIRED_FIELDS, *OPTIONAL_FIELDS):
-        value = " ".join(str(form.get(key) or "").split())[:_MAX_ANSWER]
-        if value:
-            answers[key] = value
+    answers = _clean(form, (*REQUIRED_FIELDS, *OPTIONAL_FIELDS))
     if any(key not in answers for key in REQUIRED_FIELDS):
         return answers, "questionnaire_missing"
     if not maintenance_mail.valid_address(answers["notify_email"]):

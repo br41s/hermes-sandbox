@@ -62,6 +62,7 @@ MESSAGES = {
     "questionnaire_email": "Ese correo no parece válido. Escribe una sola dirección, por ejemplo hola@tuempresa.es.",
     "questionnaire_url": "La dirección del logo o de tu web anterior debe empezar por https:// y abrirse desde internet.",
     "questionnaire_invalid": "Algún dato no es válido. Revisa el sector y el tipo de negocio y vuelve a intentarlo.",
+    "q_required": "Esta pregunta es obligatoria: escribe tu respuesta para seguir.",
     "voice_bad_number": ("Ese número no parece válido. Escríbelo con el prefijo del país, por ejemplo +34 986 123 "
                          "456."),
     "voice_number_taken": "Ese número ya lo usa otra recepcionista. Escribe otro.",
@@ -101,6 +102,7 @@ MESSAGES_EN = {
     "questionnaire_email": "That e-mail doesn't look valid. Type one address, for example hello@yourcompany.com.",
     "questionnaire_url": "The address of the logo or of your old site must start with https:// and open from the internet.",
     "questionnaire_invalid": "Some detail isn't valid. Check the sector and the type of business and try again.",
+    "q_required": "This question is required: type your answer to go on.",
     "voice_bad_number": ("That number doesn't look valid. Write it with the country code, e.g. +34 986 123 456."),
     "voice_number_taken": "That number is already used by another receptionist. Enter another one.",
     "voice_not_ready": "Your receptionist isn't ready for that yet. Open this link again in a few minutes.",
@@ -210,6 +212,8 @@ _T = {
         "continue": "Continuar",
         "enter_hint": "o pulsa <b>Intro ↵</b>",
         "type_here": "Escribe aquí tu respuesta…",
+        "q_start": "Empezar", "q_ok": "Aceptar", "q_back": "← Atrás", "q_of": "Pregunta {i} de {n}",
+        "q_optional_of": "Último paso de {n}, opcional", "q_time": "Son {n} preguntas cortas: unos 3 minutos.",
         "site_title": "Conecta tu web",
         "wp_connected": "Tu WordPress está conectado.",
         "openrouter_how": (
@@ -359,6 +363,8 @@ _T = {
         "continue": "Continue",
         "enter_hint": "or press <b>Enter ↵</b>",
         "type_here": "Type your answer here…",
+        "q_start": "Start", "q_ok": "OK", "q_back": "← Back", "q_of": "Question {i} of {n}",
+        "q_optional_of": "Last of {n}, optional", "q_time": "{n} short questions: about 3 minutes.",
         "site_title": "Connect your site",
         "wp_connected": "Your WordPress is connected.",
         "openrouter_how": (
@@ -456,6 +462,34 @@ FIELD_LABELS = {
         "biz_facebook": "Facebook (your page's address)", "biz_instagram": "Instagram (your profile's address)",
         "legal_name": "Registered company name", "legal_id": "Tax ID", "legal_address": "Registered address",
         "legal_email": "E-mail for legal matters", "old_site_url": "Your old website, if you have one (https)",
+    },
+}
+# The questionnaire's screens ask in words, one question each (``site_launch.SCREENS``): the
+# question, then a line on what it is for ("" for none).
+QUESTIONS = {
+    "es": {
+        "company_name": ("¿Cómo se llama tu empresa?", "Tal cual quieres que salga en tu web."),
+        "sector": ("¿A qué se dedica?", "Elige el sector que más se parezca: con él escribimos los textos de tus páginas."),
+        "notify_email": ("¿A qué correo te escribimos?",
+                         "Ahí te llegan la contraseña de tu panel y los avisos de tu web."),
+        "legal_name": ("¿Cuál es la razón social?",
+                       "El nombre legal del titular. Sale en el aviso legal de tu web, que la ley exige."),
+        "legal_id": ("¿Y su NIF o CIF?", "También para el aviso legal."),
+        "legal_address": ("¿Cuál es el domicilio fiscal?", "Calle, número, código postal y ciudad."),
+        "legal_email": ("¿Un correo para asuntos legales?", "Opcional: sale en el aviso legal. Puedes dejarlo vacío."),
+        "biz_phone": ("¿Un teléfono de contacto?", "Opcional: sale en tu web. Puedes dejarlo vacío."),
+    },
+    "en": {
+        "company_name": ("What's your company called?", "Exactly as you want it on your website."),
+        "sector": ("What does it do?", "Pick the closest sector: we write your pages' text from it."),
+        "notify_email": ("Which e-mail should we write to?",
+                         "Your panel's password and your site's notifications go there."),
+        "legal_name": ("What's the registered company name?",
+                       "The holder's legal name. It goes in your site's legal notice, which the law requires."),
+        "legal_id": ("And its tax ID?", "Also for the legal notice."),
+        "legal_address": ("What's the registered address?", "Street, number, postcode and city."),
+        "legal_email": ("An e-mail for legal matters?", "Optional: it goes in the legal notice. You can leave it empty."),
+        "biz_phone": ("A contact phone number?", "Optional: it shows on your site. You can leave it empty."),
     },
 }
 # How the two enums read; the values sent are the schema's own (``SECTORS``, ``BIZ_TYPES``).
@@ -579,6 +613,13 @@ code,pre{font-size:.9em}
 pre{white-space:pre-wrap;word-break:break-all;background:var(--ground);padding:.75rem;border-radius:10px}
 small,.muted{color:var(--muted)}
 .muted{font-size:.95rem}
+.hint{margin:-.25rem 0 1.25rem;font-size:1.05rem;color:var(--muted)}
+.one>input:not([type=hidden]),.one>select{font-size:clamp(1.3rem,1rem + 1.4vw,1.75rem);padding:.6rem .1rem;border-bottom-color:#d6c8b8}
+.one .actions{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1.25rem;margin-top:.25rem}
+.one .actions .button{margin-top:1.25rem}
+.one .back-step{order:-1;margin-top:1.25rem;color:var(--muted);text-decoration:none;font-weight:600}
+.one .back-step:hover{color:var(--accent)}
+.one .enter{margin:1.25rem 0 0 -.5rem}
 @media (max-width:480px){body{font-size:17px}.card{padding:1.35rem;border-radius:16px}main{justify-content:flex-start;padding-top:3.75rem}.back{top:.85rem}}
 @media (prefers-reduced-motion:reduce){*,::before,::after,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}}
 """
@@ -625,13 +666,13 @@ def _step_no(session: dict, step: str) -> int:
     return ids.index(step) if step in ids else len(ids)
 
 
-def _steps(session: dict, current: int) -> str:
+def _steps(session: dict, current: int, sub: float = 0.0) -> str:
     lang = _lang(session)
     items = "".join(
         f'<li class="{"done" if i < current else "now" if i == current else ""}">{escape(text(lang, "step_" + step))}</li>'
         for i, step in enumerate(_step_ids(session)))
     total = len(_step_ids(session))
-    width = round(100 * min(current, total) / total) if total else 100
+    width = round(100 * min(current + sub, total) / total) if total else 100
     return (f'<div class="progress" aria-hidden="true"><span style="width:{width}%"></span></div>'
             f'<ol class="steps" aria-label="{text(lang, "steps_label")}">{items}</ol>')
 
@@ -650,9 +691,10 @@ def back_link(href: Optional[str], lang: str) -> str:
 
 def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[str] = None,
           session: Optional[dict] = None, lang: Optional[str] = None, back: Optional[str] = None,
-          check: bool = False, kicker: str = "") -> str:
+          check: bool = False, kicker: str = "", sub: float = 0.0) -> str:
     """One page of the flow. ``check`` draws the animated tick above the title (a finished setup);
-    ``kicker`` is a line of HTML shown just above it (a service's «2 de 4»)."""
+    ``kicker`` is a line of HTML shown just above it (a service's «2 de 4»); ``sub`` moves the top
+    bar part of the way through the current step (the questionnaire's screens)."""
     lang = lang or _lang(session or {})
     messages = _MESSAGES.get(lang, MESSAGES)
     notice_html = f'<p class="notice" role="alert">{escape(messages.get(notice, notice))}</p>' if notice else ""
@@ -669,7 +711,7 @@ def _page(title: str, body: str, step: Optional[int] = None, notice: Optional[st
         '<meta name="robots" content="noindex,nofollow">'
         f"<title>{escape(title)} · BigLobster</title><style>{_STYLE}</style></head><body>"
         '<p class="brand" aria-hidden="true">Big<i>Lobster</i></p><main>'
-        f"{back_link(back, lang)}{_steps(session or {}, step) if step is not None else ''}"
+        f"{back_link(back, lang)}{_steps(session or {}, step, sub) if step is not None else ''}"
         f"{_CHECK if check else ''}{kicker}<h1>{escape(title)}</h1>{notice_html}{body}"
         "</main></body></html>"
     )
@@ -783,8 +825,10 @@ def _options(names: dict[str, str], chosen: str, placeholder: str) -> str:
 
 
 def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
-    """The free website: the Site Launch questionnaire, ``notify_email`` prefilled from the order."""
-    from hermes_cli.bl_connect.site_launch import LEGAL_FIELDS, OPTIONAL_FIELDS, SHOWN_OPTIONAL  # health: allow PLC0415 -- site_launch imports flow and the webhook; pages stays importable alone
+    """The free website's questionnaire, one question per screen (``site_launch.SCREENS``):
+    a welcome, each required field alone, then the optional ones together. ``notify_email`` is
+    prefilled from the order. Each screen posts ``q_step``; «Atrás» keeps what was typed."""
+    from hermes_cli.bl_connect.site_launch import REQUIRED_FIELDS, SCREENS  # health: allow PLC0415 -- site_launch imports flow and the webhook; pages stays importable alone
     from scripts.bl_site_setup import BIZ_TYPES, SECTORS  # health: allow PLC0415 -- the schema module, only for this step
 
     lang = _lang(session)
@@ -793,34 +837,51 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
     answers = session.get("questionnaire") or {}
     if "notify_email" not in answers and isinstance(order.get("email"), str):
         answers = {**answers, "notify_email": order["email"].strip()}
-    def _q(t_fields, key, value, required=False, options=""):
-        return _field(t_fields, key, value, required, options, placeholder=t["type_here"])
+    screen = session.get("q_screen") if isinstance(session.get("q_screen"), int) else 0
+    screen = min(max(screen, 0), len(SCREENS) - 1)
+    total = len(SCREENS) - 1  # the welcome is not a question
+    step = _step_no(session, "questionnaire")
+    sub = screen / len(SCREENS)
 
-    sectors = {s: (SECTOR_NAMES_EN.get(s, s) if lang == "en" else s) for s in SECTORS}
-    biz_types = {b: BIZ_TYPE_NAMES[lang].get(b, b) for b in BIZ_TYPES}
-    optional = "".join(
-        _q(fields, key, answers.get(key, ""),
-               options=_options(biz_types, answers.get(key, ""), t["choose"]) if key == "biz_type" else "")
-        for key in OPTIONAL_FIELDS if key not in SHOWN_OPTIONAL)
-    legal = "".join(_q(fields, key, answers.get(key, ""), required=True) for key in LEGAL_FIELDS) + "".join(
-        _q(fields, key, answers.get(key, "")) for key in SHOWN_OPTIONAL)
-    count = t["count_3"]
-    body = (
-        f"<p>{_hello_launch(session, t).format(name=escape(order['client_name']), count=count, extras=_extras(session, t))}</p>"
-        f'<div class="card">{t["questionnaire_intro"]}<form class="qform" method="post" action="/conectar">{_csrf(session)}'
-        '<input type="hidden" name="action" value="questionnaire">'
-        + _q(fields, "company_name", answers.get("company_name", ""), required=True)
-        + _q(fields, "sector", "", required=True,
-                 options=_options(sectors, answers.get("sector", ""), t["choose"]))
-        + _q(fields, "notify_email", answers.get("notify_email", ""), required=True)
-        + f'<h2 style="margin-top:2rem">{t["legal_title"]}</h2>'
-        f'<p class="muted">{t["legal_hint"]}</p>{legal}'
-        + f'<details><summary>{t["optional_summary"]}</summary>'
-        f'<p class="muted">{t["optional_hint"]}</p>{optional}</details>'
-        f'{_submit(t["continue"], t)}</form></div>'
-    )
-    return _page(t["questionnaire_title"], body, step=_step_no(session, "questionnaire"), notice=notice,
-                 session=session)
+    def form(inner: str, button: str, back: bool = True, enter: bool = False) -> str:
+        back_button = (f'<button class="link back-step" type="submit" name="dir" value="back" formnovalidate>'
+                       f'{t["q_back"]}</button>' if back else "")
+        return (f'<form class="one" method="post" action="/conectar">{_csrf(session)}'
+                f'<input type="hidden" name="action" value="q_step"><input type="hidden" name="screen" value="{screen}">'
+                f'{inner}<div class="actions">{_submit(button, t, enter=enter)}{back_button}</div></form>')
+
+    if screen == 0:
+        count = t["count_3"]
+        hello = _hello_launch(session, t).format(name=escape(order["client_name"]), count=count,
+                                                 extras=_extras(session, t))
+        body = (f"<p>{hello}</p>{t['questionnaire_intro']}"
+                f'<p class="muted">{escape(t["q_time"].format(n=total))}</p>'
+                + form("", t["q_start"], back=False))
+        return _page(t["questionnaire_title"], body, step=step, notice=notice, session=session)
+    keys = SCREENS[screen]
+    if screen == len(SCREENS) - 1:  # the optional ones, together
+        biz_types = {b: BIZ_TYPE_NAMES[lang].get(b, b) for b in BIZ_TYPES}
+        inner = "".join(
+            _field(fields, key, answers.get(key, ""), placeholder=t["type_here"],
+                   options=_options(biz_types, answers.get(key, ""), t["choose"]) if key == "biz_type" else "")
+            for key in keys)
+        kicker = f'<p class="kicker">{escape(t["q_optional_of"].format(n=total))}</p>'
+        body = (f'<p class="hint">{escape(t["optional_hint"])}</p>'
+                + form(f'<div class="qform">{inner}</div>', t["continue"]))
+        return _page(t["optional_summary"], body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
+    key = keys[0]
+    question, hint = QUESTIONS[lang][key]
+    attrs = (f'id="q_{key}" name="{key}" aria-label="{escape(question)}" autofocus'
+             f'{" required" if key in REQUIRED_FIELDS else ""}')
+    if key == "sector":
+        sectors = {s: (SECTOR_NAMES_EN.get(s, s) if lang == "en" else s) for s in SECTORS}
+        field = f'<select {attrs}>{_options(sectors, answers.get(key, ""), t["choose"])}</select>'
+    else:
+        field = (f'<input {attrs} type="{_FIELD_TYPES.get(key, "text")}" maxlength="300" '
+                 f'placeholder="{escape(t["type_here"])}" value="{escape(answers.get(key, ""))}">')
+    kicker = f'<p class="kicker">{escape(t["q_of"].format(i=screen, n=total))}</p>'
+    body = (f'<p class="hint">{escape(hint)}</p>' if hint else "") + form(field, t["q_ok"], enter=key != "sector")
+    return _page(question, body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
 
 
 def _hello_launch(session: dict, t: dict) -> str:
