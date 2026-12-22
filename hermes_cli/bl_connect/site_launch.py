@@ -27,6 +27,7 @@ from typing import Any, Optional
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli.bl_connect import domain, flow, guides, password, pending, service_plan
 from tools import maintenance_mail
+from tools.site_adapters.writing_pace import clean_topics
 
 _log = logging.getLogger(__name__)
 
@@ -185,6 +186,7 @@ def _rental_order(order: dict, inputs: dict) -> rental.RentalOrder:
         openrouter_key=inputs["openrouter_key"], agents=agents_for(order), questionnaire=questionnaire,
         old_site_url=questionnaire.get("old_site_url") or None, runs_per_week=inputs["runs_per_week"],
         publish_mode=inputs["publish_mode"], customer_lang="en" if order.get("lang") == "en" else "es",
+        topics=clean_topics(inputs.get("topics")) or None,
         panel_password=inputs.get("panel_password") or None,  # the customer's own, from the first step
     )
 

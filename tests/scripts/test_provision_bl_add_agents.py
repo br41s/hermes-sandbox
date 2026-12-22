@@ -40,7 +40,42 @@ def test_adding_an_agent_creates_its_job_and_leaves_the_running_one_alone(rental
     assert [j for j in after if j["id"] == before[0]["id"]] == before  # byte for byte the same job
     (new,) = [j for j in after if j["id"] != before[0]["id"]]
     assert new["prompt_source"] == AGENT_SOURCES["gap-hunter"][0]
-    assert Path(rental["env_path"]).read_text(encoding="utf-8") == env_before  # nothing it needed was missing
+    env_after = Path(rental["env_path"]).read_text(encoding="utf-8")
+    assert env_after.startswith(env_before)  # only the first writer's weekly cap and its start date are new
+    assert [line.partition("=")[0] for line in env_after.removeprefix(env_before).splitlines()] == [
+        "SITE_POSTS_PER_WEEK", "SITE_START_DATE"]
+
+
+def _env(rental):
+    lines = Path(rental["env_path"]).read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def test_a_second_writer_adds_its_pace_to_the_sites_total(rental):
+    add_agents("bl-acme", ["gap-hunter"], client_name="Acme", skip_key_check=True, runs_per_week=2)
+    env_path = Path(rental["env_path"])
+    env_path.write_text(env_path.read_text(encoding="utf-8").replace(
+        f"SITE_START_DATE={_env(rental)['SITE_START_DATE']}", "SITE_START_DATE=2026-01-01"), encoding="utf-8")
+    add_agents("bl-acme", ["product-articles"], client_name="Acme", skip_key_check=True, runs_per_week=1,
+               topics=["Papelería"])
+    env = _env(rental)
+    assert env["SITE_POSTS_PER_WEEK"] == "3" and env["SITE_START_DATE"] == "2026-01-01"
+    assert env_path.read_text(encoding="utf-8").count("SITE_POSTS_PER_WEEK=") == 1
+    assert "Papelería" in (Path(rental["profile_dir"]) / "site_topics.json").read_text(encoding="utf-8")
+
+
+def test_a_rental_from_before_the_cap_is_never_throttled_by_a_new_writer(rental):
+    add_agents("bl-acme", ["gap-hunter"], client_name="Acme", skip_key_check=True)
+    env_path = Path(rental["env_path"])
+    env_path.write_text("".join(line for line in env_path.read_text(encoding="utf-8").splitlines(True)
+                                if not line.startswith("SITE_")), encoding="utf-8")
+    add_agents("bl-acme", ["product-articles"], client_name="Acme", skip_key_check=True)
+    assert "SITE_POSTS_PER_WEEK" not in _env(rental)
+
+
+def test_an_agent_that_writes_no_posts_leaves_the_cap_alone(rental):
+    add_agents("bl-acme", ["seo"], client_name="Acme", skip_key_check=True)
+    assert "SITE_POSTS_PER_WEEK" not in _env(rental)
 
 
 def test_the_policy_sees_what_the_profile_already_runs(rental, monkeypatch):

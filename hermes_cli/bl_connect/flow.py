@@ -27,6 +27,7 @@ from urllib.parse import urlencode, urlparse
 from tools.bl_site_client import USER_AGENT
 from tools.maintenance_mail import valid_address
 from tools.site_adapters import detect, public_net, wordpress
+from tools.site_adapters.writing_pace import clean_topics
 
 _log = logging.getLogger(__name__)
 
@@ -232,7 +233,7 @@ def add_site_agents(order: dict, session: dict,
             wp_user=(session.get("wp") or {}).get("user"),
             runs_per_week=runs_per_week,
             first_article_now=True, report_email=_report_email(order), customer_lang=_customer_lang(order),
-            drop_refused=True,
+            drop_refused=True, topics=clean_topics(session.get("topics")),
         )
     except AddRefused as exc:
         return exc.code, str(exc), None
@@ -394,6 +395,7 @@ def provision_site(order: dict, session: dict, publish_mode: str,
             # The Chat Assistant or the receptionist alone, on a site with no profile yet: the
             # profile they need, with no agent (the page sends no order without one of them).
             allow_no_agents=not order["agents"],
+            topics=clean_topics(session.get("topics")),
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

@@ -608,6 +608,24 @@ chmod +x "$HERMES_HOME/scripts/biglobster_daily_check.sh"
 chown hermes:hermes "$HERMES_HOME/scripts/biglobster_daily_check.sh" 2>/dev/null || true
 echo "[03-biglobster] Seeded scripts/biglobster_daily_check.sh"
 
+# --- 5k: seed the weekly Search Console watch (overwrite every boot to stay current) ---
+# Every Monday: impressions of each site our read-only service account can see, against its
+# usual week; warns at half or less. Also leaves each rental its own Google page list
+# (google_pages.json) without ever giving it the key. no_agent, never silent: one line is
+# the weekly confirmation. Needs GSC_SERVICE_ACCOUNT_B64 (service env / default store .env).
+# Register the job ONCE (after deploy, in the container shell):
+#   hermes cron create "0 8 * * 1" --no-agent --script search_console_watch.sh --deliver "telegram:-1004224848555:2" --name "Search Console — aviso semanal"
+as_hermes mkdir -p "$HERMES_HOME/scripts"
+cat > "$HERMES_HOME/scripts/search_console_watch.sh" <<'GSCWATCH'
+#!/usr/bin/env bash
+# Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
+cd /opt/hermes 2>/dev/null || exit 0
+exec .venv/bin/python maintenance/search_console_watch.py
+GSCWATCH
+chmod +x "$HERMES_HOME/scripts/search_console_watch.sh"
+chown hermes:hermes "$HERMES_HOME/scripts/search_console_watch.sh" 2>/dev/null || true
+echo "[03-biglobster] Seeded scripts/search_console_watch.sh"
+
 # --- 5h: seed the weekly model watch (overwrite every boot to stay current) ---
 # Weekly check of the models Hermes uses on OpenRouter: newer same-family models
 # that are not dearer are queued for the next deploy, everything else is only

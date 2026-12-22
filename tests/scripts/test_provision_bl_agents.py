@@ -23,6 +23,7 @@ from scripts.provision_bl_client import (
     KeyValidationError,
     MUTUALLY_EXCLUSIVE_AGENTS,
     _write_config,
+    article_runs,
     pick_maintenance_schedule,
     pick_stagger_schedule,
     provision,
@@ -1221,3 +1222,27 @@ def test_the_site_model_mirrors_the_sites_default():
     from scripts import provision_bl_client as prov
 
     assert prov.SITE_AGENT_MODEL == "anthropic/claude-haiku-5.5"
+
+
+def test_the_weekly_total_is_the_sites_not_each_agents():
+    assert article_runs(["gap-hunter", "maintenance"], 3) == {"gap-hunter": 3}
+    assert sum(article_runs(["gap-hunter", "product-articles", "seo"], 3).values()) == 3
+    assert article_runs(["gap-hunter", "product-articles"], 1) == {"gap-hunter": 1, "product-articles": 1}
+    assert article_runs(["seo"], 3) == {}
+
+
+def test_a_new_rental_gets_its_cap_start_date_and_topics(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-cap", agents=["gap-hunter", "product-articles"],
+                                  runs_per_week=4, topics=["Papelería", " papelería ", "Tinta"])
+    env = Path(result["env_path"]).read_text(encoding="utf-8")
+    assert "SITE_POSTS_PER_WEEK=4\n" in env and "SITE_START_DATE=20" in env
+    assert result["topics"] == ["Papelería", "Tinta"]
+    saved = json.loads((Path(result["profile_dir"]) / "site_topics.json").read_text(encoding="utf-8"))
+    assert saved == {"topics": ["Papelería", "Tinta"]}
+    days = [job["schedule"].split()[4].split(",") for job in result["jobs"]]
+    assert [len(d) for d in days] == [2, 2]
+
+
+def test_a_rental_with_no_writer_has_no_cap(tmp_path, monkeypatch):
+    result = _provision_wordpress(tmp_path, monkeypatch, slug="bl-wp-nocap", agents=["maintenance"])
+    assert "SITE_POSTS_PER_WEEK" not in Path(result["env_path"]).read_text(encoding="utf-8")

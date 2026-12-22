@@ -383,6 +383,7 @@ async def _action_finish(session: dict, form: dict) -> Optional[str]:
     if session.get("step") != "choices":
         return None
     session["launch_form"] = {key: str(form.get(key) or "")[:10] for key in ("publish_mode", "runs_per_week")}
+    session["topics"] = str(form.get("topics") or "")[:600]
     session.update(step="launching", launching_since=int(time.time()), launch_queued=True)
     return None
 
@@ -418,6 +419,7 @@ async def _finish_now(session: dict, form: dict) -> Optional[str]:
         runs = min(7, max(1, int(form.get("runs_per_week") or 2)))
     except ValueError:
         runs = 2
+    runs = max(runs, min(7, pages.writers(session["order"])))  # the site's total covers every writer
     # A profile that already had agents keeps its own key; only one with none was asked for one.
     chat_key = session.get("openrouter_key") if (session.get("site") or {}).get("add_to") else None
     notice = await _provision(session, mode, runs)
@@ -725,7 +727,7 @@ async def _provision_site_launch(session: dict, mode: str, runs: int) -> Optiona
     await _set_aside(session, "bl-site")  # only if the offer shrank after the link was opened
     order = session["order"]
     inputs = {"questionnaire": session["questionnaire"], "openrouter_key": session["openrouter_key"],
-              "publish_mode": mode, "runs_per_week": runs}
+              "publish_mode": mode, "runs_per_week": runs, "topics": session.get("topics") or ""}
     if session.get("launch_password"):  # the customer's own (a session from before that step has none)
         inputs["panel_password"] = session["launch_password"]
     outcome = await site_launch.provision(order, inputs)
@@ -750,7 +752,7 @@ def _site_inputs(session: dict, mode: str, runs: int) -> dict:
     site = session["site"]
     return {"site": {key: site.get(key) for key in ("url", "platform", "add_to")}, "wp": session.get("wp"),
             "panel_password": session.get("panel_password"), "openrouter_key": session.get("openrouter_key"),
-            "publish_mode": mode, "runs_per_week": runs}
+            "publish_mode": mode, "runs_per_week": runs, "topics": session.get("topics") or ""}
 
 
 async def _provision(session: dict, mode: str, runs: int) -> Optional[str]:

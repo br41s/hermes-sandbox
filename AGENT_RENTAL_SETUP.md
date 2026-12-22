@@ -62,6 +62,33 @@ site-wide for publishing daily on loosely related topics. To change a live
 client, edit the job's schedule (`hermes -p <slug> cron edit <job_id> --schedule
 "<cron>"`); `pick_stagger_schedule(slug, agent, n)` gives the expression.
 
+**New posts have one cap per site, not per agent** (Brais, 2026-12-22;
+`tools/site_adapters/writing_pace.py`). For the agents that write new posts (Gap Hunter
+and Product Guide), `--runs-per-week` is the site's total: provisioning splits it between
+them, at least one run each, and writes `SITE_POSTS_PER_WEEK` and `SITE_START_DATE` to the
+profile's `.env`. `create_blog_post` refuses the post that goes over, on both platforms,
+counting the posts its agents created in the last 7 days (`site_ledgers/published-posts.json`;
+the customer's own posts never count). For the first 60 days the total is never above 2,
+whatever was chosen. A writer added later adds its pace to the total.
+
+- **To change a live client's pace, change both**: the job's schedule and `SITE_POSTS_PER_WEEK`.
+- **A rental from before this has no cap** (no key in its `.env`), and adding a writer to it
+  does not create one. To give it one, add `SITE_POSTS_PER_WEEK=<n>` by hand. Leave
+  `SITE_START_DATE` out unless its site is new: without it there is no soft start.
+
+**What the agents may write about, and improving before adding.** The writers call
+`bl_site_publish` `action="site_focus"` first. It returns the pace, the customer's closed
+topic list (`site_topics.json`, from the connect page or `--topics "a; b; c"`) and the pages
+Google already shows (`google_pages.json`, left every Monday by the Search Console watch,
+`BIGLOBSTER_SETUP.md`). The Gap Hunter writes only when no existing page can answer the
+search; on bl-site it proposes extending that post instead (`propose_edit`, the customer
+approves). The Content Updater starts with the posts Google already shows. For a rental from
+before this, write `site_topics.json` in its home by hand: `{"topics": ["…", "…"]}`, owner
+`hermes`. Prompt changes reach live jobs only through `scripts/sync_prompt_drift.py`.
+
+**Search Console access** is the customer's to give: the connect page's last step shows our
+service account's address, to add as a Restricted user. The key never enters a rental.
+
 **Website Maintenance also backs the site up, once a UTC day (D13).** On a bl-site-package
 site (1.38.2+, `GET /api/site/backup`), `bl_site_health` downloads a tar.gz with a consistent
 `app.db` snapshot and the uploads, checks its SHA-256 and length against the headers, and keeps the
@@ -1539,7 +1566,7 @@ the script does, in order:
 3. `hermes profile create <slug> --no-skills` — an isolated `~/.hermes/profiles/<slug>/` (empty, no clone — this client needs none of BigLobster's own skills/config).
 4. Writes that profile's `SOUL.md`, matching the terse style of `docker/profiles/grow-shop/SOUL.md` — scope, working boundaries, nothing more.
 5. Writes that profile's `config.yaml` with `model.default`/`model.provider: openrouter`, plus `web.search_backend: ddgs` (always — see "Web research is bundled, not BYOK" above; this is what stops the client's web_search calls landing on BigLobster's own Exa account) — **without the base model the profile has no model and every cron run 400s with `No models provided`** (the Shoroban bug). The file then goes through the boot's own per-profile reconcile (`config_pins.reconcile_profile_cfg`, the service env) before it is written, so the first job runs with every key the next boot would write: `provider_routing.data_collection: deny`, the Langfuse plugin, `agent.max_turns`, `skills.write_approval`, and the image backend (`image_gen.provider: openrouter`, no model: the service env names it). Until 2026-12-16 the first job ran on the bare file: the canary's Site Launch run (`bl-canario`) had no image backend, sent no `deny` and left no Langfuse trace. A test holds the file equal to what the next boot writes. Everything else is deep-merged from defaults at runtime.
-6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `OLD_SITE_URL` if `--old-site-url` was, and `SITE_PUBLISH_MODE=draft` only with `--publish-mode draft`.
+6. Writes that profile's `.env` (mode `0600`): `BL_SITE_URL`, `BL_SITE_PANEL_PASSWORD`, `OPENROUTER_API_KEY` (BYOK — never BigLobster's own key), plus `OLD_SITE_URL` if `--old-site-url` was, and `SITE_PUBLISH_MODE=draft` only with `--publish-mode draft`. With an agent that writes new posts, also `SITE_POSTS_PER_WEEK` and `SITE_START_DATE`; `--topics` goes to `site_topics.json` in the profile home.
    **Not written by the script:** `BL_SITE_ACCESS_USER` / `BL_SITE_ACCESS_PASSWORD`. Add them by hand when the client's site has bl-site-package's access gate on (`SITE_ACCESS_USER` / `SITE_ACCESS_PASSWORD`: a site shown before its DNS moves, or our test instance). Without them `bl_site_health` and the redirect scan (`bl_site_redirect`) see a 401 on every public page; the scan then stops without touching its history. It sends them only to `BL_SITE_URL`'s own scheme and host, and drops them on a redirect to another host. The publish tools need nothing: they only talk to `/api/*`, which the gate leaves out. Remove them at go-live together with the site's variables.
 6b. Applies the boot's per-rental `.env` sync to it straight away: the shared `INJECT` keys minus `TENANT_EXCLUDE` (so the client's own keys stay and BigLobster's research and Langfuse keys never arrive), the `HERMES_CRON_*` tuning, the rental Langfuse pin, and the pass-through keys BigLobster supplies to every rental (`RENTAL_PASSTHROUGH`: `BL_SITE_AUTOMATION_KEY` for the Turnstile bypass, `TYPESAFE_API_KEY` for the maintenance boilerplate check). The jobs below read that `.env` alone, and the first one fires in 5 minutes, long before the next boot would sync it.
 7. Creates one cron job per ordered agent **in the profile's own cron store** (`profiles/<slug>/cron/jobs.json`), with no `profile` field, and `prompt_source=<the shared prompt file above>`. recurring agents get a deterministic off-peak time staggered by client+agent, on `--runs-per-week` days (default 2; maintenance always daily); `onboarding-content` and `site-setup` get a one-shot run 5 minutes out instead. Every per-job command for them needs `hermes -p <slug> cron …`. `--deliver` must stay `local`: a rental has no Telegram route, so from its own store any other target would fail on every run, and the script refuses it. Rentals provisioned before 2026-10-01 were `profile=<slug>` jobs in BigLobster's store; stage 3 moved them all (`hermes cron move`, `ops/multiplex-stage3-plan.md`), and a default-store record still carrying `profile` is refused at run time. A rental's jobs run one at a time on its own pool, side by side with every other profile's.
@@ -1711,6 +1738,7 @@ await fetch(url, { method: "POST", body: raw, headers: {
 | `panel_password` | no | Omit and one is generated and **returned** — email it to the buyer. |
 | `pexels_key` | no | Optional since 2026-12-20: `shorts` uses Mixkit's free footage with no key. When given, the buyer's own Pexels key (BYOK, free at pexels.com/api), billed to their quota, never BigLobster's. |
 | `old_site_url` | required for `onboarding-content` | The buyer's existing site. |
+| `topics` | no | List of 3-5 things the customer sells: the writers' closed topic list. |
 | `runs_per_week`, `publish_mode`, `customer_lang` | no | `provision()`'s defaults when omitted (2, `live`, `es`). The connect page's Site Launch sends what the customer chose; BigLobster need not. |
 
 Images are paid on `openrouter_key`. A body that still sends `fal_key` or `image_model`
