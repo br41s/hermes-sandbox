@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 409
+   "undecided": 411
   },
   "rpc": {
    "authority": 128,
@@ -214,6 +214,7 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_login", "decision": "undecided", "handler": "GET /auth/login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_authorize", "decision": "undecided", "handler": "GET /auth/native/authorize", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:connect_page", "decision": "undecided", "handler": "GET /conectar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.password:password_page", "decision": "undecided", "handler": "GET /conectar/contrasena", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.domain:domain_page", "decision": "undecided", "handler": "GET /conectar/dominio", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:style_preview", "decision": "undecided", "handler": "GET /conectar/estilo/{name}.webp", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:openrouter_return", "decision": "undecided", "handler": "GET /conectar/openrouter", "kind": "http", "ref": ""},
@@ -395,6 +396,7 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_token", "decision": "undecided", "handler": "POST /auth/native/token", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_password_login", "decision": "undecided", "handler": "POST /auth/password-login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:connect_submit", "decision": "undecided", "handler": "POST /conectar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.password:password_submit", "decision": "undecided", "handler": "POST /conectar/contrasena", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.domain:domain_submit", "decision": "undecided", "handler": "POST /conectar/dominio", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:renew_link", "decision": "undecided", "handler": "POST /conectar/nuevo-enlace", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.rules:rules_submit", "decision": "undecided", "handler": "POST /conectar/reglas", "kind": "http", "ref": ""},
