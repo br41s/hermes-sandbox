@@ -68,6 +68,17 @@ def test_a_missing_key_is_appended_and_a_present_one_never_replaced(rental):
     assert text.count("OPENROUTER_API_KEY=") == 1 and "OPENROUTER_API_KEY=sk-or-client" in text
 
 
+def test_a_writer_added_to_a_draft_profile_brings_the_mail_keys(rental):
+    env_path = Path(rental["env_path"])
+    env_path.write_text(env_path.read_text(encoding="utf-8").replace("MAINT_REPORT_EMAIL=ana@acme.example\n", "")
+                        + "SITE_PUBLISH_MODE=draft\n", encoding="utf-8")
+    add_agents("bl-acme", ["gap-hunter"], client_name="Acme Shop", skip_key_check=True,
+               report_email="ana@acme.example", customer_lang="en")
+    text = env_path.read_text(encoding="utf-8")
+    assert "MAINT_REPORT_EMAIL=ana@acme.example" in text
+    assert "CUSTOMER_NAME=Acme Shop" in text and "CUSTOMER_LANG=en" in text
+
+
 def test_shorts_needs_no_pexels_key(rental):
     """Mixkit's free footage needs no key: Social Shorts is added with OpenRouter alone."""
     add_agents("bl-acme", ["shorts"], client_name="Acme", skip_key_check=True)

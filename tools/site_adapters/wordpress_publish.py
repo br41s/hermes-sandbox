@@ -21,6 +21,7 @@ from html import escape
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+from tools import content_mail
 from tools.site_adapters import ledger
 from tools.site_adapters import wordpress_products
 from tools.site_adapters.base import publish_mode
@@ -174,6 +175,14 @@ def _create(site: WordPressSite, payload: dict) -> tuple[dict, Optional[str]]:
     )
 
 
+def _admin_url(site: WordPressSite) -> str:
+    return (site.index().get("url") or site.site_url).rstrip("/") + "/wp-admin"
+
+
+def _edit_url(site: WordPressSite, post_id: Any) -> str:
+    return f"{_admin_url(site)}/post.php?post={post_id}&action=edit"
+
+
 def create_blog_post(site: WordPressSite, args: dict, new_post_refusal: Callable[[str, str], Optional[str]],
                      download: Callable[[str], bytes]) -> str:
     if not args.get("title") or not args.get("content"):
@@ -212,6 +221,9 @@ def create_blog_post(site: WordPressSite, args: dict, new_post_refusal: Callable
     }
     if skipped:
         result["tags_skipped"] = skipped
+    if created.get("id") and result["status"] in ("draft", "pending"):
+        result["customer_email"] = content_mail.draft_ready(
+            site.site_url, args["title"], edit_url=_edit_url(site, created["id"]))
     return json.dumps(result)
 
 
@@ -303,7 +315,12 @@ def update_blog_post(site: WordPressSite, args: dict, download: Callable[[str], 
         "note": "WordPress keeps the previous version: the owner can restore it from the post's Revisions.",
     }
     if before is not None:
-        result.update(_revision_left(site, updated, before))
+        left = _revision_left(site, updated, before)
+        result.update(left)
+        result["customer_email"] = content_mail.article_updated(
+            site.site_url, _title(updated) or "", split_cta((current.get("content") or {}).get("raw") or "")[0],
+            split_cta((updated.get("content") or {}).get("raw") or "")[0], article_url=updated.get("link"),
+            edit_url=left["revision_url"] or _edit_url(site, current["id"]))
     return json.dumps(result)
 
 
@@ -430,11 +447,10 @@ def _revision_left(site: WordPressSite, updated: dict, before: dict) -> dict:
     after = revision_state(site, updated)
     latest = after.get("latest_id")
     saved = bool(latest) and latest != before.get("latest_id")
-    admin = (site.index().get("url") or site.site_url).rstrip("/")
     return {
         "revision_saved": saved,
         "previous_revision_id": before.get("latest_id"),
-        "revision_url": f"{admin}/wp-admin/revision.php?revision={latest}" if saved else None,
+        "revision_url": f"{_admin_url(site)}/revision.php?revision={latest}" if saved else None,
         "note": (
             "Published. WordPress saved this change as a revision: the owner sees the before and "
             "after at revision_url and restores the previous version from Entradas → the post → "
