@@ -195,3 +195,37 @@ class TestReport:
         assert "ON plugins.auto_apply: false → true  [NEW]" in text
         _, send_again, _ = rehearsal.report(clean, LINT_GREEN, [], remember, tests_ran=True)
         assert not send_again
+
+
+class TestForkGuards:
+    """Fork guards run beside scripts/check's, and only in a tree that has them."""
+
+    def test_a_fork_guard_runs_when_its_script_exists(self, rehearsal, tmp_path, monkeypatch):
+        calls = []
+
+        def fake_run(root, name, cmd):
+            calls.append((name, cmd[1:]))
+            return True, []
+
+        monkeypatch.setattr(rehearsal, "_run_one", fake_run)
+        (tmp_path / "scripts").mkdir()
+        assert set(rehearsal._run_checks(tmp_path, ["ruff"])) == {"ruff"}
+        (tmp_path / "scripts" / "fork_private_seams.py").write_text("", encoding="utf-8")
+        assert set(rehearsal._run_checks(tmp_path, ["ruff"])) == {"ruff", "fork-private-seams"}
+        assert ("fork-private-seams", ["scripts/fork_private_seams.py"]) in calls
+
+    def test_a_guard_failing_on_main_reports_only_what_the_merge_adds(self, rehearsal, monkeypatch, tmp_path):
+        main_lines = ["New reach into upstream private names (…):", "  a.py: cron.jobs._x"]
+        merged_lines = main_lines + ["  b.py: cron.jobs._y"]
+        trees = {}
+
+        def fake_checks(root, names):
+            return trees[root]
+
+        monkeypatch.setattr(rehearsal, "tree_checks", lambda _p: [])
+        monkeypatch.setattr(rehearsal, "ensure_upstream_tag", lambda _r: None)
+        monkeypatch.setattr(rehearsal, "_run_checks", fake_checks)
+        trees[rehearsal.REPO] = {"fork-private-seams": (False, merged_lines)}
+        trees[tmp_path] = {"fork-private-seams": (False, main_lines)}
+        result = rehearsal.lint(tmp_path)["checks"]["fork-private-seams"]
+        assert result == {"ok": False, "fails_on_main": True, "tail": ["  b.py: cron.jobs._y"]}
