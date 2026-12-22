@@ -3,8 +3,8 @@ first turn's reply is still being delivered) ends that turn before any agent is 
 a message sent after the /stop still gets its answer.
 
 Real ``python -m gateway.run`` with the chaos fake platform and the scripted fake provider. The
-first reply's platform send is held open (``hold_send``) so the /stop lands while the queued
-message's turn is still in setup. Run directly
+first reply's platform send is held open (``hold_send``), and a real ``agent:start`` hook holds the
+queued message's turn in setup until the /stop is acknowledged. Run directly
 (``python -m tests.e2e.core.chaos.test_gateway_stop_queued_turn <dir>``) for a narrated timeline.
 """
 
@@ -18,6 +18,7 @@ from typing import Any, Callable
 from tests.e2e.core.chaos._gateway_harness import GatewayProc
 from tests.e2e.core.chaos._helpers import new_tag
 from tests.fakes.fake_llm_provider import FakeLLMServer, Text
+from tests.waiting import wait_until
 
 FIRST, QUEUED, LATER = "first question", "queued question", "later question"
 FIRST_REPLY, QUEUED_REPLY, LATER_REPLY = (
@@ -25,9 +26,31 @@ FIRST_REPLY, QUEUED_REPLY, LATER_REPLY = (
 BUSY_QUEUE = "display:\n  busy_input_mode: queue\n"
 # Logged by the agent when a built agent's run is aborted before its first model call.
 AGENT_ABORTED = "session turn lease wait aborted by interrupt"
-# The /stop replies that prove it ended the claimed turn in setup: the run-generation path
-# (gateway.stop.stopped_pending) or a Stop latched for the claim (STOPPED_BEFORE_START).
-SETUP_STOP_ACKS = ("The agent hadn't started yet", "Stopped before this turn started")
+# The wording depends on whether the /stop was read just before the claim (gateway.stop.stopped_pending,
+# or STOPPED_BEFORE_START for a latched Stop) or after it (gateway.stop.stopped). The hook below, not
+# the wording, is what proves the turn was still in setup.
+STOP_ACKS = ("Stopped.", "Stopped before this turn started")
+
+# Setup lasts milliseconds, so a /stop aimed at it by timing can miss it. ``agent:start`` runs inside
+# setup, before the guard's last check for a Stop.
+HOLD_SETUP_HOOK = """import asyncio
+from pathlib import Path
+
+async def handle(_event, context):
+    here = Path(__file__).parent
+    if context["message"].endswith(%r):
+        (here / "held").touch()
+        while not (here / "release").exists():
+            await asyncio.sleep(0.02)
+"""
+
+
+def _install_setup_hold(hermes_home: Path) -> Path:
+    hook = hermes_home / "hooks" / "hold-setup"
+    hook.mkdir(parents=True)
+    (hook / "HOOK.yaml").write_text("name: hold-setup\nevents: ['agent:start']\n", encoding="utf-8")
+    (hook / "handler.py").write_text(HOLD_SETUP_HOOK % QUEUED, encoding="utf-8")
+    return hook
 
 
 def _last_user(record: dict[str, Any]) -> str:
@@ -56,6 +79,7 @@ def _agent_log(gw: GatewayProc) -> str:
 def run(root: Path, say: Callable[[str], None] = lambda _m: None) -> dict[str, Any]:
     with FakeLLMServer(responder) as srv:
         gw = GatewayProc(root, srv.base_url, new_tag(), extra_config=BUSY_QUEUE)
+        hook = _install_setup_hold(gw.hermes_home)
         say("starting a real `python -m gateway.run` (fake HOME, fake platform, scripted provider)")
         gw.start()
         try:
@@ -67,19 +91,20 @@ def run(root: Path, say: Callable[[str], None] = lambda _m: None) -> dict[str, A
             queued_id = gw.send_user(QUEUED)
             held = gw.wait_for(lambda e: e.ev == "send_held", 60, "first reply send held")
             assert held is not None, gw.log_tail()
-            # The queued question's own processing start: the queue claimed it as a new turn, whose
-            # setup now waits on the first turn's lease (held by the open send). A /stop before this
-            # would only drop it from the queue and never reach the setup guard.
+            # The queued question's own processing start: the queue claimed it as a new turn. A /stop
+            # before this would only drop it from the queue and never reach the setup guard.
             claimed = gw.wait_for(lambda e: e.ev == "start" and e.data.get("id") == queued_id, 30,
                                   "queued question claimed as a turn")
             say(f"queue claimed the queued question as a new turn: {'yes' if claimed else 'NO'}")
+            wait_until((hook / "held").exists, timeout=30, what="queued question's turn held in setup")
             mark = gw.mark()
             say("user: '/stop'  (lands while that turn is still setting up)")
             gw.send_user("/stop")
-            ack = gw.wait_for(lambda e: e.ev == "send" and any(a in (e.data.get("text") or "") for a in SETUP_STOP_ACKS),
-                              30, "stop acknowledged as a setup stop", since=mark)
-            say(f"stop acknowledged as a setup stop: {(ack.data.get('text') or '')[:60]!r}" if ack else
-                "stop acknowledged as a setup stop: NO")
+            ack = gw.wait_for(lambda e: e.ev == "send" and any(a in (e.data.get("text") or "") for a in STOP_ACKS),
+                              30, "stop acknowledged", since=mark)
+            say(f"stop acknowledged: {(ack.data.get('text') or '')[:60]!r}" if ack else
+                "stop acknowledged: NO")
+            (hook / "release").touch()  # inside the stop grace: setup itself must see the turn was stopped
             say("platform finishes delivering the first reply")
             gw.send_op("release_send")
             # Past the stop grace (3 s) the stopped turn has done whatever it does; a reply to the
