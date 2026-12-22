@@ -979,6 +979,23 @@ fi
 # copies; they are overwritten from the clone every boot. Idempotent, non-fatal.
 auditor_clone="$HERMES_HOME/profiles/auditor/workspace/hermes-sandbox"
 auditor_soul="$HERMES_HOME/profiles/auditor/SOUL.md"
+# A local edit in the clone makes section 6's ff-only pull fail while still
+# fetching origin/main, so the copies below would re-apply OLD text (one stray
+# edit held it back from 2026-12-10 to 2026-12-22). Stash it, never discard it,
+# and fast-forward. A clone with local commits is left alone and warned about.
+if [ -d "$auditor_clone/.git" ]; then
+    agit() { HOME="$HERMES_HOME" as_hermes git -C "$auditor_clone" "$@"; }
+    if ! agit merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+        if [ -n "$(agit status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+            agit -c user.name=hermes-boot -c user.email=hermes-boot@localhost \
+                stash push --quiet -m "boot: local edits blocking the pull" \
+                && echo "[03-biglobster] Stashed local edits in the auditor clone (git stash list)"
+        fi
+        { agit checkout --quiet main && agit merge --ff-only --quiet origin/main; } \
+            && echo "[03-biglobster] Fast-forwarded the auditor clone to origin/main" \
+            || echo "[03-biglobster] Warning: auditor clone still behind origin/main; its SOUL and prompt may be old (non-fatal)"
+    fi
+fi
 if [ -f "$auditor_clone/docker/profiles/auditor/SOUL.md" ] && [ -d "$HERMES_HOME/profiles/auditor" ]; then
     as_hermes cp "$auditor_clone/docker/profiles/auditor/SOUL.md" "$auditor_soul" \
         && echo "[03-biglobster] Resynced auditor SOUL.md from clone"
@@ -995,15 +1012,44 @@ fi
 # from the stable image source ($INSTALL_DIR) since it only does I/O on jobs.json.
 if [ -f "$auditor_clone/auditor/auditor.prompt" ]; then
     PYTHONPATH="$INSTALL_DIR" HERMES_HOME="$HERMES_HOME" as_hermes "$PY" - "$auditor_clone/auditor/auditor.prompt" <<'PYEOF' || echo "[03-biglobster] Warning: auditor cron-prompt resync failed (non-fatal)"
+import contextlib
+import os
 import sys
 from pathlib import Path
+
+import hermes_yaml as yaml
+from cron.fork_ext.prompt_sync import prompt_sha
+from cron.jobs import list_jobs, update_job, use_cron_store
+
 prompt = Path(sys.argv[1]).read_text(encoding="utf-8")
-from cron.jobs import list_jobs, update_job
-n = 0
-for job in list_jobs(include_disabled=True):
-    if job.get("profile") == "auditor" and job.get("prompt") != prompt:
-        update_job(job["id"], {"prompt": prompt})
-        n += 1
+home = Path(os.environ.get("HERMES_HOME", "/opt/data"))
+auditor_home = home / "profiles" / "auditor"
+
+# The review job lives in the auditor's OWN store since stage 3, with no profile
+# field and with merge-on-green beside it. The webhook route names it by id (see
+# 6e); a default-store job still carrying profile == "auditor" is the old shape.
+cfg_path = home / "config.yaml"
+cfg = (yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}) if cfg_path.exists() else {}
+extra = ((cfg.get("platforms") or {}).get("webhook") or {}).get("extra") or {}
+route = (extra.get("routes") or {}).get("auditor-pr-trigger") or {}
+review_id = route.get("trigger_cron_job_id")
+
+# prompt_synced_sha goes with the text: without it a later `cron sync-prompt`
+# takes this write for a hand edit and refuses.
+updates = {"prompt": prompt, "prompt_synced_sha": prompt_sha(prompt)}
+stores = [None] + ([auditor_home] if (auditor_home / "cron" / "jobs.json").is_file() else [])
+found = n = 0
+for store in stores:
+    with use_cron_store(store) if store is not None else contextlib.nullcontext():
+        for job in list_jobs(include_disabled=True):
+            if job.get("id") != review_id and not (store is None and job.get("profile") == "auditor"):
+                continue
+            found += 1
+            if any(job.get(key) != value for key, value in updates.items()):
+                update_job(job["id"], updates)
+                n += 1
+if not found:
+    print("[03-biglobster] Warning: auditor review job not found, its prompt was NOT resynced")
 print(f"[03-biglobster] Resynced auditor cron prompt into {n} job(s)")
 PYEOF
 fi
