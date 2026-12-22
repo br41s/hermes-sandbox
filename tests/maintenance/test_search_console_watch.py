@@ -1,0 +1,124 @@
+"""The weekly Search Console watch: what counts as a drop, and what a rental may receive."""
+
+import importlib.util
+import json
+from datetime import date, timedelta
+from pathlib import Path
+from urllib.parse import unquote
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("search_console_watch", ROOT / "maintenance" / "search_console_watch.py")
+watch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(watch)
+
+TODAY = date(2026, 12, 21)
+END = TODAY - timedelta(days=watch.LAG_DAYS)
+
+
+class FakeGoogle:
+    """Search Console with ``sites`` = {property: (impressions a day before, this week)}."""
+
+    def __init__(self, sites, broken=()):
+        self.sites, self.broken, self.asked = sites, broken, []
+
+    def __call__(self, method, path, body=None):
+        if path == "/sites":
+            return {"siteEntry": [{"siteUrl": prop, "permissionLevel": "siteRestrictedUser"} for prop in self.sites]}
+        prop = unquote(path.split("/")[2])
+        self.asked.append(prop)
+        if prop in self.broken:
+            raise RuntimeError("GSC API error 403: secret details")
+        before, now = self.sites[prop]
+        if body["dimensions"] == ["date"]:
+            first = date.fromisoformat(body["startDate"])
+            days = [first + timedelta(days=i) for i in range((date.fromisoformat(body["endDate"]) - first).days + 1)]
+            return {"rows": [{"keys": [d.isoformat()], "clicks": 1,
+                              "impressions": now if d > END - timedelta(days=7) else before} for d in days]}
+        if body["dimensions"] == ["page"]:
+            return {"rows": [{"keys": ["https://a.example/x"], "impressions": 90, "clicks": 2}]}
+        return {"rows": [{"keys": ["https://a.example/x", f"búsqueda {i}"]} for i in range(9)]}
+
+
+def rental(root, name, url):
+    home = root / "profiles" / name
+    home.mkdir(parents=True)
+    (home / ".env").write_text(f"OPENROUTER_API_KEY=k\nBL_SITE_URL={url}\n", encoding="utf-8")
+    return home
+
+
+@pytest.mark.parametrize(("before", "now", "alert"), [(100, 50, True), (100, 51, False), (5, 0, False)])
+def test_half_or_less_of_the_usual_week_is_a_drop_and_a_tiny_site_never_is(tmp_path, before, now, alert):
+    message = watch.run(FakeGoogle({"sc-domain:a.example": (before, now)}), tmp_path, TODAY)
+    assert ("🔻" in message) is alert
+    if alert:
+        assert "a.example: 350 impresiones" in message and "700 de media (−50 %)" in message
+    if before == 5:
+        assert "muy pocos datos para comparar: a.example" in message
+
+
+def test_a_quiet_week_still_says_so(tmp_path):
+    assert watch.run(FakeGoogle({"https://a.example/": (100, 100)}), tmp_path, TODAY).startswith("✅")
+
+
+def test_a_site_with_no_impressions_left_is_an_alert_not_an_error(tmp_path):
+    assert "−100 %" in watch.run(FakeGoogle({"sc-domain:a.example": (100, 0)}), tmp_path, TODAY)
+
+
+def test_one_unreadable_site_does_not_hide_the_others_nor_leak_the_answer(tmp_path):
+    google = FakeGoogle({"sc-domain:a.example": (100, 10), "sc-domain:b.example": (100, 100)}, ["sc-domain:b.example"])
+    message = watch.run(google, tmp_path, TODAY)
+    assert "🔻" in message and "No se pudo leer: b.example (error 403)" in message and "secret" not in message
+
+
+def test_each_rental_gets_its_own_pages_and_the_first_snapshot_is_kept(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://www.a.example")
+    google = FakeGoogle({"sc-domain:a.example": (100, 100), "https://a.example/": (100, 100)})
+    assert "Primera medición guardada: a.example" in watch.run(google, tmp_path, TODAY)
+    assert set(google.asked) == {"sc-domain:a.example"}, "one property per site, the domain one"
+    given = json.loads((home / watch.GOOGLE_FILE).read_text(encoding="utf-8"))
+    (page,) = given["pages"]
+    assert page["impressions"] == 90 and len(page["searches"]) == watch.MAX_QUERIES
+    assert "Primera medición" not in watch.run(google, tmp_path, TODAY + timedelta(days=7))
+    record = json.loads((tmp_path / "search-console" / "a.example.json").read_text(encoding="utf-8"))
+    assert record["first"]["week_end"] == END.isoformat() and record["first"]["pages"]["pages"]
+    assert len(record["weeks"]) == 2
+
+
+def test_a_host_two_profiles_claim_gets_no_list(tmp_path):
+    homes = [rental(tmp_path, name, "https://a.example") for name in ("bl-a", "bl-impostor")]
+    message = watch.run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    assert "más de un perfil" in message
+    assert not any((home / watch.GOOGLE_FILE).exists() for home in homes)
+
+
+def test_a_planted_symlink_is_replaced_not_followed(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://a.example")
+    victim = tmp_path / "victim"
+    victim.write_text("intacto", encoding="utf-8")
+    (home / watch.GOOGLE_FILE).symlink_to(victim)
+    watch.run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    assert victim.read_text(encoding="utf-8") == "intacto" and not (home / watch.GOOGLE_FILE).is_symlink()
+
+
+def test_a_client_we_cannot_see_is_named(tmp_path):
+    rental(tmp_path, "bl-b", "https://b.example")
+    assert "sin acceso a Search Console: b.example" in watch.run(FakeGoogle({}), tmp_path, TODAY)
+
+
+def test_the_boot_script_ships_the_watch():
+    boot = (ROOT / "docker" / "cont-init.d" / "03-biglobster-config").read_text(encoding="utf-8")
+    assert "exec .venv/bin/python maintenance/search_console_watch.py" in boot
+
+
+def test_the_key_reaches_the_cron_script_even_though_config_declares_it(tmp_path, monkeypatch):
+    """The scheduler strips credentials from a script's env; this one names its own in config.yaml
+    (mcp_servers.gsc), which must not make it one of those."""
+    from hermes_cli.fork_ext.config_pins import GSC_SERVER
+    from terminal_backends.local import build_subprocess_env
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setenv("GSC_SERVICE_ACCOUNT_B64", "clave")
+    (tmp_path / "config.yaml").write_text(json.dumps({"mcp_servers": {"gsc": GSC_SERVER}}), encoding="utf-8")
+    assert build_subprocess_env(strip_launch_profile=True).get("GSC_SERVICE_ACCOUNT_B64") == "clave"

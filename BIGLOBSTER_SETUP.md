@@ -393,7 +393,8 @@ Job `ce583d11dedd` (profile `biglobster`, `0 6 * * *`). Three behaviours live in
   not been verified. Check the first `RENDIMIENTO` line after a sync.
 - **Weekly cap, fixed (CEO, 2026-11-01).** At most 1 article per rolling 7 days,
   whatever FASE 1B measures; past that the run ends `[SILENT]` with
-  `sin-accion | tope-semanal`. It replaced a 3-a-week cap that only bound while
+  `sin-accion | tope-semanal`. It holds when Search Console fails too: until 2026-12-22
+  step 1 told the hunter to skip the cap in that case and fall back to one a day. It replaced a 3-a-week cap that only bound while
   clicks stayed under 10 %. Change it in the prompt, not in code.
 - **PUERTA 0, the topic map.** Before the sweep the hunter reads
   `site/_data/topics.json` from its biglobster checkout: five pillars (get found,
@@ -975,6 +976,16 @@ One-time setup:
 1. Create the key and set `PSI_API_KEY` in Coolify. It is read from the service env, because the job is in the default store.
 2. Deploy.
 3. As `hermes`, run `hermes cron create "0 9 * * 1" --no-agent --script seo_tech_check.sh --deliver "telegram:-1004224848555:2" --name "SEO técnico — biglobster.top"`, then `hermes cron run <id>`. The first run lists every current finding as new.
+
+## Search Console — aviso semanal (since 2026-12-22)
+
+Every Monday a `no_agent` script, `maintenance/search_console_watch.py`, reads every property our read-only service account can see (biglobster.top and each client that added it) and compares the impressions of the last 7 complete days with the average of the 4 weeks before. **At half or less it warns.** It always prints: one ✅ line in a normal week. It never says why a site dropped.
+
+- **Not judged:** a site under 50 impressions in its usual week, and the last 3 days, which Google has not finished counting.
+- **What it leaves behind:** `google_pages.json` in each rental's home (that site's own pages and searches, never the key), and our record of each site in `/opt/data/search-console/<host>.json`, whose `first` entry is the client's starting point. A host that two profiles claim gets no list.
+- **Clients without access** are named in the message.
+- **Env:** `GSC_SERVICE_ACCOUNT_B64`, already in the service env. Rentals never get it (`TENANT_EXCLUDE`).
+- **One-time setup**, after the deploy, as `hermes`: `hermes cron create "0 8 * * 1" --no-agent --script search_console_watch.sh --deliver "telegram:-1004224848555:2" --name "Search Console — aviso semanal"`, then `hermes cron run <id>`. Boot seeds the script (`03-biglobster-config` §5k).
 
 ## Mantenimiento diario — biglobster.top (daily live check; since 2026-12-06)
 
