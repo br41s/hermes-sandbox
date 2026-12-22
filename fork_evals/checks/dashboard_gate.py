@@ -75,6 +75,12 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # page. A valid one only stores that order's own rules for its own assistant; nothing is
     # read back to the page but what the customer typed. If it grows another write, remove it.
     "/conectar/reglas",
+    # A new panel password for a Site Launch website (fork-specific; hermes_cli/bl_connect/password.py).
+    # Fails closed: without a token that order_link.verify_password / verify_password_set accepts
+    # (HMAC under "bl-password.v1." / "bl-password-set.v1.", refused while unset) every request gets
+    # the "link no longer valid" page. The welcome e-mail's token only e-mails a one-hour, single-use
+    # link to the order's own address; only that link sets the password. If it grows another write, remove it.
+    "/conectar/contrasena",
     # A new order link for an expired one, e-mailed to the order's own address (fork-specific).
     "/conectar/nuevo-enlace",
     # The questionnaire's look previews (routes.style_preview): five fixed static images of a demo

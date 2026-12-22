@@ -24,7 +24,10 @@ signed the same way under its own prefix, ``bl-domain.v1.``, and carries only th
 language and its expiry: it can never open ``/conectar``, nor a connect link the domain page. The
 rules page's link (``/conectar/reglas?o=``, ``mint_rules``) is signed the same way under
 ``bl-rules.v1.`` and carries the same three fields: it opens neither ``/conectar`` nor
-``/conectar/dominio``. The page trusts nothing in the link it cannot check: the agents are
+``/conectar/dominio``. The password page has two links of its own (``password.py``): the one in
+the welcome e-mail (``mint_password``, ``bl-password.v1.``, same three fields), which can only
+e-mail the second to the order's own address, and that second one (``mint_password_set``,
+``bl-password-set.v1.``, an hour, plus ``iat``), which sets a new panel password once. The page trusts nothing in the link it cannot check: the agents are
 re-checked against what the platform offers, and the slug against existing profiles.
 """
 
@@ -42,6 +45,8 @@ SECRET_ENV_VAR = "BL_RENTAL_WEBHOOK_SECRET"
 _SIGNED_PREFIX = b"bl-connect.v1."
 _DOMAIN_PREFIX = b"bl-domain.v1."
 _RULES_PREFIX = b"bl-rules.v1."
+_PASSWORD_PREFIX = b"bl-password.v1."
+_PASSWORD_SET_PREFIX = b"bl-password-set.v1."
 _REQUIRED = ("order_id", "slug", "client_name", "agents", "exp")
 
 
@@ -127,6 +132,43 @@ def verify_rules(token: Any, now: Optional[float] = None) -> Optional[dict[str, 
     """``{"order_id", "lang", "exp"}`` of a genuine, unexpired rules token; None for anything else."""
     payload = _payload(token, _RULES_PREFIX, now)
     if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"]:
+        return None
+    return payload
+
+
+def mint_password(order_id: str, lang: str, exp: int, secret: Optional[bytes] = None) -> str:
+    """The welcome e-mail's password link for one order (``password.link_for``): it can only ask
+    for the second link, e-mailed to the order's own address."""
+    secret = secret or _secret()
+    if not secret:
+        raise RuntimeError(f"{SECRET_ENV_VAR} is not set.")
+    return _sign({"order_id": order_id, "lang": "en" if lang == "en" else "es", "exp": int(exp)}, secret,
+                 _PASSWORD_PREFIX)
+
+
+def verify_password(token: Any, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """``{"order_id", "lang", "exp"}`` of a genuine, unexpired password-request token; else None."""
+    payload = _payload(token, _PASSWORD_PREFIX, now)
+    if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"]:
+        return None
+    return payload
+
+
+def mint_password_set(order_id: str, lang: str, iat: float, exp: int, secret: Optional[bytes] = None) -> str:
+    """The e-mailed link that sets a new panel password. ``iat`` (when it was minted) is what makes
+    it single-use: ``password.py`` refuses it once a password was set after that moment."""
+    secret = secret or _secret()
+    if not secret:
+        raise RuntimeError(f"{SECRET_ENV_VAR} is not set.")
+    return _sign({"order_id": order_id, "lang": "en" if lang == "en" else "es", "iat": float(iat),
+                  "exp": int(exp)}, secret, _PASSWORD_SET_PREFIX)
+
+
+def verify_password_set(token: Any, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """``{"order_id", "lang", "iat", "exp"}`` of a genuine, unexpired password-set token; else None."""
+    payload = _payload(token, _PASSWORD_SET_PREFIX, now)
+    if payload is None or not isinstance(payload.get("order_id"), str) or not payload["order_id"] \
+            or not isinstance(payload.get("iat"), (int, float)):
         return None
     return payload
 
