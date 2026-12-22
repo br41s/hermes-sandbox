@@ -171,7 +171,9 @@ def test_update_sends_author(monkeypatch):
         action="update_blog_post", post_id="7", content="<p>x</p>",
         base_hash="abc", author="content-updater",
     )
-    assert calls[0]["body"]["author"] == "content-updater"
+    # The Content Updater's edit is preceded by a read of the post, for the customer's e-mail.
+    (put,) = [c for c in calls if c["method"] == "PUT"]
+    assert put["body"]["author"] == "content-updater"
 
 
 def test_update_omits_author_when_not_given(monkeypatch):

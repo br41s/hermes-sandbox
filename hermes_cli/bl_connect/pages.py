@@ -278,8 +278,8 @@ _T = {
             "un cuarto de hora. A partir de ahí, escribirán {then}.</p>"
             '<p class="muted">Los agentes solo escriben sobre lo que tu web cuenta de tu negocio: sus páginas, '
             "productos y artículos. Si tu web todavía no tiene contenido propio, esperarán a que lo tenga.</p>"),
-        "mode_draft": "Los artículos quedarán como borrador en WordPress para que los revises.",
-        "mode_draft_bl": "Los artículos quedarán como borrador en tu panel para que los revises.",
+        "mode_draft": "Los artículos quedarán como borrador en WordPress para que los revises. Te avisamos por correo de cada uno.",
+        "mode_draft_bl": "Los artículos quedarán como borrador en tu panel para que los revises. Te avisamos por correo de cada uno.",
         "mode_live": "Los artículos se publicarán directamente en tu blog.",
         "working_on": "Tus agentes ya están trabajando en <strong>{url}</strong>.",
         "revoke": ("Puedes retirar el acceso cuando quieras: en WordPress, Usuarios → Perfil → Contraseñas de "
@@ -436,8 +436,8 @@ _T = {
             "a quarter of an hour. From then on, they will write {then}.</p>"
             '<p class="muted">The agents only write about what your site says about your business: its pages, '
             "products and articles. If your site has no content of its own yet, they will wait until it does.</p>"),
-        "mode_draft": "The articles will stay as drafts in WordPress for you to review.",
-        "mode_draft_bl": "The articles will stay as drafts in your panel for you to review.",
+        "mode_draft": "The articles will stay as drafts in WordPress for you to review. We e-mail you about each one.",
+        "mode_draft_bl": "The articles will stay as drafts in your panel for you to review. We e-mail you about each one.",
         "mode_live": "The articles will be published directly on your blog.",
         "working_on": "Your agents are now working on <strong>{url}</strong>.",
         "revoke": ("You can withdraw the access whenever you like: in WordPress, Users → Profile → Application "

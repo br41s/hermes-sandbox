@@ -627,6 +627,10 @@ Two rules hold across all of them, and they are what makes unattended writing de
   business; otherwise the stale claim is removed, never replaced). It reviews **one article
   per run and each article at most once a year** — the ledger flag, not the scoring, is what
   bounds the work, so an empty queue means the corpus is done, not that something broke.
+- **The customer is e-mailed by the tool, never by a prompt** (`tools/content_mail.py`, 2026-12-22):
+  `bl_site_publish` mails a new draft (`SITE_PUBLISH_MODE=draft`) and every Content Updater edit of
+  a live article, with before and after. Rental jobs deliver `local`, so a report never reaches the
+  customer: anything they must know needs a mail like these. `AGENT_RENTAL_SETUP.md` has the table.
 - **Multi-language sites get every language, and the site does the translating**
   (bl-site-package 1.36.0). The agents still write one version; `bl_site_publish` reads the
   site's public config and, when `site_languages` gives 2+ live languages, asks the site to
