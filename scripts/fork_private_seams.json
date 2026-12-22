@@ -1,0 +1,110 @@
+{
+ "agent/memory_curator.py": [
+  "agent._memory_nudge_interval",
+  "agent._skill_nudge_interval"
+ ],
+ "conftest.py": [
+  "tools.toolsets._get_plugin_toolset_keys",
+  "tools.toolsets._plugin_toolset_view"
+ ],
+ "cron/fork_ext/cli.py": [
+  "hermes_cli.cron._cron_api",
+  "hermes_cli.cron._job_action"
+ ],
+ "cron/fork_ext/dispatch.py": [
+  "cron.scheduler._get_hermes_home",
+  "cron.scheduler._get_parallel_pool",
+  "cron.scheduler._interpreter_shutting_down",
+  "cron.scheduler._resolve_max_parallel_workers"
+ ],
+ "cron/fork_ext/interrupted.py": [
+  "cron.jobs._ensure_aware",
+  "cron.jobs._jobs_lock"
+ ],
+ "cron/fork_ext/jobs_backup.py": [
+  "cron.jobs._current_cron_store",
+  "cron.jobs._hermes_now",
+  "cron.jobs._secure_file"
+ ],
+ "cron/fork_ext/kickoff.py": [
+  "cron.scheduler._confirm_adapter_delivery",
+  "cron.scheduler._get_hermes_home",
+  "cron.scheduler._resolve_delivery_targets",
+  "cron.scheduler._send_to_targets",
+  "cron.scheduler_delivery._resolve_target_transport",
+  "gateway.outbound.send._send_to_platform"
+ ],
+ "cron/fork_ext/move.py": [
+  "cron.jobs._claim_is_live",
+  "cron.jobs._hermes_now",
+  "cron.jobs._jobs_lock",
+  "cron.jobs._oneshot_run_claim_ttl_seconds",
+  "cron.jobs._parse_aware",
+  "cron.jobs._save_jobs_unlocked"
+ ],
+ "cron/fork_ext/prompt_sync.py": [
+  "tools.cronjob_tools._format_job",
+  "tools.cronjob_tools._scan_cron_prompt"
+ ],
+ "cron/fork_ext/run_guard.py": [
+  "cron.scheduler._get_hermes_home"
+ ],
+ "fork_evals/checks/cron_routing.py": [
+  "cron.scheduler_delivery._resolve_origin"
+ ],
+ "fork_evals/checks/dashboard_gate.py": [
+  "hermes_cli.dashboard_auth.middleware._path_is_public"
+ ],
+ "hermes_cli/bl_connect/domain.py": [
+  "hermes_cli.config._env_line_defines_key",
+  "hermes_cli.config._env_write_lock",
+  "hermes_cli.config._quote_env_value",
+  "hermes_cli.config._read_env_lines",
+  "hermes_cli.config._write_env_lines"
+ ],
+ "hermes_cli/bl_connect/flow.py": [
+  "hermes_cli.profiles._get_profiles_root"
+ ],
+ "hermes_cli/delegate_core.py": [
+  "agent._api_max_retries"
+ ],
+ "hermes_cli/fork_ext/boot_reconcile.py": [
+  "hermes_cli.plugins_cmd_git._canonical_source",
+  "hermes_cli.plugins_cmd_git._pc",
+  "hermes_cli.plugins_cmd_git._update_install_record"
+ ],
+ "hermes_cli/fork_ext/duplicate_calls.py": [
+  "agent._cross_turn_tool_calls"
+ ],
+ "hermes_cli/fork_ext/process_env_scope.py": [
+  "agent.secret_scope._is_global_env",
+  "terminal_backends.local._make_run_env",
+  "tui_gateway.launch_profile_policy._launch_env"
+ ],
+ "hermes_cli/fork_ext/web.py": [
+  "hermes_cli.web_routers.cron._job_profile",
+  "hermes_cli.web_routers.cron._trigger_cron_job_sync",
+  "utils.url_safety._BLOCKED_HOSTNAMES",
+  "utils.url_safety._authority_ambiguity",
+  "utils.url_safety._getaddrinfo",
+  "utils.url_safety._iter_resolved_ips",
+  "utils.url_safety._resolved_ip_block_reason",
+  "utils.url_safety._url_hostname"
+ ],
+ "scripts/sync_prompt_drift.py": [
+  "tools.cronjob_tools._scan_cron_prompt"
+ ],
+ "tools/site_adapters/public_net.py": [
+  "utils.url_safety._BLOCKED_HOSTNAMES",
+  "utils.url_safety._getaddrinfo",
+  "utils.url_safety._iter_resolved_ips",
+  "utils.url_safety._resolved_ip_block_reason"
+ ],
+ "tools/site_adapters/wordpress_health.py": [
+  "utils.url_safety._BLOCKED_HOSTNAMES",
+  "utils.url_safety._getaddrinfo",
+  "utils.url_safety._iter_resolved_ips",
+  "utils.url_safety._parse_ip",
+  "utils.url_safety._resolved_ip_block_reason"
+ ]
+}

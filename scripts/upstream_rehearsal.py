@@ -14,8 +14,10 @@ WHAT IT DOES (``.github/workflows/upstream-rehearsal.yml`` drives it; nothing re
                 redone keeping OUR side of each conflicting hunk (``-X ours``), so the tree can
                 still be linted and tested: a conflict no longer hides every other break behind
                 it. Fork/upstream name collisions (``check_fork_collisions.py``) are recorded too.
-  2. ``lint``   runs every tree guard of ``scripts/check`` (the blocking lint lane) and ruff on
-                the merged tree, one at a time, so the report names the guard that failed.
+  2. ``lint``   runs every tree guard of ``scripts/check`` (the blocking lint lane), ruff and
+                the fork's own guards (``FORK_GUARDS``: ``fork_private_seams.py`` names fork code
+                that reaches an upstream private name the merge renamed or removed) on the
+                merged tree, one at a time, so the report names the guard that failed.
   3. CI runs the full test suite on the merged tree in slices; ``failed-files`` reads each
      slice's log back into a list of failing test files.
   4. ``report`` compares tonight with the last night (a cached JSON) and writes the Telegram
@@ -171,19 +173,46 @@ def tree_checks(check_script: Path) -> list[str]:
     return [n for n in names if n not in _DIFF_CHECKS]
 
 
+# Fork guards that are not in upstream's scripts/check (adding them there would patch an upstream
+# file): name -> the script, run from the tree's root. A tree without the script skips it.
+UPSTREAM_URL = "https://github.com/NousResearch/hermes-agent.git"
+FORK_GUARDS = {"fork-private-seams": "scripts/fork_private_seams.py"}
+
+
+def _run_one(root: Path, name: str, cmd: list[str]) -> tuple[bool, list[str]]:
+    try:
+        proc = subprocess.run(cmd, cwd=root, text=True, encoding="utf-8", capture_output=True,
+                              check=False, timeout=_CHECK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return False, [f"{name}: did not finish in {_CHECK_TIMEOUT}s"]
+    lines = [ln.rstrip() for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
+    return proc.returncode == 0, lines
+
+
 def _run_checks(root: Path, names: list[str]) -> dict[str, tuple[bool, list[str]]]:
-    out: dict[str, tuple[bool, list[str]]] = {}
-    for name in names:
-        try:
-            proc = subprocess.run([sys.executable, "scripts/check", "--only", name], cwd=root,
-                                  text=True, encoding="utf-8", capture_output=True, check=False,
-                                  timeout=_CHECK_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            out[name] = (False, [f"{name}: did not finish in {_CHECK_TIMEOUT}s"])
-            continue
-        lines = [ln.rstrip() for ln in (proc.stdout + proc.stderr).splitlines() if ln.strip()]
-        out[name] = (proc.returncode == 0, lines)
+    out = {name: _run_one(root, name, [sys.executable, "scripts/check", "--only", name])
+           for name in names}
+    for name, script in FORK_GUARDS.items():
+        if (root / script).is_file():
+            out[name] = _run_one(root, name, [sys.executable, script])
     return out
+
+
+def ensure_upstream_tag(root: Path) -> None:
+    """fork_private_seams.py judges which files are ours by the release in UPSTREAM_VERSION; a
+    shallow checkout has no tags, and the fork does not carry upstream's, so fetch that one from
+    upstream (public, no credential)."""
+    try:
+        tag = (root / "UPSTREAM_VERSION").read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        return
+    if not tag or subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+                                 cwd=root, capture_output=True, check=False,
+                                 timeout=_CHECK_TIMEOUT).returncode == 0:
+        return
+    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", UPSTREAM_URL,
+                    f"+refs/tags/{tag}:refs/tags/{tag}"], cwd=root, capture_output=True,
+                   check=False, timeout=_CHECK_TIMEOUT)
 
 
 _LINE_NO = re.compile(r":\d+(?::\d+)?\b|\b\d+ (?:violation|literal|error|finding)s?\b")
@@ -205,6 +234,7 @@ def lint(baseline: Path | None = None) -> dict:
     that already fails on main (fork CI does not run every guard scripts/check knows) is
     reported only for the findings the merge adds."""
     names = tree_checks(REPO / "scripts" / "check")
+    ensure_upstream_tag(REPO)
     merged = _run_checks(REPO, names)
     main = _run_checks(baseline, names) if baseline is not None else {}
     results: dict[str, dict] = {}

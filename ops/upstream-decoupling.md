@@ -159,6 +159,18 @@ Noted on v1.0.3: the frozen-launch-env seam in `agent/secret_scope.py` broke wit
 renamed `_is_process_home`; a `NameError` that would have silenced Telegram under multiplex). That is the
 cost of the wave 3 "secret source" row, so it moves up.
 
+## Private-name seams: the silent breaks
+
+A fork file cannot conflict, but it can import or read an upstream name with a leading underscore,
+which upstream may rename at any time (the `_is_process_home` break above). `scripts/fork_private_seams.py`
+lists every such reach: 64 seams in 22 fork files when it landed (2026-12-22, baseline in
+`scripts/fork_private_seams.json`). It runs as a fork guard in the nightly rehearsal (`FORK_GUARDS` in
+`scripts/upstream_rehearsal.py`). It reports a baselined name that the merged upstream no longer binds, and any
+new seam. It is not in upstream's `scripts/check`, because adding it there would patch an upstream file.
+`agent._attr` seams are runtime state and cannot be judged statically, so tests cover them. The
+baseline is a burn-down list: replace a seam with a public API, or ask upstream for one (wave 3), and
+run `--update`.
+
 ## CI side effect to remember
 
 A patch in a hub module widens CI: the test selector follows imports, so a fork module named by a core file pulls the whole suite. Measure with `CHANGED_FILES='["<path>"]' python3 scripts/ci/select_tests.py --out /tmp/sel.txt`.
