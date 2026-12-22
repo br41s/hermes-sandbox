@@ -175,6 +175,7 @@ def tree_checks(check_script: Path) -> list[str]:
 
 # Fork guards that are not in upstream's scripts/check (adding them there would patch an upstream
 # file): name -> the script, run from the tree's root. A tree without the script skips it.
+UPSTREAM_URL = "https://github.com/NousResearch/hermes-agent.git"
 FORK_GUARDS = {"fork-private-seams": "scripts/fork_private_seams.py"}
 
 
@@ -199,7 +200,8 @@ def _run_checks(root: Path, names: list[str]) -> dict[str, tuple[bool, list[str]
 
 def ensure_upstream_tag(root: Path) -> None:
     """fork_private_seams.py judges which files are ours by the release in UPSTREAM_VERSION; a
-    shallow checkout has no tags, so fetch that one (the fork mirrors upstream's tags)."""
+    shallow checkout has no tags, and the fork does not carry upstream's, so fetch that one from
+    upstream (public, no credential)."""
     try:
         tag = (root / "UPSTREAM_VERSION").read_text(encoding="utf-8-sig").strip()
     except OSError:
@@ -208,7 +210,7 @@ def ensure_upstream_tag(root: Path) -> None:
                                  cwd=root, capture_output=True, check=False,
                                  timeout=_CHECK_TIMEOUT).returncode == 0:
         return
-    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin",
+    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", UPSTREAM_URL,
                     f"+refs/tags/{tag}:refs/tags/{tag}"], cwd=root, capture_output=True,
                    check=False, timeout=_CHECK_TIMEOUT)
 
