@@ -53,7 +53,7 @@ OPTIONAL_FIELDS = (
 # (``bl_site_setup.site_languages``). Not asking meant every site came out in Spanish, and a
 # customer who wanted German first had no way to say so (Smart Servicios, 2026-12-21).
 LANGUAGE_FIELDS = ("default_language", "site_languages")
-LANGUAGES = ("es", "de", "en")
+LANGUAGES = ("es", "de", "en", "fr")
 # The site's look, on the screen after the languages, each with a preview
 # (``hermes_cli/assets/bl_connect/estilos/<style>.webp``, the reference content rendered in that style).
 SITE_STYLES = ("calida", "clasico", "editorial", "studio", "despacho")

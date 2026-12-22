@@ -118,7 +118,7 @@ REQUIRED_ANSWERS = ("company_name", "sector", "notify_email")
 # default language (changing it later would move every URL). `site_languages` is the other
 # languages, comma-separated, as the connect page asks them. Both unset, or Spanish alone, is
 # the single-language Spanish site, byte for byte as before.
-LANGUAGES = ("es", "de", "en")
+LANGUAGES = ("es", "de", "en", "fr")
 LANGUAGE_ANSWERS = ("default_language", "site_languages")
 
 # The site's look (bl-site-package's LAYOUTS), chosen with a preview on the connect page and

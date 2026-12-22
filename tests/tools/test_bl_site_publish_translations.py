@@ -411,9 +411,9 @@ def test_the_default_language_leads_the_live_list(monkeypatch):
 
 
 def test_a_language_with_no_translation_target_is_ignored(monkeypatch):
-    """`fr` is not a language this product produces; a site listing only it is
+    """`it` is not a language this product produces; a site listing only it is
     single-language, and the tool must not call an endpoint for it."""
-    calls, result = _create(monkeypatch, config={"site_languages": "fr"})
+    calls, result = _create(monkeypatch, config={"site_languages": "it"})
 
     assert [c["url"] for c in calls] == [
         f"{SITE}/api/site/config",
