@@ -23,9 +23,6 @@ identity from the human account, so this path does not re-create the ban risk.
 - `gsc_search_analytics(site_url, start_date, end_date, dimensions, row_limit, search_type)`
   — clicks / impressions / CTR / position.
 
-`gsc_client.py` (credential + REST calls) is shared with the weekly no-agent watch,
-`maintenance/search_console_watch.py`.
-
 ## Setup
 
 1. **GCP:** enable the Google Search Console API, create a service account, and

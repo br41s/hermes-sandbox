@@ -122,3 +122,12 @@ def test_the_key_reaches_the_cron_script_even_though_config_declares_it(tmp_path
     monkeypatch.setenv("GSC_SERVICE_ACCOUNT_B64", "clave")
     (tmp_path / "config.yaml").write_text(json.dumps({"mcp_servers": {"gsc": GSC_SERVER}}), encoding="utf-8")
     assert build_subprocess_env(strip_launch_profile=True).get("GSC_SERVICE_ACCOUNT_B64") == "clave"
+
+
+def test_without_a_key_the_run_fails_in_one_plain_line(tmp_path, monkeypatch, capsys):
+    """Loads the real server module, so a rename there breaks this and not the Monday run."""
+    for name in ("GSC_SERVICE_ACCOUNT_B64", "GSC_SERVICE_ACCOUNT_JSON"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    assert watch.main() == 1
+    assert "no pudo empezar" in capsys.readouterr().out

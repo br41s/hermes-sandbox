@@ -25,6 +25,7 @@ Exit codes: 0 with or without alerts (they are the message). 1 only when it coul
 Search Console at all, so Hermes alerts "watchdog script failed".
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -36,9 +37,6 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "optional-mcps" / "gsc"))
-
-import gsc_client
 
 LAG_DAYS = 3
 BASELINE_WEEKS = 4
@@ -247,10 +245,21 @@ def run(request, root: Path, today: date) -> str:
     return "\n".join(lines)
 
 
+def search_console():
+    """The read-only request function of our own Search Console server, loaded by path: one
+    place holds the credential code (``optional-mcps/gsc/server.py``, not a package)."""
+    spec = importlib.util.spec_from_file_location("gsc_server", ROOT / "optional-mcps" / "gsc" / "server.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("optional-mcps/gsc/server.py is missing")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._request
+
+
 def main() -> int:
     root = Path(os.environ.get("HERMES_HOME") or "/opt/data")
     try:
-        message = run(gsc_client._request, root, datetime.now(UTC).date())
+        message = run(search_console(), root, datetime.now(UTC).date())
     except (RuntimeError, OSError) as error:
         print(f"⚠️ La revisión semanal de Search Console no pudo empezar ({_reason(error)}).")
         return 1
