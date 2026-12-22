@@ -13,7 +13,9 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 // Each call spawns node and `pnpm ls`: seconds, not milliseconds, on a runner busy with every other check.
 // The kill timeout stays under the tests' 60 s: a sync spawn blocks the worker, so vitest's own timeout cannot fire.
 function checks(cwd, ...args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'GITHUB_ACTIONS'))
+  // CI's own skip list (js-tests.yml) must not hide the desktop units these tests look for.
+  const inherited = ['GITHUB_ACTIONS', 'HERMES_CI_SKIP_WORKSPACES']
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !inherited.includes(name)))
   return spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env, timeout: 50_000 })
 }
 
