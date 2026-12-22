@@ -693,7 +693,9 @@ after the deploy that ships it:
 It ran hourly until the customer-domain step (below) folded its DNS checks into it; the live job
 (`95111db7b93c`) moves with `hermes cron edit 95111db7b93c --schedule "*/10 * * * *"`. Reminders,
 the digest and the alerts are guarded by their own state, so the faster cadence repeats none. The
-live job may still say `--deliver telegram`; with an empty stdout that delivers nothing.
+live job must say `--deliver local` (`hermes cron edit 95111db7b93c --deliver local`): with
+`--deliver telegram` an empty stdout delivers no result, but every run still posts the
+"🔄 Started" kickoff ping (`cron/fork_ext/kickoff.py`), which was the message every 10 minutes.
 
 **The link** is `https://hermes.biglobster.top/conectar?o=<token>`, signed with the
 webhook's secret (`BL_RENTAL_WEBHOOK_SECRET`) and a domain prefix so a token and a
