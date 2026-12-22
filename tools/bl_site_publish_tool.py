@@ -28,7 +28,7 @@ from tools import content_mail
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
 from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
-from tools.site_adapters import wordpress_publish, wordpress_seo
+from tools.site_adapters import wordpress_publish, wordpress_seo, writing_pace
 
 # Cap on the image we'll pull from FAL before base64-ing it into the upload
 # body. The bl-site endpoint re-encodes to WebP and enforces its own 10 MB
@@ -86,7 +86,10 @@ def _unsourced_percentages(md: str, site_url: str) -> list[str]:
 
 
 def _new_post_refusal(content: str, site_url: str) -> Optional[str]:
-    """Why a new post may not go live, or None. Both checks run before the POST."""
+    """Why a new post may not go live, or None. Every check runs before the POST."""
+    over_pace = writing_pace.refusal()
+    if over_pace:
+        return over_pace
     words = _markdown_word_count(content)
     if words < MIN_BLOG_POST_WORDS:
         return (
@@ -572,13 +575,22 @@ def _profile_site() -> tuple[Optional[str], Optional[str], Optional[str]]:
     return site_url, password, None
 
 
+def _without_panel(action: str) -> bool:
+    """Whether the call never signs in to a bl-site panel: a WordPress profile, or
+    ``site_focus``, which reads this profile's own files on every platform."""
+    return action == "site_focus" or configured_platform() == "wordpress"
+
+
 def _publish_wordpress(action: str, args: dict, tool_error) -> str:
-    """The same call on a ``SITE_PLATFORM=wordpress`` profile (tools/site_adapters/wordpress_publish.py).
+    """The same call on a ``SITE_PLATFORM=wordpress`` profile (tools/site_adapters/wordpress_publish.py),
+    and ``site_focus`` on any.
 
     The new-post checks (minimum length, a source for every percentage) are this module's
     and apply on every platform alike.
     """
     try:
+        if action == "site_focus":
+            return writing_pace.focus()
         if action in wordpress_seo.ACTIONS:
             return wordpress_seo.run(action, args)
         return wordpress_publish.run(action, args, new_post_refusal=_new_post_refusal, download=_download_bytes)
@@ -609,7 +621,7 @@ def bl_site_publish(
 ) -> str:
     from tools.registry import tool_error
 
-    if configured_platform() == "wordpress":
+    if _without_panel(action):
         return _publish_wordpress(action, {
             "title": title, "content": content, "excerpt": excerpt, "value": value,
             "cta_url": cta_url, "cta_label": cta_label, "image_url": image_url,
@@ -678,6 +690,7 @@ def bl_site_publish(
                 token=token,
             )
             new_id = result.get("id")
+            writing_pace.record(new_id, result.get("slug"), title)
             published: dict[str, Any] = {
                 "success": True,
                 "id": new_id,
@@ -843,7 +856,7 @@ def bl_site_publish(
         return tool_error(
             f"Unknown action '{action}'. Use 'create_blog_post', 'update_blog_post', "
             "'propose_edit', 'update_page_text', 'get_post', 'list_posts', "
-            "'list_translations', 'upload_image', 'site_manifest' or 'site_context'. "
+            "'list_translations', 'upload_image', 'site_manifest', 'site_context' or 'site_focus'. "
             "('search_products' (and the SEO reads 'seo_inventory', 'get_page', 'sitemap', 'fix_link', "
             "'set_meta_description') are for WordPress sites; here read /api/products instead.)"
         )
@@ -891,6 +904,10 @@ BL_SITE_PUBLISH_SCHEMA = {
         "On a bl-site site, action='site_context' returns its public config: company, sector, legal "
         "and business data, every page_* field (empty = not written yet) and default_language / "
         "site_languages. Read-only. "
+        "On every site, action='site_focus' returns how many new posts this site may still get this week "
+        "('pace': one limit shared by all its agents), what the customer wants to be found for ('topics') "
+        "and the pages Google already shows with their searches ('google'). Call it before writing or "
+        "choosing a post. Read-only. "
         "On a WordPress site (site_manifest 'platform' = 'wordpress') two more read-only actions "
         "replace the site's own API: action='site_context' returns its name, published pages, "
         "post categories and shop categories, each with its real URL; action='search_products' "
@@ -922,7 +939,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "enum": [
                     "create_blog_post", "update_blog_post", "propose_edit",
                     "update_page_text", "get_post", "list_posts", "list_translations",
-                    "upload_image", "site_manifest", "site_context", "search_products",
+                    "upload_image", "site_manifest", "site_context", "site_focus", "search_products",
                     "list_processed", "mark_processed",
                     "product_facets", "list_products", "get_product", "list_guides",
                     "seo_inventory", "get_page", "sitemap", "fix_link", "set_meta_description",
@@ -939,7 +956,7 @@ BL_SITE_PUBLISH_SCHEMA = {
                 ),
             },
             "title": {"type": "string", "description": "Blog post title. Required for create_blog_post."},
-            "content": {"type": "string", "description": "Blog post body text (Markdown). Required for create_blog_post, which refuses fewer than 1,200 words, and a post with percentages but no link to a source outside the client's site."},
+            "content": {"type": "string", "description": "Blog post body text (Markdown). Required for create_blog_post, which refuses a post over the site's weekly limit (site_focus), fewer than 1,200 words, and a post with percentages but no link to a source outside the client's site."},
             "excerpt": {"type": "string", "description": "Optional short excerpt for create_blog_post."},
             "field": {
                 "type": "string",

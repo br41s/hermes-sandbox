@@ -96,7 +96,7 @@ def _done(order: dict, inputs: dict) -> dict:
 
 
 def _finish_site_now(order: dict, inputs: dict) -> dict[str, Any]:
-    session = {key: inputs.get(key) for key in ("site", "wp", "panel_password", "openrouter_key")}
+    session = {key: inputs.get(key) for key in ("site", "wp", "panel_password", "openrouter_key", "topics")}
     runs = inputs["runs_per_week"]
     if inputs["site"].get("add_to"):
         code, detail, result = flow.add_site_agents(order, session, runs)

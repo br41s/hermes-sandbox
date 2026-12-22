@@ -335,6 +335,8 @@ class RentalOrder(BaseModel):
     runs_per_week: Optional[int] = None
     publish_mode: Optional[str] = None
     customer_lang: Optional[str] = None
+    # What the customer sells and wants to be found for (the connect page asks).
+    topics: Optional[list[str]] = None
 
 
 # Error code -> HTTP status. 4xx means "this order is wrong, a retry with the
@@ -600,6 +602,7 @@ def _run_provision(order: RentalOrder, site_url: str, panel_password: str):
             runs_per_week=order.runs_per_week or DEFAULT_RUNS_PER_WEEK,
             publish_mode=order.publish_mode or "live",
             customer_lang=order.customer_lang or "es",
+            topics=order.topics,
         )
     except FileExistsError as exc:
         return "slug_collision", str(exc), None

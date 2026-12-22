@@ -117,6 +117,7 @@ from hermes_time import now as hermes_now
 from scripts.bl_site_setup import apply_site_template, validate_answers
 from tools.maintenance_mail import valid_address
 from tools.site_adapters import wordpress as wp_adapter
+from tools.site_adapters import writing_pace
 from tools.site_adapters.base import DEFAULT_PLATFORM, PUBLISH_MODES
 
 # agent key -> (prompt_source relative to repo root, display name, schedule kind,
@@ -766,6 +767,7 @@ def _write_env(
     wordpress: tuple[str, str] | None = None,
     report_email: str | None = None,
     customer: tuple[str, str] | None = None,
+    posts_per_week: int | None = None,
 ) -> Path:
     env_path = profile_dir / ".env"
     # A WordPress profile signs in with the user and Application Password the client
@@ -801,9 +803,17 @@ def _write_env(
     # key publishes live, as every rental always has, so "live" adds no line.
     if publish_mode == "draft":
         contents += "SITE_PUBLISH_MODE=draft\n"
+    # The new posts a week all this site's agents share, and the day its two-month soft
+    # start counts from (tools/site_adapters/writing_pace.py).
+    if posts_per_week:
+        contents += f"{writing_pace.CAP_ENV}={posts_per_week}\n{writing_pace.START_ENV}={_today()}\n"
     env_path.write_text(contents, encoding="utf-8")
     os.chmod(env_path, 0o600)
     return env_path
+
+
+def _today() -> str:
+    return hermes_now().date().isoformat()
 
 
 def _one_line(value: str) -> str:
@@ -1006,6 +1016,16 @@ def _job_schedule(slug: str, agent_key: str, schedule_kind: str, runs_per_week: 
     return pick_stagger_schedule(slug, agent_key, runs, first_day=_setup_weekday() if first_now else None), None
 
 
+def article_runs(agents, posts_per_week: int) -> dict[str, int]:
+    """Split the site's weekly total between the agents that write new posts, at least one run each.
+
+    The total is the site's (writing_pace.weekly_cap), so two writers on the full pace would
+    spend half their runs finding the week already used."""
+    writers = [agent for agent in agents if agent in ARTICLE_AGENTS]
+    share, extra = divmod(posts_per_week, len(writers)) if writers else (0, 0)
+    return {agent: max(1, share + (i < extra)) for i, agent in enumerate(writers)}
+
+
 def _check_publish_mode(publish_mode: str) -> None:
     """Refuse an unknown ``--publish-mode`` before the profile or any job exists."""
     if publish_mode not in PUBLISH_MODES:
@@ -1019,12 +1039,17 @@ def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[s
                  first_article_now: bool) -> list[dict]:
     """One cron job per agent in the rental's own store; the report of each, as ``provision`` returns."""
     created_jobs = []
+    writer_runs = article_runs(agents, runs_per_week)
+    # One-shot jobs first: a Site Launch's own opening article comes before the first of the
+    # recurring writers, which the soft start may then hold back.
+    agents = sorted(agents, key=lambda key: sources[key][2] != "once")
     with _profile_store(profile_dir):
         for agent_key in agents:
+            runs = writer_runs.get(agent_key, runs_per_week)
             source, display_name, schedule_kind, toolsets = sources[agent_key]
             first_now = first_article_now and schedule_kind != "once" and agent_key in ARTICLE_AGENTS
             schedule, job_timezone = _job_schedule(
-                canon, agent_key, schedule_kind, runs_per_week, maint_ready_hour, maint_tz, first_now)
+                canon, agent_key, schedule_kind, runs, maint_ready_hour, maint_tz, first_now)
             job_model = _job_model(agent_key)
             job_kwargs: dict[str, Any] = dict(
                 prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
@@ -1042,7 +1067,7 @@ def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[s
                 "source": source,
             }
             if first_now:
-                created["first_run_job_id"] = _start_first_article(job, runs_per_week, job_kwargs)["id"]
+                created["first_run_job_id"] = _start_first_article(job, runs, job_kwargs)["id"]
             if job_timezone:
                 created["timezone"] = job_timezone
             # Only the pin itself is reported; the provider is create_job's.
@@ -1076,12 +1101,15 @@ def provision(
     report_email: str | None = None,
     customer_lang: str = "es",
     allow_no_agents: bool = False,
+    topics: list[str] | None = None,
 ) -> dict:
     """Create the rental. ``first_article_now`` (the connect page) writes the first article of each
     ``ARTICLE_AGENTS`` job right away and anchors its cadence on today; the webhook leaves it off.
     ``allow_no_agents`` (the connect page, for the Chat Assistant or the receptionist alone on a
     site with no profile yet) makes the profile with its ``.env`` and no job: the chat and the
-    receptionist need a profile, not an agent."""
+    receptionist need a profile, not an agent. ``runs_per_week`` is, for the agents that write new
+    posts, the site's total (``article_runs``). ``topics``: what the customer sells and wants to be
+    found for, which their agents read as a closed list."""
     _check_publish_mode(publish_mode)
     _check_platform(platform, site_url, wp_user, wp_app_password)
     if (deliver or "local").strip() != "local":
@@ -1194,7 +1222,11 @@ def provision(
         wordpress=(wp_user, wp_app_password) if platform == "wordpress" else None,
         report_email=report_email if _mails_customer(agents, publish_mode) else None,
         customer=(client_name, customer_lang) if _names_customer(agents, publish_mode) else None,
+        posts_per_week=_posts_cap(agents, runs_per_week),
     )
+    topics = writing_pace.clean_topics(topics)
+    if topics:
+        writing_pace.write_topics(profile_dir, topics)
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
     # (stage 3 step 1.5, ops/multiplex-stage3-plan.md): the old shape, a
@@ -1219,6 +1251,7 @@ def provision(
         "platform": platform,
         "maintenance_report_email": (_report_email_status(report_email, platform, agents)
                                      if _mails_customer(agents, publish_mode) else None),
+        "topics": topics,
         "jobs": created_jobs,
     }
 
@@ -1282,6 +1315,31 @@ def _present_agents(profile_dir: Path, sources: dict) -> set[str]:
     return {by_source[job["prompt_source"]] for job in jobs if job.get("prompt_source") in by_source}
 
 
+def _posts_cap(agents, runs_per_week: int) -> int | None:
+    """The site's weekly total for these agents (SITE_POSTS_PER_WEEK), or None when none of
+    them writes new posts."""
+    return sum(article_runs(agents, runs_per_week).values()) or None
+
+
+def _added_posts_cap(env: dict[str, str], present: set[str], agents, runs_per_week: int) -> int | None:
+    """The site's new weekly total once ``agents`` join, or None to leave the file as it is.
+
+    A new writer adds its own pace to the total the running ones have. A rental from before the
+    cap, with writers already running, stays without one: guessing a total here would silently
+    throttle agents the customer pays for (AGENT_RENTAL_SETUP.md says how to set it by hand)."""
+    added = _posts_cap(agents, runs_per_week)
+    current = env.get(writing_pace.CAP_ENV, "")
+    if not added or (not current and ARTICLE_AGENTS & present):
+        return None
+    return added + (int(current) if current.isdigit() else 0)
+
+
+def _set_env_key(contents: str, key: str, value) -> str:
+    """``contents`` of a ``.env`` with ``key`` set once to ``value``, every other line untouched."""
+    kept = [line for line in contents.splitlines() if line.partition("=")[0].strip() != key]
+    return "\n".join([*kept, f"{key}={value}"]) + "\n"
+
+
 def add_agents(
     profile: str,
     agents: list[str],
@@ -1296,6 +1354,7 @@ def add_agents(
     report_email: str | None = None,
     customer_lang: str = "es",
     drop_refused: bool = False,
+    topics: list[str] | None = None,
 ) -> dict:
     """Add agents to a rental that already runs on the site: new cron jobs only.
 
@@ -1307,7 +1366,8 @@ def add_agents(
     The profile keeps its ``.env``: its site credentials, OpenRouter key and publish mode are the
     ones its running agents use. A key the new agents need and the file lacks is appended
     (``PEXELS_API_KEY``, ``MAINT_TZ``, ``MAINT_REPORT_EMAIL``, ``CUSTOMER_*``);
-    one it has is never replaced. Running jobs are not touched, so their cached prompts stay
+    one it has is never replaced, except the site's weekly total of new posts, which grows by the
+    new writers' pace (``_added_posts_cap``). ``topics``, when given, replace the list. Running jobs are not touched, so their cached prompts stay
     valid. On WordPress, ``wp_user`` (the user who just authorized BigLobster) must be the
     profile's own ``WP_USERNAME``: another account on that WordPress cannot put agents on the
     owner's OpenRouter key. The caller holds the order's claim, so one order adds once.
@@ -1358,7 +1418,16 @@ def add_agents(
     if added:
         current = env_path.read_text(encoding="utf-8-sig")
         env_path.write_text(current + ("" if current.endswith("\n") else "\n") + added, encoding="utf-8")
-        os.chmod(env_path, 0o600)
+    posts_cap = _added_posts_cap(env, present, agents, runs_per_week)
+    if posts_cap:
+        current = _set_env_key(env_path.read_text(encoding="utf-8-sig"), writing_pace.CAP_ENV, posts_cap)
+        if not env.get(writing_pace.START_ENV):
+            current = _set_env_key(current, writing_pace.START_ENV, _today())
+        env_path.write_text(current, encoding="utf-8")
+    os.chmod(env_path, 0o600)
+    topics = writing_pace.clean_topics(topics)
+    if topics:
+        writing_pace.write_topics(profile_dir, topics)
 
     jobs = _create_jobs(profile_dir, canon, client_name, list(agents), sources, deliver="local",
                         runs_per_week=runs_per_week, maint_ready_hour=maint_ready_hour,
@@ -1405,7 +1474,9 @@ def main() -> int:
         type=int,
         choices=range(1, 8),
         default=DEFAULT_RUNS_PER_WEEK,
-        help=f"How often each recurring agent runs, 1-7 (7 = daily). Default "
+        help=f"How often each recurring agent runs, 1-7 (7 = daily); for the agents that write new "
+        f"posts, the site's total, shared between them and never above "
+        f"{writing_pace.SOFT_START_MAX} in the first {writing_pace.SOFT_START_DAYS} days. Default "
         f"{DEFAULT_RUNS_PER_WEEK}: every agent can run daily, but most businesses do "
         "better with 1-2 runs a week. Maintenance always runs daily.",
     )
@@ -1452,6 +1523,9 @@ def main() -> int:
                              "maintenance through the site's own notify, and the GEO Scout mails nobody")
     parser.add_argument("--customer-lang", default="es",
                         help="The language of the GEO Scout's e-mail (CUSTOMER_LANG): es (default) or en")
+    parser.add_argument("--topics", default="",
+                        help="What the customer sells and wants to be found for, 3-5 separated by "
+                             "commas: the closed list its writing agents work from (site_topics.json)")
     args = parser.parse_args()
     if args.platform != "wordpress" and not args.panel_password:
         parser.error("--panel-password is required for a bl-site site")
@@ -1490,6 +1564,7 @@ def main() -> int:
             wp_app_password=args.wp_app_password,
             report_email=args.report_email,
             customer_lang=args.customer_lang,
+            topics=args.topics.split(","),
         )
     except (ValueError, FileExistsError) as exc:
         print(f"Provisioning failed: {exc}", file=sys.stderr)

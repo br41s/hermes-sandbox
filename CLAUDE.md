@@ -631,6 +631,12 @@ Two rules hold across all of them, and they are what makes unattended writing de
   `bl_site_publish` mails a new draft (`SITE_PUBLISH_MODE=draft`) and every Content Updater edit of
   a live article, with before and after. Rental jobs deliver `local`, so a report never reaches the
   customer: anything they must know needs a mail like these. `AGENT_RENTAL_SETUP.md` has the table.
+- **New posts have one cap per site and a closed topic list** (Brais, 2026-12-22,
+  `tools/site_adapters/writing_pace.py`): `create_blog_post` refuses the post over
+  `SITE_POSTS_PER_WEEK`, never above 2 a week in a site's first 60 days. No key = no cap
+  (rentals from before). `site_focus` gives the writers the pace, the topics and the pages
+  Google already shows, which a central no-agent script writes on Mondays
+  (`maintenance/search_console_watch.py`); the Search Console key never enters a rental.
 - **Multi-language sites get every language, and the site does the translating**
   (bl-site-package 1.36.0). The agents still write one version; `bl_site_publish` reads the
   site's public config and, when `site_languages` gives 2+ live languages, asks the site to

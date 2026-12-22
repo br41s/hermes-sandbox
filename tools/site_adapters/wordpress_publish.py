@@ -22,7 +22,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
 from tools import content_mail
-from tools.site_adapters import ledger
+from tools.site_adapters import ledger, writing_pace
 from tools.site_adapters import wordpress_products
 from tools.site_adapters.base import publish_mode
 from tools.site_adapters.wordpress import (
@@ -206,6 +206,7 @@ def create_blog_post(site: WordPressSite, args: dict, new_post_refusal: Callable
     if media_id:
         payload["featured_media"] = media_id
     created, note = _create(site, payload)
+    writing_pace.record(created.get("id"), created.get("slug"), args["title"])
     if note is None:
         note = ("Saved as a DRAFT, not live: this site's owner reviews and publishes new posts from "
                 "WordPress (Entradas). Do not create it again, and do not link to it until it is "
@@ -632,5 +633,5 @@ def run(action: str, args: dict, *, new_post_refusal: Callable[[str, str], Optio
         return upload_image(site, args, download)
     raise Refusal(
         f"Unknown action '{action}'. On WordPress use 'create_blog_post', 'update_blog_post', "
-        "'get_post', 'list_posts', 'upload_image', 'site_context', 'search_products' or 'site_manifest'."
+        "'get_post', 'list_posts', 'upload_image', 'site_context', 'site_focus', 'search_products' or 'site_manifest'."
     )

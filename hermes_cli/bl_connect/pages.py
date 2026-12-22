@@ -14,7 +14,8 @@ from __future__ import annotations
 from html import escape
 from typing import Optional
 
-from hermes_cli.bl_connect import guides
+from hermes_cli.bl_connect import guides, search_console
+from tools.site_adapters.writing_pace import SOFT_START_MAX
 
 LANGS = ("es", "en")
 
@@ -265,7 +266,13 @@ _T = {
         "draft_option_bl": "<span><strong>Dejarlos como borrador.</strong> Los revisas y publicas tú desde tu panel (Blog).</span>",
         "draft_only": "El usuario que has conectado no puede publicar, así que quedarán como borrador.",
         "mode_legend": "¿Cómo se publican los artículos?",
-        "runs_label": "¿Cada cuánto escriben?",
+        "topics_label": "¿Qué vendes y por qué quieres que te encuentren?",
+        "topics_hint": ("De 3 a 5 cosas, una por línea. Por ejemplo: «reparación de bicicletas», «bicicletas "
+                        "eléctricas». Tus agentes solo escribirán artículos sobre estos temas."),
+        "runs_label": "¿Cuántos artículos por semana quieres en tu web?",
+        "runs_total": "Es el total de tu web, entre todos los agentes que escriben.",
+        "runs_adding": "Se suman a los que ya escriben los agentes que tienes.",
+        "soft_start": "Durante los dos primeros meses serán como máximo 2 por semana, para que Google conozca tu web poco a poco.",
         "runs_hint": ("<strong>Recomendado: 1 o 2 artículos por semana.</strong> Para la mayoría de negocios "
                       "funciona mejor que publicar a diario: da tiempo a que cada artículo se lea y se posicione."),
         "finish_button": "Poner en marcha mis agentes",
@@ -423,7 +430,13 @@ _T = {
         "draft_option_bl": "<span><strong>Leave them as drafts.</strong> You review and publish them yourself in your panel (Blog).</span>",
         "draft_only": "The user you connected can't publish, so they will stay as drafts.",
         "mode_legend": "How are the articles published?",
-        "runs_label": "How often do they write?",
+        "topics_label": "What do you sell and want to be found for?",
+        "topics_hint": ("3 to 5 things, one per line. For example: “bicycle repair”, “electric bikes”. "
+                        "Your agents will only write articles about these topics."),
+        "runs_label": "How many articles a week do you want on your site?",
+        "runs_total": "This is the total for your site, across all the agents that write.",
+        "runs_adding": "They are added to what the agents you already have write.",
+        "soft_start": "During the first two months it will be 2 a week at most, so Google gets to know your site gradually.",
         "runs_hint": ("<strong>Recommended: 1 or 2 articles a week.</strong> For most businesses it works better "
                       "than publishing daily: each article has time to be read and to rank."),
         "finish_button": "Start my agents",
@@ -1068,11 +1081,16 @@ def _openrouter_step(session: dict, notice: Optional[str]) -> str:
 RECOMMENDED_RUNS = (1, 2)
 
 
-def _run_options(t: dict, runs: int) -> str:
+def writers(order: dict) -> int:
+    """How many of the order's agents write new articles: the site's weekly total covers them all."""
+    return sum(agent in guides.WRITES_POSTS for agent in order.get("agents") or [])
+
+
+def _run_options(t: dict, runs: int, least: int = 1) -> str:
     return "".join(
         f'<option value="{n}"{" selected" if n == runs else ""}>{n} {t["run_one"] if n == 1 else t["run_many"]} {t["per_week"]}'
         f'{t["daily_hint"] if n == 7 else ""}{t["recommended"] if n in RECOMMENDED_RUNS else ""}</option>'
-        for n in range(1, 8))
+        for n in range(least, 8))
 
 
 def _choices_step(session: dict, notice: Optional[str]) -> str:
@@ -1087,7 +1105,16 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
             f'{_submit(finish, t)}</form></div>'
         )
         return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
-    runs = int(session["order"].get("runs_per_week") or 2)
+    count = writers(session["order"])
+    least = max(1, count)
+    runs = max(least, int(session["order"].get("runs_per_week") or 2))
+    topics_html = pace_html = ""
+    if count:
+        typed = escape(str(session.get("topics") or ""))
+        topics_html = (f'<label for="topics">{t["topics_label"]}</label><textarea id="topics" name="topics" rows="5" '
+                       f'maxlength="600" required>{typed}</textarea><p class="muted">{t["topics_hint"]}</p>')
+        pace_html = (f'<p class="muted">{t["runs_adding" if _adding(session) else "runs_total"]} '
+                     f'{t["soft_start"]}</p>')
     modes = session.get("publish_modes") or ["live", "draft"]
     live = "live" in modes
     mode_html = (
@@ -1105,8 +1132,9 @@ def _choices_step(session: dict, notice: Optional[str]) -> str:
         f'<p class="notice ok">{connected}</p><div class="card">'
         f'<form method="post" action="/conectar">{_csrf(session)}<input type="hidden" name="action" value="finish">'
         f"<fieldset style=\"border:0;padding:0;margin:0\"><legend><strong>{t['mode_legend']}</strong></legend>{mode_html}</fieldset>"
-        f'<label for="runs">{t["runs_label"]}</label><select id="runs" name="runs_per_week">{_run_options(t, runs)}</select>'
-        f'<p class="muted">{t["runs_hint"]}</p>'
+        f'{topics_html}'
+        f'<label for="runs">{t["runs_label"]}</label><select id="runs" name="runs_per_week">{_run_options(t, runs, least)}</select>'
+        f'<p class="muted">{t["runs_hint"]}</p>{pace_html}'
         f'{_submit(t["finish_button"], t)}</form></div>'
     )
     return _page(t["choices_title"], body, step=_step_no(session, "choices"), notice=notice, session=session)
@@ -1121,11 +1149,12 @@ def _pace(runs: int, first_article: bool = False, lang: str = "es") -> str:
     if not 1 <= runs <= 7:
         return ""
     t = _T[lang]
+    soft = f'<p class="muted">{t["soft_start"]}</p>' if runs > SOFT_START_MAX else ""
     if not first_article:
         often = t["often_daily"] if runs == 7 else (t["often_weekly"] if runs == 1 else t["often_n"].format(n=runs))
-        return t["pace"].format(often=often)
+        return t["pace"].format(often=often) + soft
     then = t["then_daily"] if runs == 7 else (t["then_weekly"] if runs == 1 else t["then_n"].format(n=runs))
-    return t["first_article"].format(then=then)
+    return t["first_article"].format(then=then) + soft
 
 
 def readable(keys: list[str]) -> list[str]:
@@ -1199,7 +1228,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'<p>{t["launch_guide"].format(link=escape(guides.user_guide_url(lang)))}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
-        f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}'
+        f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}{search_console.card(lang)}'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
 
@@ -1321,6 +1350,7 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
         f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
         f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>{_guides_list(session)}'
+        f'{search_console.card(lang)}'
     )
     return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
 
