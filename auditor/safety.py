@@ -15,6 +15,10 @@ needs the repo content); it specifically closes the mass-deletion hole that loca
 hooks cannot cover on a server-side merge. Fail-safe: if the file list can't be
 fetched, the answer is "not safe to auto-merge" (escalate / human-merge).
 
+The CLI, which only the auditor's own content merges go through, also refuses a PR
+opened for the owner (``auditor/owner_hold.py``). ``check_mass_deletion`` does not:
+merge-on-green uses it on PRs the owner has already labelled ``auto-merge``.
+
 CLI:
     python -m auditor.safety --repo owner/name --number 42
 Prints a one-line reason; exit 0 = safe to auto-merge, exit 1 = do NOT auto-merge.
@@ -26,6 +30,8 @@ import os
 import subprocess
 import sys
 from typing import List, Optional, Tuple
+
+from auditor.owner_hold import check_owner_hold
 
 DEFAULT_DELETION_LIMIT = 10
 
@@ -83,12 +89,14 @@ def check_mass_deletion(repo: str, number: int) -> tuple[bool, str]:
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(
-        description="Merge-time mass-deletion safety check for content auto-merge."
+        description="Merge-time safety check for content auto-merge."
     )
     ap.add_argument("--repo", required=True, help="owner/name")
     ap.add_argument("--number", type=int, required=True, help="PR number")
     args = ap.parse_args(argv)
-    safe, reason = check_mass_deletion(args.repo, args.number)
+    safe, reason = check_owner_hold(args.repo, args.number)
+    if safe:
+        safe, reason = check_mass_deletion(args.repo, args.number)
     print(reason)
     return 0 if safe else 1
 

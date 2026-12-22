@@ -149,14 +149,18 @@ VERDICTS:
     THEN the merge-time safety check — a server-side merge bypasses the local
     pre-commit mass-deletion guard, so this is the floor:
         python -m auditor.safety --repo <repo> --number <number>
-    Non-zero (a ⚠️ mass-deletion line) → do NOT merge, ESCALATE (PASO 3). Only on
-    exit 0:
+    An `owner hold` line → do NOT merge and do NOT escalate: leave the approval,
+    the CEO merges it. Any other non-zero (a ⚠️ mass-deletion line) → do NOT
+    merge, ESCALATE (PASO 3). Only on exit 0:
         gh pr merge <number> --repo <repo> --squash --delete-branch
     Approve it first (`--approve` review, one line: what you checked), then
     merge — the approval is the record of why it landed, and after the merge
     you may not be able to add one.
   - No blockers, tier == `system` → APPROVE, DO NOT MERGE, as an `--approve`
     review. Short body: what you checked and why it is safe. The CEO merges it.
+    This includes a PR whose `tier_reason` says "opened for the owner", even when
+    every file is prose: the CEO asked for it and wants to see it first. The tier
+    is right; never "correct" it to content.
     Do NOT escalate a clean system PR to the thread — the review is the signal.
     End that APPROVE review with this exact marker on its own line, using the
     PR's full `headRefOid` from PASO 1:

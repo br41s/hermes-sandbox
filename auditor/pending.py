@@ -41,6 +41,7 @@ from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 from typing import List, Optional
 
+from auditor.owner_hold import HOLD_REASON, is_held
 from auditor.tiers import classify
 
 _SEEN_CAP = 2000
@@ -48,7 +49,7 @@ _SEEN_CAP = 2000
 # ``changedFiles`` is the AUTHORITATIVE count: ``gh`` caps ``files`` at 100 and
 # says nothing about it (br41s/hermes-sandbox#144 reports 4524 and returns 100).
 # Without the count we cannot tell a complete list from a truncated one.
-_PR_FIELDS = "number,title,headRefName,headRefOid,author,isDraft,files,changedFiles,url"
+_PR_FIELDS = "number,title,headRefName,headRefOid,author,isDraft,files,changedFiles,url,body"
 
 # Per-run review cap. The agent loop stops at ``max_iterations`` (90, see
 # run_agent.py); a PR costs roughly 6-8 iterations, so an uncapped list cannot
@@ -182,6 +183,10 @@ def _tier(pr: dict, repo: str) -> tuple:
     equals the number of paths we actually got, and there is at least one.
     Anything else is ``system``: over-review, never wrong-auto-merge.
     """
+    # A PR opened for the owner takes the system path whatever it touches: reviewed,
+    # approved, and left for the owner to merge (auditor/owner_hold.py).
+    if is_held(pr.get("headRefName"), pr.get("body")):
+        return "system", HOLD_REASON
     paths = pr.get("changed_files") or []
     total = pr.get("changedFiles")
     if not paths:
