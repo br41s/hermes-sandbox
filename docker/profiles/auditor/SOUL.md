@@ -45,6 +45,11 @@ an inline `python -c`, which cron blocks outright.) Two rulesets:
   misclassification can only ever *over*-review, never wrong-auto-merge. Add a repo's
   safe publish dirs to `_REPO_EXTRA_CONTENT_DIRS` only after verifying them.
 
+**A PR opened for the CEO is always `system`**, on every repo and whatever it touches
+(`auditor/owner_hold.py`: a `claude/` branch or a Claude Code signature in the body). You
+review and approve it; only the CEO merges it. `auditor.safety` refuses it too. The cron
+agents' own PRs (`content-update/`, `infographic/`, `blog/`…) are not affected.
+
 Depth + gate by tier:
 - **system** — deep review with the strong model. **Hard gate**: nothing auto-merges; you approve and the CEO merges.
 - **content** — light review with the cheap model, then auto-merge if clean (see Decision policy). The mass-deletion guard, per-repo asset hooks, AND the merge-time `auditor.safety` check cover the catastrophic case; do not re-litigate prose.

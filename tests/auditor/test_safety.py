@@ -50,6 +50,7 @@ def test_limit_env_override(monkeypatch):
 
 
 def test_main_exit_codes(monkeypatch):
+    monkeypatch.setattr(safety, "check_owner_hold", lambda repo, number: (True, "ok"))
     _patch_statuses(monkeypatch, ["removed"] * 11)
     assert safety.main(["--repo", "o/r", "--number", "1"]) == 1
     _patch_statuses(monkeypatch, ["modified"])
