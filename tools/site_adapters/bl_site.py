@@ -25,7 +25,7 @@ _REVISIONS_SINCE = (1, 8, 0)      # PUT /posts/:id stores the replaced body, hon
 _BUY_BUTTONS_SINCE = (1, 20, 0)   # guide-buy rendered at build time with the price
 _TRANSLATIONS_SINCE = (1, 36, 0)  # the site translates posts and page texts itself
 
-_SUPPORTED_LANGS = ("es", "de", "en")
+_SUPPORTED_LANGS = ("es", "de", "en", "fr")
 _PAGES = (
     ("index", "/", "page_index_title"),
     ("quienes", "/quienes-somos", "page_quienes_title"),

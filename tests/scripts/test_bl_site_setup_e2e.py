@@ -284,7 +284,7 @@ def test_the_chosen_look_goes_to_the_first_setup(site):
     assert state["setup"]["siteStyle"] == "despacho" and "site_style" not in state["texts"]
 
 
-@pytest.mark.parametrize("answers", [{"default_language": "fr"}, {"site_languages": "es,es"},
+@pytest.mark.parametrize("answers", [{"default_language": "it"}, {"site_languages": "es,es"},
                                      {"site_languages": "it"}, {"site_style": "brutalist"}])
 def test_an_unknown_language_is_refused(answers):
     with pytest.raises(SiteSetupError):

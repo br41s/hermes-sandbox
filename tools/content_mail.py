@@ -39,8 +39,8 @@ MAX_CHANGES = 6
 MAX_TEXT = 400
 MAX_TITLE = 120
 
-LANGUAGES = {"es": {"es": "español", "en": "inglés", "de": "alemán"},
-             "en": {"es": "Spanish", "en": "English", "de": "German"}}
+LANGUAGES = {"es": {"es": "español", "en": "inglés", "de": "alemán", "fr": "francés"},
+             "en": {"es": "Spanish", "en": "English", "de": "German", "fr": "French"}}
 
 TEXTS = {
     "es": {

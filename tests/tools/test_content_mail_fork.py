@@ -222,3 +222,9 @@ def test_a_wordpress_content_updater_edit_links_its_revision(wp_env, mails, monk
     assert "Antes: El plazo para presentar el modelo 303 termina el 20 de abril." in body
     assert "Ahora: El plazo para presentar el modelo 303 termina el 22 de abril." in body
     assert result["revision_url"] in body and "Habla con nosotros" not in body
+
+
+def test_every_language_a_site_can_have_is_named_in_the_mail():
+    """A language missing here would reach the customer as its bare code."""
+    for names in content_mail.LANGUAGES.values():
+        assert set(names) >= set(publish._SUPPORTED_LANGS)

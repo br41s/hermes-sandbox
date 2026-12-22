@@ -1119,6 +1119,7 @@ def test_the_questionnaire_asks_one_question_per_screen(client, launch):
     page = _screen(client, 2, sector="Distribución")
     assert "¿En qué idioma quieres tu web?" in page and 'name="default_language" value="es" checked' in page
     assert 'name="lang_de"' in page and "Deutsch" in page
+    assert 'name="default_language" value="fr"' in page and 'name="lang_fr"' in page and "Français" in page
     page = _screen(client, 3, default_language="es")  # Spanish alone: the site of before
     assert "¿Qué aspecto quieres para tu web?" in page and 'name="site_style" value="calida" checked' in page
     for style in site_launch.SITE_STYLES:
@@ -1171,7 +1172,7 @@ def test_the_language_screen_keeps_the_main_language_and_the_others(client, laun
     page = _screen(client, 4, direction="back", site_style="calida")
     assert 'name="default_language" value="de" checked' in page and 'name="lang_en" value="1" checked' in page
     assert 'name="lang_de" value="1">' in page  # the main one is never also an «other»
-    page = _screen(client, 3, default_language="fr")
+    page = _screen(client, 3, default_language="it")
     assert "Revisa el sector" in page and _session(client)["q_screen"] == 3
 
 
@@ -1188,6 +1189,14 @@ def test_the_chosen_languages_reach_the_sites_first_setup(client, launch, tmp_pa
     assert _session(client)["questionnaire"]["site_languages"] == "es,en"
     assert bl_site_setup.site_languages(bl_site_setup.validate_answers(_session(client)["questionnaire"])) == (
         "de", ["de", "es", "en"])
+
+
+def test_french_can_be_the_main_language_or_an_extra_one(client, launch):
+    _open_launch(client)
+    _answer(client, default_language="fr", lang_de="1")
+    assert bl_site_setup.site_languages(bl_site_setup.validate_answers(_session(client)["questionnaire"])) == (
+        "fr", ["fr", "de"])
+    assert site_launch._with_languages({"default_language": "de", "lang_fr": "1"})["site_languages"] == "fr"
 
 
 def test_languages_picked_screen_by_screen_survive_to_the_end(client, launch):

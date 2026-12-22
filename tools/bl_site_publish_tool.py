@@ -197,9 +197,9 @@ def _get_jwt(site_url: str, password: str) -> str:
 # text is written in the site's default language and the site produces the
 # others with one model call per language, in parallel. These are the codes it
 # can translate to — the same set as resolveLanguages() in bl-site-package
-# src/i18n/languages.js. Anything else ("fr") has no translation to write to,
+# src/i18n/languages.js. Anything else ("it") has no translation to write to,
 # so a site listing only it is effectively single-language.
-_SUPPORTED_LANGS = ("es", "de", "en")
+_SUPPORTED_LANGS = ("es", "de", "en", "fr")
 _DEFAULT_LANG = "es"
 
 # One model call per language, in parallel: the site's own timeout is generous,

@@ -61,6 +61,7 @@ CONFIG — lo único específico de cada instalación
                es → "Preguntas frecuentes"
                de → "Häufige Fragen"
                en → "Frequently asked questions"
+               fr → "Questions fréquentes"
              Con el mismo nivel de encabezado que en el original, y cada
              pregunta sigue siendo un `###` con su respuesta debajo. El sitio
              genera los datos estructurados de FAQ buscando ese texto exacto:

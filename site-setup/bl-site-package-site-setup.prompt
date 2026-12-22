@@ -21,7 +21,7 @@ repositorio o perfil.
 Escribe TODO lo que publicas (páginas, alt de imágenes, artículo) en el
 **idioma principal de la web**: `default_language` en la configuración del
 sitio (`bl_site_publish`, `action: "site_context"`; `es` español, `de` alemán,
-`en` inglés; vacío o ausente = español). Lo eligió el cliente en el formulario. Si
+`en` inglés, `fr` francés; vacío o ausente = español). Lo eligió el cliente en el formulario. Si
 `site_languages` trae más idiomas, NO los escribas tú: la web traduce sola
 cada texto que guardas (la herramienta te lo indica en su respuesta, y un
 `translation_warning` no es un error ni motivo para repetir la escritura).

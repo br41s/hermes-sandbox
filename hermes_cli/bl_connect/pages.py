@@ -549,7 +549,7 @@ STYLE_NAMES = {
 }
 
 # Each language by its own name, as a speaker of it would look for it.
-LANGUAGE_NAMES = {"es": "Español", "de": "Deutsch", "en": "English"}
+LANGUAGE_NAMES = {"es": "Español", "de": "Deutsch", "en": "English", "fr": "Français"}
 
 # How the two enums read; the values sent are the schema's own (``SECTORS``, ``BIZ_TYPES``).
 SECTOR_NAMES_EN = {"Alimentación": "Food", "Belleza y estética": "Beauty", "Comercio": "Retail",
@@ -993,7 +993,7 @@ def _styles_field(answers: dict, lang: str, fields: dict) -> str:
 
 
 def _languages_field(answers: dict, lang: str, fields: dict) -> str:
-    """The language screen: the main language (one of three cards) and the others (checkboxes).
+    """The language screen: the main language (one card each) and the others (checkboxes).
     The page's own language is the main one until the customer picks another."""
     from hermes_cli.bl_connect.site_launch import LANGUAGES  # health: allow PLC0415 -- as in _questionnaire_step
 
