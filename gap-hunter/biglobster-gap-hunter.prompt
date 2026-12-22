@@ -353,8 +353,10 @@ artículo más no cambia eso; saber qué clases sí rinden, sí.
    start_date=<date -d '90 days ago' +%F>, end_date=<date -d '3 days ago' +%F>,
    row_limit=400)`. Si la herramienta no existe o falla, NO abortes el ciclo: añade
    al libro `YYYY-MM-DD | RENDIMIENTO | - | no-medido | <error literal>`, salta los
-   pasos 2-5 y sigue con el tope diario de siempre. No es una avería que merezca un
-   informe, pero tampoco una razón para publicar de más.
+   pasos 2 y 3 y sigue en el paso 4: el tope semanal se cuenta en el libro, no en
+   Google, y se aplica igual. En el paso 5 usa solo la preferencia por
+   `datos-propios`. No es una avería que merezca un informe, pero tampoco una razón
+   para publicar de más.
 2. Del libro, los artículos escritos hace 45 días o más: la línea
    `YYYY-MM-DD | RESULTADO | - | escrito | articulo /blog/<slug>.html …` da la ruta, y
    la línea `escrito` de esa misma fecha da su clase. Busca
