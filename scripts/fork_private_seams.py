@@ -160,7 +160,7 @@ def gone(seams: dict[str, list[str]]) -> list[str]:
     attributes are runtime state and cannot be judged statically; tests cover those."""
     tracked = set(_git("ls-files", "*.py").split())
     missing: list[str] = []
-    cache: dict[str, set[str] | None] = {}
+    cache: dict[str | None, set[str] | None] = {}
     for rel, names in sorted(seams.items()):
         for full in names:
             if full.startswith("agent."):
@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         upstream = upstream_files(args.upstream_ref or upstream_ref())
         current = current_seams(upstream)
-    except RuntimeError as exc:
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print(f"fork-private-seams: {exc}", file=sys.stderr)
         return 2
     if args.update:
