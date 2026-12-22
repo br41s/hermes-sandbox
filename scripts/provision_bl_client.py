@@ -788,11 +788,11 @@ def _write_env(
     # report on their local day and not the server's.
     if maint_tz:
         contents += f"MAINT_TZ={maint_tz}\n"
-    # Where Website Maintenance e-mails the daily report and the monthly summary on a site
-    # with no notify route of its own (WordPress): tools/maintenance_mail.py sends from Hermes.
+    # The customer's address for every e-mail Hermes sends them (tools/maintenance_mail.py).
     if report_email:
         contents += f"MAINT_REPORT_EMAIL={report_email}\n"
-    # Who the GEO Scout's e-mail is about and in which language (tools/geo_scout_tool.py).
+    # Who the GEO Scout's and the article e-mails are about, and in which language
+    # (tools/geo_scout_tool.py, tools/content_mail.py).
     if customer:
         name, lang = customer
         contents += f"CUSTOMER_NAME={_one_line(name)}\nCUSTOMER_LANG={_one_line(lang) or 'es'}\n"
@@ -828,7 +828,7 @@ def _report_email_status(report_email: str | None, platform: str, agents=("maint
         return "NOT SET: the GEO Scout e-mails nobody until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)"
     if platform == DEFAULT_PLATFORM:
         return "NOT SET: the reports go through the site's own notify until MAINT_REPORT_EMAIL is set"
-    return "NOT SET: the client gets no maintenance e-mails until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)"
+    return "NOT SET: the client gets no e-mails from us until MAINT_REPORT_EMAIL is set (AGENT_RENTAL_SETUP.md)"
 
 
 @contextlib.contextmanager
@@ -883,6 +883,27 @@ WEEKLY_ONLY_AGENTS = {"geo-scout"}
 # Agents that e-mail the customer from BigLobster's account (tools/maintenance_mail.py), to the
 # profile's report address MAINT_REPORT_EMAIL; they also need the customer's timezone (MAINT_TZ).
 AGENTS_EMAILING_CUSTOMER = {"maintenance", "geo-scout"}
+
+# Agents whose writing the customer hears about by e-mail (tools/content_mail.py, sent by
+# bl_site_publish): every edit the Content Updater makes to a live article, and, for a customer
+# who reviews posts before they go live, every new draft.
+AGENTS_EDITING_LIVE_POSTS = {"content-updater"}
+AGENTS_WRITING_POSTS = {"gap-hunter", "product-articles", "onboarding-content", "site-setup"}
+
+
+def _mails_customer(agents, publish_mode: str) -> bool:
+    """Whether this order needs the customer's report address (MAINT_REPORT_EMAIL)."""
+    return bool(AGENTS_EMAILING_CUSTOMER & set(agents)) or _mails_about_posts(agents, publish_mode)
+
+
+def _mails_about_posts(agents, publish_mode: str) -> bool:
+    writers = AGENTS_WRITING_POSTS if publish_mode == "draft" else set()
+    return bool((AGENTS_EDITING_LIVE_POSTS | writers) & set(agents))
+
+
+def _names_customer(agents, publish_mode: str) -> bool:
+    """Whether a mail of this order uses the customer's name and language (CUSTOMER_*)."""
+    return "geo-scout" in agents or _mails_about_posts(agents, publish_mode)
 
 # The client's own timezone for Website Maintenance's daily live tests, and the
 # local hour by which their TEST e-mails must already be in the inbox.
@@ -1171,8 +1192,8 @@ def provision(
         maint_tz=maint_tz if AGENTS_EMAILING_CUSTOMER & set(agents) else None,
         publish_mode=publish_mode,
         wordpress=(wp_user, wp_app_password) if platform == "wordpress" else None,
-        report_email=report_email if AGENTS_EMAILING_CUSTOMER & set(agents) else None,
-        customer=(client_name, customer_lang) if "geo-scout" in agents else None,
+        report_email=report_email if _mails_customer(agents, publish_mode) else None,
+        customer=(client_name, customer_lang) if _names_customer(agents, publish_mode) else None,
     )
 
     # The jobs go in the rental's OWN cron store, with no fork ``profile`` field
@@ -1197,7 +1218,7 @@ def provision(
         "site_setup": site_setup_report,
         "platform": platform,
         "maintenance_report_email": (_report_email_status(report_email, platform, agents)
-                                     if AGENTS_EMAILING_CUSTOMER & set(agents) else None),
+                                     if _mails_customer(agents, publish_mode) else None),
         "jobs": created_jobs,
     }
 
@@ -1324,13 +1345,14 @@ def add_agents(
             _validate_pexels_key(pexels_key)
         _check_catalogue(platform, site_url, env.get("WP_USERNAME"), env.get("WP_APP_PASSWORD"), agents)
 
-    emailing = AGENTS_EMAILING_CUSTOMER & set(agents)
+    publish_mode = "draft" if env.get("SITE_PUBLISH_MODE") == "draft" else "live"
+    named = _names_customer(agents, publish_mode)
     wanted = {
         "PEXELS_API_KEY": pexels_key,
-        "MAINT_TZ": maint_tz if emailing else None,
-        "MAINT_REPORT_EMAIL": _report_email(report_email, None) if emailing else None,
-        "CUSTOMER_NAME": _one_line(client_name) if "geo-scout" in agents else None,
-        "CUSTOMER_LANG": (_one_line(customer_lang) or "es") if "geo-scout" in agents else None,
+        "MAINT_TZ": maint_tz if AGENTS_EMAILING_CUSTOMER & set(agents) else None,
+        "MAINT_REPORT_EMAIL": _report_email(report_email, None) if _mails_customer(agents, publish_mode) else None,
+        "CUSTOMER_NAME": _one_line(client_name) if named else None,
+        "CUSTOMER_LANG": (_one_line(customer_lang) or "es") if named else None,
     }
     added = "".join(f"{key}={value}\n" for key, value in wanted.items() if value and not env.get(key))
     if added:

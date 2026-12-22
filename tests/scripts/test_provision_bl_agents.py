@@ -1096,6 +1096,19 @@ def test_other_agents_get_no_customer_name(tmp_path, monkeypatch):
     assert "CUSTOMER_NAME" not in env and "CUSTOMER_LANG" not in env and "MAINT_TZ" not in env
 
 
+# ── The e-mails about the customer's articles (tools/content_mail.py) ─────────────
+
+@pytest.mark.parametrize("agents, mode", [(["gap-hunter"], "draft"), (["content-updater"], "live")])
+def test_a_rental_mailed_about_its_articles_gets_address_name_and_language(tmp_path, monkeypatch, agents, mode):
+    result = _provision_wordpress(tmp_path, monkeypatch, agents=agents, publish_mode=mode,
+                                  report_email="dueno@tienda.example", customer_lang="en")
+    env = _env(Path(result["env_path"]))
+    assert env["MAINT_REPORT_EMAIL"] == "dueno@tienda.example"
+    assert env["CUSTOMER_NAME"] == "Tienda" and env["CUSTOMER_LANG"] == "en"
+    assert "MAINT_TZ" not in env
+    assert result["maintenance_report_email"] == "set"
+
+
 # --- The written config keeps its schema stamp (Smart Servicios, 2026-12-21) ---
 #
 # An unstamped config.yaml reads as a home from before every core split: the left-core migrator

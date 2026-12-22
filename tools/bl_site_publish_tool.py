@@ -18,12 +18,13 @@ client's.
 import base64
 import json
 import re
-from typing import Optional
+from typing import Any, Optional, cast
 
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from tools import content_mail
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
 from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
@@ -362,6 +363,50 @@ def _retranslate_edit(
         )
 
 
+def _site_notify(site_url: str, token: str):
+    """The site's own mail to its owner, for a profile BigLobster's account cannot write to."""
+    def notify(subject: str, body: str) -> dict:
+        try:
+            result = _http_json("POST", f"{site_url}/api/site/notify",
+                                {"subject": subject, "body_markdown": body}, token=token)
+        except RuntimeError as exc:
+            return {"sent": False, "error": str(exc)[:200]}
+        return {"sent": bool(result.get("success")), "error": None}
+    return notify
+
+
+def _announce_draft(out: dict[str, Any], site_url: str, token: str, title: str) -> None:
+    """E-mail the customer that a new post waits for them; a post published live needs none."""
+    if out["status"] != "draft" or not out.get("id"):
+        return
+    out["customer_email"] = content_mail.draft_ready(
+        site_url, title, languages=(out.get("translations") or {}).get("done"),
+        fallback=_site_notify(site_url, token))
+
+
+def _post_before_edit(site_url: str, token: str, post_id: str, author: Optional[str]) -> dict:
+    """The post an announced edit is about to change: the customer's e-mail quotes its old text
+    and links the public address the site gives (never one rebuilt from the slug)."""
+    if author not in content_mail.ANNOUNCED_AUTHORS:
+        return {}
+    try:
+        return _http_json("GET", f"{site_url}/api/blog/posts/{post_id}", token=token) or {}
+    except RuntimeError:
+        return {}  # the e-mail goes out without the link and the before and after
+
+
+def _announce_edit(out: dict, site_url: str, token: str, author: Optional[str],
+                   before: dict, row: dict) -> None:
+    """E-mail the customer when an agent rewrote a live article (tools/content_mail.py)."""
+    if author not in content_mail.ANNOUNCED_AUTHORS or row.get("status") != "published":
+        return
+    path = before.get("url")
+    out["customer_email"] = content_mail.article_updated(
+        site_url, row.get("title") or "", before.get("content"), row.get("content"),
+        article_url=f"{site_url}{path}" if path else None,
+        fallback=_site_notify(site_url, token))
+
+
 def _update_page_text(site_url: str, token: str, field: str, value: str) -> str:
     """Save one page-text field, then have the site translate it if it has to."""
     langs = _site_languages(site_url, token)
@@ -574,6 +619,7 @@ def bl_site_publish(
     site_url, password, refusal = _profile_site()
     if refusal:
         return tool_error(refusal)
+    site_url = cast(str, site_url)  # set whenever there is no refusal
 
     try:
         token = _get_jwt(site_url, password)
@@ -632,7 +678,7 @@ def bl_site_publish(
                 token=token,
             )
             new_id = result.get("id")
-            published = {
+            published: dict[str, Any] = {
                 "success": True,
                 "id": new_id,
                 "slug": result.get("slug"),
@@ -651,6 +697,7 @@ def bl_site_publish(
                 subject,
                 "do not create the post again",
             )
+            _announce_draft(published, site_url, token, title)
             return json.dumps(published)
 
         read = _READ_ACTIONS.get(action)
@@ -694,6 +741,7 @@ def bl_site_publish(
             # panel password and the server cannot tell them apart.
             if author:
                 payload["author"] = author
+            before = _post_before_edit(site_url, token, post_id, author)
             try:
                 result = _http_json(
                     "PUT",
@@ -728,6 +776,7 @@ def bl_site_publish(
             # languages are read after the write so a single-language site
             # keeps exactly today's request sequence.
             _retranslate_edit(updated, site_url, token, post_id, author)
+            _announce_edit(updated, site_url, token, author, before, result)
             return json.dumps(updated)
 
         if action == "propose_edit":

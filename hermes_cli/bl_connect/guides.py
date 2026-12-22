@@ -102,12 +102,14 @@ _GUIDES: dict[str, dict[str, tuple[str, str, str, Optional[str]]]] = {
         "es": ("Content Updater",
                "Repasa tus artículos antiguos, uno cada vez, y corrige los datos que han cambiado (precios, "
                "normas, plazos) con una fuente oficial. Si no la encuentra, quita el dato en vez de inventarlo.",
-               "Cada artículo se revisa como mucho una vez al año. {history}", None),
+               "Cada artículo se revisa como mucho una vez al año. Cuando cambia uno, te escribe con lo que "
+               "decía antes y lo que dice ahora. {history}", None),
         "en": ("Content Updater",
                "Goes over your older articles, one at a time, and corrects facts that have changed (prices, "
                "rules, deadlines) from an official source. If it finds none, it removes the fact rather than "
                "make one up.",
-               "Each article is reviewed at most once a year. {history}", None),
+               "Each article is reviewed at most once a year. When it changes one, it e-mails you what it "
+               "said before and what it says now. {history}", None),
     },
     "translation-reviewer": {
         "es": ("Translation Reviewer",
@@ -162,11 +164,11 @@ _GUIDES: dict[str, dict[str, tuple[str, str, str, Optional[str]]]] = {
     "maintenance": {
         "es": ("Website Maintenance",
                "{maintenance_what}",
-               "Te escribe por correo solo si encuentra algo importante, y el día 1 de cada mes te manda un "
+               "Cada mañana te escribe con el resultado de la revisión, y el día 1 de cada mes te manda un "
                "resumen.{maintenance_extra}", None),
         "en": ("Website Maintenance",
                "{maintenance_what}",
-               "It e-mails you only when it finds something important, and on the 1st of each month it sends "
+               "Every morning it e-mails you the result of the check, and on the 1st of each month it sends "
                "you a summary.{maintenance_extra}", None),
     },
     "chat": {

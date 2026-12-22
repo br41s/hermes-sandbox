@@ -119,6 +119,24 @@ key — every rental before 2026-12-12 — publishes live. The prompts below are
 still written for live publication; that is the stricter bar, so a draft-mode
 client loses nothing by it.
 
+**The customer hears about it by e-mail** (`tools/content_mail.py`, owner's decision
+2026-12-22). A rental's jobs deliver `local`, so an agent's report never reaches the customer.
+`bl_site_publish` itself sends two mails, worded in code, from BigLobster's account to
+`MAINT_REPORT_EMAIL`, in `CUSTOMER_LANG`:
+
+| Mail | When | Subject (es) |
+|---|---|---|
+| Draft ready | A new post was saved as a draft, or as pending review on a WordPress whose user may not publish. One per article, after its translations, which it names | `Borrador listo para revisar: «título»` |
+| Article updated | The Content Updater changed a **live** article, in either publish mode. It quotes before and after and says how to undo it | `Hemos actualizado un artículo de tu web: «título»` |
+
+On bl-site, a send that could not start (no address, no SMTP account) goes through the site's
+own `/api/site/notify` instead. The outcome is `customer_email` in the tool's answer, and a
+failed mail never fails the write. Every other agent stays quiet on purpose: link repairs,
+infographics and translation reviews do not change what an article says, and product sheets
+arrive ten a day. **Still unseen by the customer:** on WordPress, the changes the Content
+Updater and SEO/GEO On-Site only *propose* (the owner's own posts and pages) live in the job's
+report.
+
 Every prompt that calls it says so, and ties its quality rules to it: since
 nothing catches a bad article afterwards, the rules have to hold *before* the
 call. The daily agents fall back to `[SILENT]`; the two one-shot agents
@@ -412,7 +430,7 @@ forever without a date). The tenant sandbox already confines the folder to the p
 | Key | From | Used for |
 |---|---|---|
 | `MAINT_REPORT_EMAIL` | `--report-email`, the connect link's `email`, or the questionnaire's `notify_email` | The only recipient. Without it the result says `NOT SET: the GEO Scout e-mails nobody` and no e-mail leaves |
-| `CUSTOMER_NAME` | The order's client name, on one line | The e-mail's subject and wording |
+| `CUSTOMER_NAME` | The order's client name, on one line | The e-mail's subject and wording (and the article e-mails', above) |
 | `CUSTOMER_LANG` | `--customer-lang`, or the connect link's `lang` (`en` → English, else Spanish) | The e-mail's language |
 | `MAINT_TZ` | `--maint-tz` (default `Europe/Madrid`) | The local day of the stamp |
 
