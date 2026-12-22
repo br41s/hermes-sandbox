@@ -11,6 +11,7 @@ loop. ``routes`` says what keeps a public page that ends in a paid provisioning 
 
 from hermes_cli.bl_connect.domain import router as _domain_router
 from hermes_cli.bl_connect.notices import router as _notices_router
+from hermes_cli.bl_connect.password import router as _password_router
 from hermes_cli.bl_connect.routes import router
 from hermes_cli.bl_connect.rules import router as _rules_router
 
@@ -20,5 +21,7 @@ router.include_router(_notices_router)
 router.include_router(_domain_router)
 # The customer's business rules for their Chat Assistant (/conectar/reglas): rules.py.
 router.include_router(_rules_router)
+# A new panel password for a Site Launch website, from the welcome e-mail (/conectar/contrasena): password.py.
+router.include_router(_password_router)
 
 __all__ = ["router"]

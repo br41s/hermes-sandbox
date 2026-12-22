@@ -25,7 +25,7 @@ import time
 from typing import Any, Optional
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import domain, flow, guides, pending, service_plan
+from hermes_cli.bl_connect import domain, flow, guides, password, pending, service_plan
 from tools import maintenance_mail
 
 _log = logging.getLogger(__name__)
@@ -259,6 +259,9 @@ _EMAIL = {
 _PASSWORD = {"es": ("Entra con la contraseña que elegiste al empezar. Si la olvidas, responde a este "
                     "correo y te ayudamos.\n"),
              "en": "Sign in with the password you chose at the start. If you forget it, reply to this e-mail.\n"}
+# With the password page's link (password.py): a forgotten one is replaced from it, no human needed.
+_PASSWORD_LINK = {"es": "Entra con la contraseña que elegiste al empezar. Si la olvidas, crea una nueva aquí:\n{link}\n",
+                  "en": "Sign in with the password you chose at the start. If you forget it, create a new one here:\n{link}\n"}
 _PASSWORD_SENT = {"es": "Contraseña: {password}\nGuarda este correo en un lugar seguro.\n",
                   "en": "Password: {password}\nKeep this e-mail somewhere safe.\n"}
 # What follows the page texts in that e-mail: nothing for a website sold on its own.
@@ -274,9 +277,14 @@ def send_panel_email(order: dict, questionnaire: dict, payload: dict, chosen: bo
     lang = "en" if order.get("lang") == "en" else "es"
     subject, body = _EMAIL[lang]
     to = questionnaire.get("notify_email")
+    if chosen:
+        reset = password.link_for(order["order_id"], lang)
+        password_line = _PASSWORD_LINK[lang].format(link=reset) if reset else _PASSWORD[lang]
+    else:
+        password_line = _PASSWORD_SENT[lang].format(password=payload["panel_password"])
     result = maintenance_mail.send(to, subject, body.format(
         name=order["client_name"], site=payload["site_url"], panel=payload["panel_url"],
-        password=_PASSWORD[lang] if chosen else _PASSWORD_SENT[lang].format(password=payload["panel_password"]),
+        password=password_line,
         guide=guides.user_guide_url(lang), then="" if alone(order) else _THEN[lang],
         domain=_DOMAIN[lang].format(link=link) if (link := domain.link_for(order["order_id"], lang)) else ""))
     if result["sent"]:
