@@ -27,10 +27,11 @@ set -o noclobber
 
 VOLUMES=/var/lib/docker/volumes
 RCLONE="/usr/bin/rclone --config /root/.config/rclone/backup.conf"
-# Public key every file is encrypted to before Drive (`apt-get install age` on the host);
-# ops/backup-full.sh has the same one, change them together.
-RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
-[ -n "$RECIPIENT" ] && command -v age >/dev/null || { echo "age or its public key is missing" >&2; exit 1; }
+# Public key every file is encrypted to before Drive, and age >= 1.3 (Debian's 1.2 cannot
+# read a post-quantum key). Tried here, so a broken setup stops the run before any dump.
+AGE=/usr/local/bin/age
+RECIPIENT_FILE=/root/backup-recipient.txt
+echo test | "$AGE" -R "$RECIPIENT_FILE" >/dev/null || { echo "age or its public key is missing" >&2; exit 1; }
 STAMP=$(date -u +%Y%m%d-%H%M%S)
 STAGE=/var/backups/volumes
 OUT=$STAGE/$STAMP
@@ -83,7 +84,7 @@ echo "== staged (root-only): $OUT"; ls -la "$OUT"; du -sh "$OUT"
 ENC=$STAGE/.encrypted-$STAMP
 trap 'rm -rf -- "$ENC"' EXIT
 mkdir -m 700 "$ENC"
-for f in "$OUT"/*; do age -r "$RECIPIENT" -o "$ENC/${f##*/}.age" "$f"; done
+for f in "$OUT"/*; do "$AGE" -R "$RECIPIENT_FILE" -o "$ENC/${f##*/}.age" "$f"; done
 
 # Retention in Drive (Brais, 2026-11-25): keep 3, the oldest removed BEFORE the upload,
 # because the 15 GB quota is shared with Gmail and Photos and counts trashed files too.

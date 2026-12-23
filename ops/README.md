@@ -103,19 +103,24 @@ Two scripts, two homes:
 ### Encrypted in Drive, plain on the server
 
 Brais, 2026-12-23, replacing the decision of 2026-10-06 to keep Drive plain. Both scripts encrypt
-each file with [age](https://age-encryption.org) to one public key (`RECIPIENT`, the same line in
-both; a test checks it) and upload `<name>.age`. **The private key is only in Brais's password
-manager**: neither this server nor Google can open the copies. Nobody else can either, so losing it
-makes the Drive copies useless. The server's own copies stay plain and need no key: 2 Hermes zips,
-14 days of dumps, and Coolify's 30 days of the databases in R2.
+each file with [age](https://age-encryption.org) to the public key in `ops/backup-recipient.txt` and
+upload `<name>.age`. **The private key is only in Brais's password manager**: neither this server nor
+Google can open the copies. Nobody else can either, so losing it makes the Drive copies useless. The
+server's own copies stay plain and need no key: 2 Hermes zips, 14 days of dumps, and Coolify's 30
+days of the databases in R2.
 
-- **`RECIPIENT` is empty until Brais's public key is in it.** Do not install the scripts before that:
-  without a key they upload nothing and alert. They never fall back to a plain upload.
-- **To install:** `age` is in the Hermes image; on the host, `apt-get install age`. Then copy the
-  scripts as described above. Plain copies from before leave Drive with the rotation, 3 nights later.
+- Without age or the key the scripts upload nothing and fail. They never fall back to a plain upload.
+- **The key is post-quantum (`age1pq1…`), which needs age 1.3 or later**; Debian trixie has 1.2.1 and
+  refuses it. Use the official v1.3.2 `age-v1.3.2-linux-amd64.tar.gz` from the project's GitHub
+  releases, sha256 `cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10`, checked
+  before unpacking.
+- **To install:** on the Hermes volume, `age` in `/opt/data/scripts/bin/`, and `backup-full.sh` with
+  `backup-recipient.txt` in `/opt/data/scripts/`, all `10000:10000`. On the host, `age` in
+  `/usr/local/bin/`, and `backup-volumes.sh` with `backup-recipient.txt` in `/root/`, all root's.
+  Plain copies from before leave Drive with the rotation, 3 nights later.
 - **To restore from Drive**, on a computer that has the private key (`brew install age`), never on
   the server: `age -d -i key.txt -o backup.zip backup.zip.age`, then delete `key.txt`.
-- **To change the key:** new pair, new line in both scripts, copy both. Keep the old private key
+- **To change the key:** new pair, new `backup-recipient.txt` in both places. Keep the old private key
   until the last copy made with it is gone.
 
 ## Coolify app drift (every git-deployed app)

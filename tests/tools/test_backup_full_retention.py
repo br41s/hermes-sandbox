@@ -72,7 +72,7 @@ import os, sys
 if os.environ.get("FAKE_AGE_FAIL"):
     sys.exit(1)
 flag, recipient, out, dest, src = sys.argv[1:]
-assert (flag, recipient, out) == ("-r", "age1test", "-o")
+assert (flag, out) == ("-R", "-o") and open(recipient).read()
 with open(src, "rb") as fin, open(dest, "xb") as fout:
     fout.write(b"sealed:" + fin.read())
 '''
@@ -120,7 +120,6 @@ def _setup(tmp_path: Path, old: dict[str, bytes], on_drive: dict[str, bytes]):
         "BACKUP_OUTDIR": str(outdir),
         "BACKUP_RCLONE": str(rclone),
         "BACKUP_AGE": str(_exe(tmp_path / "age", FAKE_AGE)),
-        "BACKUP_AGE_RECIPIENT": "age1test",
         "BACKUP_RCLONE_CONF": str(conf),
         "FAKE_DRIVE": str(drive),
         "FAKE_RCLONE_LOG": str(tmp_path / "rclone.log"),
@@ -268,7 +267,7 @@ def test_only_the_encrypted_zip_reaches_drive_and_no_copy_of_it_stays(tmp_path: 
     assert not list(outdir.glob("*.age"))
 
 
-@pytest.mark.parametrize("broken", [{"FAKE_AGE_FAIL": "1"}, {"BACKUP_AGE_RECIPIENT": ""}])
+@pytest.mark.parametrize("broken", [{"FAKE_AGE_FAIL": "1"}, {"BACKUP_RECIPIENT_FILE": "/nonexistent"}])
 def test_without_encryption_nothing_is_uploaded_or_removed(tmp_path: Path, broken: dict[str, str]) -> None:
     env, outdir, drive = _setup(tmp_path, OLD, OLD)
     proc = _run({**env, **broken})
@@ -285,7 +284,6 @@ def test_encrypted_zips_rotate_like_the_plain_ones(tmp_path: Path) -> None:
     assert sorted(p.name for p in drive.iterdir()) == [*sorted(sealed)[1:], _new_zip(outdir) + ".age"]
 
 
-def test_both_scripts_encrypt_to_the_same_key() -> None:
-    lines = [next(line for line in (REPO_ROOT / "ops" / name).read_text().splitlines()
-                  if line.startswith("RECIPIENT=")) for name in ("backup-full.sh", "backup-volumes.sh")]
-    assert lines[0] == lines[1]
+def test_the_committed_key_is_one_public_key_and_nothing_private() -> None:
+    text = (REPO_ROOT / "ops" / "backup-recipient.txt").read_text()
+    assert len(text.splitlines()) == 1 and text.startswith("age1pq1")

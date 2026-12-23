@@ -7,7 +7,8 @@
 # reviewable; before that the script existed only on the volume.
 #
 # Daily full Hermes backup -> /opt/data/backups, slimmed, then mirror the newest zip
-# to Google Drive (off-host copy), ENCRYPTED with age to RECIPIENT (Brais, 2026-12-23).
+# to Google Drive (off-host copy), ENCRYPTED with age to the public key in
+# RECIPIENT_FILE (Brais, 2026-12-23).
 # Only the public key is here; the private one is in the owner's password manager and
 # nowhere on this server. Local zips stay plain, so a restore from the server needs no key.
 # Drive keeps the last KEEP zips and the oldest is removed
@@ -29,9 +30,9 @@ SLIM="${BACKUP_SLIM:-$(dirname "$0")/backup_slim.py}"
 OUTDIR="${BACKUP_OUTDIR:-/opt/data/backups}"
 RCLONE="${BACKUP_RCLONE:-/opt/data/scripts/bin/rclone}"
 RCLONE_CONF="${BACKUP_RCLONE_CONF:-/opt/data/.config/rclone/rclone.conf}"
-AGE="${BACKUP_AGE:-/usr/bin/age}"
-# Public key; ops/backup-volumes.sh has the same one, change them together.
-RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
+# age >= 1.3 on the volume, like rclone: Debian's 1.2 cannot read a post-quantum (age1pq) key.
+AGE="${BACKUP_AGE:-/opt/data/scripts/bin/age}"
+RECIPIENT_FILE="${BACKUP_RECIPIENT_FILE:-$(dirname "$0")/backup-recipient.txt}"
 DRIVE_REMOTE=hermesdrive:/HermesBackups
 KEEP=3
 LOCAL_KEEP=2
@@ -144,7 +145,7 @@ if [ -x "$RCLONE" ] && [ -f "$RCLONE_CONF" ]; then
     ENC="$NEWEST.age"
     trap 'rm -f "$ENC"' EXIT
     rm -f "$OUTDIR"/hermes-backup-*.zip.age
-    if [ -z "$RECIPIENT" ] || ! "$AGE" -r "$RECIPIENT" -o "$ENC" "$NEWEST" \
+    if ! "$AGE" -R "$RECIPIENT_FILE" -o "$ENC" "$NEWEST" \
          >>"$OUTDIR/last-drive-sync.log" 2>&1; then
       echo "Encryption failed (age or its public key); nothing uploaded" >>"$OUTDIR/last-drive-sync.log"
       DRIVE_STATUS=FAIL
