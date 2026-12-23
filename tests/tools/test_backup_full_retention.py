@@ -67,6 +67,17 @@ sys.exit(1 if os.environ.get("FAKE_SLIM_FAIL") else 0)
 '''
 
 
+FAKE_AGE = r'''#!PYTHON
+import os, sys
+if os.environ.get("FAKE_AGE_FAIL"):
+    sys.exit(1)
+flag, recipient, out, dest, src = sys.argv[1:]
+assert (flag, recipient, out) == ("-r", "age1test", "-o")
+with open(src, "rb") as fin, open(dest, "xb") as fout:
+    fout.write(b"sealed:" + fin.read())
+'''
+
+
 def _bash_major() -> int:
     if BASH is None:
         return 0
@@ -108,6 +119,8 @@ def _setup(tmp_path: Path, old: dict[str, bytes], on_drive: dict[str, bytes]):
         "BACKUP_HERMES_HOME": str(tmp_path),
         "BACKUP_OUTDIR": str(outdir),
         "BACKUP_RCLONE": str(rclone),
+        "BACKUP_AGE": str(_exe(tmp_path / "age", FAKE_AGE)),
+        "BACKUP_AGE_RECIPIENT": "age1test",
         "BACKUP_RCLONE_CONF": str(conf),
         "FAKE_DRIVE": str(drive),
         "FAKE_RCLONE_LOG": str(tmp_path / "rclone.log"),
@@ -154,7 +167,7 @@ def test_drive_keeps_three_and_the_oldest_goes_before_the_upload(tmp_path: Path)
     on_drive = sorted(p.name for p in drive.iterdir())
     assert len(on_drive) == 3
     assert on_drive == ["hermes-backup-20261019-130038.zip",
-                        "hermes-backup-20261020-130046.zip", new]
+                        "hermes-backup-20261020-130046.zip", new + ".age"]
     # Retention: the newest is verified, so local keeps only LOCAL_KEEP.
     assert len(_local(outdir)) == 2
     # Order: the delete precedes the upload, and it is not a trashed delete.
@@ -174,7 +187,7 @@ def test_drive_with_seven_old_zips_ends_with_three(tmp_path: Path) -> None:
     on_drive = sorted(p.name for p in drive.iterdir())
     assert len(on_drive) == 3
     assert on_drive == ["hermes-backup-20261006-130000.zip",
-                        "hermes-backup-20261007-130000.zip", _new_zip(outdir)]
+                        "hermes-backup-20261007-130000.zip", _new_zip(outdir) + ".age"]
 
 
 def test_failed_upload_keeps_two_in_drive_and_every_local_zip(tmp_path: Path) -> None:
@@ -223,7 +236,7 @@ def test_lsf_failure_alerts_but_still_uploads(tmp_path: Path) -> None:
     proc = _run(env)
     assert proc.returncode == 1
     assert "DRIVE SYNC FAILED" in proc.stdout
-    assert (drive / _new_zip(outdir)).read_bytes() == b"new\n"
+    assert (drive / (_new_zip(outdir) + ".age")).read_bytes() == b"sealed:new\n"
 
 
 def test_oversize_backup_warns(tmp_path: Path) -> None:
@@ -242,3 +255,37 @@ def test_notes_txt_on_drive_is_never_deleted(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (drive / "notes.txt").read_bytes() == b"keep me"
     assert len([p for p in drive.iterdir() if p.name.startswith("hermes-backup-")]) == 3
+
+
+def test_only_the_encrypted_zip_reaches_drive_and_no_copy_of_it_stays(tmp_path: Path) -> None:
+    env, outdir, drive = _setup(tmp_path, {}, {})
+    proc = _run(env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    new = _new_zip(outdir)
+    assert [p.name for p in drive.iterdir()] == [new + ".age"]
+    assert (drive / (new + ".age")).read_bytes().startswith(b"sealed:")
+    assert (outdir / new).read_bytes() == b"new\n"  # local stays plain
+    assert not list(outdir.glob("*.age"))
+
+
+@pytest.mark.parametrize("broken", [{"FAKE_AGE_FAIL": "1"}, {"BACKUP_AGE_RECIPIENT": ""}])
+def test_without_encryption_nothing_is_uploaded_or_removed(tmp_path: Path, broken: dict[str, str]) -> None:
+    env, outdir, drive = _setup(tmp_path, OLD, OLD)
+    proc = _run({**env, **broken})
+    assert proc.returncode == 1
+    assert "DRIVE SYNC FAILED" in proc.stdout and "nothing uploaded" in proc.stdout
+    assert sorted(p.name for p in drive.iterdir()) == sorted(OLD)
+    assert len(_local(outdir)) == 4
+
+
+def test_encrypted_zips_rotate_like_the_plain_ones(tmp_path: Path) -> None:
+    sealed = {f"{name}.age": data for name, data in OLD.items()}
+    env, outdir, drive = _setup(tmp_path, OLD, sealed)
+    assert _run(env).returncode == 0
+    assert sorted(p.name for p in drive.iterdir()) == [*sorted(sealed)[1:], _new_zip(outdir) + ".age"]
+
+
+def test_both_scripts_encrypt_to_the_same_key() -> None:
+    lines = [next(line for line in (REPO_ROOT / "ops" / name).read_text().splitlines()
+                  if line.startswith("RECIPIENT=")) for name in ("backup-full.sh", "backup-volumes.sh")]
+    assert lines[0] == lines[1]

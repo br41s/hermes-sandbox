@@ -167,6 +167,7 @@ def _run_backup(tmp_path: Path, conf_mode: int):
     marker = tmp_path / "rclone-called"
     hermes = _script(tmp_path / "hermes", '#!/bin/sh\n: >"$3"\n')  # backup -o ZIP
     rclone = _script(tmp_path / "rclone", f'#!/bin/sh\necho "$*" >>"{marker}"\n')
+    age = _script(tmp_path / "age", '#!/bin/sh\ncp "$5" "$4"\n')  # -r KEY -o DEST SRC
     conf = tmp_path / "rclone.conf"
     conf.write_text("[hermesdrive]\ntype = drive\n")
     conf.chmod(conf_mode)
@@ -181,6 +182,8 @@ def _run_backup(tmp_path: Path, conf_mode: int):
         "BACKUP_OUTDIR": str(outdir),
         "BACKUP_RCLONE": str(rclone),
         "BACKUP_RCLONE_CONF": str(conf),
+        "BACKUP_AGE": str(age),
+        "BACKUP_AGE_RECIPIENT": "age1test",
     }
     proc = subprocess.run([BASH, str(BACKUP_FULL)], env=env,
                           capture_output=True, text=True, check=False)

@@ -964,7 +964,9 @@ def volume_backup_incidents(*, folders: Optional[list] = None,
             newest_files = None  # the folder was listed a moment ago: treat as transient
         if newest_files is None:
             return []
-    sizes = {e.get("Name"): e.get("Size") for e in newest_files if isinstance(e, dict)}
+    # Encrypted dumps end in .age; folders from before 2026-12-23 hold them plain.
+    sizes = {str(e.get("Name")).removesuffix(".age"): e.get("Size")
+             for e in newest_files if isinstance(e, dict)}
     missing = [n for n in VOLUME_BACKUP_DUMPS
                if not isinstance(sizes.get(n), (int, float))
                or sizes[n] < VOLUME_BACKUP_MIN_BYTES]

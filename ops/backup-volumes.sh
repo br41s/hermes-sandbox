@@ -14,11 +14,10 @@
 # Coolify also uploads the three Postgres databases to R2 every night. It does not see
 # the volumes below, and the incident watcher reads this Drive folder, so both stay.
 #
-# Accepted trade-off (Brais, 2026-10-06): the Drive folder is reachable with the
-# token the container also holds, so a compromised container could download these
-# dumps from Drive. That token already reads the nightly Hermes zip (every profile's
-# .env), so the marginal exposure is these dumps. Encrypting with an rclone crypt
-# remote was offered and declined to keep restores key-free.
+# The Drive folder is reachable with the token the container also holds, and Google holds
+# it, so the files go up encrypted with age (Brais, 2026-12-23, replacing the decision of
+# 2026-10-06 to keep them plain). Only the public key is on this server; the private one is
+# in the owner's password manager. The host's own 14 days stay plain and need no key.
 #
 # Why dumps and not a tar of a running database: a file copy of a live Postgres
 # data directory is not guaranteed restorable. pg_dumpall, a forced Redis SAVE and
@@ -28,6 +27,10 @@ set -o noclobber
 
 VOLUMES=/var/lib/docker/volumes
 RCLONE="/usr/bin/rclone --config /root/.config/rclone/backup.conf"
+# Public key every file is encrypted to before Drive (`apt-get install age` on the host);
+# ops/backup-full.sh has the same one, change them together.
+RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
+[ -n "$RECIPIENT" ] && command -v age >/dev/null || { echo "age or its public key is missing" >&2; exit 1; }
 STAMP=$(date -u +%Y%m%d-%H%M%S)
 STAGE=/var/backups/volumes
 OUT=$STAGE/$STAMP
@@ -75,6 +78,13 @@ for f in "$OUT"/*; do
 done
 echo "== staged (root-only): $OUT"; ls -la "$OUT"; du -sh "$OUT"
 
+# Encrypted copies, staged before anything is pruned from Drive: a failure here stops the
+# run with Drive untouched. The names keep their own plus `.age`, which the watcher expects.
+ENC=$STAGE/.encrypted-$STAMP
+trap 'rm -rf -- "$ENC"' EXIT
+mkdir -m 700 "$ENC"
+for f in "$OUT"/*; do age -r "$RECIPIENT" -o "$ENC/${f##*/}.age" "$f"; done
+
 # Retention in Drive (Brais, 2026-11-25): keep 3, the oldest removed BEFORE the upload,
 # because the 15 GB quota is shared with Gmail and Photos and counts trashed files too.
 # Pruning to 2 first means a failed upload can never take Drive below 3-1 copies; only
@@ -98,8 +108,8 @@ done <<<"$(printf '%s' "$stamps" | sort -r | tail -n +"$DRIVE_KEEP")"
 
 # Off-host copy from the host itself; the container is not involved. `check` fails
 # the run unless Drive holds every staged file with matching size and hash.
-$RCLONE copy "$OUT" "hermesdrive:/VolumeBackups/$STAMP" --transfers 1
-$RCLONE check "$OUT" "hermesdrive:/VolumeBackups/$STAMP" --one-way
+$RCLONE copy "$ENC" "hermesdrive:/VolumeBackups/$STAMP" --transfers 1
+$RCLONE check "$ENC" "hermesdrive:/VolumeBackups/$STAMP" --one-way
 echo "== drive: VolumeBackups/$STAMP verified"
 $RCLONE lsl "hermesdrive:/VolumeBackups/$STAMP"
 
