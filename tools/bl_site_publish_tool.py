@@ -605,14 +605,14 @@ def _without_panel(action: str) -> bool:
 _TEXT_ACTIONS = {"create_blog_post", "update_blog_post", "propose_edit", "update_page_text", "set_meta_description"}
 
 
-def _stray_script_refusal(action: str, texts: tuple[Optional[str], ...], post_id: Optional[str]) -> Optional[str]:
+def _stray_script_refusal(action: str, texts: tuple[Any, ...], post_id: Optional[str]) -> Optional[str]:
     """Why this text may not be saved: letters of another alphabet in it (tools/stray_script.py).
 
     What the site or the post already says is allowed, so an edit never has to remove the
-    customer's own words. That is read only when something was found: a clean write makes no
-    extra request.
+    customer's own words; ``badges`` may arrive as a list. The site is read only when
+    something was found: a clean write makes no extra request.
     """
-    text = "\n".join(t for t in texts if t)
+    text = "\n".join(t if isinstance(t, str) else json.dumps(t, ensure_ascii=False) for t in texts if t)
     if action not in _TEXT_ACTIONS or not stray_script.passages(text):
         return None
     reads = [bl_site_publish("site_context")] + ([bl_site_publish("get_post", post_id=post_id)] if post_id else [])

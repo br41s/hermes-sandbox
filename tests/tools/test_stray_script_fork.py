@@ -67,6 +67,7 @@ def site(monkeypatch):
 @pytest.mark.parametrize("args", [
     {"action": "create_blog_post", "title": "Guía", "content": SLIP},
     {"action": "update_blog_post", "post_id": "7", "content": SLIP},
+    {"action": "update_blog_post", "post_id": "7", "badges": ["Guía", "quien公共 responde"]},
     {"action": "propose_edit", "post_id": "7", "base_hash": "h", "content": SLIP},
     {"action": "update_page_text", "field": "page_home_title", "value": SLIP},
 ])
