@@ -1674,8 +1674,13 @@ and `bl_purge.py` (what goes inside Hermes); the state is `bl_offboarding.json`.
    The log keeps one line with no personal data, and the text to confirm it to the customer.
 
 Left by hand, and listed on the page: a site outside our pool, a Chatwoot account made by hand, the
-domain in the Turnstile widget, and the rentals' traces in Langfuse. Invoices stay in Stripe. General backups
-(host 14 days, R2 30 days, Drive's three copies) expire on their own.
+domain in the Turnstile widget, copies of the site saved by hand under another name, and the rentals'
+traces in Langfuse. Invoices stay in Stripe. General backups (host 14 days, Coolify's 30 days, the last
+three encrypted copies in R2) expire on their own.
+
+Rehearsed in production on 2026-12-23 with the test order `prueba-smart-servicios-2`: 14 minutes from the
+confirmation to the closed case, nothing of other customers touched. It left the hand-made copies in
+`/root/backups/` and the app's Docker images, which the runner has deleted since.
 
 Do not delete a client with `hermes profile delete` alone: everything outside the profile would stay.
 A rehearsal order goes with `scripts/bl_purge_order.py`.

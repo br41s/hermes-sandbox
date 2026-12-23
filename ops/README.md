@@ -252,8 +252,9 @@ None of those deletes anything. These do, or undo, for a customer who cancelled
 (`hermes_cli/bl_offboarding.py`, `AGENT_RENTAL_SETUP.md` "Removing a client"):
 
 - **`switch_voice`** `{workflow_id, order_id, active}`: the customer's line in Dograh off or on again.
-- **`delete_site`** `{site_url, coolify_uuid}`: deletes the Coolify app with its volume and waits until
-  Coolify no longer lists it. Refused unless one app serves that pool address, has that uuid, is
+- **`delete_site`** `{site_url, coolify_uuid}`: deletes the Coolify app with its volume, waits until
+  Coolify no longer lists it, then deletes `/root/backups/<s-xxxxxx>` (copies made by hand before an
+  update: name that folder after the app, or the deletion misses it) and the app's Docker images. Refused unless one app serves that pool address, has that uuid, is
   built from bl-site-package and serves no other `biglobster.top` name; the reference never passes.
 - **`delete_chat_account`** `{account_id, order_id}`: only an account whose `bl_order_id` is that
   order. The customer's users come off first (Chatwoot deletes a user left without accounts; it does
@@ -285,7 +286,10 @@ and `broken` instances are never touched: customer sites follow bl-site-package'
 
 Install by hand on the host:
 1. `/etc/bl-sites-runner.env`, root 0600, with `BL_OPS_RUNNER_SECRET=<same as Hermes>`,
-   `COOLIFY_TOKEN=<a Coolify API token>`, and for the Chat Assistant `CHATWOOT_URL=<Chatwoot's
+   `COOLIFY_TOKEN=<a Coolify API token>` with the `read`, `write`, `deploy` and `delete` abilities
+   (without `delete`, a leaving customer's site and its volume stay when `/bajas` deletes them; found
+   2026-12-23; the live token, "bl-sites-runner (netcup host cron)", expires on 2027-12-15), and for
+   the Chat Assistant `CHATWOOT_URL=<Chatwoot's
    public origin, https>` and `CHATWOOT_PLATFORM_TOKEN=<a Platform App's token>` (Chatwoot super
    admin → Platform Apps → New). Without the two Chatwoot lines every `create_chat_inbox` fails
    with a message naming them, and the order sweep retries and alerts. And the SMTP relay every
