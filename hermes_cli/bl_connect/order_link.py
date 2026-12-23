@@ -47,6 +47,8 @@ _DOMAIN_PREFIX = b"bl-domain.v1."
 _RULES_PREFIX = b"bl-rules.v1."
 _PASSWORD_PREFIX = b"bl-password.v1."
 _PASSWORD_SET_PREFIX = b"bl-password-set.v1."
+_GOOGLE_PREFIX = b"bl-google.v1."
+_GOOGLE_STATE_PREFIX = b"bl-google-state.v1."
 _REQUIRED = ("order_id", "slug", "client_name", "agents", "exp")
 
 
@@ -171,6 +173,39 @@ def verify_password_set(token: Any, now: Optional[float] = None) -> Optional[dic
             or not isinstance(payload.get("iat"), (int, float)):
         return None
     return payload
+
+
+def _mint_google(payload: dict[str, Any], prefix: bytes) -> str:
+    secret = _secret()
+    if not secret:
+        raise RuntimeError(f"{SECRET_ENV_VAR} is not set.")
+    return _sign(payload, secret, prefix)
+
+
+def _verify_google(token: Any, prefix: bytes) -> Optional[dict[str, Any]]:
+    """The payload when it names who signs in: ``owner`` or an ``order_id``, never both."""
+    payload = _payload(token, prefix, None)
+    if payload is None or (payload.get("owner") is True) == bool(payload.get("order_id")):
+        return None
+    return payload
+
+
+def mint_google(payload: dict[str, Any]) -> str:
+    """The link that starts a Search Console sign-in (``google_access.py``)."""
+    return _mint_google(payload, _GOOGLE_PREFIX)
+
+
+def verify_google(token: Any) -> Optional[dict[str, Any]]:
+    return _verify_google(token, _GOOGLE_PREFIX)
+
+
+def mint_google_state(payload: dict[str, Any]) -> str:
+    """The ``state`` Google hands back; ``bind`` ties it to the browser that started."""
+    return _mint_google(payload, _GOOGLE_STATE_PREFIX)
+
+
+def verify_google_state(token: Any) -> Optional[dict[str, Any]]:
+    return _verify_google(token, _GOOGLE_STATE_PREFIX)
 
 
 def renew(token: Any, exp: int) -> Optional[str]:

@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 411
+   "undecided": 413
   },
   "rpc": {
    "authority": 128,
@@ -217,6 +217,8 @@
   {"current_path": "hermes_cli.bl_connect.password:password_page", "decision": "undecided", "handler": "GET /conectar/contrasena", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.domain:domain_page", "decision": "undecided", "handler": "GET /conectar/dominio", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:style_preview", "decision": "undecided", "handler": "GET /conectar/estilo/{name}.webp", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.google_access:start", "decision": "undecided", "handler": "GET /conectar/google", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_connect.google_access:google_return", "decision": "undecided", "handler": "GET /conectar/google/vuelta", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:openrouter_return", "decision": "undecided", "handler": "GET /conectar/openrouter", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.rules:rules_page", "decision": "undecided", "handler": "GET /conectar/reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:wordpress_return", "decision": "undecided", "handler": "GET /conectar/wp", "kind": "http", "ref": ""},

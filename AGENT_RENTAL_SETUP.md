@@ -86,8 +86,10 @@ approves). The Content Updater starts with the posts Google already shows. For a
 before this, write `site_topics.json` in its home by hand: `{"topics": ["…", "…"]}`, owner
 `hermes`. Prompt changes reach live jobs only through `scripts/sync_prompt_drift.py`.
 
-**Search Console access** is the customer's to give: the connect page's last step shows our
-service account's address, to add as a Restricted user. The key never enters a rental.
+**Search Console access**: with `GSC_CUSTOMER_SIGNIN=on` the connect page's last step has a notice
+and a «Dar permiso con Google» button (read-only, their own site only; `BIGLOBSTER_SETUP.md`,
+"Search Console — aviso semanal"). Off, it shows our service account's address, to add by hand as a
+Restricted user. Sites the owner's own Google account already sees need neither. No key enters a rental.
 
 **Website Maintenance also backs the site up, once a UTC day (D13).** On a bl-site-package
 site (1.38.2+, `GET /api/site/backup`), `bl_site_health` downloads a tar.gz with a consistent

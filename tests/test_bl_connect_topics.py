@@ -48,11 +48,11 @@ def test_the_search_console_steps_show_the_address_and_never_the_key(monkeypatch
     key = {"client_email": "lector@proyecto.iam.gserviceaccount.com", "private_key": "SECRETO"}
     monkeypatch.setenv("GSC_SERVICE_ACCOUNT_B64", base64.b64encode(json.dumps(key).encode()).decode())
     for lang in ("es", "en"):
-        card = search_console.card(lang)
+        card = search_console.card(lang, {})
         assert key["client_email"] in card and "SECRETO" not in card
 
 
 @pytest.mark.parametrize("raw", ["", "no-es-base64", base64.b64encode(b"[]").decode()])
 def test_without_a_readable_key_there_is_no_card(monkeypatch, raw):
     monkeypatch.setenv("GSC_SERVICE_ACCOUNT_B64", raw)
-    assert search_console.card("es") == ""
+    assert search_console.card("es", {}) == ""
