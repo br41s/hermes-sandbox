@@ -330,3 +330,57 @@ def test_an_unexpected_error_names_the_step_and_class_never_the_secret(db):
 def test_an_unknown_action_is_refused(db):
     assert _run(db, {"action": "drop_everything"})["ok"] is False
     assert _run(db, {})["ok"] is False
+
+
+# ── a customer who cancelled ───────────────────────────────────────────────
+
+@pytest.fixture
+def leaving(db, monkeypatch):
+    """Two customers' flows with a line each, and what ``delete_flow`` runs against the database."""
+    for order, flow_id in (("ord_1", 50), ("ord_2", 60)):
+        db.workflows.append(NS(id=flow_id, name=f"Recepción Tienda ({order})", status="active", organization_id=ORG))
+        db.numbers.append(NS(id=flow_id + 1, config_id=2, address=f"ali{flow_id}", is_active=True, inbound_workflow_id=flow_id))
+    db.did, db.rows = [], [{"id": 1, "recording_url": "r1.wav", "transcript_url": None, "open": False}]
+
+    async def sql(_db, statements, params):
+        db.did.append((tuple(statements), params))
+        return db.rows if statements == [dv.SQL_RUNS] else []
+    monkeypatch.setattr(dv, "_sql", sql)
+    monkeypatch.setattr(dv, "_remove_objects", lambda keys: db.did.append(("objects", keys)))
+    return db
+
+
+def test_switch_flow_turns_only_that_customers_line_off_and_on(leaving):
+    task = {"action": "switch_flow", "workflow_id": 50, "order_id": "ord_1"}
+    assert _run(leaving, {**task, "active": False}) == {"ok": True, "numbers": 1}
+    assert [n.is_active for n in leaving.numbers] == [False, True]
+    assert _run(leaving, {**task, "active": False}) == {"ok": True, "numbers": 0}
+    assert _run(leaving, {**task, "active": True})["numbers"] == 1 and leaving.numbers[0].is_active
+
+
+def test_delete_flow_drops_the_line_then_the_recordings_then_the_rows(leaving):
+    report = _run(leaving, {"action": "delete_flow", "workflow_id": 50, "order_id": "ord_1"})
+    assert report == {"ok": True, "calls": 1, "files": 1}
+    assert [d[0] for d in leaving.did] == [(dv.SQL_DROP_NUMBERS,), (dv.SQL_RUNS,), "objects", dv.SQL_EMPTY]
+    assert leaving.did[2][1] == ["r1.wav"]
+    assert leaving.did[3][1] == {"flow": 50, "org": ORG, "credential": "voz ord_1", "connection": "OpenRouter ord_1",
+                                 "gone": "Baja (ord_1)"}
+
+
+@pytest.mark.parametrize("still_open", [True, None])
+def test_delete_flow_waits_for_an_open_call(leaving, still_open):
+    leaving.rows = [{"id": 1, "recording_url": "r1.wav", "transcript_url": None, "open": still_open}]
+    report = _run(leaving, {"action": "delete_flow", "workflow_id": 50, "order_id": "ord_1"})
+    assert not report["ok"] and "still open" in report["error"] and len(leaving.did) == 2
+
+
+@pytest.mark.parametrize("flow_id, order", [(TEMPLATE, "ord_1"), (60, "ord_1"), (50, ""), (50, ")"), (999, "ord_1")])
+@pytest.mark.parametrize("action", ["switch_flow", "delete_flow"])
+def test_only_the_orders_own_flow_is_touched(leaving, action, flow_id, order):
+    report = _run(leaving, {"action": action, "workflow_id": flow_id, "order_id": order, "active": False})
+    assert not report["ok"] and leaving.did == [] and all(n.is_active for n in leaving.numbers)
+
+
+def test_every_emptying_statement_names_what_it_is_limited_to():
+    for statement in (dv.SQL_DROP_NUMBERS, *dv.SQL_EMPTY):
+        assert ":flow" in statement.split("WHERE", 1)[1] or ":org" in statement.split("WHERE", 1)[1]

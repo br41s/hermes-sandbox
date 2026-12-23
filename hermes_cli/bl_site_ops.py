@@ -54,7 +54,9 @@ RUNNER_SILENT_SECONDS = 1800
 POOL_EMPTY_ALERT_SECONDS = 3600
 MAX_BODY_BYTES = 8192
 QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox", "redeploy_app", "create_phone_inbox",
-                "create_voice_flow", "set_voice_number", "check_voice_test")
+                "create_voice_flow", "set_voice_number", "check_voice_test",
+                # A customer who cancelled (bl_offboarding.py): the last three delete.
+                "switch_voice", "delete_site", "delete_chat_account", "delete_voice")
 # What a queued task's report may add to the task, by type, each checked; anything else is dropped.
 _RESULT_FIELDS = {"create_chat_inbox": {
     "account_id": re.compile(r"^[1-9][0-9]{0,11}$"), "inbox_id": re.compile(r"^[1-9][0-9]{0,11}$"),

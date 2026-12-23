@@ -73,3 +73,11 @@ def test_sweep_delivers_the_site_backup_brief(tmp_path):
                     state_path=tmp_path / "state.json", dry_run=True,
                     ledger_path=tmp_path / "ledger.jsonl", modes_path=tmp_path / "modes.json")
     assert brief[0].title in text
+
+
+def test_a_customer_who_cancelled_has_backups_paused_on_purpose(tmp_path):
+    root = tmp_path / "bl-site-backups"
+    _archive(root, profile="bl-ana", age_hours=3 * 24)
+    _archive(root, profile="bl-leo", age_hours=3 * 24)
+    (tmp_path / "bl_offboarding.json").write_text(json.dumps({"cases": {"bl-ana": {}}}), encoding="utf-8")
+    assert [i.id.split(":")[1] for i in site_backup_incidents(root=root, now=NOW)] == ["bl-leo"]

@@ -26,6 +26,13 @@ digits would let any Twilio account reach the flow. A SIP user Dograh already ro
 is refused (``number_taken``). ``check_test``: how many phone calls (``ari``,
 inbound, 10 s or more) the flow answered since ``since``.
 
+``switch_flow`` stops routing calls to a customer's flow, or routes them again (a customer who
+cancelled, ``hermes_cli/bl_offboarding.py``). ``delete_flow`` removes what the customer and their
+callers left: the line, the recordings and transcripts, the contents of every call, the customer's
+OpenRouter key and the webhook secret, their tools and the flow's text. The rows stay, emptied, as
+``voz/olvido/olvidar.py`` does, so Dograh's foreign keys hold. Both refuse a flow whose name does not
+end in ``(<order_id>)``: the template and BigLobster's own flow never do.
+
 Errors name the step and the exception's class only: a database error can quote the values sent.
 """
 
@@ -43,6 +50,7 @@ VOICE = "Kore"
 COMPANY_TOKEN = "__EMPRESA__"
 MIN_TEST_SECONDS = 10
 SIP_USER_RE = re.compile(r"^ali[a-z0-9]{8,40}$")  # sip_clientes.py: «ali» and 12 (Twilio) or 24 (Zadarma)
+ORDER_RE = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
 _CREDENTIAL_KEYS = ("credential_uuid", "pre_call_fetch_credential_uuid")
 
 
@@ -196,7 +204,101 @@ async def check_test(db, p: dict) -> dict:
     return {"calls": calls}
 
 
-ACTIONS = {"create_flow": create_flow, "set_number": set_number, "check_test": check_test}
+async def _order_flow(db, p: dict):
+    """The order's own flow; ``Refused`` for any other."""
+    order_id = str(p.get("order_id") or "")
+    flow = await db.get_workflow_by_id(int(p["workflow_id"]))
+    if flow is None:
+        raise Refused(f"flow {p['workflow_id']} is missing")
+    if not ORDER_RE.match(order_id) or not str(flow.name).endswith(_names(order_id)["suffix"]):
+        raise Refused(f"flow {p['workflow_id']} is not this order's")
+    return flow
+
+
+async def switch_flow(db, p: dict) -> dict:
+    """Dograh routes only active numbers, so an inactive one leaves the call unanswered."""
+    flow, active, changed = await _order_flow(db, p), p.get("active") is True, 0
+    for config in await db.list_telephony_configurations(flow.organization_id):
+        for number in await db.list_phone_numbers_for_config(config.id):
+            if number.inbound_workflow_id == flow.id and bool(number.is_active) != active:
+                await db.update_phone_number(number.id, config.id, is_active=active)
+                changed += 1
+    return {"numbers": changed}
+
+
+SQL_DROP_NUMBERS = "DELETE FROM telephony_phone_numbers WHERE inbound_workflow_id = :flow"
+SQL_RUNS = """
+SELECT id, recording_url, transcript_url,
+       (is_completed IS NOT TRUE
+        AND (created_at IS NULL OR created_at > now() - interval '2 hours')) AS open
+FROM workflow_runs WHERE workflow_id = :flow
+"""
+# In this order, in one transaction. The tools are found by the credential, so they go before it.
+SQL_EMPTY = (
+    """UPDATE workflow_runs
+       SET logs = '{}', annotations = '{}', gathered_context = '{}', extra = '{}', name = 'olvidado',
+           initial_context = '{"caller_number": "olvidado"}', recording_url = NULL, transcript_url = NULL,
+           public_access_token = NULL, model_configuration_overrides = NULL, model_configuration_snapshot = NULL
+       WHERE workflow_id = :flow""",
+    """UPDATE webhook_deliveries SET payload = '{}', custom_headers = NULL, last_error = NULL
+       WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_id = :flow)""",
+    """DELETE FROM workflow_run_text_sessions
+       WHERE workflow_run_id IN (SELECT id FROM workflow_runs WHERE workflow_id = :flow)""",
+    """UPDATE tools SET status = 'archived', definition = '{}', description = NULL
+       WHERE organization_id = :org AND definition->'config'->>'credential_uuid' IN (
+         SELECT credential_uuid FROM external_credentials WHERE organization_id = :org AND name = :credential)""",
+    """UPDATE external_credentials SET credential_data = '{}', description = NULL, is_active = false
+       WHERE organization_id = :org AND name = :credential""",
+    """UPDATE provider_connections SET credentials = '{}', is_active = false
+       WHERE organization_id = :org AND name = :connection""",
+    """UPDATE workflow_definitions
+       SET workflow_json = '{"nodes": [], "edges": []}', workflow_configurations = '{}',
+           template_context_variables = '{}', extra_metadata = '{}'
+       WHERE workflow_id = :flow""",
+    """UPDATE workflows
+       SET status = 'archived', name = :gone, workflow_definition = '{"nodes": [], "edges": []}',
+           workflow_configurations = '{}', template_context_variables = '{}', call_disposition_codes = '{}'
+       WHERE id = :flow""",
+)
+
+
+async def _sql(db, statements, params: dict) -> list[dict]:
+    """Run ``statements`` in one transaction; the rows of the last one, when it returns any."""
+    from sqlalchemy import text
+
+    async with db.engine.begin() as connection:
+        for statement in statements:
+            query = text(statement)
+            result = await connection.execute(query, {k: v for k, v in params.items() if k in query.compile().params})
+    return [dict(row._mapping) for row in result] if result.returns_rows else []
+
+
+def _remove_objects(keys: list) -> None:
+    from api.services.storage import get_storage_for_backend
+
+    store = get_storage_for_backend("minio")
+    for key in keys:
+        store.client.remove_object(store.bucket_name, key)  # an object already gone is no error
+
+
+async def delete_flow(db, p: dict) -> dict:
+    """The line first, so no call can start; then, with none open, the recordings before the rows
+    that name them: a retry after a failure still knows which objects are left."""
+    flow = await _order_flow(db, p)
+    await _sql(db, [SQL_DROP_NUMBERS], {"flow": flow.id})
+    runs = await _sql(db, [SQL_RUNS], {"flow": flow.id})
+    if any(run["open"] is not False for run in runs):
+        raise Refused("a call is still open: Dograh would write its data afterwards")
+    keys = [key for run in runs for key in (run["recording_url"], run["transcript_url"]) if key]
+    await asyncio.to_thread(_remove_objects, keys)
+    names = _names(p["order_id"])
+    await _sql(db, SQL_EMPTY, {"flow": flow.id, "org": flow.organization_id, "credential": names["credential"],
+                               "connection": names["connection"], "gone": f"Baja {names['suffix']}"})
+    return {"calls": len(runs), "files": len(keys)}
+
+
+ACTIONS = {"create_flow": create_flow, "set_number": set_number, "check_test": check_test,
+           "switch_flow": switch_flow, "delete_flow": delete_flow}
 
 
 async def run(db, payload: dict) -> dict:

@@ -99,6 +99,9 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # back. If either grows an unauthenticated write, remove its entry with it.
     "/api/bl/order/notify",
     "/api/bl/order/sweep",
+    # A subscription ended (fork-specific; hermes_cli/bl_offboarding.py): same HMAC as the sweep. It pauses
+    # the order's agents, which /bajas undoes, and deletes nothing. /bajas itself stays behind the login.
+    "/api/bl/order/cancelled",
     # Pool restock by the host runner (fork-specific; hermes_cli/bl_site_ops.py). Both need an HMAC
     # keyed on BL_OPS_RUNNER_SECRET and refuse while it is unset; a result is accepted only for the
     # task Hermes handed out, at a pool-shaped address. Neither returns a secret.

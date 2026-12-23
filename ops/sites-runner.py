@@ -14,7 +14,7 @@ both signed with ``BL_OPS_RUNNER_SECRET``. ``create_instance`` is exactly the ha
 persistent ``/app/data``, ``TRUST_PROXY_HOPS=1``, the fleet's ``RENTAL_AUTOMATION_KEY`` and the shared
 Turnstile widget's keys (the secrets read from the Hermes container, never from argv or a file), deploy, then wait until the site answers
 ``/api/setup/status`` with ``configured: false``. A failure is reported with the app's uuid and the
-app is left in place for a look: this script never deletes anything.
+app is left in place for a look: nothing is deleted unless Hermes asks for exactly that.
 
 ``add_domain`` (the customer-domain step, ``hermes_cli/bl_connect/domain.py``) finds the one app that
 serves the task's pool address, adds the customer's domain (and ``www.``, redirected to it) to that
@@ -42,6 +42,14 @@ names the template flow (optional: ``DOGRAH_TELEPHONY_CONFIG_ID=``, default 2; `
 ``set_voice_number`` first gives the customer a Twilio SIP user of their own with E3's
 ``/opt/voz/sip_clientes.py`` (``VOZ_SIP_CLIENTES=`` to move it), and routes that user, never the
 customer's public digits, to their flow; the user and its password go back to Hermes in the report.
+
+A customer who cancelled (``hermes_cli/bl_offboarding.py``): ``switch_voice`` turns their
+receptionist's line off, or on again. ``delete_site``, ``delete_chat_account`` and ``delete_voice``
+delete what they left on this server, each only after the owner pressed the button on ``/bajas``.
+This script cannot check that button, so it checks what it can: the app must be a bl-site-package
+one on a pool address with the very uuid Hermes recorded, never the reference; the Chatwoot account
+and the flow must carry the order's id; and no more than ``DELETIONS_PER_DAY`` of each kind go in a
+day, so a mistake or an intruder in Hermes cannot empty the fleet. ``DELETIONS`` lists them all.
 
 Config: ``/etc/bl-sites-runner.env`` (root, 0600) with ``BL_OPS_RUNNER_SECRET=`` and
 ``COOLIFY_TOKEN=``, the SMTP relay ``RELAY_SMTP_HOST/PORT/USER/PASS/FROM=`` (all five or none; set on
@@ -416,7 +424,7 @@ def add_relay(token: str, relay: dict, site_url: str) -> str:
 #   administrator (``POST .../agents`` with ``agent: {name, email, role}``: Chatwoot e-mails the invite).
 #
 # Every step looks before it creates, keyed on the order id in the account's custom attributes, so
-# a retry finds what an earlier run made. Nothing is ever deleted. The Agent Bot's token goes to
+# a retry finds what an earlier run made. Only ``delete_chat_account`` deletes. The Agent Bot's token goes to
 # Hermes in the report only: never printed, never in an error.
 
 CHAT_SERVICE_EMAIL = "chatwoot-runner@biglobster.top"  # the service user; never a person's address
@@ -732,10 +740,167 @@ def check_voice_test(config: dict, task: dict) -> dict:
     return dograh(config, {"action": "check_test", "workflow_id": int(workflow_id), "since": int(since)})
 
 
+# ── a customer who cancelled ───────────────────────────────────────────────
+
+DELETIONS = Path("/var/lib/bl-sites-runner/deletions.jsonl")  # date, kind and id of each: nothing personal
+DELETIONS_PER_DAY = 5
+REFERENCE_APP = "s-he6wun"  # the canary (https://cliente.biglobster.top)
+GONE_TIMEOUT = 180
+
+
+def _too_many(kind: str, target: str) -> str:
+    """Why this deletion may not go ahead today, or "" once it is written down. A retry of the same
+    target does not count twice. A ledger that cannot be read or written refuses."""
+    now = int(time.time())
+    try:
+        lines = DELETIONS.read_text(encoding="utf-8").splitlines() if DELETIONS.exists() else []
+        today = {r["target"] for r in map(json.loads, lines) if r["kind"] == kind and now - r["at"] < 86400}
+        if target in today:
+            return ""
+        if len(today) >= DELETIONS_PER_DAY:
+            return f"{DELETIONS_PER_DAY} {kind} in 24 h already: refusing more until tomorrow"
+        DELETIONS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with DELETIONS.open("a", encoding="utf-8") as ledger:
+            ledger.write(json.dumps({"at": now, "kind": kind, "target": target}) + "\n")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return f"{DELETIONS} is unusable ({type(exc).__name__}): refusing to delete"
+    return ""
+
+
+def _site_app(token: str, site: str, uuid: str) -> dict | None:
+    """The app to delete, ``None`` when it is already gone; raises for anything that is not exactly
+    the customer's pool app."""
+    apps = coolify("GET", "/applications", token)
+    if not isinstance(apps, list):
+        raise RuntimeError("Coolify did not list its applications")
+    apps = [app for app in apps if isinstance(app, dict)]
+    if not any(site in fqdns(app) or app.get("uuid") == uuid for app in apps):
+        return None
+    app = pool_app(token, site)[0]
+    if app.get("uuid") != uuid:
+        raise RuntimeError(f"{site} is served by another app than the one Hermes recorded")
+    if app.get("git_repository") != APP["git_repository"]:
+        raise RuntimeError(f"{uuid} is not a bl-site-package app")
+    ours = [d for d in fqdns(app) if d != site and (urllib.parse.urlsplit(d).hostname or "").endswith("biglobster.top")]
+    if ours:
+        raise RuntimeError(f"{uuid} also serves {', '.join(ours)}: not a customer's site")
+    return app
+
+
+def delete_site(token: str, task: dict) -> dict:
+    """Delete the customer's site: the Coolify app, its settings and its ``/app/data`` volume."""
+    site, uuid = str(task.get("site_url") or "").rstrip("/"), str(task.get("coolify_uuid") or "")
+    if not POOL_URL_RE.match(site) or not re.match(r"^[a-z0-9]{4,40}$", uuid) or uuid == HERMES_APP:
+        return {"ok": False, "error": "the task carries no valid pool address and app"}
+    if site == f"https://{REFERENCE_APP}.{DOMAIN}":
+        return {"ok": False, "error": "that is the reference instance: refusing"}
+    try:
+        if _site_app(token, site, uuid) is None:
+            return {"ok": True, "coolify_uuid": uuid, "already_gone": True}
+        refusal = _too_many("delete_site", uuid)
+        if refusal:
+            return {"ok": False, "coolify_uuid": uuid, "error": refusal}
+        coolify("DELETE", f"/applications/{uuid}?delete_configurations=true&delete_volumes=true"
+                          "&docker_cleanup=false&delete_connected_networks=true", token)
+        deadline = time.time() + GONE_TIMEOUT  # Coolify only queues the deletion
+        while time.time() < deadline:
+            time.sleep(10)
+            if _site_app(token, site, uuid) is None:
+                log(f"{uuid}: {site} deleted with its data")
+                return {"ok": True, "coolify_uuid": uuid}
+        return {"ok": False, "coolify_uuid": uuid, "error": f"Coolify still lists {site} 3 min after the deletion"}
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError) as exc:
+        return _failure(exc, uuid)
+
+
+def delete_chat_account(config: dict, task: dict) -> dict:
+    """Delete the order's Chatwoot account with its conversations and contacts, and the customer's
+    own users: each is taken off the account first, because Chatwoot deletes a user left without
+    accounts (``delete_user_record`` in agents_controller.rb), while deleting the account leaves them."""
+    base, platform = config.get("CHATWOOT_URL", "").rstrip("/"), config.get("CHATWOOT_PLATFORM_TOKEN", "")
+    if not ORIGIN_RE.match(base) or len(platform) < 10:
+        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    account, order_id = str(task.get("account_id") or ""), str(task.get("order_id") or "")
+    if not ID_RE.match(account) or not CHAT_ORDER_RE.match(order_id):
+        return {"ok": False, "error": "the task carries no valid account_id and order_id"}
+    try:
+        found = next((a for a in _items(chatwoot(base, "GET", "/platform/api/v1/accounts", platform))
+                      if str(a.get("id")) == account), None)
+        if found is None:
+            return {"ok": True, "already_gone": True}
+        if str((found.get("custom_attributes") or {}).get("bl_order_id") or "") != order_id:
+            return {"ok": False, "error": f"account {account} was not made for this order: refusing"}
+        refusal = _too_many("delete_chat_account", account)
+        if refusal:
+            return {"ok": False, "error": refusal}
+        admin = _chat_admin_token(base, platform, int(account))
+        path = f"/api/v1/accounts/{account}/agents"
+        for agent in _items(chatwoot(base, "GET", path, admin)):
+            if str(agent.get("email") or "").lower() != CHAT_SERVICE_EMAIL:
+                chatwoot(base, "DELETE", f"{path}/{int(agent['id'])}", admin)
+        chatwoot(base, "DELETE", f"/platform/api/v1/accounts/{account}", platform)  # Chatwoot does it in a job
+    except (ChatwootError, KeyError, TypeError, ValueError) as exc:
+        detail = str(exc) if isinstance(exc, ChatwootError) else f"Chatwoot answered an unexpected shape ({type(exc).__name__})"
+        return {"ok": False, "error": f"{detail} (account {account})"}
+    log(f"chat {order_id}: account {account} deleted")
+    return {"ok": True}
+
+
+def _voice_target(task: dict) -> dict:
+    """The task's flow and order, checked; ``{}`` when one is not what Hermes sends."""
+    workflow_id, order_id = str(task.get("workflow_id") or ""), str(task.get("order_id") or "")
+    if not ID_RE.match(workflow_id) or not CHAT_ORDER_RE.match(order_id):
+        return {}
+    return {"workflow_id": int(workflow_id), "order_id": order_id}
+
+
+def switch_voice(config: dict, task: dict) -> dict:
+    """The receptionist stops answering, or answers again; nothing is deleted."""
+    target = _voice_target(task)
+    if not target or not isinstance(task.get("active"), bool):
+        return {"ok": False, "error": "the task carries no valid workflow_id, order_id or active"}
+    return dograh(config, {"action": "switch_flow", **target, "active": task["active"]})
+
+
+def _drop_sip_line(config: dict, profile: str) -> str:
+    """Remove the customer's SIP user from the voice Asterisk; why not, or ""."""
+    script = Path(str(config.get("VOZ_SIP_CLIENTES") or SIP_CLIENTES))
+    try:
+        done = subprocess.run([sys.executable, str(script), "baja", profile], capture_output=True, text=True,
+                              timeout=DOGRAH_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"sip_clientes.py baja did not run ({type(exc).__name__})"
+    if done.returncode not in (0, SIP_EXISTS):  # 3: it has no line
+        return f"sip_clientes.py baja failed (exit {done.returncode})"
+    for put_aside in (script.parent / "clientes-sip").glob(f"{profile}.conf.*"):  # it renames, never deletes
+        put_aside.unlink(missing_ok=True)
+    return ""
+
+
+def delete_voice(config: dict, task: dict) -> dict:
+    """Delete the receptionist: in Dograh the line, the calls and the customer's keys; then the SIP user."""
+    target, profile = _voice_target(task), str(task.get("profile") or "")
+    if not target or (profile and not PROFILE_RE.match(profile)):
+        return {"ok": False, "error": "the task carries no valid workflow_id, order_id or profile"}
+    refusal = _too_many("delete_voice", str(target["workflow_id"]))
+    if refusal:
+        return {"ok": False, "error": refusal}
+    report = dograh(config, {"action": "delete_flow", **target})
+    if not report.get("ok"):
+        return report
+    problem = _drop_sip_line(config, profile) if profile else ""
+    if problem:
+        return {"ok": False, "error": problem}
+    log(f"voice {target['order_id']}: flow {target['workflow_id']} emptied, {report.get('calls')} calls")
+    return report
+
+
 CONFIG_TASKS = {"create_chat_inbox": create_chat_inbox, "create_phone_inbox": create_phone_inbox,
                 "create_voice_flow": create_voice_flow, "set_voice_number": set_voice_number,
-                "check_voice_test": check_voice_test}
-TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile, "redeploy_app": redeploy_app}
+                "check_voice_test": check_voice_test, "delete_chat_account": delete_chat_account,
+                "switch_voice": switch_voice, "delete_voice": delete_voice}
+TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile, "redeploy_app": redeploy_app,
+         "delete_site": delete_site}
 
 
 def main() -> int:

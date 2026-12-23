@@ -1,4 +1,4 @@
-"""The host runner's create_instance follows the hand recipe and never deletes anything.
+"""The host runner's create_instance follows the hand recipe, and only the delete tasks delete.
 
 Coolify and the new site are faked: the test pins the calls (app from the GitHub App, auto-deploy
 off, /app/data, the two env vars, deploy) and the report Hermes receives in each outcome.
@@ -711,7 +711,8 @@ def test_check_voice_test_checks_its_ids_and_asks_dograh(monkeypatch):
 
 def test_every_config_task_is_dispatched_by_name():
     assert set(runner.CONFIG_TASKS) == {"create_chat_inbox", "create_phone_inbox", "create_voice_flow",
-                                        "set_voice_number", "check_voice_test"}
+                                        "set_voice_number", "check_voice_test", "delete_chat_account", "switch_voice",
+                                        "delete_voice"}
     assert all(callable(fn) for fn in runner.CONFIG_TASKS.values())
 
 
@@ -778,3 +779,160 @@ def test_a_phone_inbox_without_config_or_a_valid_task_calls_nothing(monkeypatch)
     assert runner.create_phone_inbox(config, _phone_task(customer_email="nope"))["ok"] is False
     assert runner.create_phone_inbox(config, _phone_task(site_url="http://x.example"))["ok"] is False
     assert fake.calls == []
+
+
+# ── a customer who cancelled ───────────────────────────────────────────────
+
+BL_SITE = "br41s/bl-site-package"
+
+
+@pytest.fixture
+def ledger(monkeypatch, tmp_path):
+    path = tmp_path / "ledger" / "deletions.jsonl"
+    monkeypatch.setattr(runner, "DELETIONS", path)
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    return path
+
+
+@pytest.fixture
+def hosted(monkeypatch, ledger):
+    """Coolify with the customer's app, another customer's and Hermes; DELETE removes from the list."""
+    calls = []
+    listed = [{"uuid": "app1", "fqdn": f"{POOL},https://tienda.es", "git_repository": BL_SITE},
+              {"uuid": "app2", "fqdn": "https://s-zzzzzz.sites.biglobster.top", "git_repository": BL_SITE},
+              {"uuid": "hermes", "fqdn": "https://hermes.biglobster.top", "git_repository": "br41s/hermes-sandbox"}]
+
+    def coolify(method, path, token, body=None):
+        calls.append((method, path))
+        if method == "DELETE":
+            uuid = path.split("/")[2].split("?")[0]
+            listed[:] = [a for a in listed if a["uuid"] != uuid]
+            return {}
+        return list(listed)
+    monkeypatch.setattr(runner, "coolify", coolify)
+    return calls, listed
+
+
+def _site_task(**overrides):
+    return {"site_url": POOL, "coolify_uuid": "app1", **overrides}
+
+
+def test_delete_site_removes_that_app_with_its_volume_and_a_repeat_is_ok(hosted, ledger):
+    calls, listed = hosted
+    assert runner.delete_site("token", _site_task()) == {"ok": True, "coolify_uuid": "app1"}
+    deleted = [p for m, p in calls if m == "DELETE"]
+    assert len(deleted) == 1 and deleted[0].startswith("/applications/app1?") and "delete_volumes=true" in deleted[0]
+    assert [a["uuid"] for a in listed] == ["app2", "hermes"]
+    assert json.loads(ledger.read_text())["target"] == "app1"
+    assert runner.delete_site("token", _site_task())["already_gone"] is True
+    assert len([1 for m, _p in calls if m == "DELETE"]) == 1
+
+
+@pytest.mark.parametrize("change, task", [
+    ({}, _site_task(coolify_uuid="app2")),  # the address and the app do not match
+    ({}, _site_task(site_url="https://hermes.biglobster.top", coolify_uuid="hermes")),
+    ({}, _site_task(coolify_uuid="")),
+    ({"git_repository": "br41s/hermes-sandbox"}, _site_task()),
+    ({"git_repository": None}, _site_task()),
+    ({"fqdn": f"{POOL},https://cliente.biglobster.top"}, _site_task()),
+    ({"uuid": "app9"}, _site_task()),  # the address moved to another app
+    ({"fqdn": "https://s-he6wun.sites.biglobster.top"},
+     _site_task(site_url="https://s-he6wun.sites.biglobster.top"))])
+def test_delete_site_refuses_anything_but_the_customers_own_app(hosted, change, task):
+    calls, listed = hosted
+    listed[0].update(change)
+    assert runner.delete_site("token", task)["ok"] is False
+    assert not [1 for m, _p in calls if m == "DELETE"]
+
+
+def test_delete_site_reports_a_deletion_coolify_does_not_carry_out(hosted, monkeypatch):
+    _calls, listed = hosted
+    kept = list(listed)
+    monkeypatch.setattr(runner, "coolify", lambda method, path, token, body=None: {} if method == "DELETE" else kept)
+    clock = iter(range(1_800_000_000, 1_900_000_000, 60))
+    monkeypatch.setattr(runner.time, "time", lambda: next(clock))
+    report = runner.delete_site("token", _site_task())
+    assert not report["ok"] and "still lists" in report["error"]
+
+
+def test_no_more_than_a_few_deletions_of_a_kind_a_day_and_a_retry_is_not_counted(ledger):
+    for n in range(runner.DELETIONS_PER_DAY):
+        assert runner._too_many("delete_site", f"app{n}") == ""
+    assert runner._too_many("delete_site", "app0") == ""
+    assert "refusing" in runner._too_many("delete_site", "one-more")
+    assert runner._too_many("delete_voice", "5") == ""
+    old = [json.dumps({**json.loads(line), "at": 1}) for line in ledger.read_text().splitlines()]
+    ledger.write_text("\n".join(old) + "\n")
+    assert runner._too_many("delete_site", "one-more") == ""
+
+
+def test_an_unreadable_ledger_deletes_nothing(hosted, ledger):
+    calls, _listed = hosted
+    ledger.parent.mkdir()
+    ledger.write_text("not json\n")
+    assert "refusing" in runner.delete_site("token", _site_task())["error"]
+    assert not [1 for m, _p in calls if m == "DELETE"]
+
+
+class LeavingChatwoot(FakeChatwoot):
+    def __init__(self):
+        super().__init__()
+        self.accounts = [{"id": 4, "custom_attributes": {"bl_order_id": "ord_1"}}, {"id": 5, "custom_attributes": {}}]
+        self.agents = [{"id": 1, "email": runner.CHAT_SERVICE_EMAIL}, {"id": 2, "email": "ana@tienda.example"}]
+        self.deleted = []
+
+    def __call__(self, base, method, path, token, body=None):
+        if method == "DELETE":
+            assert token == ("platform-token-123" if path.startswith("/platform/") else "admin-token")
+            self.deleted.append(path)
+            return {}
+        return super().__call__(base, method, path, token, body)
+
+
+def test_delete_chat_account_takes_the_customers_users_off_first(monkeypatch, ledger):
+    fake = LeavingChatwoot()
+    monkeypatch.setattr(runner, "chatwoot", fake)
+    assert runner.delete_chat_account(CONFIG, {"account_id": "4", "order_id": "ord_1"}) == {"ok": True}
+    assert fake.deleted == ["/api/v1/accounts/4/agents/2", "/platform/api/v1/accounts/4"]
+    fake.accounts.pop(0)
+    assert runner.delete_chat_account(CONFIG, {"account_id": "4", "order_id": "ord_1"})["already_gone"] is True
+
+
+@pytest.mark.parametrize("task", [{"account_id": "4", "order_id": "ord_2"}, {"account_id": "5", "order_id": "ord_1"},
+                                  {"account_id": "x", "order_id": "ord_1"}, {"account_id": "4", "order_id": ""}])
+def test_delete_chat_account_refuses_an_account_of_another_order(monkeypatch, ledger, task):
+    fake = LeavingChatwoot()
+    monkeypatch.setattr(runner, "chatwoot", fake)
+    assert runner.delete_chat_account(CONFIG, task)["ok"] is False and fake.deleted == []
+
+
+def test_switch_voice_asks_dograh_and_wants_a_real_boolean(monkeypatch):
+    sent = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "numbers": 1})
+    task = {"workflow_id": "5", "order_id": "ord_1", "active": False}
+    assert runner.switch_voice({}, task)["ok"]
+    assert sent == [{"action": "switch_flow", "workflow_id": 5, "order_id": "ord_1", "active": False}]
+    assert not runner.switch_voice({}, {**task, "active": "false"})["ok"] and len(sent) == 1
+
+
+@pytest.mark.parametrize("code, ok", [(0, True), (3, True), (4, False)])
+def test_delete_voice_empties_the_flow_then_drops_the_sip_user(monkeypatch, tmp_path, ledger, code, ok):
+    lines = tmp_path / "clientes-sip"
+    lines.mkdir()
+    (lines / "bl-tienda.conf.baja-20261223").write_text("x")
+    (lines / "bl-tienda-dos.conf").write_text("x")
+    ran = []
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: ran.append(payload["action"]) or {"ok": True, "calls": 2})
+    monkeypatch.setattr(runner.subprocess, "run",
+                        lambda argv, **kw: ran.append(argv[2:]) or SimpleNamespace(returncode=code, stdout="", stderr=""))
+    report = runner.delete_voice({"VOZ_SIP_CLIENTES": str(tmp_path / "sip_clientes.py")},
+                                 {"workflow_id": "5", "order_id": "ord_1", "profile": "bl-tienda"})
+    assert report["ok"] is ok and ran == ["delete_flow", ["baja", "bl-tienda"]]
+    assert sorted(p.name for p in lines.iterdir()) == (["bl-tienda-dos.conf"] if ok else
+                                                      ["bl-tienda-dos.conf", "bl-tienda.conf.baja-20261223"])
+
+
+def test_delete_voice_keeps_the_sip_user_when_dograh_refuses(monkeypatch, ledger):
+    monkeypatch.setattr(runner, "dograh", lambda config, payload: {"ok": False, "error": "a call is still open"})
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: pytest.fail("must not run"))
+    assert not runner.delete_voice({}, {"workflow_id": "5", "order_id": "ord_1", "profile": "bl-tienda"})["ok"]

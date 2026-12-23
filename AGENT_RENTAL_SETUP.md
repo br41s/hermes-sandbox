@@ -1654,12 +1654,31 @@ is no machine-readable customer registry to derive that list from.
 
 ## Removing a client
 
-Still manual — this is destructive and not reversible, confirm before doing it:
+Decided by the owner on 2026-12-23: agents off at cancellation, data kept 30 days, and **nothing
+deleted without the owner's confirmation**. The code is `hermes_cli/bl_offboarding.py` (the case and
+its steps), `bl_offboarding_page.py` (`https://hermes.biglobster.top/bajas`, behind the panel login)
+and `bl_purge.py` (what goes inside Hermes); the state is `bl_offboarding.json`.
 
-```
-cronjob(action="remove", job_id=...)   # for each of the client's jobs
-hermes profile delete <slug>
-```
+1. **Cancelled.** When Stripe ends a subscription, biglobster.top posts `{"order_id"}` to
+   `/api/bl/order/cancelled` (HMAC with `BL_RENTAL_WEBHOOK_SECRET`). Hermes pauses the profile's
+   jobs, disables its entry in the lead bot's registry and has the runner switch the receptionist
+   off, and says so on Telegram. A customer with no order here is started by hand on `/bajas`. One
+   with another live order only loses the cancelled order's jobs, and no deletion is planned.
+2. **30 days.** The website stays up, as the terms promise, and `/bajas` offers its newest backup, to
+   send to the customer. Undoing resumes exactly the jobs paused here. On the day, one Telegram
+   message asks; if nobody answers, nothing happens.
+3. **Confirmed.** The owner types the profile's name on `/bajas`. Hermes deletes the profile, the
+   order's records, the site backups and the Google data; the runner deletes the hosted site, the
+   Chatwoot account and the receptionist (`ops/README.md`). Each part is retried three times, then
+   the owner is told and can retry what is left. A customer with a new order cannot be deleted.
+   The log keeps one line with no personal data, and the text to confirm it to the customer.
+
+Left by hand, and listed on the page: a site outside our pool, a Chatwoot account made by hand, the
+domain in the Turnstile widget, and the rentals' traces in Langfuse. Invoices stay in Stripe. General backups
+(host 14 days, R2 30 days, Drive's three copies) expire on their own.
+
+Do not delete a client with `hermes profile delete` alone: everything outside the profile would stay.
+A rehearsal order goes with `scripts/bl_purge_order.py`.
 
 ## Payment-confirmed provisioning webhook
 
