@@ -67,6 +67,7 @@ import hmac
 import json
 import re
 import secrets
+import shutil
 import string
 import subprocess
 import sys
@@ -744,6 +745,7 @@ def check_voice_test(config: dict, task: dict) -> dict:
 
 DELETIONS = Path("/var/lib/bl-sites-runner/deletions.jsonl")  # date, kind and id of each: nothing personal
 DELETIONS_PER_DAY = 5
+HAND_BACKUPS = Path("/root/backups")  # copies made by hand before updating a site, one folder an app
 REFERENCE_APP = "s-he6wun"  # the canary (https://cliente.biglobster.top)
 GONE_TIMEOUT = 180
 
@@ -787,8 +789,27 @@ def _site_app(token: str, site: str, uuid: str) -> dict | None:
     return app
 
 
+def _delete_site_leftovers(site: str, uuid: str) -> None:
+    """What Coolify leaves on this host once the app is gone: the copies made by hand before an update
+    (``HAND_BACKUPS/s-xxxxxx``) and the app's own images, which Coolify names after its uuid. Raises
+    when something stays, so the task is retried."""
+    folder = HAND_BACKUPS / (urllib.parse.urlsplit(site).hostname or "").split(".")[0]
+    if folder.is_symlink():
+        raise RuntimeError(f"{folder} is a link: refusing to follow it")
+    if folder.is_dir():
+        shutil.rmtree(folder)
+        log(f"{uuid}: {folder} deleted")
+    listed = subprocess.run(["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}", uuid],
+                            capture_output=True, text=True, timeout=60, check=True).stdout.split()
+    images = [name for name in listed if name.split(":")[0] == uuid and not name.endswith("<none>")]
+    if images:
+        subprocess.run(["docker", "image", "rm", *images], capture_output=True, text=True, timeout=300, check=True)
+        log(f"{uuid}: {len(images)} images deleted")
+
+
 def delete_site(token: str, task: dict) -> dict:
-    """Delete the customer's site: the Coolify app, its settings and its ``/app/data`` volume."""
+    """Delete the customer's site: the Coolify app, its settings, its ``/app/data`` volume and what
+    Coolify leaves on this host."""
     site, uuid = str(task.get("site_url") or "").rstrip("/"), str(task.get("coolify_uuid") or "")
     if not POOL_URL_RE.match(site) or not re.match(r"^[a-z0-9]{4,40}$", uuid) or uuid == HERMES_APP:
         return {"ok": False, "error": "the task carries no valid pool address and app"}
@@ -796,6 +817,7 @@ def delete_site(token: str, task: dict) -> dict:
         return {"ok": False, "error": "that is the reference instance: refusing"}
     try:
         if _site_app(token, site, uuid) is None:
+            _delete_site_leftovers(site, uuid)
             return {"ok": True, "coolify_uuid": uuid, "already_gone": True}
         refusal = _too_many("delete_site", uuid)
         if refusal:
@@ -807,9 +829,11 @@ def delete_site(token: str, task: dict) -> dict:
             time.sleep(10)
             if _site_app(token, site, uuid) is None:
                 log(f"{uuid}: {site} deleted with its data")
+                _delete_site_leftovers(site, uuid)
                 return {"ok": True, "coolify_uuid": uuid}
         return {"ok": False, "coolify_uuid": uuid, "error": f"Coolify still lists {site} 3 min after the deletion"}
-    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError) as exc:
+    except (urllib.error.URLError, OSError, KeyError, ValueError, RuntimeError, TypeError,
+            subprocess.SubprocessError) as exc:
         return _failure(exc, uuid)
 
 

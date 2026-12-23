@@ -352,6 +352,9 @@ def by_hand(target: dict) -> list[str]:
     out += [f"La cuenta {a} de Chatwoot se creó a mano: bórrala allí." for a in target["registry"]
             if a not in target["chat_accounts"]]
     out += [f"Quita {d} del widget de Turnstile en Cloudflare." for d in target["domains"]]
+    if target["sites"] or pooled:
+        out.append("Si guardaste a mano copias de su web con otro nombre (en el servidor, /root/backups, o en tu "
+                   "ordenador), bórralas.")
     if target["profile"]:
         out.append("El historial técnico de los agentes en Langfuse (proyecto de los alquileres) no se borra desde aquí.")
     return out

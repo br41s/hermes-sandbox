@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import re
+import subprocess
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
@@ -790,6 +791,8 @@ BL_SITE = "br41s/bl-site-package"
 def ledger(monkeypatch, tmp_path):
     path = tmp_path / "ledger" / "deletions.jsonl"
     monkeypatch.setattr(runner, "DELETIONS", path)
+    monkeypatch.setattr(runner, "HAND_BACKUPS", tmp_path / "backups")
+    monkeypatch.setattr(runner.subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(argv, 0, "", ""))
     monkeypatch.setattr(runner.time, "sleep", lambda s: None)
     return path
 
@@ -828,6 +831,29 @@ def test_delete_site_removes_that_app_with_its_volume_and_a_repeat_is_ok(hosted,
     assert len([1 for m, _p in calls if m == "DELETE"]) == 1
 
 
+def test_delete_site_takes_the_hand_made_copies_and_the_images_of_that_app_only(hosted, tmp_path, monkeypatch):
+    """The rehearsal of 2026-12-23 left both on the host."""
+    app = POOL.removeprefix("https://").split(".")[0]
+    for name in (app, "s-zzzzzz"):
+        (tmp_path / "backups" / name).mkdir(parents=True)
+        (tmp_path / "backups" / name / "app.db").write_text("x", encoding="utf-8")
+    removed, broken = [], [True]
+
+    def docker(argv, **_kwargs):
+        if argv[:3] == ["docker", "image", "ls"]:
+            return subprocess.CompletedProcess(argv, 0, "app1:aaa\napp1:bbb\napp1:<none>\napp12:ccc\n", "")
+        if broken:
+            raise subprocess.CalledProcessError(1, argv)
+        removed.extend(argv[3:])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(runner.subprocess, "run", docker)
+    assert runner.delete_site("token", _site_task())["ok"] is False  # what stays is retried
+    broken.clear()
+    assert runner.delete_site("token", _site_task())["already_gone"] is True
+    assert removed == ["app1:aaa", "app1:bbb"]
+    assert [p.name for p in (tmp_path / "backups").iterdir()] == ["s-zzzzzz"]
+
+
 @pytest.mark.parametrize("change, task", [
     ({}, _site_task(coolify_uuid="app2")),  # the address and the app do not match
     ({}, _site_task(site_url="https://hermes.biglobster.top", coolify_uuid="hermes")),
@@ -838,9 +864,10 @@ def test_delete_site_removes_that_app_with_its_volume_and_a_repeat_is_ok(hosted,
     ({"uuid": "app9"}, _site_task()),  # the address moved to another app
     ({"fqdn": "https://s-he6wun.sites.biglobster.top"},
      _site_task(site_url="https://s-he6wun.sites.biglobster.top"))])
-def test_delete_site_refuses_anything_but_the_customers_own_app(hosted, change, task):
+def test_delete_site_refuses_anything_but_the_customers_own_app(hosted, change, task, monkeypatch):
     calls, listed = hosted
     listed[0].update(change)
+    monkeypatch.setattr(runner, "_delete_site_leftovers", lambda *a: pytest.fail("must not clean"))
     assert runner.delete_site("token", task)["ok"] is False
     assert not [1 for m, _p in calls if m == "DELETE"]
 
