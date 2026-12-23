@@ -5,7 +5,7 @@
 #
 # Runs as root ON THE HOST (not in a container): it reads the Docker volumes directly
 # and uses `docker exec` only for the logical dumps. Dumps are staged in a root-only
-# directory and uploaded by the host's own rclone (Debian package, root-owned binary)
+# directory and uploaded by the host's own rclone (`rclone-r2`, root-owned binary)
 # with a root-only config, so other projects' data never passes through the Hermes
 # container, whose volume every agent can read and whose rclone binary and config live
 # on that writable volume.
@@ -27,7 +27,8 @@ set -euo pipefail
 set -o noclobber
 
 VOLUMES=/var/lib/docker/volumes
-RCLONE="/usr/bin/rclone --config /root/.config/rclone/backup.conf"
+# Not Debian's /usr/bin/rclone: with 1.60.1, saving a test file in the bucket got HTTP 501 (2026-12-23).
+RCLONE="/usr/local/bin/rclone-r2 --config /root/.config/rclone/backup.conf"
 # Public key every file is encrypted to before the upload, and age >= 1.3 (Debian's 1.2 cannot
 # read a post-quantum key). Tried here, so a broken setup stops the run before any dump.
 AGE=/usr/local/bin/age
