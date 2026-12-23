@@ -6,7 +6,7 @@ Drive sync failed four nights running. Three layers prevent a repeat:
 
 1. docker/rclone-exec-shim.sh drops root to hermes before running rclone.
 2. ops/backup-full.sh reports an unreadable config, with the fix, in the log the
-   DRIVE SYNC FAILED alert tails.
+   OFF-HOST SYNC FAILED alert tails.
 3. docker/stage2-hook.sh re-chowns the rclone config dir to hermes at boot.
 
 Hermetic: no Docker, no real rclone, no /opt/data.
@@ -200,10 +200,10 @@ def test_backup_reports_unreadable_rclone_config_with_the_fix(tmp_path: Path) ->
     proc, marker, outdir, conf = _run_backup(tmp_path, conf_mode=0o000)
     assert proc.returncode == 1
     # The existing alert path carries the message.
-    assert "DRIVE SYNC FAILED" in proc.stdout
+    assert "OFF-HOST SYNC FAILED" in proc.stdout
     assert f"chown hermes:hermes {conf}" in proc.stdout
     assert "never as root by full path" in proc.stdout
-    log = (outdir / "last-drive-sync.log").read_text()
+    log = (outdir / "last-offsite-sync.log").read_text()
     assert "not readable" in log and "----------" in log  # owner/mode via ls -l
     assert not marker.exists(), "rclone must not run against an unreadable config"
     assert list(outdir.glob("hermes-backup-*.zip")), "local zip must be kept"

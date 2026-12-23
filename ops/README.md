@@ -28,16 +28,14 @@ Two scripts, two homes:
   The live file is `/opt/data/scripts/backup-full.sh`, run nightly by the default
   profile's cron job `3f6f866ce1af` (no agent) at 07:00 Bangkok, 01:00 in Spain, at nice 19:
   at 20:00 Bangkok it saturated the server during Ali's Spanish calling hours (2026-12-19). It zips `/opt/data` with `hermes backup`,
-  shrinks it with `backup_slim.py`, and mirrors the newest to Drive `hermesdrive:/HermesBackups`
+  shrinks it with `backup_slim.py`, and mirrors the newest to Cloudflare R2, `hermesr2:biglobster-backups/HermesBackups`,
   with `/opt/data/scripts/bin/rclone`. The zip excludes `backups/` itself.
-  **Drive keeps 3, local keeps 2** (Brais, 2026-11-25: Drive goes to 15 GB shared with
-  Gmail and Photos, and a full quota also stops incoming mail). Once the new zip is built,
-  slimmed and verified, the oldest Drive zip goes **before** the upload, with
-  `--drive-use-trash=false` because trashed files count against the quota. It only ever
-  prunes to 2, so nights whose upload fails never leave fewer than 2 in Drive. Local zips
+  **R2 keeps 3, local keeps 2** (Brais, 2026-11-25). Once the new zip is built, slimmed and
+  verified, the oldest zip in R2 goes **before** the upload. It only ever
+  prunes to 2, so nights whose upload fails never leave fewer than 2 in R2. Local zips
   past the newest 2 are deleted only after `rclone check --one-way` (size + MD5) finds
-  the newest one in Drive. The script passes `--keep 0` so `hermes backup` prunes nothing
-  itself. A zip over 1.6 GB prints a `WARN` (three copies must fit).
+  the newest one in R2. The script passes `--keep 0` so `hermes backup` prunes nothing
+  itself. A zip over 3 GB prints a `WARN` (three of them get close to R2's free 10 GB).
   **2026-11-26**: every profile's `state.db` was moved to the compact search-index layout
   with `hermes sessions optimize-storage` (Hermes stopped 02:07-02:31 UTC, row counts and
   `quick_check` equal before and after; main 2,350 -> 866 MB, bl-shoroban 1,387 -> 475).
@@ -69,8 +67,8 @@ Two scripts, two homes:
   root to hermes before running the real binary; `docker/stage2-hook.sh` re-chowns
   `/opt/data/.config/rclone` to hermes at every boot; and `backup-full.sh` writes an
   unreadable config, with owner/mode and the fix (`chown hermes:hermes
-  /opt/data/.config/rclone/rclone.conf` as root), into `last-drive-sync.log` so the
-  `DRIVE SYNC FAILED` alert carries it. Known gap: calling the real binary by full path as
+  /opt/data/.config/rclone/rclone.conf` as root), into `last-offsite-sync.log` so the
+  `OFF-HOST SYNC FAILED` alert carries it. Known gap: calling the real binary by full path as
   root bypasses the shim; the nightly pre-check catches that. The volume copy of
   `backup-full.sh` must be updated by hand (see above) for the pre-check to take effect.
 - **`backup-volumes.sh` (this directory) runs as root on the host.** It dumps the
@@ -78,11 +76,11 @@ Two scripts, two homes:
   bl-site-package reference site's SQLite via the online backup API, tars of Chatwoot's
   storage and the site's uploads; the Redis `SAVE` reply must be `OK`; every dump is size- and `gzip -t`-checked) into a root-only staging dir
   `/var/backups/volumes/<stamp>/` on the host, uploads it with the host's own `rclone`
-  (Debian package), and fails unless `rclone check` confirms every file in Drive by size
+  (Debian package), and fails unless `rclone check` confirms every file in R2 by size
   and hash. It uses a root-only config `/root/.config/rclone/backup.conf` (the
-  container's Drive OAuth stanza) to `hermesdrive:/VolumeBackups/<stamp>`. Other projects'
+  `[hermesr2]` stanza) to `hermesr2:biglobster-backups/VolumeBackups/<stamp>`. Other projects'
   data never touches the Hermes container or its volume, where every agent has file tools
-  and the rclone binary itself is writable. The Drive folder is readable with the token the
+  and the rclone binary itself is writable. The bucket is readable with the token the
   container holds, which is one reason the files go up encrypted (next section). Installed as `/root/backup-volumes.sh` on the host.
   **Scheduled nightly at 19:00 host time (Europe/Berlin)** by `/etc/cron.d/backup-volumes`
   through `backup-volumes-cron.sh` (this directory, installed as
@@ -90,26 +88,44 @@ Two scripts, two homes:
   to `/var/log/backup-volumes.log` (logrotate weekly, 8 kept). Check it with
   `ssh netcup-nue 'tail -n 20 /var/log/backup-volumes.log'`. **The incident
   watcher checks the outcome** (`volume_backup_incidents` in `incidents/sweep.py`): the
-  newest dated folder in Drive must be under 50h old and hold the three Postgres dumps,
+  newest dated folder in R2 must be under 50h old and hold the three Postgres dumps,
   or the Incidents topic gets a brief. A night whose final `rclone check` failed after
   the dumps had landed still shows only in this log. **Retention** (Brais,
-  2026-11-25): 3 stamps in Drive, the oldest purged (no trash) before the upload once every
+  2026-11-25): 3 stamps in R2, the oldest purged before the upload once every
   staged dump has passed its checks; 14 days of stamps on the host, pruned only after that
   night's upload verified. All three dumps were restored from Drive into
   throwaway containers on 2026-11-05, row counts equal to live.
 - **Coolify also uploads the three Postgres databases to R2** (`vps-db-backups`, 03:00 UTC,
   30 days). It does not cover the volumes above, and the watcher does not read it.
 
-### Encrypted in Drive, plain on the server
+### In Cloudflare R2, encrypted; on the server, plain
 
-Brais, 2026-12-23, replacing the decision of 2026-10-06 to keep Drive plain. Both scripts encrypt
-each file with [age](https://age-encryption.org) to the public key in `ops/backup-recipient.txt` and
-upload `<name>.age`. **The private key is only in Brais's password manager**: neither this server nor
-Google can open the copies. Nobody else can either, so losing it makes the Drive copies useless. The
-server's own copies stay plain and need no key: 2 Hermes zips, 14 days of dumps, and Coolify's 30
-days of the databases in R2.
+Brais, 2026-12-23: the off-host copies moved from a free Google Drive account, which has no data
+processing contract, to R2, and they go up encrypted (until then they were plain). Both scripts
+encrypt each file with [age](https://age-encryption.org) to the public key in
+`ops/backup-recipient.txt` and upload `<name>.age`. **The private key is only in Brais's password
+manager**: neither this server nor Cloudflare can open the copies. Nobody else can either, so losing
+it makes them useless. The server's own copies stay plain and need no key: 2 Hermes zips, 14 days of
+dumps, and Coolify's 30 days of the databases in its own bucket.
 
 - Without age or the key the scripts upload nothing and fail. They never fall back to a plain upload.
+- **The bucket** is `biglobster-backups`, private, created with **European Union jurisdiction**, which
+  cannot be changed later. An EU bucket answers only on its own endpoint, with `.eu.` in it. The API
+  token has Object Read & Write on that bucket only. Both rclone configs hold the same section
+  (`no_check_bucket` because such a token cannot create or look up buckets):
+
+  ```ini
+  [hermesr2]
+  type = s3
+  provider = Cloudflare
+  access_key_id = ...
+  secret_access_key = ...
+  endpoint = https://<account id>.eu.r2.cloudflarestorage.com
+  acl = private
+  no_check_bucket = true
+  ```
+
+  In the container's `rclone.conf` it goes beside `[hermesdrive]`, which the Flow shorts still use.
 - **The key is post-quantum (`age1pq1…`), which needs age 1.3 or later**; Debian trixie has 1.2.1 and
   refuses it. Use the official v1.3.2 `age-v1.3.2-linux-amd64.tar.gz` from the project's GitHub
   releases, sha256 `cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10`, checked
@@ -117,8 +133,13 @@ days of the databases in R2.
 - **To install:** on the Hermes volume, `age` in `/opt/data/scripts/bin/`, and `backup-full.sh` with
   `backup-recipient.txt` in `/opt/data/scripts/`, all `10000:10000`. On the host, `age` in
   `/usr/local/bin/`, and `backup-volumes.sh` with `backup-recipient.txt` in `/root/`, all root's.
-  Plain copies from before leave Drive with the rotation, 3 nights later.
-- **To restore from Drive**, on a computer that has the private key (`brew install age`), never on
+  Add the rclone section to the container's config last, just before the first run of
+  `backup-volumes.sh`: the incident watcher reads R2 as soon as that section exists, and Drive until
+  then. A Hermes from before that change reads Drive only, and would call the backup stale after 50h, so
+  deploy it first.
+- **The old copies in Drive are not touched by these scripts.** They stay there, plain, until someone
+  deletes them.
+- **To restore from R2**, on a computer that has the private key (`brew install age`), never on
   the server: `age -d -i key.txt -o backup.zip backup.zip.age`, then delete `key.txt`.
 - **To change the key:** new pair, new `backup-recipient.txt` in both places. Keep the old private key
   until the last copy made with it is gone.

@@ -2,7 +2,7 @@
 
 The host's nightly dump (ops/backup-volumes.sh from /etc/cron.d) logs OK/FAILED on
 the host, where nothing reads it. These tests pin the outside check: the newest
-dated folder in Drive must be recent and hold every Postgres dump; rclone refusing
+dated folder off the server must be recent and hold every Postgres dump; rclone refusing
 is BLIND, not silence.
 
 Hermetic: rclone listings and the clock are injected; rclone never runs.
@@ -97,7 +97,7 @@ def test_odd_sizes_read_as_missing_not_as_a_crash():
     assert VOLUME_BACKUP_DUMPS[0] in out[0].detail
 
 
-def _fake_rclone(tmp_path, monkeypatch, script, executable=True):
+def _fake_rclone(tmp_path, monkeypatch, script, executable=True, conf_text="[hermesdrive]\n"):
     import hermes_constants
 
     rclone = tmp_path / "scripts" / "bin" / "rclone"
@@ -106,7 +106,7 @@ def _fake_rclone(tmp_path, monkeypatch, script, executable=True):
     rclone.chmod(0o755 if executable else 0o644)
     conf = tmp_path / ".config" / "rclone" / "rclone.conf"
     conf.parent.mkdir(parents=True)
-    conf.write_text("[hermesdrive]\n")
+    conf.write_text(conf_text)
     monkeypatch.setattr(hermes_constants, "get_hermes_home", lambda: tmp_path)
 
 
@@ -120,3 +120,15 @@ def test_an_rclone_that_cannot_run_is_blind_not_a_crash(tmp_path, monkeypatch):
     with pytest.raises(sw.DependencyAlertBlind) as blind:
         sw._rclone_lsjson("hermesdrive:/VolumeBackups")
     assert blind.value.status == 126
+
+
+@pytest.mark.parametrize("conf_text, remote", [
+    ("[hermesdrive]\ntype = drive\n", "hermesdrive:/VolumeBackups"),
+    ("[hermesdrive]\ntype = drive\n\n[hermesr2]\ntype = s3\n", "hermesr2:biglobster-backups/VolumeBackups"),
+])
+def test_it_reads_r2_as_soon_as_the_server_has_it(tmp_path, monkeypatch, conf_text, remote):
+    _fake_rclone(tmp_path, monkeypatch,
+                 f"#!/bin/sh\necho \"$4\" >>{tmp_path}/asked\necho '[]'\n", conf_text=conf_text)
+    out = volume_backup_incidents(in_deployment=True, now=NOW)
+    assert (tmp_path / "asked").read_text().split() == [remote]
+    assert remote in out[0].detail
