@@ -52,7 +52,7 @@ from zoneinfo import ZoneInfo
 from hermes_cli import config as hermes_config
 from hermes_constants import get_hermes_home
 from tools import bl_site_backup, maintenance_mail, maintenance_report
-from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json
+from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json, _live_languages
 from tools.site_adapters import configured_platform, platform_refusal
 from tools.site_adapters import wordpress as wp_adapter
 from tools.site_adapters import wordpress_critical, wordpress_health
@@ -61,9 +61,22 @@ from tools.site_adapters import wordpress_critical, wordpress_health
 # legal pages and the two crawler files Eleventy generates. A client cannot add
 # a sixth page, so this list is exhaustive by construction — that is precisely
 # why a broken-link sweep here needs no judgment about what "should" exist.
-CORE_ROUTES = ("/", "/quienes-somos", "/servicios", "/contacto", "/blog")
+# The slugs are the default language's: a site in German serves /kontakt, and its
+# Spanish pages live under /es/. Mirrors PAGE_SLUGS in bl-site-package
+# src/i18n/languages.js. The catalogue and sales terms keep one path in every language.
+CORE_ROUTES = {
+    "es": ("/", "/quienes-somos", "/servicios", "/contacto", "/blog"),
+    "de": ("/", "/ueber-uns", "/leistungen", "/kontakt", "/blog"),
+    "en": ("/", "/about-us", "/services", "/contact", "/blog"),
+    "fr": ("/", "/qui-sommes-nous", "/services", "/contact", "/blog"),
+}
 CATALOG_ROUTES = ("/productos",)
-LEGAL_ROUTES = ("/privacidad", "/condiciones", "/uso-de-ia")
+LEGAL_ROUTES = {
+    "es": ("/privacidad", "/condiciones", "/uso-de-ia"),
+    "de": ("/datenschutz", "/condiciones", "/ki-nutzung"),
+    "en": ("/privacy", "/condiciones", "/ai-use"),
+    "fr": ("/confidentialite", "/condiciones", "/usage-ia"),
+}
 CRAWLER_ROUTES = ("/robots.txt", "/sitemap.xml")
 
 # Headers src/server.js sets unconditionally, plus HSTS which it sets only when
@@ -1435,6 +1448,12 @@ def _post_path(post: dict) -> str | None:
 _POST_PATH = re.compile(r"/(?:[a-z]{2,3}(?:-[A-Za-z]{2,4})?/)?blog/[A-Za-z0-9][A-Za-z0-9._~-]*/?")
 
 
+def _page_routes(config: dict) -> list[str]:
+    """The fixed pages, at the paths the site's default language serves them on."""
+    lang = _live_languages(config)[0]
+    return list(CORE_ROUTES[lang] + CATALOG_ROUTES + LEGAL_ROUTES[lang])
+
+
 def _run_check(site_url: str, token: str) -> dict:
     config = _http_json("GET", f"{site_url}/api/site/config")
     # None on an instance predating /api/site/status — which the release
@@ -1443,7 +1462,8 @@ def _run_check(site_url: str, token: str) -> dict:
     posts = _http_json("GET", f"{site_url}/api/blog/posts", token=token).get("posts", [])
     published = [p for p in posts if (p.get("status") or "published") == "published"]
 
-    routes = list(CORE_ROUTES + CATALOG_ROUTES + LEGAL_ROUTES + CRAWLER_ROUTES)
+    page_routes = _page_routes(config)
+    routes = page_routes + list(CRAWLER_ROUTES)
     post_routes = [path for p in published if (path := _post_path(p))]
 
     pages: list[dict] = []
@@ -1623,7 +1643,7 @@ def _run_check(site_url: str, token: str) -> dict:
         # the agent rewrites a broken internal link to one of these and never
         # invents a route. Post URLs are each post's `url` in GET /api/blog/posts
         # (/blog/<slug> on sites before bl-site-package 1.36.2).
-        "valid_internal_routes": list(CORE_ROUTES + CATALOG_ROUTES + LEGAL_ROUTES),
+        "valid_internal_routes": page_routes,
         "links_checked": len(seen_links),
         "link_check_capped": checked >= LINK_CHECK_CAP,
         "publish_drift": drift,

@@ -1060,7 +1060,7 @@ then returns one JSON report:
 
 | Measured | Why it is boundable |
 |---|---|
-| HTTP status + response time + byte weight per route | The route list is fixed by the product; a client cannot add a sixth page |
+| HTTP status + response time + byte weight per route | The route list is fixed by the product, at the default language's paths (`/kontakt` on a German site); a client cannot add a sixth page |
 | Broken links, internal and outbound | Internal targets are a closed set (`valid_internal_routes` + real post slugs); everything else is checked by fetching it |
 | **Publish drift** — posts the API calls `published` that 404 on the built site | Two lists compared; a mismatch means `src/build/rebuild.js` didn't run |
 | TLS certificate days remaining | Socket read, fixed 21-day warning threshold |
