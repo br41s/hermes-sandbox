@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-from tools import content_mail
+from tools import content_mail, stray_script
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
 from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
@@ -410,6 +410,26 @@ def _announce_edit(out: dict, site_url: str, token: str, author: Optional[str],
         fallback=_site_notify(site_url, token))
 
 
+def _upload_image(site_url: str, token: str, image_url: Optional[str], image_base64: Optional[str]) -> str:
+    """Store an image on the client's site and get back its public URL, so it can be attached
+    as a blog cover (create_blog_post image_url) or a page image (update_page_text on a
+    page_*_image field).
+
+    Preferred input is ``image_url``, the hosted URL that image_generate returns: its bytes are
+    fetched and base64-encoded here (never dragging the base64 through the agent's context),
+    then sent to the site's upload endpoint, which re-encodes to optimized WebP.
+    ``image_base64`` is accepted for direct-byte callers.
+    """
+    if not image_base64:
+        if not image_url:
+            raise RuntimeError("upload_image requires 'image_url' (or 'image_base64').")
+        image_base64 = base64.b64encode(_download_bytes(image_url)).decode("ascii")
+    result = _http_json("POST", f"{site_url}/api/site/upload-image", {"image_base64": image_base64}, token=token)
+    if not result.get("url"):
+        raise RuntimeError(f"Upload did not return a URL: {result}")
+    return json.dumps({"success": True, "url": result.get("url")})
+
+
 def _update_page_text(site_url: str, token: str, field: str, value: str) -> str:
     """Save one page-text field, then have the site translate it if it has to."""
     langs = _site_languages(site_url, token)
@@ -581,6 +601,26 @@ def _without_panel(action: str) -> bool:
     return action == "site_focus" or configured_platform() == "wordpress"
 
 
+# The actions that save text a visitor or the owner reads, on every platform.
+_TEXT_ACTIONS = {"create_blog_post", "update_blog_post", "propose_edit", "update_page_text", "set_meta_description"}
+
+
+def _stray_script_refusal(action: str, texts: tuple[Any, ...], post_id: Optional[str]) -> Optional[str]:
+    """Why this text may not be saved: letters of another alphabet in it (tools/stray_script.py).
+
+    What the site or the post already says is allowed, so an edit never has to remove the
+    customer's own words; ``badges`` may arrive as a list. The site is read only when
+    something was found: a clean write makes no extra request.
+    """
+    text = "\n".join(t if isinstance(t, str) else json.dumps(t, ensure_ascii=False) for t in texts if t)
+    if action not in _TEXT_ACTIONS or not stray_script.passages(text):
+        return None
+    reads = [bl_site_publish("site_context")] + ([bl_site_publish("get_post", post_id=post_id)] if post_id else [])
+    known = "\n".join(json.dumps(json.loads(read), ensure_ascii=False) for read in reads)
+    found = stray_script.passages(text, known)
+    return f"{action} refused: {stray_script.refusal(found)}" if found else None
+
+
 def _publish_wordpress(action: str, args: dict, tool_error) -> str:
     """The same call on a ``SITE_PLATFORM=wordpress`` profile (tools/site_adapters/wordpress_publish.py),
     and ``site_focus`` on any.
@@ -621,6 +661,10 @@ def bl_site_publish(
 ) -> str:
     from tools.registry import tool_error
 
+    stray = _stray_script_refusal(
+        action, (title, content, excerpt, value, cta_label, image_alt, badges, reason), post_id)
+    if stray:
+        return tool_error(stray)
     if _without_panel(action):
         return _publish_wordpress(action, {
             "title": title, "content": content, "excerpt": excerpt, "value": value,
@@ -637,30 +681,7 @@ def bl_site_publish(
         token = _get_jwt(site_url, password)
 
         if action == "upload_image":
-            # Store an image on the client's site and get back its public URL,
-            # so it can be attached as a blog cover (create_blog_post image_url)
-            # or a page image (update_page_text on a page_*_image field).
-            #
-            # Preferred input is `image_url` — the FAL-hosted URL that
-            # image_generate returns. We fetch those bytes and base64-encode
-            # them HERE (never dragging the base64 through the agent's context),
-            # then POST to the site's base64 upload endpoint, which re-encodes
-            # to optimized WebP. `image_base64` is accepted for direct-byte
-            # callers.
-            b64 = image_base64
-            if not b64:
-                if not image_url:
-                    return tool_error("upload_image requires 'image_url' (or 'image_base64').")
-                b64 = base64.b64encode(_download_bytes(image_url)).decode("ascii")
-            result = _http_json(
-                "POST",
-                f"{site_url}/api/site/upload-image",
-                {"image_base64": b64},
-                token=token,
-            )
-            if not result.get("url"):
-                return tool_error(f"Upload did not return a URL: {result}")
-            return json.dumps({"success": True, "url": result.get("url")})
+            return _upload_image(site_url, token, image_url, image_base64)
 
         if action == "create_blog_post":
             if not title or not content:

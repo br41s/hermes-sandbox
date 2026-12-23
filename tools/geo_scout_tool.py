@@ -11,7 +11,8 @@ tool, not the prompt, decides what reaches the customer:
   local date (``MAINT_TZ``), what earlier runs already pitched, the platforms still cooling
   down, the operator's exclusion list, and whether this week's brief already went out.
 * ``send_brief`` — refuses a target that is excluded, cooling down, already pitched or on the
-  customer's own site; writes the e-mail from the agent's fields under fixed headings in the
+  customer's own site, and text with letters of another alphabet in it
+  (``tools/stray_script.py``); writes the e-mail from the agent's fields under fixed headings in the
   customer's language; sends it from BigLobster's account (``tools/maintenance_mail.py``,
   ``OPERATOR_EMAIL`` blind-copied) to the profile's report address (``MAINT_REPORT_EMAIL``,
   set from the order, never from the prompt); and stamps the send in the history *before*
@@ -35,7 +36,7 @@ from zoneinfo import ZoneInfo
 
 from hermes_cli import config as hermes_config
 from hermes_constants import get_hermes_home
-from tools import maintenance_mail, maintenance_report
+from tools import maintenance_mail, maintenance_report, stray_script
 from tools.registry import tool_error
 
 TOOL = "geo_scout"
@@ -261,7 +262,17 @@ def _text(args: dict, key: str, limit: int = FIELD_LIMIT) -> str:
     value = value.strip()
     if len(value) > limit:
         raise Refusal(f"'{key}' is {len(value)} characters; keep it under {limit}.")
+    _check_script(key, value)
     return value
+
+
+def _check_script(key: str, value: str) -> None:
+    """The e-mail is in Spanish or English; only ``asset`` is in the platform's own language."""
+    if key == "url":
+        return
+    found = stray_script.passages(value, _customer()["name"], any_share=key != "asset")
+    if found:
+        raise Refusal(f"'{key}': {stray_script.refusal(found)}")
 
 
 def _check_url(url: str, field: str) -> str:
@@ -318,6 +329,7 @@ def _community(args: dict, ledger: dict, today: date) -> Optional[dict]:
         raise Refusal("No community section is due this run (context.community_due is false); leave it out.")
     fields = {key: _text(raw, key) for key in COMMUNITY_FIELDS}
     fields["first_contribution"] = (raw.get("first_contribution") or "").strip()[:FIELD_LIMIT]
+    _check_script("first_contribution", fields["first_contribution"])
     host = _check_url(fields["url"], "community.url")
     if any(c.get("url") == fields["url"] or c.get("host") == host for c in ledger["communities"]):
         raise Refusal("That community was already suggested to the customer; pick another or leave it out.")
