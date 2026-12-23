@@ -1311,7 +1311,7 @@ use them.
    human step in `RELEASE.md` §2 — *"copy `data/` outside the document root
    before pulling"* — performed once, by hand, during a Plesk deploy. On the
    server the DB is a SQLite file on a volume at `/app/data`; the nightly copy
-   to Drive made by `ops/backup-volumes.sh` covers only the reference site's
+   to Cloudflare R2 made by `ops/backup-volumes.sh` covers only the reference site's
    data, and a client instance cannot query it.
 
    So there is nothing to verify and nothing to restore-test, and an agent

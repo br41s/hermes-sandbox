@@ -1,6 +1,7 @@
 #!/bin/bash
 # Back up the non-Hermes service data on the Netcup server (Coolify, Nuremberg) and
-# mirror it to Google Drive next to the nightly Hermes zip.
+# mirror it to Cloudflare R2 in the EU, next to the nightly Hermes zip (Google Drive until
+# 2026-12-23).
 #
 # Runs as root ON THE HOST (not in a container): it reads the Docker volumes directly
 # and uses `docker exec` only for the logical dumps. Dumps are staged in a root-only
@@ -8,13 +9,13 @@
 # with a root-only config, so other projects' data never passes through the Hermes
 # container, whose volume every agent can read and whose rclone binary and config live
 # on that writable volume.
-# /root/.config/rclone/backup.conf holds the same Drive OAuth stanza as the container's
-# rclone.conf; revoking that OAuth client stops both.
+# /root/.config/rclone/backup.conf holds the same [hermesr2] stanza as the container's
+# rclone.conf; revoking that R2 token stops both.
 #
-# Coolify also uploads the three Postgres databases to R2 every night. It does not see
-# the volumes below, and the incident watcher reads this Drive folder, so both stay.
+# Coolify also uploads the three Postgres databases to another R2 bucket every night. It does
+# not see the volumes below, and the incident watcher reads this folder, so both stay.
 #
-# The Drive folder is reachable with the token the container also holds, and Google holds
+# The bucket is reachable with the token the container also holds, and Cloudflare holds
 # it, so the files go up encrypted with age (Brais, 2026-12-23, replacing the decision of
 # 2026-10-06 to keep them plain). Only the public key is on this server; the private one is
 # in the owner's password manager. The host's own 14 days stay plain and need no key.
@@ -27,10 +28,12 @@ set -o noclobber
 
 VOLUMES=/var/lib/docker/volumes
 RCLONE="/usr/bin/rclone --config /root/.config/rclone/backup.conf"
-# Public key every file is encrypted to before Drive (`apt-get install age` on the host);
-# ops/backup-full.sh has the same one, change them together.
-RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
-[ -n "$RECIPIENT" ] && command -v age >/dev/null || { echo "age or its public key is missing" >&2; exit 1; }
+# Public key every file is encrypted to before the upload, and age >= 1.3 (Debian's 1.2 cannot
+# read a post-quantum key). Tried here, so a broken setup stops the run before any dump.
+AGE=/usr/local/bin/age
+RECIPIENT_FILE=/root/backup-recipient.txt
+echo test | "$AGE" -R "$RECIPIENT_FILE" >/dev/null || { echo "age or its public key is missing" >&2; exit 1; }
+REMOTE=hermesr2:biglobster-backups/VolumeBackups
 STAMP=$(date -u +%Y%m%d-%H%M%S)
 STAGE=/var/backups/volumes
 OUT=$STAGE/$STAMP
@@ -78,44 +81,43 @@ for f in "$OUT"/*; do
 done
 echo "== staged (root-only): $OUT"; ls -la "$OUT"; du -sh "$OUT"
 
-# Encrypted copies, staged before anything is pruned from Drive: a failure here stops the
-# run with Drive untouched. The names keep their own plus `.age`, which the watcher expects.
+# Encrypted copies, staged before anything is pruned from R2: a failure here stops the
+# run with R2 untouched. The names keep their own plus `.age`, which the watcher expects.
 ENC=$STAGE/.encrypted-$STAMP
 trap 'rm -rf -- "$ENC"' EXIT
 mkdir -m 700 "$ENC"
-for f in "$OUT"/*; do age -r "$RECIPIENT" -o "$ENC/${f##*/}.age" "$f"; done
+for f in "$OUT"/*; do "$AGE" -R "$RECIPIENT_FILE" -o "$ENC/${f##*/}.age" "$f"; done
 
-# Retention in Drive (Brais, 2026-11-25): keep 3, the oldest removed BEFORE the upload,
-# because the 15 GB quota is shared with Gmail and Photos and counts trashed files too.
-# Pruning to 2 first means a failed upload can never take Drive below 3-1 copies; only
+# Retention in R2: keep 3 (Brais, 2026-11-25), the oldest removed BEFORE the upload.
+# Pruning to 2 first means a failed upload can never take R2 below 3-1 copies; only
 # stamp-named directories count, and no stamp at all leaves it untouched. A failed
 # listing or purge never stops tonight's upload (a full folder beats no off-host copy):
 # it is remembered and fails the run at the end, so the host log says FAILED.
-DRIVE_KEEP=3
+R2_KEEP=3
 prune_failed=0
-drive_list=$($RCLONE lsf "hermesdrive:/VolumeBackups/" --dirs-only) || { echo "prune: lsf failed" >&2; prune_failed=1; drive_list=""; }
+r2_list=$($RCLONE lsf "$REMOTE/" --dirs-only) || { echo "prune: lsf failed" >&2; prune_failed=1; r2_list=""; }
 stamps=""
 while read -r n; do
   n=${n%/}
   [[ $n =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
   stamps="$stamps$n"$'\n'
-done <<<"$drive_list"
+done <<<"$r2_list"
 while read -r n; do
   [ -n "$n" ] || continue
-  echo "prune drive: $n"
-  $RCLONE purge "hermesdrive:/VolumeBackups/$n" --drive-use-trash=false || { echo "prune failed: $n" >&2; prune_failed=1; }
-done <<<"$(printf '%s' "$stamps" | sort -r | tail -n +"$DRIVE_KEEP")"
+  echo "prune r2: $n"
+  $RCLONE purge "$REMOTE/$n" || { echo "prune failed: $n" >&2; prune_failed=1; }
+done <<<"$(printf '%s' "$stamps" | sort -r | tail -n +"$R2_KEEP")"
 
 # Off-host copy from the host itself; the container is not involved. `check` fails
-# the run unless Drive holds every staged file with matching size and hash.
-$RCLONE copy "$ENC" "hermesdrive:/VolumeBackups/$STAMP" --transfers 1
-$RCLONE check "$ENC" "hermesdrive:/VolumeBackups/$STAMP" --one-way
-echo "== drive: VolumeBackups/$STAMP verified"
-$RCLONE lsl "hermesdrive:/VolumeBackups/$STAMP"
+# the run unless R2 holds every staged file with matching size and hash.
+$RCLONE copy "$ENC" "$REMOTE/$STAMP" --transfers 1
+$RCLONE check "$ENC" "$REMOTE/$STAMP" --one-way
+echo "== r2: VolumeBackups/$STAMP verified"
+$RCLONE lsl "$REMOTE/$STAMP"
 
-# Retention (Brais, 2026-11-25): 3 in Drive, oldest removed before the upload; 14 days
+# Retention (Brais, 2026-11-25): 3 in R2, oldest removed before the upload; 14 days
 # on the host, after the upload verified (so a failing night never prunes). Coolify's
-# R2 keeps 30 days of the databases. Only stamp-named directories are considered.
+# own bucket keeps 30 days of the databases. Only stamp-named directories are considered.
 HOST_KEEP_DAYS=14
 host_cutoff=$(date -u -d "$HOST_KEEP_DAYS days ago" +%Y%m%d)
 for d in "$STAGE"/*/; do
@@ -123,5 +125,5 @@ for d in "$STAGE"/*/; do
   [[ $n =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
   if [ "${n:0:8}" -lt "$host_cutoff" ]; then echo "prune host: $n"; rm -rf -- "$STAGE/$n"; fi
 done
-echo "== retention: host keeps >= $host_cutoff, drive keeps $DRIVE_KEEP newest"
-[ "$prune_failed" = 0 ] || { echo "Drive prune failed earlier; upload verified, Drive may hold more than $DRIVE_KEEP" >&2; exit 1; }
+echo "== retention: host keeps >= $host_cutoff, r2 keeps $R2_KEEP newest"
+[ "$prune_failed" = 0 ] || { echo "R2 prune failed earlier; upload verified, R2 may hold more than $R2_KEEP" >&2; exit 1; }
