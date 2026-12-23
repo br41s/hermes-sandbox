@@ -33,6 +33,8 @@ from pydantic import BaseModel
 from hermes_cli.bl_chat_registry import router as _bl_chat_registry_router
 from hermes_cli.bl_connect import router as _bl_connect_router
 from hermes_cli.bl_knowledge import router as _bl_knowledge_router
+from hermes_cli.bl_offboarding import router as _bl_offboarding_router
+from hermes_cli.bl_offboarding_page import router as _bl_offboarding_page_router
 from hermes_cli.bl_rental_webhook import router as _bl_rental_router
 from hermes_cli.bl_site_ops import router as _bl_site_ops_router
 from hermes_cli.bl_status import router as _bl_status_router
@@ -53,6 +55,11 @@ router.include_router(_bl_site_ops_router)
 
 # The owner status page (/estado): read-only, behind the dashboard login. See hermes_cli/bl_status.py.
 router.include_router(_bl_status_router)
+
+# A customer who cancels: the shop's signed notice (public, HMAC; hermes_cli/bl_offboarding.py) and the
+# owner's page /bajas, behind the dashboard login: it is where a customer's data gets deleted.
+router.include_router(_bl_offboarding_router)
+router.include_router(_bl_offboarding_page_router)
 
 # The self-serve connect page for rentals on the customer's own site (/conectar).
 # Public, behind a signed order link; see hermes_cli/bl_connect/routes.py.

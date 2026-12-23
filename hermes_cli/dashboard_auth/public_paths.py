@@ -89,6 +89,11 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # BL_RENTAL_WEBHOOK_SECRET. Those, not this allowlist, are the boundary; unset, both refuse.
     "/api/bl/order/notify",
     "/api/bl/order/sweep",
+    # fork: a subscription ended (hermes_cli/bl_offboarding.py). NOT cookie-gated: HMAC over
+    # "<timestamp>.<raw body>" keyed on BL_RENTAL_WEBHOOK_SECRET, 300 s window; unset, it refuses. It
+    # switches the order's agents off, reversibly, and deletes nothing: that is /bajas, which must
+    # NEVER be listed here.
+    "/api/bl/order/cancelled",
     # fork: pool restock by the root-only host runner (hermes_cli/bl_site_ops.py). NOT cookie-gated:
     # HMAC over "<timestamp>.<raw body>" keyed on BL_OPS_RUNNER_SECRET (its own, not the webhook's),
     # verified by the handler; unset, both refuse. A report registers an instance only for the task

@@ -744,6 +744,13 @@ Two things that look like details and are not:
 a client whose catalogue comes from a distributor feed, because that feed is the only thing
 it writes from. Sold to a client without one it goes quiet on every run.
 
+### A customer who cancels
+
+Agents off at once, data deleted after 30 days, **only when the owner confirms it on `/bajas`**
+(2026-12-23; `AGENT_RENTAL_SETUP.md` "Removing a client"). `/bajas` stays behind the panel login:
+never add it to `PUBLIC_API_PATHS`. **A new store of customer data goes in `hermes_cli/bl_purge.py`**
+(or in a runner task) in the same PR, or it survives the deletion we confirm to the customer.
+
 ## BigLobster Shorts Studio — Hermes plans, GitHub Actions renders
 
 `shorts/STUDIO.md` is the design and setup guide. The short version:

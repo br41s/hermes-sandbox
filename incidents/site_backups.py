@@ -4,7 +4,8 @@ Website Maintenance takes one backup of each bl-site a UTC day (``tools/bl_site_
 D13) into ``<root>/bl-site-backups/<profile>/``. A backup that silently stops is found only
 when the site needs restoring, so a folder whose newest archive is older than
 ``STALE_HOURS`` raises one brief. The id carries the newest archive's name, so a gap is
-reported once, and a new gap after a recovery is reported again.
+reported once, and a new gap after a recovery is reported again. A customer who cancelled
+(``hermes_cli/bl_offboarding.py``) has Website Maintenance paused on purpose: no brief.
 """
 from __future__ import annotations
 
@@ -26,8 +27,14 @@ def site_backup_incidents(*, root: Optional[Path] = None,
         root = Path(get_hermes_home()) / "bl-site-backups"
     if not root.is_dir():
         return []
+    try:
+        leaving = json.loads((root.parent / "bl_offboarding.json").read_text(encoding="utf-8-sig")).get("cases") or {}
+    except (OSError, ValueError, AttributeError):
+        leaving = {}
     out: list[Incident] = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        if folder.name in leaving:
+            continue
         newest = max(folder.glob("bl-site-backup-*.tar.gz"), default=None)
         taken = (datetime.fromtimestamp(newest.stat().st_mtime, now.tzinfo)
                  if newest else None)

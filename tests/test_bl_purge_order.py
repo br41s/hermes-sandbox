@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from hermes_cli import bl_site_ops
+
 _SPEC = importlib.util.spec_from_file_location("bl_purge_order", Path(__file__).parent.parent / "scripts" / "bl_purge_order.py")
 purge = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(purge)
@@ -24,7 +26,6 @@ def _read(home: Path, name: str):
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    monkeypatch.setattr(purge, "BACKUPS_ROOT", tmp_path / "backups")
     monkeypatch.setattr(purge.os, "geteuid", lambda: 1000)
     _write(tmp_path, "bl_rental_orders.json", {
         "t-1": {"status": "provisioned", "result": {"profile": "bl-test", "site_url": SITE}},
@@ -40,7 +41,7 @@ def home(tmp_path, monkeypatch):
         {"site_url": SITE, "status": "claimed", "order_id": "t-1", "coolify_uuid": "uuid1"},
         {"site_url": OTHER, "status": "claimed", "order_id": "real"}]})
     (tmp_path / "tenant_profiles").write_text("bl-real\nbl-test\n", encoding="utf-8")
-    (tmp_path / "backups" / "bl-test").mkdir(parents=True)
+    (tmp_path / "bl-site-backups" / "bl-test").mkdir(parents=True)
     return tmp_path
 
 
@@ -64,11 +65,11 @@ def test_apply_removes_only_the_test_order(home):
     test, real = _read(home, "bl_site_instances.json")["instances"]
     assert test["status"] == "broken" and "order_id" not in test and real["status"] == "claimed"
     assert (home / "tenant_profiles").read_text(encoding="utf-8") == "bl-real\n"
-    assert not (home / "backups" / "bl-test").exists()
+    assert not (home / "bl-site-backups" / "bl-test").exists()
 
 
 @pytest.mark.parametrize("record", [{"result": {"profile": "default", "site_url": SITE}},
-                                    {"result": {"profile": "bl-x", "site_url": purge.REFERENCE_URL}}])
+                                    {"result": {"profile": "bl-x", "site_url": bl_site_ops.REFERENCE_URL}}])
 def test_refuses_what_is_not_a_rental_test(home, record):
     _write(home, "bl_rental_orders.json", {"t-2": record})
     with pytest.raises(SystemExit):

@@ -137,7 +137,7 @@ off, `/app/data`, `TRUST_PROXY_HOPS=1`, `RENTAL_AUTOMATION_KEY` and the shared T
 `BL_SITE_AUTOMATION_KEY` and `BL_SITES_TURNSTILE_SECRET`, and the shared SMTP relay
 `RELAY_SMTP_*` from the runner's own config), waits until `/api/setup/status` answers `configured: false`, and reports
 (`POST .../api/bl/ops/result`). Both calls are signed with `BL_OPS_RUNNER_SECRET`, which lives in
-the Hermes app's Coolify env and in the runner's config only. It never deletes: a failed instance
+the Hermes app's Coolify env and in the runner's config only. A failed instance is never deleted: it
 is reported with its app uuid and left for a look. Hermes decides and registers
 (`hermes_cli/bl_site_ops.py`); the "Pedidos — barrido" job (every 10 minutes) alerts, once each, when the
 runner has not checked in for 30 min, restock failed twice, the pool has been empty over an hour,
@@ -202,7 +202,25 @@ secrets only, and the log line says only ok or the error; `check_voice_test` cou
 more since the number was set. All four find what an earlier attempt made and create only what is
 missing.
 
-None of them deletes anything. Updating the runner means copying `ops/sites-runner.py` and
+None of those deletes anything. These do, or undo, for a customer who cancelled
+(`hermes_cli/bl_offboarding.py`, `AGENT_RENTAL_SETUP.md` "Removing a client"):
+
+- **`switch_voice`** `{workflow_id, order_id, active}`: the customer's line in Dograh off or on again.
+- **`delete_site`** `{site_url, coolify_uuid}`: deletes the Coolify app with its volume and waits until
+  Coolify no longer lists it. Refused unless one app serves that pool address, has that uuid, is
+  built from bl-site-package and serves no other `biglobster.top` name; the reference never passes.
+- **`delete_chat_account`** `{account_id, order_id}`: only an account whose `bl_order_id` is that
+  order. The customer's users come off first (Chatwoot deletes a user left without accounts; it does
+  not when the account goes), then the account with its conversations.
+- **`delete_voice`** `{workflow_id, order_id, profile}`: only a flow whose name ends in `(<order_id>)`.
+  Drops the line, deletes recordings and transcripts, empties the calls, the keys, the tools and the
+  flow (the rows stay, as in `voz/olvido`), then `sip_clientes.py baja`. Waits while a call is open.
+
+Something already gone counts as done, so a retry finishes. Hermes asks for them only after the
+owner's button, but the runner cannot see that button, so it also stops at 5 of each kind in 24 h
+(`/var/lib/bl-sites-runner/deletions.jsonl`, dates and ids only; unreadable means no deletion).
+
+Updating the runner means copying `ops/sites-runner.py` and
 `ops/dograh_voice.py` to `/root/` again (step 2 below); the cron entry stays.
 
 **The free pool follows each release** (since 2026-12-16; pool apps have auto-deploy off, and on

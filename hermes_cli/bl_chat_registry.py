@@ -176,6 +176,21 @@ async def set_site_url(profile: str, site_url: str) -> int:
     return changed
 
 
+async def set_enabled(profile: str, enabled: bool) -> int:
+    """Switch every entry of ``profile`` on or off: the bot answers nothing for a disabled one. A
+    customer who cancelled (``bl_offboarding.py``). How many entries the profile has."""
+    async with rental._state_lock:
+        state = _load_registry()
+        mine = [i for i in state["entries"].values()
+                if isinstance(i, dict) and i.get("profile") == profile and isinstance(i.get("entry"), dict)]
+        for item in mine:
+            item["entry"]["enabled"] = enabled
+            item["updated_at"] = int(time.time())
+        if mine:
+            rental._save_state(REGISTRY_FILENAME, state)
+    return len(mine)
+
+
 async def remove(account_id: Any) -> None:
     """Drop one account's entry; nothing happens when there is none."""
     key = _account_key(account_id)
