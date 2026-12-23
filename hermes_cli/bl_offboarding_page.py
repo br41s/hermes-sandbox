@@ -30,6 +30,9 @@ router = APIRouter()
 
 PATH = "/bajas"
 _MAX_FORM_BYTES = 4096
+# Never the connect page's ``no-referrer``: a browser then sends a form with ``Origin: null``, which
+# the dashboard refuses for a signed-in owner before the request gets here (2026-12-23).
+_HEADERS = {**_SECURITY_HEADERS, "Referrer-Policy": "same-origin"}
 _FORM_STYLE = """
 form{margin:.6rem 0}
 label{display:block;margin:.4rem 0}
@@ -169,7 +172,7 @@ def render(now: float, message: str = "", problem: str = "") -> str:
 
 
 def _page(problem: str = "", message: str = "", status: int = 200) -> HTMLResponse:
-    return HTMLResponse(render(time.time(), message, problem), status_code=status, headers=_SECURITY_HEADERS)
+    return HTMLResponse(render(time.time(), message, problem), status_code=status, headers=_HEADERS)
 
 
 async def _form(request: Request) -> Optional[dict[str, str]]:
@@ -183,7 +186,7 @@ async def _form(request: Request) -> Optional[dict[str, str]]:
 
 
 def _back(done: str) -> Response:
-    return RedirectResponse(f"{PATH}?hecho={done}", status_code=303, headers=_SECURITY_HEADERS)
+    return RedirectResponse(f"{PATH}?hecho={done}", status_code=303, headers=_HEADERS)
 
 
 _FOREIGN = "La petición no venía de esta página, así que no he hecho nada."
@@ -200,7 +203,7 @@ async def copia(baja: str = "") -> Response:
     path = _copy(case["profile"]) if case else None
     if path is None:
         return _page("No hay copia de esa web.", status=404)
-    return FileResponse(path, media_type="application/gzip", filename=path.name, headers=_SECURITY_HEADERS)
+    return FileResponse(path, media_type="application/gzip", filename=path.name, headers=_HEADERS)
 
 
 @router.post(f"{PATH}/iniciar")

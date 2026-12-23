@@ -255,3 +255,22 @@ def test_dashboard_public_url_never_describes_another_listener(monkeypatch, stat
     assert dashboard_public_url(app.state) == ""
     request = SimpleNamespace(scope={"app": app}, headers={"x-forwarded-prefix": "/ingress"})
     assert prefix_from_request(request) == "/ingress"
+
+
+def test_the_offboarding_page_posts_its_own_forms_through_the_gate(public_dashboard, tmp_path, monkeypatch):
+    """A browser sends a form's Origin as ``null`` when the page it is on says ``no-referrer``, and
+    the gate refuses that: /bajas shipped that way and none of its buttons worked (2026-12-23)."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    client = TestClient(web_server.app, base_url=PUBLIC_URL)
+    assert client.post(
+        "/auth/password-login",
+        json={"provider": "basic", "username": "admin", "password": "hunter2"},
+    ).status_code == 200
+
+    page = client.get("/bajas")
+    assert page.status_code == 200
+    origin = "null" if page.headers["referrer-policy"] == "no-referrer" else PUBLIC_URL
+    # 400 is the page's own answer to an empty form: the request got past the gate.
+    for sent, status in ((origin, 400), ("null", 403)):
+        answer = client.post("/bajas/iniciar", headers={"Origin": sent, "Sec-Fetch-Site": "same-origin"})
+        assert answer.status_code == status
