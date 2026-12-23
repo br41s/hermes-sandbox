@@ -4,7 +4,8 @@ Asking a site's owner to add our service account by hand is awkward, and BigLobs
 owner cannot do it on sites they only have access to. Signing in needs neither:
 
 * **BigLobster's owner** opens a one-hour link printed by ``scripts/search_console_owner_link.py``;
-  the weekly watch then reads every site that account can see.
+  the weekly watch then reads every site that account can see. Opened again with another
+  account, it adds that one: the sites of both are read.
 * **A customer** presses the button on their done page (``search_console.card``); only the
   property of their own order's site is ever read, whatever else their account holds.
 
@@ -56,7 +57,7 @@ _T = {
     "es": {
         "ok": ("Permiso guardado", "Ya podemos ver cómo aparece {host} en Google. Solo lectura: no podemos "
                                    "cambiar nada, y puedes retirarlo cuando quieras en tu cuenta de Google."),
-        "owner": ("Permiso guardado", "El aviso de los lunes leerá estas webs con tu cuenta: {hosts}."),
+        "owner": ("Permiso guardado", "El aviso de los lunes leerá estas webs con tus cuentas de Google: {hosts}."),
         "owner_none": ("Esta cuenta no ve ninguna web",
                        "No hemos guardado nada. Abre el enlace otra vez y entra con la cuenta que usas en Search Console."),
         "no_property": ("Tu web no está en esa cuenta",
@@ -69,7 +70,7 @@ _T = {
     "en": {
         "ok": ("Permission saved", "We can now see how {host} appears in Google. Read-only: we can't change "
                                    "anything, and you can withdraw it whenever you like in your Google account."),
-        "owner": ("Permission saved", "Monday's alert will read these sites with your account: {hosts}."),
+        "owner": ("Permission saved", "Monday's alert will read these sites with your Google accounts: {hosts}."),
         "owner_none": ("This account sees no websites",
                        "We saved nothing. Open the link again and sign in with the account you use in Search Console."),
         "no_property": ("Your website isn't in that account",
@@ -169,8 +170,8 @@ async def _owner(_who: dict, code: str, verifier: str) -> tuple[str, dict]:
     refresh, found = await _sign_in(code, verifier)
     if not found:
         return "owner_none", {}
-    await asyncio.to_thread(access.save, rental._hermes_home(), access.OWNER, refresh)
-    return "owner", {"hosts": ", ".join(sorted(found))}
+    hosts = await asyncio.to_thread(access.save_owner, rental._hermes_home(), refresh, set(found))
+    return "owner", {"hosts": ", ".join(sorted(hosts))}
 
 
 async def _customer(who: dict, code: str, verifier: str) -> tuple[str, dict]:

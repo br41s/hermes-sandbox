@@ -6,7 +6,8 @@ runs the sign-in; ``maintenance/search_console_watch.py`` reads with the result.
 account (``optional-mcps/gsc/server.py``) stays as it is: the agents' only way in.
 
 What is kept is a refresh token that can only read Search Console, one 0600 file each in
-``<hermes home>/search-console/access/``: ``owner.json`` and ``<host>.json``. It never goes to
+``<hermes home>/search-console/access/``: ``owner.json`` (then ``owner-2.json``... for the owner's
+other Google accounts) and ``<host>.json``. It never goes to
 a rental's home, a log or a message. Whoever granted it withdraws it in their Google account
 (myaccount.google.com/permissions); the next reading then fails and the watch says so.
 
@@ -31,6 +32,7 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://searchconsole.googleapis.com/webmasters/v3"
 OWNER = "owner"  # not a host: no site's file can take its place
+_OWNER_NAME = re.compile(r"^owner(?:-(\d+))?$")
 _HOST = re.compile(r"^[a-z0-9.-]{1,253}$")
 _TIMEOUT = 60
 
@@ -78,10 +80,12 @@ def configured() -> bool:
 
 
 def authorize_url(redirect: str, state: str, challenge: str) -> str:
-    """Google's consent page. ``consent`` + ``offline``: without both, a second sign-in brings no refresh token."""
+    """Google's consent page. ``consent`` + ``offline``: without both, a second sign-in brings no refresh token.
+
+    ``select_account`` always asks which account: the owner has more than one."""
     return f"{AUTH_URL}?" + urlencode({
         "client_id": _client()[0], "redirect_uri": redirect, "response_type": "code", "scope": SCOPE,
-        "access_type": "offline", "prompt": "consent", "state": state,
+        "access_type": "offline", "prompt": "select_account consent", "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256"})
 
 
@@ -123,7 +127,7 @@ def _request_with(access_token: str) -> Request:
 # ── what is kept ────────────────────────────────────────────────────────────
 
 def _path(root: Path, name: str) -> Path:
-    if name != OWNER and ("." not in name or host_of(name) != name):
+    if not _OWNER_NAME.match(name) and ("." not in name or host_of(name) != name):
         raise ValueError("not a host")
     return root / "search-console" / "access" / f"{name}.json"
 
@@ -149,3 +153,35 @@ def load(root: Path, name: str) -> str:
     except (OSError, ValueError, AttributeError):
         return ""
     return token if isinstance(token, str) else ""
+
+
+def owners(root: Path) -> list[str]:
+    """The names of the owner's stored accounts, oldest first."""
+    found = [_OWNER_NAME.match(path.stem) for path in (root / "search-console" / "access").glob("owner*.json")]
+    return [match[0] for match in sorted(filter(None, found), key=lambda match: int(match[1] or 1))]
+
+
+def save_owner(root: Path, refresh_token: str, hosts: set[str]) -> set[str]:
+    """Keep one more of the owner's accounts; returns every host their accounts read.
+
+    We do not ask Google who signs in, so an account is known by the sites it sees: a stored
+    one that sees exactly these is this one again and gets the new token, and so does one
+    whose permission no longer works. One that merely cannot be read now is left alone."""
+    stored = owners(root)
+    reusable, seen = [], set(hosts)
+    for name in stored:
+        try:
+            theirs = set(properties(reader(load(root, name))))
+        except AccessError as error:
+            if str(error) == "withdrawn":
+                reusable.append(name)
+            continue
+        except (RuntimeError, OSError, KeyError, ValueError):  # requests' errors are OSError
+            continue
+        seen |= theirs
+        if theirs == hosts:
+            reusable.insert(0, name)
+    free = next(name for n in range(1, len(stored) + 2)
+                if (name := OWNER if n == 1 else f"{OWNER}-{n}") not in stored)
+    save(root, reusable[0] if reusable else free, refresh_token)
+    return seen

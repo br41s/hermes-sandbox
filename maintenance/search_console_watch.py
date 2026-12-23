@@ -7,7 +7,7 @@ of the last seven complete days with the average week of the four before them, a
 half or less.
 
 Who it reads as (``sources``), all read-only: BigLobster's service account; the owner's own
-Google account, once they sign in (``scripts/search_console_owner_link.py``); and each customer
+Google accounts, once they sign in (``scripts/search_console_owner_link.py``); and each customer
 who pressed «Dar permiso con Google», for their own site only (``tools/search_console_access.py``).
 
 It also leaves each rented site the list of its pages Google already shows, with the
@@ -197,11 +197,12 @@ def sources(root: Path, hosts: list[str]) -> list[tuple[str, Callable, str]]:
     found: list[tuple[str, Callable, str]] = []
     if os.environ.get("GSC_SERVICE_ACCOUNT_B64") or os.environ.get("GSC_SERVICE_ACCOUNT_JSON"):
         found.append(("cuenta de servicio", search_console, ""))
-    for name in (access.OWNER, *hosts):
+    own = access.owners(root)
+    for name in (*own, *hosts):
         token = access.load(root, name)
         if token:
-            owner = name == access.OWNER
-            found.append(("tu cuenta de Google" if owner else name, partial(access.reader, token), "" if owner else name))
+            label = name.replace(access.OWNER, "tu cuenta de Google").replace("-", " ") if name in own else name
+            found.append((label, partial(access.reader, token), "" if name in own else name))
     return found
 
 

@@ -78,6 +78,32 @@ def test_the_owner_sees_which_sites_the_alert_will_read(client, tmp_path):
     assert "otra.example, tienda.example" in page.text and access.load(tmp_path, access.OWNER) == "refresco"
 
 
+def test_a_second_account_is_added_and_signing_in_again_renews_it(tmp_path, monkeypatch):
+    """The permission already in production is a plain owner.json: it must survive untouched."""
+    accounts = {"uno": {"a.example"}, "dos": {"b.example"}, "dos-nuevo": {"b.example"}, "tres": {"c.example"}}
+    broken = {}
+
+    def reader(token):
+        if token in broken:
+            raise broken[token]
+        return lambda method, path: {"siteEntry": [{"siteUrl": f"sc-domain:{h}"} for h in accounts[token]]}
+
+    monkeypatch.setattr(access, "reader", reader)
+    stored = lambda: {name: access.load(tmp_path, name) for name in access.owners(tmp_path)}
+    access.save(tmp_path, access.OWNER, "uno")
+    assert access.save_owner(tmp_path, "dos", accounts["dos"]) == {"a.example", "b.example"}
+    assert stored() == {"owner": "uno", "owner-2": "dos"}
+    access.save_owner(tmp_path, "dos-nuevo", accounts["dos-nuevo"])
+    assert stored() == {"owner": "uno", "owner-2": "dos-nuevo"}
+    broken["uno"] = access.requests.ConnectionError()
+    access.save_owner(tmp_path, "tres", accounts["tres"])
+    assert stored() == {"owner": "uno", "owner-2": "dos-nuevo", "owner-3": "tres"}, "unreachable is not withdrawn"
+    broken["uno"] = access.AccessError("withdrawn")
+    accounts["uno-otra-vez"] = {"a.example"}
+    access.save_owner(tmp_path, "uno-otra-vez", accounts["uno-otra-vez"])
+    assert stored() == {"owner": "uno-otra-vez", "owner-2": "dos-nuevo", "owner-3": "tres"}
+
+
 @pytest.mark.parametrize(("change", "params", "says"), [
     ({"sites": ["sc-domain:otra.example"]}, {"code": "c"}, "Tu web no está en esa cuenta"),
     ({"scope": "openid"}, {"code": "c"}, "No se ha dado el permiso"),
@@ -155,7 +181,7 @@ def test_a_withdrawn_permission_says_so_and_keeps_googles_words_out(monkeypatch)
         access.reader("r")
 
 
-@pytest.mark.parametrize("name", ["../x", "sin-punto", "a.example/../owner", ""])
+@pytest.mark.parametrize("name", ["../x", "sin-punto", "owner-x", "owner/../x", "a.example/../owner", ""])
 def test_a_permission_file_is_only_ever_a_host(tmp_path, name):
     with pytest.raises(ValueError):
         access.save(tmp_path, name, "r")
