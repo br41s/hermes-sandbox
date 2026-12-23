@@ -63,6 +63,12 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # single-use token to the order's own address (never shown on the page, once every 10 minutes);
     # only that second token sets a password. Those, not this allowlist, are the boundary.
     "/conectar/contrasena",
+    # fork: read-only Search Console access by signing in with Google (hermes_cli/bl_connect/google_access.py).
+    # NOT cookie-gated: the start needs a signed link (HMAC keyed on BL_RENTAL_WEBHOOK_SECRET, refused while
+    # it is unset); the return, a signed state bound to the PKCE verifier in the starting browser's HttpOnly
+    # cookie. Those, not this allowlist, are the boundary.
+    "/conectar/google",
+    "/conectar/google/vuelta",
     # fork: a new order link for an expired one (hermes_cli/bl_connect/routes.py renew_link). NOT
     # cookie-gated: it acts only on a connect token this server signed (HMAC keyed on
     # BL_RENTAL_WEBHOOK_SECRET, refused while it is unset), re-signs it and e-mails it to the

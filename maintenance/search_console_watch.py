@@ -2,21 +2,25 @@
 """Weekly Search Console watch for every site we look after.
 
 Runs with no agent and no model: Hermes cron executes this file by path on Mondays and
-delivers its stdout to Telegram. For every property BigLobster's read-only service account
-can see it compares the impressions of the last seven complete days with the average week
-of the four before them, and warns at half or less.
+delivers its stdout to Telegram. For every property it can read it compares the impressions
+of the last seven complete days with the average week of the four before them, and warns at
+half or less.
+
+Who it reads as (``sources``), all read-only: BigLobster's service account; the owner's own
+Google account, once they sign in (``scripts/search_console_owner_link.py``); and each customer
+who pressed «Dar permiso con Google», for their own site only (``tools/search_console_access.py``).
 
 It also leaves each rented site the list of its pages Google already shows, with the
 searches they appear for (``google_pages.json`` in the rental's home, read by the agents
 through ``bl_site_publish`` ``site_focus``), and keeps our own weekly record of every
 site, first snapshot included, in ``<hermes home>/search-console/<host>.json``.
 
-The key never leaves this process: rentals get the resulting list, not the credential
+No credential leaves this process: rentals get the resulting list, not the key
 (``GSC_SERVICE_ACCOUNT_B64`` is in ``TENANT_EXCLUDE``, hermes_cli/fork_ext/env_pins.py).
 
 An alert is a reason to look, not a diagnosis: Christmas, a Google update or a page that
-stopped being news all look the same here. What this does not see: a site whose owner has
-not added our account, and the last three days, which Google has not finished counting.
+stopped being news all look the same here. What this does not see: a site none of
+those accounts can read, and the last three days, which Google has not finished counting.
 
 WHY A SCRIPT RUN BY PATH: the cron sandbox forbids ``python -c`` and this folder is not a
 package: `.venv/bin/python maintenance/search_console_watch.py`.
@@ -31,12 +35,18 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tools import search_console_access as access
+from tools.search_console_access import host_of, properties
 
 LAG_DAYS = 3
 BASELINE_WEEKS = 4
@@ -49,7 +59,6 @@ MAX_QUERIES = 5
 QUERY_ROWS = 5000
 GOOGLE_FILE = "google_pages.json"  # tools/site_adapters/writing_pace.py reads it
 HISTORY_WEEKS = 104
-_HOST = re.compile(r"^[a-z0-9.-]{1,253}$")
 
 
 @dataclass
@@ -70,35 +79,12 @@ class Week:
         return self.enough and self.impressions <= self.usual_impressions * ALERT_RATIO
 
 
-def host_of(url: str) -> str:
-    """The bare host of a site URL or a Search Console property (``sc-domain:`` included)."""
-    if url.startswith("sc-domain:"):
-        host = url.removeprefix("sc-domain:")
-    else:
-        host = urlparse(url if "://" in url else f"https://{url}").hostname or ""
-    host = host.lower().removeprefix("www.")
-    return host if _HOST.match(host) else ""
-
-
 def _rows(request, prop: str, start: date, end: date, dimensions: list[str], limit: int) -> list[dict]:
     answer = request("POST", f"/sites/{quote(prop, safe='')}/searchAnalytics/query", {
         "startDate": start.isoformat(), "endDate": end.isoformat(),
         "dimensions": dimensions, "rowLimit": limit, "type": "web",
     })
     return answer.get("rows") or []
-
-
-def properties(request) -> dict[str, str]:
-    """``{host: property}`` for everything the account can read; a domain property wins."""
-    found: dict[str, str] = {}
-    for entry in request("GET", "/sites").get("siteEntry") or []:
-        prop = str(entry.get("siteUrl") or "")
-        host = host_of(prop)
-        if not host or entry.get("permissionLevel") == "siteUnverifiedUser":
-            continue
-        if host not in found or prop.startswith("sc-domain:"):
-            found[host] = prop
-    return found
 
 
 def measure(request, prop: str, today: date) -> Week:
@@ -197,16 +183,55 @@ def _number(value: float) -> str:
 
 def _reason(error: Exception) -> str:
     """A short cause for the message: never the body Google answered."""
+    if str(error) == "withdrawn":
+        return "permiso retirado o caducado"
     found = re.search(r"\b(4\d\d|5\d\d)\b", str(error))
     return f"error {found.group(1)}" if found else type(error).__name__
 
 
-def run(request, root: Path, today: date) -> str:
+def sources(root: Path, hosts: list[str]) -> list[tuple[str, Callable, str]]:
+    """``(name, open, only host)`` for each account to read with, in the order they win a site.
+
+    ``open()`` gives the request function. ``only host`` is "" for our own accounts and the
+    customer's site for theirs: whatever else a customer's account holds is not ours to read."""
+    found: list[tuple[str, Callable, str]] = []
+    if os.environ.get("GSC_SERVICE_ACCOUNT_B64") or os.environ.get("GSC_SERVICE_ACCOUNT_JSON"):
+        found.append(("cuenta de servicio", search_console, ""))
+    for name in (access.OWNER, *hosts):
+        token = access.load(root, name)
+        if token:
+            owner = name == access.OWNER
+            found.append(("tu cuenta de Google" if owner else name, partial(access.reader, token), "" if owner else name))
+    return found
+
+
+def readable(found: list[tuple[str, Callable, str]]) -> tuple[dict[str, tuple[Callable, str]], list[str]]:
+    """``({host: (request, property)}, accounts that failed)``. Raises when none could be read."""
+    sites: dict[str, tuple[Callable, str]] = {}
+    failed = []
+    for name, connect, only in found:
+        if only and only in sites:
+            continue  # one of our own accounts reads it already
+        try:
+            request = connect()
+            seen = properties(request)
+        except (RuntimeError, OSError, KeyError, ValueError) as error:
+            failed.append(f"{name} ({_reason(error)})")
+            continue
+        for host, prop in seen.items():
+            if not only or host == only:
+                sites.setdefault(host, (request, prop))
+    if len(failed) == len(found):
+        raise RuntimeError(", ".join(failed) or "no account")
+    return sites, failed
+
+
+def run(found: list[tuple[str, Callable, str]], root: Path, today: date) -> str:
     """Check every site and return the Telegram message."""
-    seen = properties(request)
+    seen, closed = readable(found)
     homes, shared = rentals(root)
     drops, quiet, failed, new, fine = [], [], [], [], 0
-    for host, prop in sorted(seen.items()):
+    for host, (request, prop) in sorted(seen.items()):
         try:
             week = measure(request, prop, today)
             pages = google_pages(request, prop, today)
@@ -242,6 +267,8 @@ def run(request, root: Path, today: date) -> str:
         lines.append("⚠️ Web asignada a más de un perfil, sin lista de páginas: " + ", ".join(shared))
     if failed:
         lines.append("⚠️ No se pudo leer: " + ", ".join(failed))
+    if closed:
+        lines.append("⚠️ Cuentas que ya no dan acceso: " + ", ".join(closed))
     return "\n".join(lines)
 
 
@@ -259,7 +286,7 @@ def search_console():
 def main() -> int:
     root = Path(os.environ.get("HERMES_HOME") or "/opt/data")
     try:
-        message = run(search_console(), root, datetime.now(UTC).date())
+        message = run(sources(root, sorted(rentals(root)[0])), root, datetime.now(UTC).date())
     except (RuntimeError, OSError) as error:
         print(f"⚠️ La revisión semanal de Search Console no pudo empezar ({_reason(error)}).")
         return 1

@@ -979,12 +979,18 @@ One-time setup:
 
 ## Search Console — aviso semanal (since 2026-12-22)
 
-Every Monday a `no_agent` script, `maintenance/search_console_watch.py`, reads every property our read-only service account can see (biglobster.top and each client that added it) and compares the impressions of the last 7 complete days with the average of the 4 weeks before. **At half or less it warns.** It always prints: one ✅ line in a normal week. It never says why a site dropped.
+Every Monday a `no_agent` script, `maintenance/search_console_watch.py`, reads every property it has read-only access to and compares the impressions of the last 7 complete days with the average of the 4 weeks before. **At half or less it warns.** It always prints: one ✅ line in a normal week. It never says why a site dropped.
 
 - **Not judged:** a site under 50 impressions in its usual week, and the last 3 days, which Google has not finished counting.
 - **What it leaves behind:** `google_pages.json` in each rental's home (that site's own pages and searches, never the key), and our record of each site in `/opt/data/search-console/<host>.json`, whose `first` entry is the client's starting point. A host that two profiles claim gets no list.
 - **Clients without access** are named in the message.
-- **Env:** `GSC_SERVICE_ACCOUNT_B64`, already in the service env. Rentals never get it (`TENANT_EXCLUDE`).
+- **Who it reads as** (since 2026-12-23), first match wins: the service account (`GSC_SERVICE_ACCOUNT_B64`, biglobster.top); the owner's own Google account, which sees the clients' sites without anyone adding us; each customer who pressed «Dar permiso con Google», for their own site only. The owner's account is used by this weekly script and by nothing else: agents keep the service account, for the reason in `optional-mcps/gsc/README.md` (our Google identity was banned once).
+- **Env:** `GSC_SERVICE_ACCOUNT_B64`, plus `GSC_OAUTH_CLIENT_ID` and `GSC_OAUTH_CLIENT_SECRET` for the sign-in, all in the service env only. Permissions are kept in `/opt/data/search-console/access/` (0600); rentals never get any of it.
+- **Owner's sign-in, once:**
+  1. In Google Cloud, a project with the Search Console API enabled and its consent screen "In production" (in "Testing" the permission dies after 7 days): create an OAuth client of type **Web application** with the redirect URI `https://hermes.biglobster.top/conectar/google/vuelta`.
+  2. Put its id and secret in Coolify and deploy.
+  3. As `hermes`, `/opt/hermes/.venv/bin/python /opt/hermes/scripts/search_console_owner_link.py` prints a one-hour link. The owner opens it, signs in, and the page lists the sites that account sees. Google's «unverified app» screen is expected.
+- **Customers' button:** off until `GSC_CUSTOMER_SIGNIN=on`. Turn it on only after Google has verified the OAuth client (homepage, privacy policy on the same domain saying how we use Google data, a demo video; up to 10 days) and biglobster.top's privacy policy names it. Off, the done page shows the steps by hand.
 - **One-time setup**, after the deploy, as `hermes`: `hermes cron create "0 8 * * 1" --no-agent --script search_console_watch.sh --deliver "telegram:-1004224848555:2" --name "Search Console — aviso semanal"`, then `hermes cron run <id>`. Boot seeds the script (`03-biglobster-config` §5k).
 
 ## Mantenimiento diario — biglobster.top (daily live check; since 2026-12-06)

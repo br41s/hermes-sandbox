@@ -81,6 +81,8 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # the "link no longer valid" page. The welcome e-mail's token only e-mails a one-hour, single-use
     # link to the order's own address; only that link sets the password. If it grows another write, remove it.
     "/conectar/contrasena",
+    # read-only Search Console sign-in: a signed link starts it, a signed state bound to the browser ends it
+    "/conectar/google", "/conectar/google/vuelta",
     # A new order link for an expired one, e-mailed to the order's own address (fork-specific).
     "/conectar/nuevo-enlace",
     # The questionnaire's look previews (routes.style_preview): five fixed static images of a demo

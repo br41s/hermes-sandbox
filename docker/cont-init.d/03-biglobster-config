@@ -609,7 +609,7 @@ chown hermes:hermes "$HERMES_HOME/scripts/biglobster_daily_check.sh" 2>/dev/null
 echo "[03-biglobster] Seeded scripts/biglobster_daily_check.sh"
 
 # --- 5k: seed the weekly Search Console watch (overwrite every boot to stay current) ---
-# Every Monday: impressions of each site our read-only service account can see, against its
+# Every Monday: impressions of each site we have read-only access to, against its
 # usual week; warns at half or less. Also leaves each rental its own Google page list
 # (google_pages.json) without ever giving it the key. no_agent, never silent: one line is
 # the weekly confirmation. Needs GSC_SERVICE_ACCOUNT_B64 (service env / default store .env).

@@ -41,6 +41,10 @@ class FakeGoogle:
         return {"rows": [{"keys": ["https://a.example/x", f"búsqueda {i}"]} for i in range(9)]}
 
 
+def _run(google, root, today):
+    return watch.run([("google", lambda: google, "")], root, today)
+
+
 def rental(root, name, url):
     home = root / "profiles" / name
     home.mkdir(parents=True)
@@ -50,7 +54,7 @@ def rental(root, name, url):
 
 @pytest.mark.parametrize(("before", "now", "alert"), [(100, 50, True), (100, 51, False), (5, 0, False)])
 def test_half_or_less_of_the_usual_week_is_a_drop_and_a_tiny_site_never_is(tmp_path, before, now, alert):
-    message = watch.run(FakeGoogle({"sc-domain:a.example": (before, now)}), tmp_path, TODAY)
+    message = _run(FakeGoogle({"sc-domain:a.example": (before, now)}), tmp_path, TODAY)
     assert ("🔻" in message) is alert
     if alert:
         assert "a.example: 350 impresiones" in message and "700 de media (−50 %)" in message
@@ -59,28 +63,28 @@ def test_half_or_less_of_the_usual_week_is_a_drop_and_a_tiny_site_never_is(tmp_p
 
 
 def test_a_quiet_week_still_says_so(tmp_path):
-    assert watch.run(FakeGoogle({"https://a.example/": (100, 100)}), tmp_path, TODAY).startswith("✅")
+    assert _run(FakeGoogle({"https://a.example/": (100, 100)}), tmp_path, TODAY).startswith("✅")
 
 
 def test_a_site_with_no_impressions_left_is_an_alert_not_an_error(tmp_path):
-    assert "−100 %" in watch.run(FakeGoogle({"sc-domain:a.example": (100, 0)}), tmp_path, TODAY)
+    assert "−100 %" in _run(FakeGoogle({"sc-domain:a.example": (100, 0)}), tmp_path, TODAY)
 
 
 def test_one_unreadable_site_does_not_hide_the_others_nor_leak_the_answer(tmp_path):
     google = FakeGoogle({"sc-domain:a.example": (100, 10), "sc-domain:b.example": (100, 100)}, ["sc-domain:b.example"])
-    message = watch.run(google, tmp_path, TODAY)
+    message = _run(google, tmp_path, TODAY)
     assert "🔻" in message and "No se pudo leer: b.example (error 403)" in message and "secret" not in message
 
 
 def test_each_rental_gets_its_own_pages_and_the_first_snapshot_is_kept(tmp_path):
     home = rental(tmp_path, "bl-a", "https://www.a.example")
     google = FakeGoogle({"sc-domain:a.example": (100, 100), "https://a.example/": (100, 100)})
-    assert "Primera medición guardada: a.example" in watch.run(google, tmp_path, TODAY)
+    assert "Primera medición guardada: a.example" in _run(google, tmp_path, TODAY)
     assert set(google.asked) == {"sc-domain:a.example"}, "one property per site, the domain one"
     given = json.loads((home / watch.GOOGLE_FILE).read_text(encoding="utf-8"))
     (page,) = given["pages"]
     assert page["impressions"] == 90 and len(page["searches"]) == watch.MAX_QUERIES
-    assert "Primera medición" not in watch.run(google, tmp_path, TODAY + timedelta(days=7))
+    assert "Primera medición" not in _run(google, tmp_path, TODAY + timedelta(days=7))
     record = json.loads((tmp_path / "search-console" / "a.example.json").read_text(encoding="utf-8"))
     assert record["first"]["week_end"] == END.isoformat() and record["first"]["pages"]["pages"]
     assert len(record["weeks"]) == 2
@@ -88,7 +92,7 @@ def test_each_rental_gets_its_own_pages_and_the_first_snapshot_is_kept(tmp_path)
 
 def test_a_host_two_profiles_claim_gets_no_list(tmp_path):
     homes = [rental(tmp_path, name, "https://a.example") for name in ("bl-a", "bl-impostor")]
-    message = watch.run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    message = _run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
     assert "más de un perfil" in message
     assert not any((home / watch.GOOGLE_FILE).exists() for home in homes)
 
@@ -98,13 +102,50 @@ def test_a_planted_symlink_is_replaced_not_followed(tmp_path):
     victim = tmp_path / "victim"
     victim.write_text("intacto", encoding="utf-8")
     (home / watch.GOOGLE_FILE).symlink_to(victim)
-    watch.run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    _run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
     assert victim.read_text(encoding="utf-8") == "intacto" and not (home / watch.GOOGLE_FILE).is_symlink()
 
 
 def test_a_client_we_cannot_see_is_named(tmp_path):
     rental(tmp_path, "bl-b", "https://b.example")
-    assert "sin acceso a Search Console: b.example" in watch.run(FakeGoogle({}), tmp_path, TODAY)
+    assert "sin acceso a Search Console: b.example" in _run(FakeGoogle({}), tmp_path, TODAY)
+
+
+def _broken():
+    raise watch.access.AccessError("withdrawn")
+
+
+def test_a_customers_account_is_read_for_their_own_site_only(tmp_path):
+    rental(tmp_path, "bl-a", "https://a.example")
+    theirs = FakeGoogle({"sc-domain:a.example": (100, 100), "sc-domain:otra.example": (100, 10)})
+    message = watch.run([("ours", lambda: FakeGoogle({}), ""), ("a.example", lambda: theirs, "a.example")],
+                        tmp_path, TODAY)
+    assert theirs.asked and set(theirs.asked) == {"sc-domain:a.example"} and "otra.example" not in message
+
+
+def test_a_site_two_accounts_see_is_read_once_by_ours(tmp_path):
+    service, owner = (FakeGoogle({"sc-domain:a.example": (100, 100)}) for _ in range(2))
+    watch.run([("service", lambda: service, ""), ("owner", lambda: owner, ""), ("a.example", _broken, "a.example")],
+              tmp_path, TODAY)
+    assert service.asked and not owner.asked
+
+
+def test_a_withdrawn_permission_is_named_and_the_rest_still_runs(tmp_path):
+    ours = FakeGoogle({"sc-domain:a.example": (100, 100)})
+    message = watch.run([("ours", lambda: ours, ""), ("tu cuenta de Google", _broken, "")], tmp_path, TODAY)
+    assert message.startswith("✅") and "tu cuenta de Google (permiso retirado o caducado)" in message
+    with pytest.raises(RuntimeError):
+        watch.run([("tu cuenta de Google", _broken, "")], tmp_path, TODAY)
+
+
+def test_who_the_watch_reads_as(tmp_path, monkeypatch):
+    monkeypatch.setenv("GSC_SERVICE_ACCOUNT_B64", "clave")
+    names = lambda: [(name, only) for name, _, only in watch.sources(tmp_path, ["a.example", "b.example"])]
+    assert names() == [("cuenta de servicio", "")]
+    watch.access.save(tmp_path, watch.access.OWNER, "r1")
+    watch.access.save(tmp_path, "a.example", "r2")
+    watch.access.save(tmp_path, "ya-no-es-cliente.example", "r3")
+    assert names() == [("cuenta de servicio", ""), ("tu cuenta de Google", ""), ("a.example", "a.example")]
 
 
 def test_the_boot_script_ships_the_watch():

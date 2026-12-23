@@ -37,7 +37,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import (chat, domain, flow, hold, notices, order_link, pages, pending, rules, sessions,
+from hermes_cli.bl_connect import (chat, domain, flow, google_access, hold, notices, order_link, pages, pending, rules, sessions,
                                    site_launch, voice, voice_page)
 from tools.site_adapters.base import PUBLISH_MODES
 
@@ -193,6 +193,10 @@ async def connect_page(request: Request, o: Optional[str] = None, g: Optional[st
     done = session.get("done") or {}
     if session.get("step") == "done" and done.get("site_launch"):  # the website's own domain, next (domain.py)
         done = {**done, "domain_link": domain.link_for(session["order"]["order_id"], pages.lang_of(session["order"]))}
+        session = {**session, "done": done}
+    if session.get("step") == "done":  # «Dar permiso con Google» (google_access.py); None while it is off
+        done = {**done, "google_link": google_access.link_for(str(session["order"]["order_id"]),
+                                                              str(pages.lang_of(session["order"])))}
         session = {**session, "done": done}
     if session.get("chat") and session.get("step") in ("done", "pending"):  # read fresh: the runner moves it
         async with rental._state_lock:

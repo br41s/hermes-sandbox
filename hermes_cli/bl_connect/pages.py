@@ -1228,7 +1228,7 @@ def _launch_done(session: dict, notice: Optional[str]) -> str:
         f'<p>{t["launch_guide"].format(link=escape(guides.user_guide_url(lang)))}</p>'
         + (f'<p>{t["launch_domain"].format(link=escape(done["domain_link"]))}</p>' if done.get("domain_link") else "")
         + f"{agents}{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
-        f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}{search_console.card(lang)}'
+        f'<p class="muted">{t["revoke_bl"]}</p></div>{_guides_list(session)}{search_console.card(lang, session)}'
     )
     return _page(t["launch_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
 
@@ -1350,7 +1350,7 @@ def _done_step(session: dict, notice: Optional[str]) -> str:
         f'<div class="card"><p>{t["working_on"].format(url=escape(done.get("site_url", "")))}</p>'
         f"{pace}<p>{escape(mode)}</p>{done.get('chat_html', '')}{done.get('voice_html', '')}{_manual(session)}"
         f'<p class="muted">{t["revoke_bl" if bl_site else "revoke"]}</p></div>{_guides_list(session)}'
-        f'{search_console.card(lang)}'
+        f'{search_console.card(lang, session)}'
     )
     return _page(t["done_title"], body, step=_step_no(session, "done"), notice=notice, session=session, check=True)
 
