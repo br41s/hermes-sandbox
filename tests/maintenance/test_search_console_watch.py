@@ -145,7 +145,10 @@ def test_who_the_watch_reads_as(tmp_path, monkeypatch):
     watch.access.save(tmp_path, watch.access.OWNER, "r1")
     watch.access.save(tmp_path, "a.example", "r2")
     watch.access.save(tmp_path, "ya-no-es-cliente.example", "r3")
-    assert names() == [("cuenta de servicio", ""), ("tu cuenta de Google", ""), ("a.example", "a.example")]
+    watch.access.save(tmp_path, "owner-10", "r4")
+    watch.access.save(tmp_path, "owner-2", "r5")
+    assert names() == [("cuenta de servicio", ""), ("tu cuenta de Google", ""), ("tu cuenta de Google 2", ""),
+                       ("tu cuenta de Google 10", ""), ("a.example", "a.example")]
 
 
 def test_the_boot_script_ships_the_watch():

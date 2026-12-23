@@ -3,7 +3,7 @@
 
 Run it in the Hermes container as ``hermes`` and open the printed link within the hour, signed
 in to the Google account that sees the sites. It only asks for read-only access, and it can be
-repeated at any time: the new permission replaces the old one. hermes_cli/bl_connect/google_access.py.
+repeated at any time: another account is added, the same one is renewed. hermes_cli/bl_connect/google_access.py.
 """
 
 from __future__ import annotations
