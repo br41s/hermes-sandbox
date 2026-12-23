@@ -359,6 +359,38 @@ def test_valid_internal_routes_are_published_for_the_agent(monkeypatch):
     assert "/privacidad" in result["valid_internal_routes"]
 
 
+SPANISH_ONLY = ("/quienes-somos", "/servicios", "/contacto", "/privacidad", "/uso-de-ia")
+
+
+@pytest.mark.parametrize("lang, own", [
+    ("de", ("/ueber-uns", "/leistungen", "/kontakt", "/datenschutz", "/ki-nutzung")),
+    ("en", ("/about-us", "/services", "/contact", "/privacy", "/ai-use")),
+    ("fr", ("/qui-sommes-nous", "/services", "/contact", "/confidentialite", "/usage-ia")),
+])
+def test_a_site_is_checked_at_its_default_languages_paths(monkeypatch, lang, own):
+    # The German test site was reported down on five Spanish paths it never serves (2026-12-22).
+    config = {**CONFIG, "default_language": lang, "site_languages": "es,en"}
+    result = run(monkeypatch, config=config,
+                 overrides={SITE + path: {"status": 404} for path in SPANISH_ONLY})
+    assert result["availability"]["down"] == []
+    assert result["daily_tests"]["checks"]["uptime"] == "pass"
+    visited = {p["path"] for p in result["pages"]}
+    assert set(own) <= visited
+    assert set(own) <= set(result["valid_internal_routes"])
+    assert not visited & set(SPANISH_ONLY)
+
+
+def test_a_page_down_on_a_german_site_is_still_reported(monkeypatch):
+    result = run(monkeypatch, config={**CONFIG, "default_language": "de"},
+                 overrides={SITE + "/kontakt": {"status": 404}})
+    assert [d["path"] for d in result["availability"]["down"]] == ["/kontakt"]
+
+
+def test_an_unknown_default_language_falls_back_to_spanish(monkeypatch):
+    result = run(monkeypatch, config={**CONFIG, "default_language": "it"})
+    assert "/contacto" in {p["path"] for p in result["pages"]}
+
+
 def test_publish_drift_is_a_published_post_that_404s(monkeypatch):
     result = run(monkeypatch, overrides={SITE + "/blog/post-vivo": {"status": 404}})
     assert [d["slug"] for d in result["publish_drift"]] == ["post-vivo"]
