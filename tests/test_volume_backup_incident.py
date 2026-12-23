@@ -32,6 +32,13 @@ def test_a_recent_complete_backup_is_silent():
     assert volume_backup_incidents(folders=folders, newest_files=_complete(), now=NOW) == []
 
 
+def test_encrypted_dumps_count_and_a_missing_one_is_still_named():
+    sealed = [dict(f, Name=f["Name"] + ".age") for f in _complete()]
+    assert volume_backup_incidents(folders=[_folder(16)], newest_files=sealed, now=NOW) == []
+    out = volume_backup_incidents(folders=[_folder(16)], newest_files=sealed[1:], now=NOW)
+    assert VOLUME_BACKUP_DUMPS[0] in out[0].detail
+
+
 def test_a_stall_alerts_once_naming_the_newest_folder():
     folders = [_folder(VOLUME_BACKUP_STALE_HOURS + 30), _folder(VOLUME_BACKUP_STALE_HOURS + 6)]
     out = volume_backup_incidents(folders=folders, newest_files=_complete(), now=NOW)

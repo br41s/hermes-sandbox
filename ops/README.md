@@ -82,10 +82,8 @@ Two scripts, two homes:
   and hash. It uses a root-only config `/root/.config/rclone/backup.conf` (the
   container's Drive OAuth stanza) to `hermesdrive:/VolumeBackups/<stamp>`. Other projects'
   data never touches the Hermes container or its volume, where every agent has file tools
-  and the rclone binary itself is writable. **Accepted trade-off:** the Drive folder is
-  still readable with the token the container holds, which already reads the nightly
-  Hermes zip; encrypting the dumps (rclone `crypt`) was declined on 2026-10-06 so a restore
-  never depends on a key. Installed as `/root/backup-volumes.sh` on the host.
+  and the rclone binary itself is writable. The Drive folder is readable with the token the
+  container holds, which is one reason the files go up encrypted (next section). Installed as `/root/backup-volumes.sh` on the host.
   **Scheduled nightly at 19:00 host time (Europe/Berlin)** by `/etc/cron.d/backup-volumes`
   through `backup-volumes-cron.sh` (this directory, installed as
   `/root/backup-volumes-cron.sh`), which appends one `OK` / `FAILED exit=N` line per run
@@ -101,6 +99,24 @@ Two scripts, two homes:
   throwaway containers on 2026-11-05, row counts equal to live.
 - **Coolify also uploads the three Postgres databases to R2** (`vps-db-backups`, 03:00 UTC,
   30 days). It does not cover the volumes above, and the watcher does not read it.
+
+### Encrypted in Drive, plain on the server
+
+Brais, 2026-12-23, replacing the decision of 2026-10-06 to keep Drive plain. Both scripts encrypt
+each file with [age](https://age-encryption.org) to one public key (`RECIPIENT`, the same line in
+both; a test checks it) and upload `<name>.age`. **The private key is only in Brais's password
+manager**: neither this server nor Google can open the copies. Nobody else can either, so losing it
+makes the Drive copies useless. The server's own copies stay plain and need no key: 2 Hermes zips,
+14 days of dumps, and Coolify's 30 days of the databases in R2.
+
+- **`RECIPIENT` is empty until Brais's public key is in it.** Do not install the scripts before that:
+  without a key they upload nothing and alert. They never fall back to a plain upload.
+- **To install:** `age` is in the Hermes image; on the host, `apt-get install age`. Then copy the
+  scripts as described above. Plain copies from before leave Drive with the rotation, 3 nights later.
+- **To restore from Drive**, on a computer that has the private key (`brew install age`), never on
+  the server: `age -d -i key.txt -o backup.zip backup.zip.age`, then delete `key.txt`.
+- **To change the key:** new pair, new line in both scripts, copy both. Keep the old private key
+  until the last copy made with it is gone.
 
 ## Coolify app drift (every git-deployed app)
 

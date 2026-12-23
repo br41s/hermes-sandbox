@@ -7,8 +7,11 @@
 # reviewable; before that the script existed only on the volume.
 #
 # Daily full Hermes backup -> /opt/data/backups, slimmed, then mirror the newest zip
-# to Google Drive (off-host copy). Drive keeps the last KEEP zips and the oldest is
-# removed BEFORE the upload (Brais, 2026-11-25), because the 15 GB quota is shared
+# to Google Drive (off-host copy), ENCRYPTED with age to RECIPIENT (Brais, 2026-12-23).
+# Only the public key is here; the private one is in the owner's password manager and
+# nowhere on this server. Local zips stay plain, so a restore from the server needs no key.
+# Drive keeps the last KEEP zips and the oldest is removed
+# BEFORE the upload (Brais, 2026-11-25), because the 15 GB quota is shared
 # with Gmail and Photos. Local keeps the last LOCAL_KEEP, and an older local zip is
 # deleted only once the newest one is verified on Drive.
 # Run by Hermes cron (no_agent). Silent on full success; emits ALERT on failure.
@@ -26,6 +29,9 @@ SLIM="${BACKUP_SLIM:-$(dirname "$0")/backup_slim.py}"
 OUTDIR="${BACKUP_OUTDIR:-/opt/data/backups}"
 RCLONE="${BACKUP_RCLONE:-/opt/data/scripts/bin/rclone}"
 RCLONE_CONF="${BACKUP_RCLONE_CONF:-/opt/data/.config/rclone/rclone.conf}"
+AGE="${BACKUP_AGE:-/usr/bin/age}"
+# Public key; ops/backup-volumes.sh has the same one, change them together.
+RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
 DRIVE_REMOTE=hermesdrive:/HermesBackups
 KEEP=3
 LOCAL_KEEP=2
@@ -83,10 +89,11 @@ on_drive() {
 # slot and the folder never holds more than KEEP. Gone before the copy on purpose:
 # the quota counts trashed files too (--drive-use-trash=false). It only ever prunes to
 # KEEP-1, so a night whose upload fails cannot take Drive below KEEP-1 copies.
+# The pattern also covers the plain zips from before 2026-12-23, so they age out.
 make_room() {
   local list f rc=0
   if ! list=$("$RCLONE" --config "$RCLONE_CONF" lsf "$DRIVE_REMOTE/" \
-      --files-only --include "/hermes-backup-*.zip" 2>>"$OUTDIR/last-drive-sync.log"); then
+      --files-only --include "/hermes-backup-*.zip*" 2>>"$OUTDIR/last-drive-sync.log"); then
     echo "make_room: lsf failed" >>"$OUTDIR/last-drive-sync.log"
     return 1
   fi
@@ -99,6 +106,14 @@ make_room() {
     fi
   done <<<"$(printf '%s\n' "$list" | sort -r | tail -n +"$KEEP")"
   return $rc
+}
+
+# A make_room failure (lsf or deletefile) fails the run but the upload still goes:
+# a full folder is better than no off-host copy.
+upload() {
+  make_room || DRIVE_STATUS=FAIL
+  "$RCLONE" --config "$RCLONE_CONF" copy "$1" "$DRIVE_REMOTE/" \
+    --immutable --drive-chunk-size 64M --transfers 1 >>"$OUTDIR/last-drive-sync.log" 2>&1
 }
 
 # --- Off-host mirror to Google Drive ---
@@ -124,14 +139,18 @@ if [ -x "$RCLONE" ] && [ -f "$RCLONE_CONF" ]; then
   elif [ -n "$NEWEST" ]; then
     NEWEST_NAME=${NEWEST##*/}
     : >"$OUTDIR/last-drive-sync.log"
-    # A make_room failure (lsf or deletefile) fails the run but the upload still goes:
-    # a full folder is better than no off-host copy.
-    make_room || DRIVE_STATUS=FAIL
-    if ! "$RCLONE" --config "$RCLONE_CONF" copy "$NEWEST" "$DRIVE_REMOTE/" \
-         --immutable --drive-chunk-size 64M --transfers 1 \
+    # Encrypted before anything is removed from Drive. If it fails nothing is uploaded:
+    # the zip holds every profile's secrets and must never reach Drive in the clear.
+    ENC="$NEWEST.age"
+    trap 'rm -f "$ENC"' EXIT
+    rm -f "$OUTDIR"/hermes-backup-*.zip.age
+    if [ -z "$RECIPIENT" ] || ! "$AGE" -r "$RECIPIENT" -o "$ENC" "$NEWEST" \
          >>"$OUTDIR/last-drive-sync.log" 2>&1; then
+      echo "Encryption failed (age or its public key); nothing uploaded" >>"$OUTDIR/last-drive-sync.log"
       DRIVE_STATUS=FAIL
-    elif ! on_drive "$NEWEST_NAME"; then
+    elif ! upload "$ENC"; then
+      DRIVE_STATUS=FAIL
+    elif ! on_drive "$NEWEST_NAME.age"; then
       # Nothing local is deleted: the newest zip may not be safely off-host yet.
       DRIVE_STATUS=FAIL
       echo "Drive copy not verified; kept locally: $NEWEST_NAME" >>"$OUTDIR/last-drive-sync.log"
