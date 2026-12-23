@@ -631,6 +631,9 @@ Two rules hold across all of them, and they are what makes unattended writing de
   `bl_site_publish` mails a new draft (`SITE_PUBLISH_MODE=draft`) and every Content Updater edit of
   a live article, with before and after. Rental jobs deliver `local`, so a report never reaches the
   customer: anything they must know needs a mail like these. `AGENT_RENTAL_SETUP.md` has the table.
+- **Letters of another alphabet are refused before a text leaves** (`tools/stray_script.py`,
+  2026-12-23, after «si quien公共 responde» in a GEO Scout e-mail): `geo_scout`, `bl_site_publish`
+  and `bl_site_product` hand the passage back to the agent. What the site or feed already says passes.
 - **New posts have one cap per site and a closed topic list** (Brais, 2026-12-22,
   `tools/site_adapters/writing_pace.py`): `create_blog_post` refuses the post over
   `SITE_POSTS_PER_WEEK`, never above 2 a week in a site's first 60 days. No key = no cap

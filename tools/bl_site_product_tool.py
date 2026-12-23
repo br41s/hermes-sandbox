@@ -39,6 +39,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from tools import stray_script
 from tools.bl_site_client import request_json
 from tools.site_adapters import platform_refusal
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
@@ -172,6 +173,13 @@ def bl_site_product(
                 return tool_error(
                     "write_sheet requiere al menos 'display_name' o 'description_md'."
                 )
+            text = f"{display_name or ''}\n{description_md or ''}"
+            if stray_script.passages(text):
+                # A name the feed itself writes that way is the product's, not a slip.
+                facts = _request("GET", f"{base}/{urllib.parse.quote(str(sku))}", token)
+                found = stray_script.passages(text, json.dumps(facts, ensure_ascii=False))
+                if found:
+                    return tool_error(f"write_sheet refused: {stray_script.refusal(found)}")
             # Send only what this call actually means to change. The site
             # treats an absent field as "leave alone" and a present-but-empty
             # one as "clear", so passing None for a field the caller never

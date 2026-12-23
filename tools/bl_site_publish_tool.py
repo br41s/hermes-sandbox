@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-from tools import content_mail
+from tools import content_mail, stray_script
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
 from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
@@ -581,6 +581,26 @@ def _without_panel(action: str) -> bool:
     return action == "site_focus" or configured_platform() == "wordpress"
 
 
+# The actions that save text a visitor or the owner reads, on every platform.
+_TEXT_ACTIONS = {"create_blog_post", "update_blog_post", "propose_edit", "update_page_text", "set_meta_description"}
+
+
+def _stray_script_refusal(action: str, texts: tuple[Optional[str], ...], post_id: Optional[str]) -> Optional[str]:
+    """Why this text may not be saved: letters of another alphabet in it (tools/stray_script.py).
+
+    What the site or the post already says is allowed, so an edit never has to remove the
+    customer's own words. That is read only when something was found: a clean write makes no
+    extra request.
+    """
+    text = "\n".join(t for t in texts if t)
+    if action not in _TEXT_ACTIONS or not stray_script.passages(text):
+        return None
+    reads = [bl_site_publish("site_context")] + ([bl_site_publish("get_post", post_id=post_id)] if post_id else [])
+    known = "\n".join(json.dumps(json.loads(read), ensure_ascii=False) for read in reads)
+    found = stray_script.passages(text, known)
+    return f"{action} refused: {stray_script.refusal(found)}" if found else None
+
+
 def _publish_wordpress(action: str, args: dict, tool_error) -> str:
     """The same call on a ``SITE_PLATFORM=wordpress`` profile (tools/site_adapters/wordpress_publish.py),
     and ``site_focus`` on any.
@@ -621,6 +641,10 @@ def bl_site_publish(
 ) -> str:
     from tools.registry import tool_error
 
+    stray = _stray_script_refusal(
+        action, (title, content, excerpt, value, cta_label, image_alt, badges, reason), post_id)
+    if stray:
+        return tool_error(stray)
     if _without_panel(action):
         return _publish_wordpress(action, {
             "title": title, "content": content, "excerpt": excerpt, "value": value,
