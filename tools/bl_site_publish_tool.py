@@ -410,6 +410,26 @@ def _announce_edit(out: dict, site_url: str, token: str, author: Optional[str],
         fallback=_site_notify(site_url, token))
 
 
+def _upload_image(site_url: str, token: str, image_url: Optional[str], image_base64: Optional[str]) -> str:
+    """Store an image on the client's site and get back its public URL, so it can be attached
+    as a blog cover (create_blog_post image_url) or a page image (update_page_text on a
+    page_*_image field).
+
+    Preferred input is ``image_url``, the hosted URL that image_generate returns: its bytes are
+    fetched and base64-encoded here (never dragging the base64 through the agent's context),
+    then sent to the site's upload endpoint, which re-encodes to optimized WebP.
+    ``image_base64`` is accepted for direct-byte callers.
+    """
+    if not image_base64:
+        if not image_url:
+            raise RuntimeError("upload_image requires 'image_url' (or 'image_base64').")
+        image_base64 = base64.b64encode(_download_bytes(image_url)).decode("ascii")
+    result = _http_json("POST", f"{site_url}/api/site/upload-image", {"image_base64": image_base64}, token=token)
+    if not result.get("url"):
+        raise RuntimeError(f"Upload did not return a URL: {result}")
+    return json.dumps({"success": True, "url": result.get("url")})
+
+
 def _update_page_text(site_url: str, token: str, field: str, value: str) -> str:
     """Save one page-text field, then have the site translate it if it has to."""
     langs = _site_languages(site_url, token)
@@ -661,30 +681,7 @@ def bl_site_publish(
         token = _get_jwt(site_url, password)
 
         if action == "upload_image":
-            # Store an image on the client's site and get back its public URL,
-            # so it can be attached as a blog cover (create_blog_post image_url)
-            # or a page image (update_page_text on a page_*_image field).
-            #
-            # Preferred input is `image_url` — the FAL-hosted URL that
-            # image_generate returns. We fetch those bytes and base64-encode
-            # them HERE (never dragging the base64 through the agent's context),
-            # then POST to the site's base64 upload endpoint, which re-encodes
-            # to optimized WebP. `image_base64` is accepted for direct-byte
-            # callers.
-            b64 = image_base64
-            if not b64:
-                if not image_url:
-                    return tool_error("upload_image requires 'image_url' (or 'image_base64').")
-                b64 = base64.b64encode(_download_bytes(image_url)).decode("ascii")
-            result = _http_json(
-                "POST",
-                f"{site_url}/api/site/upload-image",
-                {"image_base64": b64},
-                token=token,
-            )
-            if not result.get("url"):
-                return tool_error(f"Upload did not return a URL: {result}")
-            return json.dumps({"success": True, "url": result.get("url")})
+            return _upload_image(site_url, token, image_url, image_base64)
 
         if action == "create_blog_post":
             if not title or not content:

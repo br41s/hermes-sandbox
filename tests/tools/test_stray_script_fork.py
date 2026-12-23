@@ -7,13 +7,15 @@ import json
 
 import pytest
 
-from tests.tools.test_geo_scout_tool_fork import brief, profile, smtp
+from tests.tools import test_geo_scout_tool_fork as scout
 from tools import bl_site_product_tool as product
 from tools import bl_site_publish_tool as publish
 from tools import stray_script
 
 SLIP = "4. Pega el texto; si quien公共 responde no es Daniel Pires, cambia solo esa frase."
 SITE = "https://cliente.example"
+
+profile, smtp = scout.profile, scout.smtp  # its fixtures
 
 
 @pytest.mark.parametrize("text", [
@@ -33,16 +35,16 @@ def test_a_slip_is_quoted_with_the_words_around_it(slip):
 
 
 def test_the_scout_refuses_the_slip_sends_nothing_and_accepts_the_corrected_call(profile, smtp):
-    refused = brief(how_to_post=SLIP)
+    refused = scout.brief(how_to_post=SLIP)
     assert "'how_to_post'" in refused["error"] and "quien公共 responde" in refused["error"]
     assert smtp.messages == []
-    assert brief(how_to_post=SLIP.replace("公共", ""))["sent"] is True
+    assert scout.brief(how_to_post=SLIP.replace("公共", ""))["sent"] is True
 
 
 def test_the_scouts_asset_may_be_in_the_platforms_alphabet_but_its_instructions_may_not(profile, smtp):
     russian = "Здравствуйте! Мы устанавливаем маркизы в Виго уже двадцать лет."
-    assert "'rules'" in brief(rules=russian)["error"]
-    assert brief(asset=russian)["sent"] is True
+    assert "'rules'" in scout.brief(rules=russian)["error"]
+    assert scout.brief(asset=russian)["sent"] is True
 
 
 @pytest.fixture
