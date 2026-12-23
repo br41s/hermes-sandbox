@@ -76,7 +76,7 @@ Two scripts, two homes:
   bl-site-package reference site's SQLite via the online backup API, tars of Chatwoot's
   storage and the site's uploads; the Redis `SAVE` reply must be `OK`; every dump is size- and `gzip -t`-checked) into a root-only staging dir
   `/var/backups/volumes/<stamp>/` on the host, uploads it with the host's own `rclone`
-  (Debian package), and fails unless `rclone check` confirms every file in R2 by size
+  (`/usr/local/bin/rclone-r2`), and fails unless `rclone check` confirms every file in R2 by size
   and hash. It uses a root-only config `/root/.config/rclone/backup.conf` (the
   `[hermesr2]` stanza) to `hermesr2:biglobster-backups/VolumeBackups/<stamp>`. Other projects'
   data never touches the Hermes container or its volume, where every agent has file tools
@@ -130,6 +130,10 @@ dumps, and Coolify's 30 days of the databases in its own bucket.
   refuses it. Use the official v1.3.2 `age-v1.3.2-linux-amd64.tar.gz` from the project's GitHub
   releases, sha256 `cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10`, checked
   before unpacking.
+- **The host uploads with its own rclone v1.75.0**, `/usr/local/bin/rclone-r2` (root's, 0755), the version
+  the container has. With Debian's 1.60.1 a test upload to the bucket got HTTP 501 on 2026-12-23. From the
+  official `rclone-v1.75.0-linux-amd64.zip`, sha256
+  `aa2804e08f48250e71009c727124b6341cd0288465804a9a09d14663cabafbaa`, checked before unpacking.
 - **To install:** on the Hermes volume, `age` in `/opt/data/scripts/bin/`, and `backup-full.sh` with
   `backup-recipient.txt` in `/opt/data/scripts/`, all `10000:10000`. On the host, `age` in
   `/usr/local/bin/`, and `backup-volumes.sh` with `backup-recipient.txt` in `/root/`, all root's.
