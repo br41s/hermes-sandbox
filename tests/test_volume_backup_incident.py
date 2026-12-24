@@ -11,8 +11,8 @@ from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
-import incidents.sweep as sw
-from incidents.sweep import VOLUME_BACKUP_DUMPS, VOLUME_BACKUP_STALE_HOURS, volume_backup_incidents
+from incidents import backups
+from incidents.backups import VOLUME_BACKUP_DUMPS, VOLUME_BACKUP_STALE_HOURS, volume_backup_incidents
 
 NOW = datetime(2026, 10, 9, 12, 0, 0, tzinfo=UTC)
 
@@ -65,13 +65,13 @@ def test_no_dated_folder_at_all_alerts():
 
 def test_rclone_refusing_is_blind_and_a_timeout_is_quiet(monkeypatch):
     def refused(path):
-        raise sw.DependencyAlertBlind(7, "token expired")
+        raise backups.DependencyAlertBlind(7, "token expired")
 
-    monkeypatch.setattr(sw, "_rclone_lsjson", refused)
+    monkeypatch.setattr(backups, "_rclone_lsjson", refused)
     out = volume_backup_incidents(in_deployment=True, now=NOW)
     assert len(out) == 1 and "BLIND" in out[0].title and "exit 7" in out[0].title
 
-    monkeypatch.setattr(sw, "_rclone_lsjson", lambda path: None)
+    monkeypatch.setattr(backups, "_rclone_lsjson", lambda path: None)
     assert volume_backup_incidents(in_deployment=True, now=NOW) == []
 
 
@@ -79,7 +79,7 @@ def test_outside_the_deployment_rclone_never_runs(monkeypatch):
     def _boom(*a, **k):
         raise AssertionError("rclone ran outside the deployment")
 
-    monkeypatch.setattr(sw, "_rclone_lsjson", _boom)
+    monkeypatch.setattr(backups, "_rclone_lsjson", _boom)
     assert volume_backup_incidents(in_deployment=False, now=NOW) == []
 
 
@@ -112,13 +112,13 @@ def _fake_rclone(tmp_path, monkeypatch, script, executable=True, conf_text="[her
 
 def test_a_listing_that_is_not_a_list_is_quiet_not_a_false_alarm(tmp_path, monkeypatch):
     _fake_rclone(tmp_path, monkeypatch, "#!/bin/sh\necho '{\"Name\": \"x\"}'\n")
-    assert sw._rclone_lsjson("hermesdrive:/VolumeBackups") is None
+    assert backups._rclone_lsjson("hermesdrive:/VolumeBackups") is None
 
 
 def test_an_rclone_that_cannot_run_is_blind_not_a_crash(tmp_path, monkeypatch):
     _fake_rclone(tmp_path, monkeypatch, "#!/bin/sh\necho '[]'\n", executable=False)
-    with pytest.raises(sw.DependencyAlertBlind) as blind:
-        sw._rclone_lsjson("hermesdrive:/VolumeBackups")
+    with pytest.raises(backups.DependencyAlertBlind) as blind:
+        backups._rclone_lsjson("hermesdrive:/VolumeBackups")
     assert blind.value.status == 126
 
 

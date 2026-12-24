@@ -51,6 +51,9 @@ Two scripts, two homes:
   member's CRC matches; the script then deletes that zip and alerts. `hermes import` in the
   Hermes image (Python 3.14) reads it directly; a Mac's `unzip` cannot, use
   `python3.14 -m zipfile -e <zip> <dir>`.
+  **The incident watcher checks the outcome** (`hermes_backup_incidents` in `incidents/backups.py`):
+  the newest zip in R2 must be under 50h old. It is on top of the cron briefs for a failed or
+  stalled run, and catches a job that was paused or removed.
   After editing `ops/backup-full.sh` or `ops/backup_slim.py`, copy it to the volume path as
   root and keep it `10000:10000`, or the next run fails on permissions.
   **2026-10-06**: `hermes backup` exits non-zero when a file vanishes between its scan
@@ -87,7 +90,7 @@ Two scripts, two homes:
   `/root/backup-volumes-cron.sh`), which appends one `OK` / `FAILED exit=N` line per run
   to `/var/log/backup-volumes.log` (logrotate weekly, 8 kept). Check it with
   `ssh netcup-nue 'tail -n 20 /var/log/backup-volumes.log'`. **The incident
-  watcher checks the outcome** (`volume_backup_incidents` in `incidents/sweep.py`): the
+  watcher checks the outcome** (`volume_backup_incidents` in `incidents/backups.py`): the
   newest dated folder in R2 must be under 50h old and hold the three Postgres dumps,
   or the Incidents topic gets a brief. A night whose final `rclone check` failed after
   the dumps had landed still shows only in this log. **Retention** (Brais,

@@ -53,6 +53,9 @@ Signals:
     the off-host bucket (``VOLUME_BACKUP_REMOTE``) must be under 50h old and hold every
     Postgres dump.
     The dump runs from host cron, which no cron store records.
+  * Hermes's own nightly zip not landing — the newest one in ``HERMES_BACKUP_REMOTE`` must
+    be under 50h old. A failed or stalled run is already a cron brief; this catches a job
+    paused or removed, and a run that says OK with no copy behind it.
   * OpenRouter keys refused, exhausted or under 20% of their cap — every key in the main
     and profile .env files, asked of OpenRouter's own key endpoint.
   * The BigLobster phone unreachable, on a flat battery or out of `/data` — one
@@ -84,6 +87,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from incidents.app_drift import app_drift_incidents
+from incidents.backups import hermes_backup_incidents, volume_backup_incidents
 from incidents.session_sources import cron_runs_in, image_extras
 from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
@@ -830,172 +834,6 @@ def laptop_backup_incidents(*, heartbeat: Optional[dict] = None,
                  "`launchctl print gui/$(id -u)/com.chatmemo.backup`; "
                  "chatmemo docs/ADMIN_GUIDE.md section 12.2"),
     )]
-
-
-# The Netcup host's nightly dump (ops/backup-volumes.sh via /etc/cron.d, 19:00 Europe/Berlin)
-# runs outside the container, so no cron store records it. What the container
-# can see is the result: a dated folder in Cloudflare R2, through the same rclone and remote the
-# Hermes nightly backup uses.
-VOLUME_BACKUP_REMOTE = "hermesr2:biglobster-backups/VolumeBackups"
-# Where the copies went until R2 (Brais, 2026-12-23). Read only while rclone.conf has no
-# [hermesr2] section, so neither the deploy nor the switch on the server raises a false alarm.
-VOLUME_BACKUP_REMOTE_BEFORE_R2 = "hermesdrive:/VolumeBackups"
-VOLUME_BACKUP_STALE_HOURS = 50  # two missed nights, plus slack
-# The Postgres dumps the script always writes (Chatwoot, SocialAgenda, FlyWell); smallest
-# was 32 KB on 2026-10-08, so a few bytes means the dump did not happen.
-VOLUME_BACKUP_DUMPS = (
-    "biglobster-eu-chatwoot-pgvector-pg_dumpall.sql.gz",
-    "social-agenda-postgres-pg_dumpall.sql.gz",
-    "flywell-postgres-pg_dumpall.sql.gz",
-)
-VOLUME_BACKUP_MIN_BYTES = 1024
-# rclone creates the dated folder before the last dump lands; a sweep during the upload
-# would see a partial folder, so a folder this young is not judged for completeness yet.
-VOLUME_BACKUP_SETTLE_HOURS = 1
-_STAMP_FORMAT = "%Y%m%d-%H%M%S"  # backup-volumes.sh: date -u +%Y%m%d-%H%M%S
-
-
-def _rclone_lsjson(remote_path: str) -> Optional[list]:
-    """``rclone lsjson`` of one remote path. Same three outcomes as ``_fetch_gist_file``:
-    the listing, None (rclone's own "temporary error", exit 5, or a timeout: stay quiet),
-    or ``DependencyAlertBlind`` carrying rclone's exit code (no binary or config, an
-    expired token, a missing folder: someone must act)."""
-    import subprocess
-
-    from hermes_constants import get_hermes_home
-    home = get_hermes_home()
-    rclone = home / "scripts" / "bin" / "rclone"  # what ops/backup-full.sh uses
-    conf = home / ".config" / "rclone" / "rclone.conf"
-    if not rclone.is_file() or not conf.is_file():
-        raise DependencyAlertBlind(127, f"{rclone} or {conf} is missing")
-    try:
-        res = subprocess.run([str(rclone), "--config", str(conf), "lsjson", remote_path],
-                             capture_output=True, encoding="utf-8", errors="replace",
-                             timeout=120, check=False)
-    except subprocess.TimeoutExpired:
-        return None
-    except OSError as exc:  # present but not executable, or the like
-        raise DependencyAlertBlind(126, f"cannot run {rclone}: {exc}") from exc
-    if res.returncode == 5:
-        return None
-    if res.returncode != 0:
-        last = (res.stderr.strip().splitlines() or ["no output"])[-1]
-        raise DependencyAlertBlind(res.returncode, f"rclone lsjson {remote_path}: {last[:300]}")
-    try:
-        listing = json.loads(res.stdout or "[]")
-    except ValueError:
-        return None
-    return listing if isinstance(listing, list) else None
-
-
-def _volume_backup_remote() -> str:
-    from hermes_constants import get_hermes_home
-    conf = get_hermes_home() / ".config" / "rclone" / "rclone.conf"
-    try:
-        lines = conf.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return VOLUME_BACKUP_REMOTE  # _rclone_lsjson reports the missing or unreadable file
-    if any(line.strip() == "[hermesr2]" for line in lines):
-        return VOLUME_BACKUP_REMOTE
-    return VOLUME_BACKUP_REMOTE_BEFORE_R2
-
-
-def volume_backup_incidents(*, folders: Optional[list] = None,
-                            newest_files: Optional[list] = None,
-                            in_deployment: Optional[bool] = None,
-                            now: Optional[datetime] = None) -> list[Incident]:
-    """Raise when the host's nightly volume dump has not landed off the server.
-
-    The cron wrapper writes OK/FAILED to /var/log/backup-volumes.log on the host and
-    nothing reads it, so a broken night was findable but never reported. This reads the
-    outcome instead: the newest dated folder must be under ``VOLUME_BACKUP_STALE_HOURS``
-    old and hold every Postgres dump. The id carries the newest folder's name, so one
-    stall is one brief.
-
-    Gap, by design: a run whose final ``rclone check`` failed after the dumps had landed
-    reads as healthy here. The host log stays the record for that.
-
-    ``folders`` / ``newest_files`` are lsjson entries, injected by tests. Outside the
-    deployment return [] without running rclone.
-    """
-    now = now or _now()
-    blind = None
-    remote = VOLUME_BACKUP_REMOTE
-    if folders is None:
-        if in_deployment is None:
-            in_deployment = _BUILD_SHA_FILE.parent.is_dir()
-        if not in_deployment:
-            return []
-        remote = _volume_backup_remote()
-        try:
-            folders = _rclone_lsjson(remote)
-        except DependencyAlertBlind as exc:
-            blind = exc
-        if folders is None and blind is None:
-            return []
-    if blind is not None:
-        return [Incident(
-            id=f"volume-backup-blind:{blind.status}:{now.strftime('%Y-%m-%d')}",
-            kind="volume_backup",
-            title=f"Volume backup check is BLIND (rclone exit {blind.status})",
-            detail=(f"{blind.detail}\nUntil this clears, 'no backup alert' means "
-                    "'cannot tell', not 'the host backed up'."),
-            handoff=("check the rclone remote with ops/backup-full.sh's binary and config; "
-                     "on the host (ssh netcup-nue): `tail -n 20 /var/log/backup-volumes.log`"),
-        )]
-
-    stamps = []
-    for entry in folders:
-        if not isinstance(entry, dict) or not entry.get("IsDir"):
-            continue
-        try:
-            when = datetime.strptime(str(entry.get("Name")), _STAMP_FORMAT)
-        except ValueError:
-            continue
-        stamps.append((when.replace(tzinfo=UTC), entry["Name"]))
-    handoff = ("on the host (ssh netcup-nue): `tail -n 20 /var/log/backup-volumes.log` and "
-               "`cat /etc/cron.d/backup-volumes`; ops/README.md, backup-volumes.sh")
-    if not stamps:
-        return [Incident(
-            id="volume-backup-stale:none", kind="volume_backup",
-            title="Host volume backup: no dated folder off the server",
-            detail=f"{remote} holds no YYYYMMDD-HHMMSS folder.",
-            handoff=handoff)]
-
-    newest_at, newest = max(stamps)
-    age_h = (now - newest_at).total_seconds() / 3600.0
-    if age_h >= VOLUME_BACKUP_STALE_HOURS:
-        return [Incident(
-            id=f"volume-backup-stale:{newest}", kind="volume_backup",
-            title="Host volume backup has not run",
-            detail=(f"newest folder: {remote}/{newest}, {age_h:.0f}h old\n"
-                    f"threshold: {VOLUME_BACKUP_STALE_HOURS}h\n"
-                    "The host cron logs OK/FAILED on the host only; nothing else reports it."),
-            handoff=handoff)]
-    if age_h < VOLUME_BACKUP_SETTLE_HOURS:
-        return []
-
-    if newest_files is None:
-        try:
-            newest_files = _rclone_lsjson(f"{remote}/{newest}")
-        except DependencyAlertBlind:
-            newest_files = None  # the folder was listed a moment ago: treat as transient
-        if newest_files is None:
-            return []
-    # Encrypted dumps end in .age; folders from before 2026-12-23 hold them plain.
-    sizes = {str(e.get("Name")).removesuffix(".age"): e.get("Size")
-             for e in newest_files if isinstance(e, dict)}
-    missing = [n for n in VOLUME_BACKUP_DUMPS
-               if not isinstance(sizes.get(n), (int, float))
-               or sizes[n] < VOLUME_BACKUP_MIN_BYTES]
-    if not missing:
-        return []
-    return [Incident(
-        id=f"volume-backup-incomplete:{newest}", kind="volume_backup",
-        title="Host volume backup is incomplete",
-        detail=(f"{remote}/{newest} is missing or has an empty: "
-                f"{', '.join(missing)}"),
-        handoff=handoff)]
 
 
 # Every OpenRouter key Hermes holds, checked against its own spending cap. Content jobs
@@ -1838,6 +1676,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
           laptop_backup: Optional[list[Incident]] = None,
           site_down: Optional[list[Incident]] = None,
           volume_backup: Optional[list[Incident]] = None,
+          hermes_backup: Optional[list[Incident]] = None,
           openrouter_budget: Optional[list[Incident]] = None,
           disk_space: Optional[list[Incident]] = None,
           phone_health: Optional[list[Incident]] = None,
@@ -1868,6 +1707,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
     lb = laptop_backup if laptop_backup is not None else laptop_backup_incidents(now=now)
     sd = site_down if site_down is not None else site_down_incidents(now=now)
     vb = volume_backup if volume_backup is not None else volume_backup_incidents(now=now)
+    hb = hermes_backup if hermes_backup is not None else hermes_backup_incidents(now=now)
     ob = (openrouter_budget if openrouter_budget is not None
           else openrouter_budget_incidents(now=now))
     ds = disk_space if disk_space is not None else disk_space_incidents(now=now)
@@ -1907,8 +1747,8 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + prompt_drift_incidents(jobs)
                  + runaway_incidents(now=now)
                  + list(lf) + list(bc) + list(cd) + list(dd) + list(ad) + list(jl)
-                 + list(ue) + list(lb) + list(sd) + list(vb) + list(ob) + list(ds)
-                 + list(ph) + list(sb))
+                 + list(ue) + list(lb) + list(sd) + list(vb) + list(hb) + list(ob)
+                 + list(ds) + list(ph) + list(sb))
     if not dry_run:
         write_last_sweep(state_path.parent / "last-sweep.json", now,
                           incidents + da_blind, len(da_raw) + len(da_blind))
