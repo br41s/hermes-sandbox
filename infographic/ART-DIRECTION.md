@@ -244,6 +244,20 @@ The archetype decides the plate count — diptych and bookend need two, the rest
 one — so it has to be chosen **before** generating, at $0.04 a plate.
 
 
+**The drawing carries the composition (owner, 2026-12-24).** Brais compared two posters
+redrawn by hand with the agent's usual ones and asked for all of them to look like that.
+What those two did differently: the plate fills 35-50% of the canvas instead of a corner,
+the scene is the argument itself (a crooked tower of mended crates for "every fix added a
+failure"), and the labels are wired to the drawing. `plate_map.py` makes the last part
+possible for an agent that cannot see: it cuts the plate to the slot and prints the
+subject's edges in canvas units. References: `diario-03-la-pila-de-parches-2026` and
+`diseno-web-ia-pymes-espana-2026` in biglobster.
+
+**Interactive parts (same day).** `<g class="infographic-part" data-title data-detail>`;
+the site's script does the rest, and the validator checks the markup. The graphic has to
+read complete without them. WordPress sites do not have that script, so that lane never
+writes them.
+
 **Canvas** `viewBox="0 0 800 <height>"`, unchanged from today. Portrait for a
 poster; 1100–1300 is the working range.
 

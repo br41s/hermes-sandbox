@@ -472,3 +472,26 @@ def test_lines_that_are_not_a_wrapped_pair_are_ignored():
     assert "break-not-at-clause" not in codes_of(two_lines(
         "Primero mira lo que ya tienes. Después separa lo básico",
         "de lo prescindible. El precio es lo último.", lead=120))
+
+
+def part(title="Paso 1", detail="Se paga una vez y no se renueva.", y=60, label="Paso 1", inner=""):
+    return (f'<g class="infographic-part" data-title="{title}" data-detail="{detail}">'
+            f'<text x="40" y="{y}" font-size="16">{label}</text>{inner}</g>')
+
+
+def test_well_formed_interactive_parts_pass():
+    assert codes(svg(part() + part("Paso 2", y=120, label="Paso 2"))) == []
+
+
+@pytest.mark.parametrize("body,code", [
+    (part(), "parts-count"),
+    ("".join(part(y=40 + 40 * i) for i in range(9)), "parts-count"),
+    (part() + part(detail="", y=120), "part-incomplete"),
+    (part() + part(title="", y=120), "part-incomplete"),
+    (part() + part(detail="a" * 321, y=120), "part-too-long"),
+    (part() + part(y=120, label=""), "part-unlabelled"),
+    (part() + part(detail="Paso dos.", y=120, label="Paso dos"), "part-repeats"),
+    (part(inner=part(y=120)), "parts-nested"),
+])
+def test_a_broken_interactive_part_is_rejected(body, code):
+    assert code in codes(svg(body))
