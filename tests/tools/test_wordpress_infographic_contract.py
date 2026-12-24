@@ -15,6 +15,7 @@ WORDPRESS = ROOT / "infographic" / "wordpress-infographic-engineer.prompt"
 SHARED_SECTIONS = (
     ("2. THE ARTWORK NEVER CARRIES INFORMATION.", "   Nothing machine-checks that a plate is textless"),
     ("Read the whole article.", "If neither helps"),
+    ("BUILD THE GRAPHIC AROUND THE DRAWING", "THE SYSTEM IS FIXED."),
     ("THE BAR. A numbered vertical stack", "FORMAT. A poster is a fixed-palette printed plate"),
     ('  - `viewBox="0 0 800 <height>"`.', "  - COMPUTE THE GEOMETRY, DO NOT TYPE IT."),
     ("1. WRITE THE BRIEF.", "2. GENERATE with"),

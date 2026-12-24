@@ -933,6 +933,84 @@ def check_poster(source, box, findings):
             "artwork at that ratio."))
 
 
+# Interactive parts: <g class="infographic-part" data-title data-detail>. The page's script (web/main.js on
+# biglobster, web/site.js on a client site) makes each one a button and prints its detail below the graphic.
+PART_CLASS = "infographic-part"
+PARTS_MIN, PARTS_MAX = 2, 8
+PART_TITLE_MAX, PART_DETAIL_MAX = 80, 320
+
+
+class _PartParser(HTMLParser):
+    """Collect each interactive part with the text drawn inside it."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.nested = False
+        self._groups = []     # one entry per open <g>: the part it opens, or None
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "g":
+            return
+        attrs = dict(attrs)
+        part = None
+        if PART_CLASS in (attrs.get("class") or "").split():
+            self.nested = self.nested or any(self._groups)
+            part = {"title": (attrs.get("data-title") or "").strip(),
+                    "detail": (attrs.get("data-detail") or "").strip(), "text": ""}
+            self.parts.append(part)
+        self._groups.append(part)
+
+    def handle_startendtag(self, tag, attrs):
+        """<g/> opens and closes at once, so it can hold no part."""
+
+    def handle_endtag(self, tag):
+        if tag == "g" and self._groups:
+            self._groups.pop()
+
+    def handle_data(self, data):
+        for part in self._groups:
+            if part:
+                part["text"] += " " + data
+
+
+def check_parts(source, findings):
+    parser = _PartParser()
+    parser.feed(source)
+    parts = parser.parts
+    if not parts:
+        return
+    if not PARTS_MIN <= len(parts) <= PARTS_MAX:
+        findings.append(Finding(
+            "parts-count",
+            f"{len(parts)} interactive part(s); use {PARTS_MIN} to {PARTS_MAX}, or none.",
+            "One part is a hidden caption, and more than eight are too small to tap on a phone."))
+    if parser.nested:
+        findings.append(Finding(
+            "parts-nested", "An interactive part sits inside another one.",
+            "A tap cannot choose between them. Make them siblings."))
+    for i, part in enumerate(parts, 1):
+        name = clip(part["title"]) or f"number {i}"
+        if not part["title"] or not part["detail"]:
+            findings.append(Finding(
+                "part-incomplete", f"Interactive part {name} needs both data-title and data-detail.",
+                "The title is its accessible name; without a detail the tap does nothing."))
+            continue
+        for label, limit in (("title", PART_TITLE_MAX), ("detail", PART_DETAIL_MAX)):
+            if len(part[label]) > limit:
+                findings.append(Finding(
+                    "part-too-long", f"Interactive part {name}: data-{label} has {len(part[label])} "
+                    f"characters, the limit is {limit}."))
+        if not part["text"].strip():
+            findings.append(Finding(
+                "part-unlabelled", f"Interactive part {name} draws no text.",
+                "Without script the reader sees only what is drawn, so every part needs its label."))
+        elif " ".join(part["detail"].lower().split()).rstrip(".") in " ".join(part["text"].lower().split()):
+            findings.append(Finding(
+                "part-repeats", f"Interactive part {name}: its detail only repeats the label already drawn.",
+                "Say something more from the article, or drop the interactive parts."))
+
+
 def validate(svg, stack, skip_spelling=False, vocabulary=None):
     parser = SvgParser()
     parser.css = parse_css_classes(
@@ -950,6 +1028,7 @@ def validate(svg, stack, skip_spelling=False, vocabulary=None):
     check_unneeded_breaks(parser, box, findings)
     check_shapes(parser, box, findings)
     check_poster(svg, box, findings)
+    check_parts(svg, findings)
     check_forbidden(parser, findings)
     check_geometry_tokens(parser, findings)
     check_design_tokens(parser, stack, findings, svg)

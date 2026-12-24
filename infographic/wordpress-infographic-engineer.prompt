@@ -147,6 +147,32 @@ Reach for one of these, and use the full 800-unit width:
                      distance between them carries the argument.
 
 ──────────────────────────────────────────────────────────────────────────────
+BUILD THE GRAPHIC AROUND THE DRAWING
+
+This is the look the owner chose on 2026-12-24, and the one to repeat. Until then the
+artwork was a small vignette parked in a corner while the data sat somewhere else on the
+page; take the drawing away and the graphic lost nothing.
+
+  - THE DRAWING IS BIG. It takes roughly 35-50% of the canvas area. One plate at full
+    width, or one tall column with the data beside it. Never a stamp in a corner.
+  - THE DRAWING IS THE ARGUMENT. Find the everyday scene whose shape IS the relation you
+    chose, and commission that one. "Every fix added a new failure" is somebody holding up
+    a crooked tower of mended crates. "Your answers become a site that is open for
+    business" is a shopkeeper raising the shutter. "People at a desk" fits every article,
+    so it says nothing about this one.
+  - THE DATA TOUCHES THE DRAWING where the scene has parts: a leader line (1.5 units,
+    accent) runs from a dot on the drawing to its label. Only at positions you have
+    measured. If you have none, set the data directly under or beside the drawing and draw
+    no leaders: a line that ends in empty space is worse than no line.
+  - NEVER COUNT ON A COUNT. An image model asked for six crates may draw five. Do not
+    write "each of the six crates" unless you have looked at the plate; the labels must be
+    true whatever number was drawn.
+  - ONE ELEMENT CARRIES THE ACCENT among its siblings, the one the takeaway is about.
+    Everything filled is nothing highlighted.
+  - FEW WORDS. A label is a bold line of up to 5 words and at most one quiet line below;
+    steps may take four short lines. What does not fit belongs in the article.
+
+──────────────────────────────────────────────────────────────────────────────
 THE SYSTEM IS FIXED. THE COMPOSITION IS NOT.
 
 Everything that makes these look like one publication stays identical on every
@@ -165,7 +191,7 @@ looking. Vary BOTH of these against the previous graphic on this site:
      HERO BAND    art across the top, data stacked below.
      SPLIT        art as a tall column down one side, data beside it.
      BOOKEND      an art band top AND bottom, the argument between them.
-     INSET        a small plate sitting inside the data, which runs around it.
+     INSET        a plate in the middle of the data, which runs around it.
      FULL BLEED   art behind the whole canvas, data in panels over it.
      DIPTYCH      two plates side by side — the natural home of BEFORE / AFTER.
      SPINE        a single drawn structure (a road, an axis, a stack) running the

@@ -738,6 +738,10 @@ Two things that look like details and are not:
   why `shorts:auto` still works — that agent reads the API, never the page), and on
   biglobster 55 articles already carry a figure with no comment, so the old check
   would have given them a second infographic.
+- **The drawing is the composition, and pieces can be tappable** (Brais, 2026-12-24): the prompt's "BUILD THE
+  GRAPHIC AROUND THE DRAWING" and "INTERACTIVE PARTS". `infographic/plate_map.py` cuts a plate to its slot and
+  gives its edges, because the agent cannot see it. Parts need the site's own script (biglobster `web/main.js`,
+  bl-site-package `web/site.js` from 1.53.0); an older site strips the attributes and shows the plain graphic.
 - **The canvas is always `viewBox="0 0 800 <height>"`,** on every site. Widths used
   to run 360→1000, so the same `font-size` rendered up to 3x bigger on one article
   than another. Each site fits it to the column and adds its own "Ampliar" control;
