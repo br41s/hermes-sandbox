@@ -20,7 +20,7 @@ PALETTE = {"ground": "#F4EDE6", "pale": "#DDE1E9", "slate": "#5B6375",
 
 def run(script, *args):
     return subprocess.run([sys.executable, str(SCRIPTS / script), *map(str, args)],
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, timeout=60, check=False)
 
 
 @pytest.fixture
