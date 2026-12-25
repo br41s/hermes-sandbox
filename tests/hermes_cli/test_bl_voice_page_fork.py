@@ -217,6 +217,13 @@ def test_the_twilio_test_call_shows_the_twiml_with_the_customers_own_sip_user_an
     assert ("no lo compartas" if lang == "es" else "don't share it") in html
 
 
+def test_the_twiml_goes_to_voicemail_when_the_receptionist_does_not_answer():
+    url = "https://wa.biglobster.top/voice/after-dial/" + "a" * 40 + "?l=es"
+    html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="twilio", after_dial_url=url,
+                                      **SIP), "es", "tok")
+    assert f"answerOnBridge=&quot;true&quot; timeout=&quot;15&quot; action=&quot;{url}&quot;&gt;" in html
+
+
 def test_the_forward_test_call_gives_the_dial_code_with_the_number_and_the_twiml():
     html = voice_page.page_html(_info("testing", number="+34986123456", number_kind="forward", **SIP), "es", "tok")
     assert "**21*+34986123456#" in html and "**61*+34986123456#" in html and SIP_URI in html

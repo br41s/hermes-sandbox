@@ -6,7 +6,19 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from voz_region import ENGLISH_GREETING, caller_speaks_spanish, region_greeting_vars
+from voz_region import caller_speaks_spanish, english_greeting, region_greeting_vars
+
+AGENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
+
+
+def flow(greeting):
+    return {"nodes": [{"type": "endCall", "data": {}}, {"type": "startCall", "data": {"greeting": greeting}}]}
+
+
+def published_greeting(agent):
+    with open(os.path.join(AGENTS, agent, "prompt.md"), encoding="utf-8") as f:
+        block = f.read().split("## Saludo\n", 1)[1].strip()
+    return block.split("\n\n", 1)[0]
 
 CASES = [
     ("+34612345678", True),
@@ -31,11 +43,35 @@ class CallerSpeaksSpanishTest(unittest.TestCase):
                 self.assertEqual(caller_speaks_spanish(caller_number), expected)
 
 
+class EnglishGreetingTest(unittest.TestCase):
+    def test_each_customer_is_greeted_with_its_own_name(self):
+        self.assertIn("I'm Ali, Shoroban's AI assistant.", english_greeting(flow(published_greeting("shoroban"))))
+        template = published_greeting("plantilla")
+        for company in ("Panadería Ana", "Pérez e Hijos S.L.", "Bar 24.7"):
+            with self.subTest(company=company):
+                text = english_greeting(flow(template.replace("__EMPRESA__", company)))
+                self.assertIn(f"I'm Ali, {company}'s AI assistant.", text)
+                self.assertNotIn("BigLobster", text)
+
+    def test_a_greeting_without_a_company_names_nobody(self):
+        for workflow_json in (None, {}, {"nodes": None}, flow(None), flow("Hola, ¿en qué te ayudo?")):
+            with self.subTest(workflow_json=workflow_json):
+                self.assertIn("I'm Ali, an AI assistant.", english_greeting(workflow_json))
+
+
 class RegionGreetingVarsTest(unittest.TestCase):
     def test_english_country_inbound_gets_english_greeting(self):
         self.assertEqual(
-            region_greeting_vars({"direction": "inbound", "caller_number": "+447700900123"}),
-            {"greeting_override": {"type": "text", "text": ENGLISH_GREETING}},
+            region_greeting_vars(
+                {"direction": "inbound", "caller_number": "+447700900123"}, flow(published_greeting("biglobster"))
+            ),
+            {
+                "greeting_override": {
+                    "type": "text",
+                    "text": "Hi, I'm Ali, BigLobster's AI assistant. Your call and your number may be recorded "
+                    "to give you better service. How can I help you?",
+                }
+            },
         )
 
     def test_spanish_country_inbound_keeps_default_greeting(self):

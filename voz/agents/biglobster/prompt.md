@@ -135,8 +135,9 @@ pueden ser grabados para darte mejor servicio. ¿En qué te puedo ayudar?
 (`{{initial_context.saludo}}` lo rellena la memoria por teléfono: « de nuevo, Marta» si ese número
 ya llamó y dio su nombre; vacío si no, y el saludo queda igual que antes.)
 
-A quien llama desde un país que no habla español, la imagen `lid5` le dice en su lugar (constante
-`ENGLISH_GREETING` de `voz/dograh/voz_region.py`, que se mantiene igual que esta):
+A quien llama desde un país que no habla español, la imagen `lid5` le dice en su lugar (plantilla
+`_ENGLISH_GREETING` de `voz/dograh/voz_region.py`, que se mantiene igual que esta; el nombre de la
+empresa sale del saludo en español del flujo):
 
 Hi, I'm Ali, BigLobster's AI assistant. Your call and your number may be recorded to give you
 better service. How can I help you?

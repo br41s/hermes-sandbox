@@ -11,11 +11,17 @@ Google voice follows the greeting's words, and the LLM sees the greeting in the
 conversation.
 """
 
+import re
+
 # Keep equal to the English greeting in voz/agents/biglobster/prompt.md.
-ENGLISH_GREETING = (
-    "Hi, I'm Ali, BigLobster's AI assistant. Your call and your number may be recorded "
+_ENGLISH_GREETING = (
+    "Hi, I'm Ali, {who}. Your call and your number may be recorded "
     "to give you better service. How can I help you?"
 )
+
+# The company as every flow's Spanish greeting names it (voz/agents/*/prompt.md). The recording
+# notice ends the name, so one with dots ("Pérez S.L.") is read whole.
+_COMPANY_RE = re.compile(r"asistente de IA de\s+(.+?)\.?\s+Tu llamada", re.DOTALL)
 
 # Calling codes of Spanish-speaking countries (and Andorra). North American numbers share +1,
 # so Spanish-speaking ones are listed by area code.
@@ -39,7 +45,22 @@ def caller_speaks_spanish(caller_number) -> bool:
     return digits.startswith(SPANISH_PREFIXES)
 
 
-def region_greeting_vars(call_vars: dict) -> dict:
+def english_greeting(workflow_json) -> str:
+    """The English greeting of this flow. The image serves every customer, so the company comes
+    from the flow's own greeting; one that names none gets a greeting without a company, never
+    another customer's name."""
+    nodes = workflow_json.get("nodes") if isinstance(workflow_json, dict) else None
+    for node in nodes or []:
+        if not isinstance(node, dict) or node.get("type") != "startCall":
+            continue
+        match = _COMPANY_RE.search(str((node.get("data") or {}).get("greeting") or ""))
+        if match:
+            company = " ".join(match.group(1).split())
+            return _ENGLISH_GREETING.format(who=f"{company}'s AI assistant")
+    return _ENGLISH_GREETING.format(who="an AI assistant")
+
+
+def region_greeting_vars(call_vars: dict, workflow_json=None) -> dict:
     """Call variables that greet a caller from a non-Spanish-speaking country in English."""
     if call_vars.get("greeting_override"):
         return {}
@@ -47,4 +68,4 @@ def region_greeting_vars(call_vars: dict) -> dict:
         return {}
     if caller_speaks_spanish(call_vars.get("caller_number")):
         return {}
-    return {"greeting_override": {"type": "text", "text": ENGLISH_GREETING}}
+    return {"greeting_override": {"type": "text", "text": english_greeting(workflow_json)}}

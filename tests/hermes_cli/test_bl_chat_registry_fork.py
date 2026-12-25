@@ -61,8 +61,16 @@ def test_signed_request_gets_the_entries_and_no_store(client, home):
     assert res.status_code == 200
     assert res.headers["cache-control"] == "no-store"
     body = res.json()
-    assert body["entries"] == {"7": ENTRY}  # only the entry: no profile, no updated_at
-    assert body["version"] == reg.registry_version({"7": ENTRY})
+    served = {**ENTRY, "answersPricing": True}
+    assert body["entries"] == {"7": served}  # only the entry: no profile, no updated_at
+    assert body["version"] == reg.registry_version({"7": served})
+
+
+def test_every_customers_bot_may_quote_the_prices_of_its_site_unless_told_not_to(client, home):
+    _upsert(7)
+    _upsert(8, {**ENTRY, "answersPricing": False})
+    entries = client.get(PATH, headers=_sig()).json()["entries"]
+    assert entries["7"]["answersPricing"] is True and entries["8"]["answersPricing"] is False
 
 
 @pytest.mark.parametrize("headers", [

@@ -20,6 +20,7 @@ import { getRegistryEntry } from "./registry.js";
 import { resolveBusinessRules } from "./business.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
 import { getAssistantReply } from "./assistant.js";
+import { hasPublishedPrices } from "./facts.js";
 import { decideHandoff, messageRequestsHuman, requestedHumanLanguage, smallTalkLanguage } from "./policy.js";
 import { notifyHandoff, notifyChatOrder, notifyChatLead, conversationUrl } from "./notify.js";
 import { handoffExpired, handoffTtlMs } from "./handoff.js";
@@ -461,6 +462,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
 
   let modelOutput = null;
   let modelError = null;
+  let catalogueMatches = null;
   if (knowledge && !skipModel) {
     try {
       // No catalogue search on small talk: it would put "the search found no
@@ -469,6 +471,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
         chatwoot.getMessages(accountId, conversationId),
         smallTalkLang ? null : searchCatalogue(entry, knowledge, visitorMessage),
       ]);
+      catalogueMatches = matches;
       modelOutput = await getAssistantReply({ apiKey: entry.openrouterApiKey, knowledge, chatwootMessages, visitorMessage, siteUrl: entry.siteUrl, matches, businessRules: rules?.text ?? null, takesOrders: rules?.takesOrders ?? false });
     } catch (err) {
       modelError = err;
@@ -501,7 +504,8 @@ async function processTurn(payload, { reclaimed = false } = {}) {
     hasUnsupportedMedia: false, // already filtered out in shouldProcess
     visitorRequestedHuman,
     repeatedUnresolvedQuestion: false, // requires history diffing -- left conservative for MVP, see report
-    pricingIsPublic: entry.answersPricing === true, // registry flag: the site publishes prices
+    // The registry flag allows quoting; a site with no price to quote still hands a price question over.
+    pricingIsPublic: entry.answersPricing === true && hasPublishedPrices(knowledge?.products, catalogueMatches?.products),
     followsBusinessRules,
   });
 

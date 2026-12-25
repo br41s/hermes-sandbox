@@ -480,10 +480,18 @@ def test_facts_are_none_for_an_unknown_order_and_show_a_pending_check(client, en
     _to_testing(client, env, now)
     assert voice.facts(OID) == {"status": "testing", "number": NUMBER, "number_kind": "forward", "number_error": "",
                                 "test_checked_at": 0, "test_pending": False, "test_seen": False,
-                                "sip_user": SIP_USER, "sip_password": SIP_PASSWORD}
+                                "sip_user": SIP_USER, "sip_password": SIP_PASSWORD,
+                                "after_dial_url": voice.after_dial_url(_rec())}
     asyncio.run(voice.request_test(OID))
     assert voice.facts(OID)["test_pending"] is True
     assert asyncio.run(voice.request_test("ord_nope")) == "not_ready"
+
+
+def test_the_voicemail_url_carries_a_derived_token_never_the_webhook_secret():
+    # The lead bot derives the same token: voice.test.mjs holds the same vector.
+    url = voice.after_dial_url({"voice_webhook_secret": "a" * 64, "lang": "en"})
+    assert url == "https://wa.biglobster.top/voice/after-dial/64507b19839972df873e152d416b9be9d6527b25?l=en"
+    assert voice.after_dial_url({}) == ""
 
 
 def test_facts_expose_the_sip_password_only_while_testing(client, env):

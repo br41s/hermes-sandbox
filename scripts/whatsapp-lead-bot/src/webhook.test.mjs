@@ -149,7 +149,7 @@ test("the webhook secret is bound to the account named in the payload", async ()
 
 // One whole turn with every outside service stubbed: Chatwoot, the site, the
 // model and Telegram. `modelOutput` null makes the model call fail.
-async function runTurn({ content, modelOutput, status = "pending", attributes = {}, knowledgeOk = true, entryOverrides = {} }) {
+async function runTurn({ content, modelOutput, status = "pending", attributes = {}, knowledgeOk = true, entryOverrides = {}, products = [], found = [] }) {
   const calls = { models: [], modelsAuth: [], sent: [], statuses: [], labels: 0, telegram: 0, search: 0 };
   let liveStatus = status;
   const realFetch = globalThis.fetch;
@@ -180,9 +180,9 @@ async function runTurn({ content, modelOutput, status = "pending", attributes = 
     }
     if (u.endsWith("/api/knowledge")) {
       if (!knowledgeOk) return { ok: false, status: 500 };
-      return json({ business: { name: "Shop" }, catalogue: { search_path: "/api/knowledge/search" } });
+      return json({ business: { name: "Shop" }, catalogue: { search_path: "/api/knowledge/search" }, products });
     }
-    if (u.includes("/api/knowledge/search")) { calls.search += 1; return json({ products: [], categories: [] }); }
+    if (u.includes("/api/knowledge/search")) { calls.search += 1; return json({ products: found, categories: [] }); }
     if (u.endsWith("/toggle_status")) { liveStatus = body.status; calls.statuses.push(body.status); return json({}); }
     if (u.endsWith("/labels")) { calls.labels += 1; return json({}); }
     if (u.endsWith("/custom_attributes")) return json({});
@@ -438,4 +438,21 @@ test("orderSummary joins the lines with '; ' and cuts at 500 characters", () => 
 test("labelsWith keeps the conversation's labels: a Chatwoot label write replaces the list", () => {
   assert.deepEqual(labelsWith(["vip", "needs-attention"], "needs-attention", "pedido"), ["vip", "needs-attention", "pedido"]);
   assert.deepEqual(labelsWith(undefined, "pedido"), ["pedido"]);
+});
+
+test("a price question is answered when the site publishes a price, and handed over when it has none", async () => {
+  const modelOutput = { ...CANNOT_ANSWER, reply: "Cuesta 12 €.", answer_status: "answered", handoff: { required: false, reason: null } };
+  const priced = [{ sku: "A1", name: "Café", price_eur: 12 }];
+  const ask = (overrides) => runTurn({ content: "¿Qué precio tiene el café?", modelOutput, entryOverrides: { answersPricing: true }, ...overrides });
+
+  for (const overrides of [{ products: priced }, { found: priced }]) {
+    const calls = await ask(overrides);
+    assert.deepEqual(calls.statuses, [], JSON.stringify(overrides));
+    assert.match(calls.sent[0], /Cuesta 12 €/);
+  }
+  for (const overrides of [{ products: [{ sku: "A1", name: "Café" }] }, { products: priced, entryOverrides: {} }]) {
+    const calls = await ask(overrides);
+    assert.deepEqual(calls.statuses, ["open"], JSON.stringify(overrides));
+    assert.ok(!calls.sent.join().includes("12 €"));
+  }
 });

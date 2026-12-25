@@ -145,6 +145,15 @@ Asterisk no lo cargó (el fichero queda apartado como `.fallo-<fecha>` o se rest
 `alta` y `clave-nueva` devuelven la contraseña y el `twiml` **una sola vez**: el que llama
 (E2) los entrega al cliente y no los guarda en ningún log. Tests: `python3 voz/test_sip_clientes.py`.
 
+**Buzón de voz del cliente (25/12/2026).** El TwiML de la página de conexión lleva
+`timeout="15" action="https://wa.biglobster.top/voice/after-dial/<token>?l=es|en"`: si Ali no
+contesta en 15 s, el bot de leads pide un mensaje de hasta 2 minutos y manda al cliente un correo
+con el número que llamó y otro con el enlace a la grabación, que se queda en su Twilio (antes de
+`voiceLive`, a BigLobster). El token se deriva de su `voiceWebhookSecret`, así que cambiar ese
+secreto obliga a darle un TwiML nuevo. El `twiml` de `sip_clientes.py` no lleva el buzón: tras
+`clave-nueva`, cambiar solo la contraseña en el TwiML que ya tiene. Las llamadas de WhatsApp y
+Zadarma no pasan por TwiML y no tienen buzón.
+
 Probado el 18/12/2026 en un Asterisk desechable con esta configuración (`--network none`): sin
 contraseña o con la mala, 401; con la buena, `from-cliente` → Stasis con la extensión = usuario;
 desde un rango «de Twilio», el usuario del cliente sigue pidiendo contraseña y el número de
@@ -405,7 +414,9 @@ Resto de la configuración, hecha en la UI el 11/12/2026:
   `greeting_override` de Dograh; sin número o con prefijo hispanohablante, el saludo del nodo de
   inicio. Solo cambia el saludo: Azure sigue escuchando primero en español para todos, porque el
   reconocedor español escribe el inglés de forma legible y cambia, y el inglés convierte el
-  español en ruido. Está activo siempre que corre esta imagen.
+  español en ruido. Está activo siempre que corre esta imagen. La imagen sirve a todos los flujos:
+  desde `lid7` la empresa sale del saludo del propio flujo («asistente de IA de X. Tu llamada…»), y
+  si el saludo no la nombra se dice «an AI assistant». Hasta `lid6` decía «BigLobster» en todos.
   El aviso de «Dograh-managed models» se salta: no usamos sus modelos alojados.
 - Telefonía: configuración «Asterisk netcup» (ARI, por defecto), número `15755735553`
   (país US), enlazado al workflow 1 hasta el 13/12/2026 y al workflow 2, «Ali Gemini Live
@@ -728,7 +739,9 @@ personales en medio:
   `READ ONLY`, enmascara teléfonos, números dictados, correos y nombres (los de la nota QA y los
   presentados con «me llamo / soy…»), y escribe
   `/data/hermes/opt-data/voz-learning/entrada/<año>-W<semana>.json` (dueño 10000, el `hermes` del
-  pod). El JSON lleva también el prompt publicado y su sha256. Guarda 8 semanas.
+  pod). El JSON lleva también el prompt publicado y su sha256. Guarda 8 semanas. Lee el flujo que
+  atiende hoy el 15755735553 (`--workflow N` para otro): con el flujo 1 fijo se perdieron las
+  llamadas desde el cambio al flujo 2 (13/12/2026). Sin flujo en ese número, sale con error.
   Lo lanza el timer `voz-learning-extract.timer`, los domingos a las 20:00 UTC. Instalación,
   a mano como todo `/opt/voz`:
 

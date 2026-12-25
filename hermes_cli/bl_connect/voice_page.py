@@ -98,7 +98,7 @@ def _testing(info: dict, t: dict, csrf: str) -> str:
     else:
         parts.append(f'<p>{t["twilio_steps"].format(number=escape(number))}</p>')
     if info.get("sip_user") and info.get("sip_password"):
-        parts.append(_twiml(str(info["sip_user"]), str(info["sip_password"])))
+        parts.append(_twiml(str(info["sip_user"]), str(info["sip_password"]), str(info.get("after_dial_url") or "")))
         parts.append(f'<p class="muted">{t["twiml_secret"]}</p>')
     if not on_whatsapp:
         parts.append(f'<p>{t["call_then"].format(number=escape(number))}</p>')
@@ -116,10 +116,12 @@ def _testing(info: dict, t: dict, csrf: str) -> str:
     return "".join(parts)
 
 
-def _twiml(user: str, password: str) -> str:
+def _twiml(user: str, password: str, after_dial: str = "") -> str:
     """The TwiML the customer's Twilio number answers with: the call goes to their own SIP user,
-    which Asterisk only lets in with this password (E3)."""
-    code = (f'<Response><Dial answerOnBridge="true"><Sip username="{user}" password="{password}">'
+    which Asterisk only lets in with this password (E3). ``after_dial`` is the voicemail when it
+    does not answer in 15 seconds."""
+    voicemail = f' timeout="15" action="{after_dial}"' if after_dial else ""
+    code = (f'<Response><Dial answerOnBridge="true"{voicemail}><Sip username="{user}" password="{password}">'
             f"sip:{user}@{voice.SIP_HOST}:5060;transport=udp;edge=frankfurt</Sip></Dial></Response>")
     return f'<pre style="white-space:pre-wrap;user-select:all;font-size:.85em">{escape(code)}</pre>'
 

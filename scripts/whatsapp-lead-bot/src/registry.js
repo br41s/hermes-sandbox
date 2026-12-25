@@ -13,7 +13,9 @@
  * `answersPricing: true` means the site publishes its prices and its
  * /api/knowledge carries them (products with price_eur/price_usd), so the
  * bot may quote them and a pricing question does not escalate on its own.
- * Leave it unset for a business that quotes per job.
+ * Leave it unset for a business that quotes per job. Hermes serves it as true
+ * for every customer it set up (an explicit false stays): with no price in the
+ * site's data the chat still hands a price question over (`src/webhook.js`).
  *
  * `webhookSecret` (optional): the secret in this account's Agent Bot
  * outgoing URL (`?secret=...`). With it set, webhooks naming this account
@@ -307,6 +309,19 @@ export function voiceNoticeTarget(entry) {
   if (voiceLive(entry)) return entry;
   const bl = biglobsterNoticeEntry();
   return { ...entry, alertEmail: bl?.alertEmail ?? null, telegram: bl?.telegram ?? null };
+}
+
+// What identifies the customer in the URL their phone line calls when the receptionist did not
+// answer (`/voice/after-dial/<token>`). Derived, so the voice secret itself never sits in a URL.
+// Same value as `after_dial_url` in hermes_cli/bl_connect/voice.py.
+export function afterDialToken(secret) {
+  return createHmac("sha256", secret).update("after-dial").digest("hex").slice(0, 40);
+}
+
+export function findEntryByAfterDialToken(token) {
+  if (typeof token !== "string" || !/^[0-9a-f]{40}$/.test(token)) return null;
+  const wanted = digest(token);
+  return voiceEntries().find((entry) => timingSafeEqual(wanted, digest(afterDialToken(entry.voiceWebhookSecret)))) ?? null;
 }
 
 // Enabled entries that have a voice receptionist (a valid voiceWebhookSecret).
