@@ -314,7 +314,7 @@ def delivery(site: WordPressSite) -> str:
     return "inline_svg" if caps.get("unfiltered_html") else "png"
 
 
-def _findings(fmt: str, markup: str, vocabulary: set) -> tuple[str, list[str]]:
+def _findings(fmt: str, markup: str, vocabulary: set, over_artwork: bool = False) -> tuple[str, list[str]]:
     """The sanitised markup and every reason it cannot ship (empty list = clean)."""
     if fmt == "table":
         clean = sanitize_table(markup)
@@ -323,7 +323,8 @@ def _findings(fmt: str, markup: str, vocabulary: set) -> tuple[str, list[str]]:
     problems = [f"removed by the sanitiser: {item}" for item in clean.removed]
     if clean.markup:
         problems += [str(f).strip() for f in validator.validate(clean.markup, VALIDATOR_STACK,
-                                                               vocabulary=vocabulary)]
+                                                               vocabulary=vocabulary,
+                                                               over_artwork=over_artwork)]
     return clean.markup, problems
 
 
@@ -462,7 +463,8 @@ def _prepare(site: WordPressSite, args: dict) -> dict:
     if fmt not in ("svg", "table"):
         raise Refusal("'format' is 'svg' or 'table'.")
     post, raw = _target(site, args)
-    markup, problems = _findings(fmt, args.get(fmt) or "", validator.article_vocabulary(raw))
+    markup, problems = _findings(fmt, args.get(fmt) or "", validator.article_vocabulary(raw),
+                                 over_artwork=bool(args.get("plates")))
     pos = anchor(raw, args.get("before_heading"))
     return {"fmt": fmt, "post": post, "raw": raw, "markup": markup, "problems": problems, "pos": pos,
             "mode": delivery(site) if fmt == "svg" else "table"}

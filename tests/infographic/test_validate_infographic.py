@@ -407,6 +407,56 @@ def test_the_poster_class_without_an_image_is_rejected():
     assert "poster-image-missing" in [f.code for f in mod.validate(fig, "biglobster", skip_spelling=True)]
 
 
+LABEL = '<text x="40" y="60" font-size="16" fill="#1B1A19">Hola</text>'
+
+
+@pytest.mark.parametrize("panel", [
+    '<rect x="0" y="0" width="800" height="400" fill="#F4EDE6"/>',
+    '<rect width="800" height="400"/>',  # no fill is black, not nothing
+    '<rect x="0" y="0" width="800" height="160" fill="#F4EDE6"/>',  # only the art band
+    '<g fill="#F4EDE6" opacity="0.9"><rect x="0" y="0" width="800" height="400"/></g>',
+    '<path d="M0 0H800V400H0Z" fill="#F4EDE6"/>',
+])
+def test_an_opaque_panel_over_the_artwork_is_rejected(panel):
+    """The <svg> lies over the image: a ground-coloured panel publishes a blank hole."""
+    assert "poster-art-covered" in poster_codes(svg(panel + LABEL))
+
+
+@pytest.mark.parametrize("panel", [
+    '<rect x="0" y="0" width="800" height="400" fill="none" stroke="#1B1A19"/>',
+    '<rect x="0" y="0" width="800" height="400" fill="#F4EDE6" fill-opacity="0.1"/>',
+    '<g opacity="0.5"><rect width="800" height="400" fill="#F4EDE6" opacity="0.4"/></g>',
+    '<rect x="40" y="300" width="720" height="90" fill="#B8391C"/>',  # a takeaway band
+])
+def test_a_panel_that_leaves_the_artwork_visible_passes(panel):
+    assert "poster-art-covered" not in poster_codes(svg(panel + LABEL))
+
+
+def test_a_full_background_is_fine_without_artwork_under_it():
+    drawing = svg('<rect width="800" height="400" fill="#F4EDE6"/>' + LABEL)
+    figure = f'<figure class="article-infographic">{drawing}</figure>'
+    assert "poster-art-covered" not in [
+        f.code for f in mod.validate(figure, "biglobster", skip_spelling=True)]
+
+
+def test_a_bare_svg_is_checked_when_the_caller_says_it_goes_over_artwork():
+    """The WordPress adapter validates the <svg> alone, so only ``over_artwork`` can say so."""
+    drawing = svg('<rect width="800" height="400" fill="#F4EDE6"/>' + LABEL)
+    assert "poster-art-covered" not in codes_of(drawing)
+    assert "poster-art-covered" in [
+        f.code for f in mod.validate(drawing, "biglobster", skip_spelling=True, over_artwork=True)]
+
+
+def test_the_command_line_runs_the_poster_checks(tmp_path, capsys):
+    """The agent's gate is the CLI. It passed only the <svg> on, so no poster check ever ran."""
+    article = tmp_path / "article.html"
+    article.write_text("<p>Texto.</p>" + POSTER.format(
+        svg=svg('<rect width="800" height="400" fill="#F4EDE6"/>' + LABEL)).replace('alt=""', 'alt="x"'))
+    assert mod.main(["--stack", "biglobster", "--no-spelling", "--file", str(article)]) == 1
+    out = capsys.readouterr().out
+    assert "poster-art-covered" in out and "poster-alt-not-empty" in out
+
+
 def test_a_plain_svg_figure_is_still_fine():
     """Not every graphic is a poster: a token-based SVG stays valid."""
     fig = ('<figure class="article-infographic">'
