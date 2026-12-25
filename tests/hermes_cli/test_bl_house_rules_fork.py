@@ -33,7 +33,7 @@ def _base(client):
 
 
 def _box(text):
-    return html.unescape(re.search(r"<textarea[^>]*>\n(.*?)</textarea>", text, re.S).group(1))
+    return html.unescape(re.search(r"<textarea[^>]*>\n(.*?)</textarea>", text, re.DOTALL).group(1))
 
 
 def _save(client, text, base=None):

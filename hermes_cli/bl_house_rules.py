@@ -18,12 +18,13 @@ from pathlib import Path
 from typing import Optional
 
 from hermes_cli import bl_rental_webhook as rental
+from hermes_cli._startup_fast import project_root_str
 
 _log = logging.getLogger(__name__)
 
 FILENAME = "bl_house_rules.json"
 NAME = "biglobster"  # the stem the bot's own registry entry names in ``businessRules``
-SOURCE = Path(__file__).resolve().parents[1] / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{NAME}.md"
+SOURCE = Path(project_root_str()) / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{NAME}.md"
 # The whole text goes into every chat turn and every call. The lead bot refuses more
 # (MAX_PANEL_RULES in scripts/whatsapp-lead-bot/src/business.js): keep them equal.
 MAX_CHARS = 20_000
@@ -51,7 +52,7 @@ def served() -> dict[str, str]:
 
 
 def original() -> str:
-    return SOURCE.read_text(encoding="utf-8").strip()
+    return SOURCE.read_text(encoding="utf-8-sig").strip()
 
 
 def digest(text: str) -> str:
