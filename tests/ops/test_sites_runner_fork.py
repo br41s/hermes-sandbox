@@ -713,7 +713,7 @@ def test_check_voice_test_checks_its_ids_and_asks_dograh(monkeypatch):
 def test_every_config_task_is_dispatched_by_name():
     assert set(runner.CONFIG_TASKS) == {"create_chat_inbox", "create_phone_inbox", "create_voice_flow",
                                         "set_voice_number", "check_voice_test", "delete_chat_account", "switch_voice",
-                                        "delete_voice"}
+                                        "delete_voice", "connect_whatsapp"}
     assert all(callable(fn) for fn in runner.CONFIG_TASKS.values())
 
 
@@ -963,3 +963,189 @@ def test_delete_voice_keeps_the_sip_user_when_dograh_refuses(monkeypatch, ledger
     monkeypatch.setattr(runner, "dograh", lambda config, payload: {"ok": False, "error": "a call is still open"})
     monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: pytest.fail("must not run"))
     assert not runner.delete_voice({}, {"workflow_id": "5", "order_id": "ord_1", "profile": "bl-tienda"})["ok"]
+
+
+# ── the customer's WhatsApp number ──
+
+WA_TOKEN = "EAAG" + "z9" * 60
+WA_PASSWORD = "m3ta/" + "p" * 40
+WA_NUMBER = "+34986123456"
+WA_CONFIG = {**CONFIG, "VOZ_TLS_HOST": "voz.biglobster.top"}
+WA_TASK = {"order_id": "cs_test_1", "account_id": "1", "company_name": "Tienda", "profile": "tienda-ejemplo",
+           "phone_number_id": "106540352242922", "waba_id": "102290129340398", "whatsapp_token": WA_TOKEN,
+           "workflow_id": "5"}
+
+
+class WhatsappChatwoot(FakeChatwoot):
+    """``FakeChatwoot`` that also takes a WhatsApp inbox; ``refuse`` is a (method, path end) that answers 422."""
+
+    refuse = ()
+
+    def account_api(self, method, path, account, body):
+        tail = path.split("/", 5)[5]
+        if self.refuse and method == self.refuse[0] and tail.endswith(self.refuse[1]):
+            raise runner.ChatwootError(f"Chatwoot {method} {re.sub(r'/[0-9]+', '/:id', path)} answered 422")
+        if tail == "inboxes" and method == "POST" and body["channel"]["type"] == "whatsapp":
+            channel = body["channel"]
+            assert channel["provider"] == "whatsapp_cloud"
+            self.inboxes.append({"id": 40, "account": account, "channel_type": "Channel::Whatsapp", "bot": None,
+                                 "phone_number": channel["phone_number"],
+                                 "provider_config": {**channel["provider_config"], "webhook_verify_token": "v" * 32,
+                                                     "verification_pin": "123456"}})
+            return self.inboxes[-1]
+        if tail.startswith("inboxes/") and method == "PATCH":
+            inbox = next(i for i in self.inboxes if i["id"] == int(tail.split("/")[1]))
+            inbox["provider_config"] = body["channel"]["provider_config"]
+            return inbox
+        if tail.endswith("/register_webhook"):
+            return {"message": "ok"}
+        return super().account_api(method, path, account, body)
+
+
+@pytest.fixture
+def wa(monkeypatch):
+    """Chatwoot with the order's account, Meta, sip_clientes.py and Dograh, all in memory."""
+    cw = WhatsappChatwoot()
+    monkeypatch.setattr(runner, "chatwoot", cw)
+    runner.create_phone_inbox(CONFIG, {**CHAT_TASK})
+    state = SimpleNamespace(cw=cw, graph=[], fail={}, sip=[], dograh=[], line=0, flow={"ok": True, "phone_number_id": 9})
+
+    def graph(step, method, path, token, body=None):
+        assert token == WA_TOKEN and WA_TOKEN not in path
+        state.graph.append((method, path, body))
+        if (method, path) in state.fail:
+            raise runner.GraphError(step, *state.fail[method, path])
+        if path.startswith("106540352242922?"):
+            return {"display_phone_number": "+34 986 12 34 56"}
+        if "/phone_numbers?" in path:
+            return {"data": [{"id": "106540352242922"}]}
+        if path.endswith("include_sip_credentials=true"):
+            return {"calling": {"sip": {"servers": [{"hostname": "other.example", "sip_user_password": "x" * 20},
+                                                    {"hostname": "voz.biglobster.top", "sip_user_password": WA_PASSWORD}]}}}
+        return {"success": True}
+
+    def run(argv, **kwargs):
+        state.sip.append((argv, kwargs.get("input")))
+        return SimpleNamespace(returncode=state.line, stdout='{"usuario": "alih2m4kq7tz", "dograh_direccion": "alih2m4kq7tz"}')
+
+    def dograh(config, payload):
+        state.dograh.append(payload)
+        return dict(state.flow)
+    monkeypatch.setattr(runner, "graph", graph)
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    monkeypatch.setattr(runner, "dograh", dograh)
+    return state
+
+
+def test_connect_whatsapp_makes_the_inbox_and_points_the_calls_at_the_receptionist(wa, capsys):
+    report = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
+    assert report == {"ok": True, "inbox_id": 40, "number": WA_NUMBER, "calls": "live", "base_url": CW,
+                      "verify_token": "v" * 32}
+    inbox = wa.cw.inboxes[-1]
+    assert inbox["phone_number"] == WA_NUMBER and inbox["provider_config"]["api_key"] == WA_TOKEN
+    assert inbox["bot"] is None  # no Chat Assistant in this account: a person answers
+    [settings] = [body for method, path, body in wa.graph if method == "POST"]
+    assert settings["calling"]["status"] == "ENABLED"
+    assert settings["calling"]["sip"] == {"status": "ENABLED",
+                                          "servers": [{"hostname": "voz.biglobster.top", "port": 5061}]}
+    [(argv, stdin)] = wa.sip
+    assert argv[2:] == ["alta-whatsapp", "tienda-ejemplo", "--numero", WA_NUMBER] and stdin == WA_PASSWORD
+    assert wa.dograh[0]["address"] == "alih2m4kq7tz" and wa.dograh[0]["workflow_id"] == 5
+    out = capsys.readouterr().out + json.dumps(report)
+    assert WA_TOKEN not in out and WA_PASSWORD not in out
+
+
+def test_the_chat_assistants_bot_answers_the_whatsapp_inbox(wa):
+    runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    assert runner.connect_whatsapp(WA_CONFIG, {**WA_TASK, "workflow_id": ""})["calls"] == "skipped"
+    assert wa.cw.inboxes[-1]["bot"] == wa.cw.bots[0]["id"]
+    assert wa.sip == [] and not [c for c in wa.graph if c[0] == "POST"]  # no receptionist: calls untouched
+
+
+def test_connecting_again_keeps_the_inbox_its_pin_and_its_verify_token(wa):
+    first = runner.connect_whatsapp(WA_CONFIG, {**WA_TASK, "workflow_id": ""})
+    wa.cw.inboxes[-1]["provider_config"]["api_key"] = "old"
+    again = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
+    assert again == {**first, "calls": "live"}
+    inboxes = [i for i in wa.cw.inboxes if i["channel_type"] == "Channel::Whatsapp"]
+    assert len(inboxes) == 1
+    assert inboxes[0]["provider_config"] == {"api_key": WA_TOKEN, "phone_number_id": "106540352242922",
+                                             "business_account_id": "102290129340398",
+                                             "webhook_verify_token": "v" * 32, "verification_pin": "123456"}
+
+
+@pytest.mark.parametrize(("where", "failure", "starts"), [
+    ("106540352242922?fields=display_phone_number", (401, 190), "token: "),
+    ("106540352242922?fields=display_phone_number", (400, 100), "ids: "),
+    ("102290129340398/phone_numbers?fields=id&limit=100", (400, 100), "ids: "),
+    ("106540352242922?fields=display_phone_number", (503, 2), "Meta refused")])
+def test_what_the_customer_typed_wrong_is_told_apart_before_anything_is_made(wa, where, failure, starts):
+    wa.fail["GET", where] = failure
+    report = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
+    assert not report["ok"] and report["error"].startswith(starts) and WA_TOKEN not in report["error"]
+    assert not [i for i in wa.cw.inboxes if i["channel_type"] == "Channel::Whatsapp"]
+
+
+def test_a_number_of_another_whatsapp_account_is_refused(wa):
+    report = runner.connect_whatsapp(WA_CONFIG, {**WA_TASK, "phone_number_id": "106540352242999"})
+    assert not report["ok"] and report["error"].startswith("ids: ")
+
+
+def test_a_number_chatwoot_already_has_elsewhere_is_number_taken(wa):
+    wa.cw.refuse = ("POST", "inboxes")
+    report = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
+    assert not report["ok"] and report["error"].startswith("number_taken: ") and wa.sip == []
+
+
+def test_another_orders_account_is_never_touched(wa):
+    report = runner.connect_whatsapp(WA_CONFIG, {**WA_TASK, "order_id": "cs_test_2"})
+    assert not report["ok"] and "not this order's" in report["error"]
+    assert not [i for i in wa.cw.inboxes if i["channel_type"] == "Channel::Whatsapp"]
+
+
+def test_calls_under_metas_limit_leave_the_messages_connected(wa):
+    wa.fail["POST", "106540352242922/settings"] = (400, 138015)
+    report = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
+    assert report["ok"] and report["calls"] == "limit" and wa.sip == []
+
+
+def test_without_the_tls_host_the_calls_are_unavailable_and_meta_is_not_told(wa):
+    report = runner.connect_whatsapp(CONFIG, dict(WA_TASK))
+    assert report["ok"] and report["calls"] == "unavailable"
+    assert not [c for c in wa.graph if c[0] == "POST"]
+
+
+@pytest.mark.parametrize("broken", ["line", "flow"])
+def test_calls_that_cannot_reach_the_receptionist_are_turned_off_again(wa, broken, capsys):
+    if broken == "line":
+        wa.line = 4
+    else:
+        wa.flow = {"ok": False, "error": "flow 5 is missing or archived"}
+    report = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
+    assert report["ok"] and report["calls"] == "failed"
+    assert wa.graph[-1] == ("POST", "106540352242922/settings", {"calling": {"status": "DISABLED"}})
+    assert WA_PASSWORD not in capsys.readouterr().out
+
+
+def test_a_webhook_chatwoot_cannot_set_does_not_undo_the_number(wa):
+    wa.cw.refuse = ("POST", "register_webhook")
+    assert runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))["ok"]
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("whatsapp_token", "short"), ("phone_number_id", "../me"), ("waba_id", ""), ("profile", "T;rm"),
+    ("account_id", "x"), ("order_id", ""), ("workflow_id", "abc"), ("company_name", "")])
+def test_connect_whatsapp_refuses_a_task_it_does_not_recognise(wa, field, value):
+    report = runner.connect_whatsapp(WA_CONFIG, {**WA_TASK, field: value})
+    assert not report["ok"] and wa.graph == [] and WA_TOKEN not in report["error"]
+
+
+def test_a_meta_error_keeps_the_code_never_the_body_or_the_token(monkeypatch):
+    def refuse(request, timeout):
+        assert WA_TOKEN not in request.full_url
+        body = io.BytesIO(f'{{"error": {{"code": 190, "message": "bad token {WA_TOKEN}"}}}}'.encode())
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, body)
+    monkeypatch.setattr(runner.urllib.request, "urlopen", refuse)
+    with pytest.raises(runner.GraphError) as caught:
+        runner.graph("the phone number", "GET", "1?fields=x", WA_TOKEN)
+    assert caught.value.code == 190 and WA_TOKEN not in str(caught.value)

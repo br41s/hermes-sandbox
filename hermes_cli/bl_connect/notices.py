@@ -38,7 +38,7 @@ from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_offboarding, bl_site_ops
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect import chat, domain, order_link, pending, voice
+from hermes_cli.bl_connect import chat, domain, order_link, pending, voice, whatsapp
 from hermes_cli.bl_connect.flow import base_url
 
 _log = logging.getLogger(__name__)
@@ -266,6 +266,7 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
             ("pending", "The pending-order retry", lambda: pending.sweep(now)),  # before chat and voice, which
             ("chat", "The Chat Assistant set-up", lambda: chat.sweep(now)),     # wait on the order's profile
             ("voice", "The phone receptionist set-up", lambda: voice.sweep(now)),
+            ("whatsapp", "The WhatsApp set-up", lambda: whatsapp.sweep(now)),
             ("offboarding", "The customer offboarding step", lambda: bl_offboarding.sweep(now)),
             ("redeploy", "The pool redeploy step", lambda: bl_site_ops.redeploy_sweep(now))):
         try:

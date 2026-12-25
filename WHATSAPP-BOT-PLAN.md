@@ -7,7 +7,23 @@ Companion document: `WHATSAPP-BOT-IMPLEMENTATION-PROMPT.md` (the handoff brief f
 
 ---
 
-## ⏰ Open reminder — Meta Tech Provider registration
+## Every customer uses their own Meta account (Brais, 2026-12-25)
+
+This is the permanent model, not only the pilot's: the customer creates the Meta app and owns the
+WhatsApp Business Account, the number, the token and the bill. BigLobster has no Meta app in the path,
+so nothing waits for Tech Provider registration, and the section below applies only if we ever connect
+customers through an app of ours (Embedded Signup, one-click onboarding, keeping the phone app).
+
+Its sentence «Meta requires ISVs offering WhatsApp to clients to be enrolled Tech Providers» was written
+without a source. What we found on 2026-12-25: the published guides tie the requirement to an app that
+works with other businesses' WhatsApp accounts, which is not this model. None of them covers a supplier
+running a customer's own app, and Meta's current terms could not be read from the session, so this
+is our reading, not Meta's confirmation.
+
+What it does not change: the conversations and the customer's token are on BigLobster's servers, so
+BigLobster still processes that personal data for the customer.
+
+## Meta Tech Provider registration (only for an app of ours)
 
 **Start on or after 3 September 2026** (a scheduled reminder is already armed for that date).
 
@@ -34,7 +50,7 @@ verification requires the legal entity's documents.
 | 3 | **€49/month** for infrastructure, integration, updates and fixes — **excluding** Meta message fees | At €25 the Meta fees could exceed our own fee, which reads badly. See cost note below. |
 | 4 | **Thin BigLobster-styled inbox** in the bl-site-package panel over Chatwoot's API | Keeps us on stock CE images (trivial upgrades), avoids the enterprise-gated custom-branding feature, keeps visual consistency. |
 | 5 | **Run Chatwoot on the existing Zeabur (Frankfurt)** alongside Hermes | ~1.4–1.9 GB tuned footprint against ~4 GB free. Fine at 2 customers. Conditions in the implementation brief. |
-| 6 | **Pilot on customer-created Meta Apps**; register as Tech Provider once the LLC exists | See reminder above. |
+| 6 | **Customer-created Meta Apps**, permanently (2026-12-25; it was the pilot only) | See the first section. |
 
 ### Standing principle established
 

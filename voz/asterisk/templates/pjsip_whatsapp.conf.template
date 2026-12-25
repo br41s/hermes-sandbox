@@ -1,0 +1,19 @@
+; TLS transport for inbound WhatsApp calls: Meta sends each customer's calls to
+; ${VOZ_TLS_HOST}:5061 (README "Llamadas de WhatsApp"). Only the transport lives
+; here; the endpoints, one per customer number, are clientes/*.wa.conf.
+;
+; voz.pem holds the private key and the full chain in one file, so a renewal
+; replaces both at once (tls/exportar_cert.py). A reload restarts this listener
+; when that file changed, and calls in progress survive; that needs no
+; allow_reload, which would also rebuild it on any other change.
+[transport-tls]
+type=transport
+protocol=tls
+method=tlsv1_2
+bind=0.0.0.0:5061
+cert_file=/etc/asterisk/tls/voz.pem
+priv_key_file=/etc/asterisk/tls/voz.pem
+external_media_address=${VOZ_PUBLIC_IP}
+external_signaling_address=${VOZ_PUBLIC_IP}
+local_net=10.0.0.0/8
+local_net=127.0.0.0/8

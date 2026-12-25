@@ -7,10 +7,11 @@ set -eu
 # envsubst as its SHELL-FORMAT argument is what keeps Asterisk's own dialplan
 # variables (${EXTEN}, ${CALLERID(num)}, ${STASISSTATUS}) literal.
 
-VOZ_SUBST_VARS='${ZADARMA_SIP_LOGIN} ${ZADARMA_SIP_PASSWORD} ${ZADARMA_SIP_SERVER} ${TWILIO_SIP_SIGNALING_CIDRS} ${VOZ_PUBLIC_IP} ${ARI_PASSWORD} ${DOGRAH_STASIS_APP} ${VOZ_FALLBACK_NUMBER}'
+VOZ_SUBST_VARS='${ZADARMA_SIP_LOGIN} ${ZADARMA_SIP_PASSWORD} ${ZADARMA_SIP_SERVER} ${TWILIO_SIP_SIGNALING_CIDRS} ${VOZ_PUBLIC_IP} ${VOZ_TLS_HOST} ${ARI_PASSWORD} ${DOGRAH_STASIS_APP} ${VOZ_FALLBACK_NUMBER}'
 
 TEMPLATE_DIR=/etc/asterisk/templates
 CONF_DIR=/etc/asterisk
+TLS_PEM="$CONF_DIR/tls/voz.pem"
 
 missing=0
 for name in VOZ_PUBLIC_IP ARI_PASSWORD; do
@@ -67,7 +68,18 @@ else
     echo "voz-asterisk: Twilio line disabled (TWILIO_SIP_SIGNALING_CIDRS empty)" >&2
 fi
 
-if [ "$zadarma_enabled" -eq 0 ] && [ "$twilio_enabled" -eq 0 ]; then
+# WhatsApp calls: a public name and its certificate. A certificate that is not
+# there yet only leaves this line off; the phone lines must keep starting.
+whatsapp_enabled=0
+if [ -z "$(printenv VOZ_TLS_HOST || true)" ]; then
+    echo "voz-asterisk: WhatsApp line disabled (VOZ_TLS_HOST empty)" >&2
+elif [ ! -r "$TLS_PEM" ]; then
+    echo "voz-asterisk: WhatsApp line disabled ($TLS_PEM missing or unreadable)" >&2
+else
+    whatsapp_enabled=1
+fi
+
+if [ "$zadarma_enabled" -eq 0 ] && [ "$twilio_enabled" -eq 0 ] && [ "$whatsapp_enabled" -eq 0 ]; then
     echo "voz-asterisk: no phone line configured" >&2
     exit 1
 fi
@@ -78,6 +90,7 @@ export ZADARMA_SIP_LOGIN="${ZADARMA_SIP_LOGIN:-}"
 export ZADARMA_SIP_PASSWORD="${ZADARMA_SIP_PASSWORD:-}"
 export ZADARMA_SIP_SERVER="${ZADARMA_SIP_SERVER:-}"
 export TWILIO_SIP_SIGNALING_CIDRS="${TWILIO_SIP_SIGNALING_CIDRS:-}"
+export VOZ_TLS_HOST="${VOZ_TLS_HOST:-}"
 
 for template in "$TEMPLATE_DIR"/*.template; do
     [ -e "$template" ] || continue
@@ -100,6 +113,9 @@ if [ "$zadarma_enabled" -eq 0 ]; then
 fi
 if [ "$twilio_enabled" -eq 0 ]; then
     echo '; Twilio disabled: no configuration' > "$CONF_DIR/pjsip_twilio.conf"
+fi
+if [ "$whatsapp_enabled" -eq 0 ]; then
+    echo '; WhatsApp disabled: no configuration' > "$CONF_DIR/pjsip_whatsapp.conf"
 fi
 
 # Credentials live in these four files.

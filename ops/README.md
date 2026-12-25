@@ -251,6 +251,15 @@ secrets only, and the log line says only ok or the error; `check_voice_test` cou
 more since the number was set. All four find what an earlier attempt made and create only what is
 missing.
 
+**`connect_whatsapp`** `{order_id, account_id, profile, phone_number_id, waba_id, whatsapp_token,
+workflow_id}` (`bl_connect/whatsapp.py`): checks the token and both ids at Meta, makes or updates the
+number's inbox in that order's Chatwoot account, puts the Agent Bot on it when there is one and has
+Chatwoot set the webhook. With a `workflow_id` it then turns on Meta's calls over SIP towards
+`VOZ_TLS_HOST=` (`/etc/bl-sites-runner.env`, the same name as in `/opt/voz/.env`; without it calls
+are reported `unavailable`), gives Meta's SIP password to `sip_clientes.py alta-whatsapp` on stdin and
+routes that user in Dograh. A failure after Meta turned calls on turns them off again. The token
+and the password never reach argv, the log or the report.
+
 None of those deletes anything. These do, or undo, for a customer who cancelled
 (`hermes_cli/bl_offboarding.py`, `AGENT_RENTAL_SETUP.md` "Removing a client"):
 

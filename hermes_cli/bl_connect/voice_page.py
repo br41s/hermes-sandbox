@@ -10,7 +10,7 @@ from __future__ import annotations
 from html import escape
 from typing import Optional
 
-from hermes_cli.bl_connect import voice
+from hermes_cli.bl_connect import voice, whatsapp
 
 _PREPARING = ("waiting_order", "requested", "creating_flow", "creating_inbox", "waiting_chat")
 
@@ -30,7 +30,8 @@ def page_html(info: Optional[dict], lang: str, csrf: str, pending: bool = False)
     status = str(info.get("status") or "")
     number = str(info.get("number") or "")
     if status == "live":
-        return _wrap(t, f'<p class="notice">{t["live"].format(number=escape(number))}</p>')
+        live = f'<p class="notice">{t["live"].format(number=escape(number))}</p>'
+        return _wrap(t, live + _add_phone(info, t, csrf))
     if pending:
         return _wrap(t, f'<p class="notice">{t["pending"]}</p>')
     if status in _PREPARING:
@@ -78,18 +79,29 @@ def _number_form(info: dict, t: dict, csrf: str) -> str:
     )
 
 
+def _add_phone(info: dict, t: dict, csrf: str) -> str:
+    """For a receptionist that only answers WhatsApp calls: an ordinary number too."""
+    if info.get("number_kind") != whatsapp.KIND:
+        return ""
+    return f'<details><summary>{t["add_phone"]}</summary>{_number_form(info, t, csrf)}</details>'
+
+
 def _testing(info: dict, t: dict, csrf: str) -> str:
     """How to point the customer's Twilio number at the receptionist, and the test call."""
     number = str(info.get("number") or "")
     parts = []
-    if info.get("number_kind") == "forward":
+    on_whatsapp = info.get("number_kind") == whatsapp.KIND
+    if on_whatsapp:
+        parts.append(f'<p>{t["whatsapp_steps"].format(number=escape(number))}</p>')
+    elif info.get("number_kind") == "forward":
         parts.append(f'<p>{t["forward_steps"].format(number=escape(number))}</p>')
     else:
         parts.append(f'<p>{t["twilio_steps"].format(number=escape(number))}</p>')
     if info.get("sip_user") and info.get("sip_password"):
         parts.append(_twiml(str(info["sip_user"]), str(info["sip_password"])))
         parts.append(f'<p class="muted">{t["twiml_secret"]}</p>')
-    parts.append(f'<p>{t["call_then"].format(number=escape(number))}</p>')
+    if not on_whatsapp:
+        parts.append(f'<p>{t["call_then"].format(number=escape(number))}</p>')
     if info.get("test_pending"):
         parts.append(f'<p class="notice">{t["checking"]}</p>')
         return "".join(parts)
@@ -100,6 +112,7 @@ def _testing(info: dict, t: dict, csrf: str) -> str:
         '<input type="hidden" name="g" value="voice">'
         f'<input type="hidden" name="csrf" value="{escape(csrf)}">'
         f'<button class="button" type="submit">{t["test_button"]}</button></form>')
+    parts.append(_add_phone(info, t, csrf))
     return "".join(parts)
 
 
@@ -141,6 +154,10 @@ _PAGE = {
                          "recepcionista esté en marcha."),
         "call_then": ("Después llama al {number} desde otro teléfono, habla un poco con la recepcionista (más de "
                       "10 segundos) y cuelga. Luego pulsa el botón."),
+        "whatsapp_steps": ("Tu recepcionista ya está en el WhatsApp {number}. Llámalo por WhatsApp desde otro móvil, "
+                           "habla un poco con ella (más de 10 segundos) y cuelga. Luego pulsa el botón. El botón de "
+                           "llamar de WhatsApp puede tardar hasta 7 días en aparecer."),
+        "add_phone": "Que conteste también un teléfono normal",
         "checking": "Comprobando tu llamada de prueba (unos 5 minutos)… Esta página se actualiza sola.",
         "no_call": "Todavía no vemos ninguna llamada de prueba. Llama otra vez y pulsa el botón.",
         "test_button": "Ya he hecho la llamada de prueba",
@@ -174,6 +191,10 @@ _PAGE = {
                          "receptionist is live."),
         "call_then": ("Then call {number} from another phone, talk to the receptionist for a bit (over 10 "
                       "seconds) and hang up. Then press the button."),
+        "whatsapp_steps": ("Your receptionist is now on WhatsApp at {number}. Call it on WhatsApp from another phone, "
+                           "talk to it for a bit (over 10 seconds) and hang up. Then press the button. WhatsApp's call "
+                           "button can take up to 7 days to show."),
+        "add_phone": "Have it answer an ordinary phone number too",
         "checking": "Checking your test call (about 5 minutes)… This page refreshes itself.",
         "no_call": "We don't see a test call yet. Call again and press the button.",
         "test_button": "I've made the test call",

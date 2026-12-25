@@ -151,6 +151,87 @@ desde un rango «de Twilio», el usuario del cliente sigue pidiendo contraseña 
 BigLobster sigue entrando por `twilio` → `from-pstn`; `alta`/`clave-nueva`/`baja`/`lista` contra
 Asterisk real, con recarga en caliente.
 
+## Llamadas de WhatsApp (25/12/2026)
+
+Una tercera línea, opcional: quien llama al WhatsApp del cliente habla con su recepcionista. Meta
+marca por SIP a este Asterisk y la llamada sigue el mismo camino que las del número del cliente.
+
+- **Entrada**: Meta llama a `sip:+<número>@voz.biglobster.top;transport=tls`, siempre por TLS y con
+  un certificado válido para ese nombre. Asterisk escucha en **5061/tcp**
+  (`asterisk/templates/pjsip_whatsapp.conf.template`) solo si `VOZ_TLS_HOST` está en el `.env` **y**
+  existe `tls/voz.pem`; si falta algo, lo dice en el log (`WhatsApp line disabled`) y las demás
+  líneas siguen igual.
+- **Un fichero por cliente**, `/opt/voz/clientes-sip/<cliente>.wa.conf`, aparte del de su número. Se
+  identifica por el número de la Request-URI y Meta se autentica con digest: el usuario es el número
+  sin `+` y la contraseña la genera Meta. Aquí solo se guarda su resumen MD5.
+- **Ruta**: `from-whatsapp` cambia la extensión por el usuario SIP del cliente (`ali…`), que es la
+  dirección que Dograh tiene dada de alta, y entra en `from-cliente`. Si quien llama oculta su
+  número, Meta manda un identificador (`US.1349…`) y no un teléfono: se borra, y el agente lo
+  trata como un número oculto.
+- **Audio**: SRTP con claves en el SDP (SDES) y PCMU o PCMA; Hermes pide las dos cosas a Meta al
+  activar las llamadas. Sin Opus: esta imagen no lo lleva.
+- **`rewrite_contact=no`** no se toca: Meta exige que su `Record-Route` y su `Contact` vuelvan como
+  llegaron; si no, la llamada se corta a los 32 segundos.
+
+```bash
+# La contraseña de Meta va por la entrada estándar, nunca como argumento.
+python3 /opt/voz/sip_clientes.py alta-whatsapp <cliente> --numero +34981123456 < fichero-con-la-clave
+```
+
+Devuelve el JSON sin la contraseña. Repetirla cambia el número o la clave y conserva el usuario.
+Salida 3 (`existe`) si el número ya es de otro cliente y 4 (`asterisk`) si la línea TLS no está
+cargada. `lista` enseña las dos líneas; **`baja` aparta las dos** y `clave-nueva` es solo para el
+número normal, porque la clave de WhatsApp la pone Meta.
+
+### Puesta en marcha (una vez)
+
+1. **DNS**: registro A `voz.biglobster.top` → `62.83.91.62`, *DNS only* en Cloudflare (sin nube
+   naranja: el proxy no deja pasar SIP). Sin registro AAAA.
+2. **Certificado**: lo pide y renueva el Traefik de Coolify. Copia `tls/voz-cert.yaml` a
+   `/data/coolify/proxy/dynamic/` y espera a que `openssl s_client -connect voz.biglobster.top:443
+   -servername voz.biglobster.top` enseñe uno de Let's Encrypt.
+3. **Ficheros**: copia al servidor lo que cambia de esta carpeta (`asterisk/`, `compose.yml`, `tls/`,
+   `sip_clientes.py`) y pon `VOZ_TLS_HOST=voz.biglobster.top` en `/opt/voz/.env`.
+4. **Exportar**: `python3 /opt/voz/tls/exportar_cert.py`, como root. La primera vez escribe
+   `tls/voz.pem` y sale con 1 pidiendo reiniciar Asterisk: es lo esperado, lo hace el paso 6.
+5. **Cron de root**, a diario; solo recarga si el certificado cambió:
+
+   ```
+   17 4 * * * /usr/bin/python3 /opt/voz/tls/exportar_cert.py 2>&1 | logger -t voz-cert
+   ```
+
+6. **Reconstruir**: `docker compose up -d --build asterisk`. **Corta las llamadas en curso.** Después,
+   `docker exec voz-asterisk-1 asterisk -rx 'pjsip show transports'` debe enseñar `transport-tls`, y
+   otra pasada de `exportar_cert.py`, `sin cambios` o `renovado y cargado`.
+7. **Cortafuegos**: 5061/tcp y el RTP, solo desde los rangos de Meta (AS32934):
+
+   ```bash
+   for cidr in 31.13.24.0/21 31.13.64.0/18 45.64.40.0/22 57.141.0.0/21 57.141.8.0/22 57.141.12.0/23 \
+     57.144.0.0/14 66.220.144.0/20 69.63.176.0/20 69.171.224.0/19 74.119.76.0/22 102.132.96.0/20 \
+     103.4.96.0/22 129.134.0.0/16 147.75.208.0/20 157.240.0.0/16 163.70.128.0/17 163.77.128.0/17 \
+     173.252.64.0/18 179.60.192.0/22 185.60.216.0/22 185.89.216.0/22 204.15.20.0/22; do
+     sudo ufw allow from "$cidr" to any port 5061 proto tcp comment 'voz: Meta SIP TLS'
+     sudo ufw allow from "$cidr" to any port 10000:10199 proto udp comment 'voz: Meta RTP'
+   done
+   ```
+
+   La lista sale de la [guía de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/integration-examples)
+   (leída el 25/12/2026) y **cambia: hay que mantenerla al día**. Si las llamadas de WhatsApp dejan de
+   entrar o entran mudas de un día para otro, es lo primero que mirar.
+
+**Volver atrás**: vacía `VOZ_TLS_HOST` y `docker compose up -d asterisk`; el puerto se cierra y las
+otras líneas siguen (los `.wa.conf` pueden quedarse). Después, borra las reglas `voz: Meta …`, la
+línea del cron y `voz-cert.yaml`. Desactiva también las llamadas en Meta, o el botón de llamar
+seguirá en el WhatsApp del cliente sin que nadie conteste.
+
+Probado el 25/12/2026 con un Asterisk 22.12.0 compilado del código oficial, con el `entrypoint.sh` y
+las plantillas de esta carpeta y un cliente que imita la INVITE de Meta: 401 con nuestro realm y, con
+la clave buena, Stasis con la extensión = usuario `ali…` (con y sin `+`); con la mala o un número
+desconocido, 401; identificador en vez de teléfono, borrado; respuesta `RTP/SAVP` con `a=crypto` y
+PCMU, y el `Record-Route` intacto; certificado renovado sin reiniciar; sin línea TLS, el resto carga
+igual. **Sin probar**: la imagen de Docker, Traefik, Dograh, el audio cifrado y una llamada real de
+Meta. Tests: `python3 voz/test_sip_clientes.py` y `python3 voz/tls/test_exportar_cert.py`.
+
 ## TURN (fase E3)
 
 Las llamadas de prueba desde el navegador (SmallWebRTC de Dograh) fallaban unas 2 de cada 3: el

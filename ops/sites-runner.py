@@ -43,6 +43,11 @@ names the template flow (optional: ``DOGRAH_TELEPHONY_CONFIG_ID=``, default 2; `
 ``/opt/voz/sip_clientes.py`` (``VOZ_SIP_CLIENTES=`` to move it), and routes that user, never the
 customer's public digits, to their flow; the user and its password go back to Hermes in the report.
 
+The customer's own WhatsApp number (``hermes_cli/bl_connect/whatsapp.py``): ``connect_whatsapp`` puts it
+in their Chatwoot account and, with the receptionist, points its calls at the voice Asterisk
+(``VOZ_TLS_HOST=``, the name Meta dials; without it only the messages are connected). The customer's
+Meta token goes to Meta and to their Chatwoot inbox, never to argv, a file or this log.
+
 A customer who cancelled (``hermes_cli/bl_offboarding.py``): ``switch_voice`` turns their
 receptionist's line off, or on again. ``delete_site``, ``delete_chat_account`` and ``delete_voice``
 delete what they left on this server, each only after the owner pressed the button on ``/bajas``.
@@ -743,6 +748,198 @@ def check_voice_test(config: dict, task: dict) -> dict:
 
 # ── a customer who cancelled ───────────────────────────────────────────────
 
+# ── the customer's WhatsApp number (hermes_cli/bl_connect/whatsapp.py) ──
+#
+# Messages: a WhatsApp Cloud inbox in the customer's own Chatwoot account; Chatwoot checks the token,
+# registers the number and points Meta's webhook at itself. With the Chat Assistant, its bot answers.
+# Calls: Meta sends them over SIP (TLS, SRTP with SDES keys) to the voice Asterisk, which hands them to
+# the customer's receptionist like the ones from their phone number (``voz/README.md``). Numbers with
+# calls over SIP cannot use Meta's calling API; their messages are not affected.
+
+GRAPH = "https://graph.facebook.com/v25.0"
+VOZ_TLS_PORT = 5061
+META_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{40,600}$")
+META_ID_RE = re.compile(r"^[1-9][0-9]{5,24}$")
+META_SIP_PASSWORD_RE = re.compile(r"^[!-~]{8,256}$")
+TLS_HOST_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+META_CALLS_LIMIT = 138015  # Meta: calls need a messaging limit of 2,000 a day
+
+
+class GraphError(RuntimeError):
+    """A call to Meta that failed; its text names the step, the status and Meta's code, never a token."""
+
+    def __init__(self, step: str, status: int = 0, code: int = 0, detail: str = ""):
+        super().__init__(f"Meta refused {step} ({detail or f'HTTP {status}, code {code}'})")
+        self.status, self.code = status, code
+
+
+def graph(step: str, method: str, path: str, token: str, body: dict | None = None) -> dict:
+    request = urllib.request.Request(f"{GRAPH}/{path}", method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
+                                              "Content-Type": "application/json", "User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            answer = json.loads(response.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:  # its message may echo what was sent: only the code is kept
+        try:
+            code = int(json.loads(exc.read().decode())["error"]["code"])
+        except (ValueError, KeyError, TypeError, OSError):
+            code = 0
+        raise GraphError(step, exc.code, code) from None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise GraphError(step, detail=type(exc).__name__) from None
+    return answer if isinstance(answer, dict) else {}
+
+
+def _whatsapp_number(task: dict) -> str:
+    """The number behind the task's phone number id, as Meta has it, once the token reaches it and it is
+    one of the account's. ``GraphError`` says which of the three things typed is wrong."""
+    token = task["whatsapp_token"]
+    phone = graph("the phone number", "GET", f"{task['phone_number_id']}?fields=display_phone_number", token)
+    listed = graph("the WhatsApp account", "GET", f"{task['waba_id']}/phone_numbers?fields=id&limit=100", token)
+    if task["phone_number_id"] not in [str(p.get("id") or "") for p in _items(listed)]:
+        raise GraphError("the phone number", 404, detail="not one of that WhatsApp account's")
+    number = "+" + re.sub(r"[^0-9]", "", str(phone.get("display_phone_number") or ""))
+    if not E164_RE.match(number):
+        raise GraphError("the phone number", 404, detail="no display number")
+    return number
+
+
+def _whatsapp_inbox(base: str, admin: str, account_id: int, task: dict, number: str) -> tuple[int, str]:
+    """The number's inbox, made or given the token of now; ``(id, webhook verify token)``. With the Chat
+    Assistant the account has its Agent Bot, which goes on it; without, a person answers."""
+    path = f"/api/v1/accounts/{account_id}/inboxes"
+    keys = {"api_key": task["whatsapp_token"], "phone_number_id": task["phone_number_id"],
+            "business_account_id": task["waba_id"]}
+    inbox = next((i for i in _items(chatwoot(base, "GET", path, admin))
+                  if i.get("channel_type") == "Channel::Whatsapp" and i.get("phone_number") == number), None)
+    if inbox is None:
+        inbox = chatwoot(base, "POST", path, admin, {"name": "WhatsApp", "channel": {
+            "type": "whatsapp", "phone_number": number, "provider": "whatsapp_cloud", "provider_config": keys}})
+    else:  # the config is replaced whole: its verify token and the number's PIN must stay
+        chatwoot(base, "PATCH", f"{path}/{int(inbox['id'])}", admin,
+                 {"channel": {"provider_config": {**(inbox.get("provider_config") or {}), **keys}}})
+    inbox_id = int(inbox["id"])
+    verify = str((inbox.get("provider_config") or {}).get("webhook_verify_token") or "")
+    if not verify:
+        verify = str((chatwoot(base, "GET", f"{path}/{inbox_id}", admin).get("provider_config") or {})
+                     .get("webhook_verify_token") or "")
+    bot = next((b for b in _items(chatwoot(base, "GET", f"/api/v1/accounts/{account_id}/agent_bots", admin))
+                if b.get("account_id") == account_id and b.get("name") == CHAT_BOT_NAME), None)
+    if bot is not None:
+        chatwoot(base, "POST", f"{path}/{inbox_id}/set_agent_bot", admin, {"agent_bot": int(bot["id"])})
+    return inbox_id, verify
+
+
+def _whatsapp_line(config: dict, profile: str, number: str, password: str) -> str:
+    """The number's line in the voice Asterisk; its SIP user. Meta's password goes in on stdin."""
+    script = str(config.get("VOZ_SIP_CLIENTES") or SIP_CLIENTES)
+    try:
+        done = subprocess.run([sys.executable, script, "alta-whatsapp", profile, "--numero", number], input=password,
+                              capture_output=True, text=True, timeout=DOGRAH_TIMEOUT, check=False)
+        reply = json.loads(done.stdout.strip().splitlines()[-1]) if done.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
+        raise RuntimeError(f"sip_clientes.py alta-whatsapp did not run ({type(exc).__name__})") from None
+    user = str(reply.get("usuario") or "") if isinstance(reply, dict) else ""
+    if done.returncode != 0 or not SIP_USER_RE.match(user):
+        raise RuntimeError(f"sip_clientes.py alta-whatsapp failed (exit {done.returncode})")
+    return user
+
+
+def _whatsapp_calls(config: dict, task: dict, number: str) -> tuple[str, str]:
+    """The number's calls to the receptionist: ``(live | limit | unavailable | failed, why)``. Anything that
+    fails after Meta turned them on turns them off again: a call button nobody answers is worse than none."""
+    host = config.get("VOZ_TLS_HOST", "")
+    telephony = str(config.get("DOGRAH_TELEPHONY_CONFIG_ID") or DOGRAH_TELEPHONY_CONFIG)
+    if not TLS_HOST_RE.match(host) or not ID_RE.match(telephony):
+        return "unavailable", f"{CONFIG} lacks VOZ_TLS_HOST or has an invalid DOGRAH_TELEPHONY_CONFIG_ID"
+    path, token = f"{task['phone_number_id']}/settings", task["whatsapp_token"]
+    try:
+        graph("the calls", "POST", path, token, {"calling": {
+            "status": "ENABLED", "srtp_key_exchange_protocol": "SDES",
+            "audio": {"additional_codecs": ["PCMA", "PCMU"]},
+            "sip": {"status": "ENABLED", "servers": [{"hostname": host, "port": VOZ_TLS_PORT}]}}})
+    except GraphError as exc:
+        return ("limit" if exc.code == META_CALLS_LIMIT else "failed"), str(exc)
+    try:
+        sip = (graph("the SIP password", "GET", f"{path}?include_sip_credentials=true", token).get("calling") or {}).get("sip")
+        password = next((str(s.get("sip_user_password") or "") for s in (sip or {}).get("servers") or []
+                         if s.get("hostname") == host), "")
+        if not META_SIP_PASSWORD_RE.match(password):
+            raise RuntimeError("Meta gave no SIP password for our server")
+        user = _whatsapp_line(config, task["profile"], number, password)
+        report = dograh(config, {"action": "set_number", "workflow_id": int(task["workflow_id"]), "address": user,
+                                 "telephony_config_id": int(telephony),
+                                 "label": f"{task['company_name'][:50]} WhatsApp {number}"})
+        if not report.get("ok"):
+            raise RuntimeError(str(report.get("error") or "Dograh refused the line"))
+    except (RuntimeError, AttributeError, TypeError) as exc:
+        problem = str(exc) if isinstance(exc, RuntimeError) else "Meta answered an unexpected shape"
+        try:
+            graph("turning the calls off", "POST", path, token, {"calling": {"status": "DISABLED"}})
+        except GraphError as off:
+            problem += f"; {off}"
+        return "failed", problem
+    return "live", ""
+
+
+def _whatsapp_task(task: dict) -> tuple[dict, str]:
+    """The task's fields, checked; ``({}, why)`` when one is not what Hermes sends. The token is never echoed."""
+    fields = {k: str(task.get(k) or "").strip() for k in
+              ("order_id", "account_id", "company_name", "profile", "phone_number_id", "waba_id", "whatsapp_token",
+               "workflow_id")}
+    if not CHAT_ORDER_RE.match(fields["order_id"]) or not ID_RE.match(fields["account_id"]):
+        return {}, "the task carries no valid order_id or account_id"
+    if not PROFILE_RE.match(fields["profile"]) or not fields["company_name"] or len(fields["company_name"]) > 120:
+        return {}, "the task carries no valid profile or company name"
+    if fields["workflow_id"] and not ID_RE.match(fields["workflow_id"]):
+        return {}, "the task carries no valid workflow_id"
+    if not META_ID_RE.match(fields["phone_number_id"]) or not META_ID_RE.match(fields["waba_id"]):
+        return {}, "ids: the task carries no valid Meta ids"
+    if not META_TOKEN_RE.match(fields["whatsapp_token"]):
+        return {}, "token: the task carries no valid Meta token"
+    return fields, ""
+
+
+def connect_whatsapp(config: dict, task: dict) -> dict:
+    """The customer's WhatsApp number: its messages in their Chatwoot account and, with a ``workflow_id``,
+    its calls to their receptionist. The report ``{ok, inbox_id, number, calls, base_url, verify_token}``;
+    an error the customer can fix starts with ``token:``, ``ids:`` or ``number_taken:``. A retry finds
+    what an earlier run made."""
+    base, platform = config.get("CHATWOOT_URL", "").rstrip("/"), config.get("CHATWOOT_PLATFORM_TOKEN", "")
+    if not ORIGIN_RE.match(base) or len(platform) < 10:
+        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    fields, problem = _whatsapp_task(task)
+    if problem:
+        return {"ok": False, "error": problem}
+    try:
+        number = _whatsapp_number(fields)
+    except GraphError as exc:
+        kind = {190: "token: ", 10: "token: ", 200: "token: "}.get(exc.code, "ids: " if exc.status in (400, 404) else "")
+        return {"ok": False, "error": f"{kind}{exc}"}
+    account_id = int(fields["account_id"])
+    try:
+        account = next((a for a in _items(chatwoot(base, "GET", "/platform/api/v1/accounts", platform))
+                        if a.get("id") == account_id), {})
+        if str((account.get("custom_attributes") or {}).get("bl_order_id") or "") != fields["order_id"]:
+            return {"ok": False, "error": f"Chatwoot account {account_id} is not this order's"}
+        admin = _chat_admin_token(base, platform, account_id)
+        inbox_id, verify = _whatsapp_inbox(base, admin, account_id, fields, number)
+    except (ChatwootError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        detail = str(exc) if isinstance(exc, ChatwootError) else f"Chatwoot answered an unexpected shape ({type(exc).__name__})"
+        taken = "number_taken: " if detail.endswith("/inboxes answered 422") else ""  # the ids were checked above
+        return {"ok": False, "error": f"{taken}{detail} (account {account_id})"}
+    try:  # Chatwoot does it on creation too, but only logs a failure
+        chatwoot(base, "POST", f"/api/v1/accounts/{account_id}/inboxes/{inbox_id}/register_webhook", admin)
+    except ChatwootError as exc:  # the page asks the customer to set the webhook in their app anyway
+        log(f"whatsapp {fields['order_id']}: {exc}")
+    calls, why = _whatsapp_calls(config, fields, number) if fields["workflow_id"] else ("skipped", "")
+    log(f"whatsapp {fields['order_id']}: inbox {inbox_id}, calls {calls}{f': {why}' if why else ''}")
+    return {"ok": True, "inbox_id": inbox_id, "number": number, "calls": calls, "base_url": base,
+            "verify_token": verify}
+
+
 DELETIONS = Path("/var/lib/bl-sites-runner/deletions.jsonl")  # date, kind and id of each: nothing personal
 DELETIONS_PER_DAY = 5
 HAND_BACKUPS = Path("/root/backups")  # copies made by hand before updating a site, one folder an app
@@ -896,8 +1093,9 @@ def _drop_sip_line(config: dict, profile: str) -> str:
         return f"sip_clientes.py baja did not run ({type(exc).__name__})"
     if done.returncode not in (0, SIP_EXISTS):  # 3: it has no line
         return f"sip_clientes.py baja failed (exit {done.returncode})"
-    for put_aside in (script.parent / "clientes-sip").glob(f"{profile}.conf.*"):  # it renames, never deletes
-        put_aside.unlink(missing_ok=True)
+    for name in (f"{profile}.conf.*", f"{profile}.wa.conf.*"):  # baja renames, never deletes
+        for put_aside in (script.parent / "clientes-sip").glob(name):
+            put_aside.unlink(missing_ok=True)
     return ""
 
 
@@ -921,7 +1119,8 @@ def delete_voice(config: dict, task: dict) -> dict:
 
 CONFIG_TASKS = {"create_chat_inbox": create_chat_inbox, "create_phone_inbox": create_phone_inbox,
                 "create_voice_flow": create_voice_flow, "set_voice_number": set_voice_number,
-                "check_voice_test": check_voice_test, "delete_chat_account": delete_chat_account,
+                "check_voice_test": check_voice_test,
+                "connect_whatsapp": connect_whatsapp, "delete_chat_account": delete_chat_account,
                 "switch_voice": switch_voice, "delete_voice": delete_voice}
 TASKS = {"add_domain": add_domain, "set_turnstile": set_turnstile, "redeploy_app": redeploy_app,
          "delete_site": delete_site}

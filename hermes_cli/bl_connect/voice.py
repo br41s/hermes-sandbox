@@ -126,7 +126,7 @@ def facts(order_id: str) -> Optional[dict]:
 
 async def set_number(order_id: str, kind: str, number: str) -> Optional[str]:
     """The customer's number and how it reaches us; None, or ``bad_number`` / ``number_taken`` /
-    ``not_ready``. Only while the receptionist waits for one."""
+    ``not_ready``. Only while the receptionist waits for one, or answers WhatsApp calls alone."""
     clean = normalize_number(number)
     if kind not in NUMBER_KINDS or clean is None:
         return "bad_number"
@@ -134,7 +134,8 @@ async def set_number(order_id: str, kind: str, number: str) -> Optional[str]:
         state = rental._load_state(VOICE_FILENAME)
         voices = state.get("voices") or {}
         rec = voices.get(order_id)
-        if not rec or rec.get("status") != "needs_number":
+        only_whatsapp = rec and rec.get("number_kind") == "whatsapp" and rec.get("status") in ("testing", "live")
+        if not rec or not (rec.get("status") == "needs_number" or only_whatsapp):
             return "not_ready"
         if any(other.get("number") == clean for oid, other in voices.items() if oid != order_id):
             return "number_taken"
@@ -205,7 +206,8 @@ def _inbox_made(rec: dict, outcome: dict, _now: int) -> None:
 
 def _number_set(rec: dict, outcome: dict, now: int) -> None:
     rec.update(status="testing", number_set_at=now, phone_number_id=outcome["phone_number_id"],
-               sip_user=outcome["sip_user"], sip_password=outcome["sip_password"])
+               sip_user=outcome["sip_user"], sip_password=outcome["sip_password"],
+               test_seen=False, test_checked_at=0)  # a WhatsApp test call says nothing of this number
 
 
 def _test_checked(rec: dict, outcome: dict, now: int) -> None:

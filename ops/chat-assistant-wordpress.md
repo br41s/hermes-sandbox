@@ -154,6 +154,12 @@ reaches the Chatwoot inbox and gets a bot answer.
 A cache plugin (WP Rocket, LiteSpeed) that combines or delays JavaScript can hold the widget
 back: exclude `sdk.js` from its JS optimisation.
 
+## WhatsApp
+
+The same bot answers the customer's WhatsApp number, with the same knowledge and rules: the customer
+connects it from their order's page (`AGENT_RENTAL_SETUP.md`, "The customer's WhatsApp number"). It is
+one more inbox in their Chatwoot account with the same Agent Bot; nothing changes in the registry.
+
 ## Follow-ups (out of scope here)
 
 - Other platforms: one module per platform under `tools/site_adapters/knowledge/`.

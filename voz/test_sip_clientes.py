@@ -35,6 +35,7 @@ class Base(unittest.TestCase):
         self.recargas = 0
         self.parchear("recargar_asterisk", self.recargar)
         self.parchear("endpoint_cargado", lambda usuario: True)
+        self.parchear("transporte_tls_cargado", lambda: True)
 
     def parchear(self, nombre, valor):
         original = getattr(sip_clientes, nombre)
@@ -53,8 +54,10 @@ class Base(unittest.TestCase):
             nombre for nombre in os.listdir(sip_clientes.DIR) if nombre.startswith(f"{cliente}.conf.{motivo}-")
         )
 
-    def ejecutar(self, *argv):
+    def ejecutar(self, *argv, entrada=""):
         salida = io.StringIO()
+        original, sys.stdin = sys.stdin, io.StringIO(entrada)
+        self.addCleanup(setattr, sys, "stdin", original)
         with contextlib.redirect_stdout(salida):
             codigo = sip_clientes.main(list(argv))
         return codigo, json.loads(salida.getvalue())
@@ -194,6 +197,92 @@ class BajaTest(Base):
         codigo, documento = self.ejecutar("baja", "shoroban")
         self.assertEqual(codigo, 3)
         self.assertEqual(documento["error"], "no_existe")
+
+
+class WhatsappTest(Base):
+    NUMERO, CLAVE = "+34981123456", "Meta/clave+1=="
+
+    def alta(self, cliente="shoroban", numero=NUMERO, clave=CLAVE):
+        return self.ejecutar("alta-whatsapp", cliente, "--numero", numero, entrada=clave + "\n")
+
+    def ruta_wa(self, cliente="shoroban"):
+        return self.ruta(f"{cliente}.wa")
+
+    def test_creates_the_line_and_never_shows_the_password(self):
+        codigo, documento = self.alta()
+        self.assertEqual(codigo, 0)
+        usuario = documento["usuario"]
+        self.assertRegex(usuario, r"^ali[a-z0-9]{12}$")
+        self.assertEqual(
+            documento,
+            {"cliente": "shoroban", "proveedor": "whatsapp", "usuario": usuario, "dograh_direccion": usuario},
+        )
+        texto = leer(self.ruta_wa())
+        self.assertNotIn(self.CLAVE, texto)
+        self.assertIn(f"password_digest=MD5:{digest('34981123456', self.CLAVE)}", texto)
+        self.assertIn("username=34981123456\n", texto)
+        self.assertIn("match_request_uri=/^sips?:[+]?34981123456@/", texto)
+        self.assertIn("context=from-whatsapp", texto)
+        self.assertEqual(stat.S_IMODE(os.stat(self.ruta_wa()).st_mode), 0o640)
+
+    def test_a_second_run_keeps_the_user_and_takes_the_new_password_and_number(self):
+        _, primera = self.alta()
+        codigo, segunda = self.alta(numero="+34986000111", clave="otra-clave")
+        self.assertEqual((codigo, segunda["usuario"]), (0, primera["usuario"]))
+        texto = leer(self.ruta_wa())
+        self.assertIn(digest("34986000111", "otra-clave"), texto)
+        self.assertNotIn("34981123456", texto)
+
+    def test_a_refused_second_run_restores_the_line(self):
+        self.alta()
+        antes = leer(self.ruta_wa())
+        self.parchear("endpoint_cargado", lambda usuario: False)
+        codigo, documento = self.alta(clave="otra-clave")
+        self.assertEqual((codigo, documento["error"]), (4, "asterisk"))
+        self.assertEqual(leer(self.ruta_wa()), antes)
+
+    def test_a_refused_first_run_leaves_no_line(self):
+        self.parchear("endpoint_cargado", lambda usuario: False)
+        self.assertEqual(self.alta()[0], 4)
+        self.assertEqual(sip_clientes.rutas_conf(), [])
+        self.assertEqual(len(self.apartados("shoroban.wa", "fallo")), 1)
+
+    def test_a_number_of_another_customer_is_refused(self):
+        self.alta()
+        codigo, documento = self.alta(cliente="otra")
+        self.assertEqual((codigo, documento["error"]), (3, "existe"))
+        self.assertFalse(os.path.exists(self.ruta_wa("otra")))
+
+    def test_without_the_tls_transport_nothing_is_written(self):
+        self.parchear("transporte_tls_cargado", lambda: False)
+        self.assertEqual(self.alta()[0], 4)
+        self.assertEqual((sip_clientes.rutas_conf(), self.recargas), ([], 0))
+
+    def test_bad_input_is_rejected(self):
+        for numero, clave in (("981123456", self.CLAVE), ("+34 981", self.CLAVE), (self.NUMERO, ""), (self.NUMERO, "con espacios")):
+            codigo, documento = self.alta(numero=numero, clave=clave)
+            self.assertEqual((codigo, documento["error"]), (2, "datos"))
+        self.assertEqual(sip_clientes.rutas_conf(), [])
+
+    def test_the_phone_line_is_a_separate_file(self):
+        self.alta()
+        codigo, telefono = self.ejecutar("alta", "shoroban")
+        self.assertEqual(codigo, 0)
+        antes = leer(self.ruta_wa())
+        self.assertEqual(self.ejecutar("clave-nueva", "shoroban")[1]["usuario"], telefono["usuario"])
+        self.assertEqual(leer(self.ruta_wa()), antes)
+        self.assertEqual([linea["proveedor"] for linea in self.ejecutar("lista")[1]], ["twilio", "whatsapp"])
+
+    def test_baja_takes_both_lines_or_the_only_one(self):
+        self.alta()
+        self.ejecutar("alta", "shoroban")
+        self.alta(cliente="otra", numero="+34986000111")
+        self.parchear("endpoint_cargado", lambda usuario: False)
+        for cliente in ("shoroban", "otra"):
+            self.assertEqual(self.ejecutar("baja", cliente), (0, {"cliente": cliente, "baja": True}))
+            self.assertEqual(len(self.apartados(f"{cliente}.wa", "baja")), 1)
+        self.assertEqual(len(self.apartados("shoroban", "baja")), 1)
+        self.assertEqual(sip_clientes.rutas_conf(), [])
 
 
 class ListaTest(Base):
