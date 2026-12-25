@@ -1664,7 +1664,7 @@ def test_every_service_has_its_texts_in_both_languages():
 def test_the_openrouter_step_explains_the_steps_and_the_spend(client, notes):
     _approve(client)
     page = client.get("/conectar").text
-    assert "Credits → Add credits" in page and "¿Cuánto vas a gastar?" in page and "Límite recomendado" in page
+    assert "openrouter.ai/settings/credits" in page and "Add credits" in page and "¿Cuánto vas a gastar?" in page and "Límite recomendado" in page
     assert "Recepcionista telefónica" not in page  # its minutes only when the order has it
     assert page.index("Conectar OpenRouter</a>") < page.index("¿Cuánto vas a gastar?")
 

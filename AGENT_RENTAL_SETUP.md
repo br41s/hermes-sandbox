@@ -743,7 +743,10 @@ Assistant left that set with Site Launch step 8: in `agents` or in `manual`, the
 up (`hermes_cli/bl_connect/chat.py`): a Chatwoot account and inbox through the sites runner,
 the bot's registry entry in Hermes (`hermes_cli/bl_chat_registry.py`, picked up within a
 minute, no restart), and the widget (bl-site through its panel from 1.39.0; WordPress by the
-snippet on the done page and by e-mail). A profile with no OpenRouter key is asked for one;
+snippet on the done page and by e-mail). On a bl-site site the assistant reads `/api/knowledge` with a
+key of its own that the order sweep saves there through the panel and in the registry entry, existing
+entries included (`hermes_cli/bl_connect/knowledge.py`, bl-site-package 1.53.2); without it every
+question goes to a person, and the CEO hears it. A profile with no OpenRouter key is asked for one;
 the chat alone for a site with no profile gets a profile with no agents provisioned
 automatically (`provision(..., allow_no_agents=True)`), no CEO hand-over. An e-mail tells the
 customer when a bl-site chat goes live by itself, and the same news waits on the overview of the

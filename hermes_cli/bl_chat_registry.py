@@ -176,6 +176,37 @@ async def set_site_url(profile: str, site_url: str) -> int:
     return changed
 
 
+async def without_knowledge() -> list[tuple[str, str, str]]:
+    """``(account id, profile, siteUrl)`` of every enabled entry the bot cannot read the site for:
+    no ``knowledgeToken``. ``bl_connect/knowledge.py`` gives each one."""
+    async with rental._state_lock:
+        entries = _load_registry()["entries"]
+    return [(key, item["profile"], item["entry"]["siteUrl"]) for key, item in entries.items()
+            if isinstance(item, dict) and item.get("profile") and isinstance(item.get("entry"), dict)
+            and item["entry"].get("siteUrl") and item["entry"].get("enabled", True)
+            and not item["entry"].get("knowledgeToken")]
+
+
+async def set_knowledge(account_id: Any, profile: str, token: Optional[str]) -> int:
+    """Write ``token`` on ``profile``'s entry, unless it got one meanwhile; ``None`` records a failed
+    round instead. How many rounds have failed in a row (kept beside the entry, never served)."""
+    key = _account_key(account_id)
+    async with rental._state_lock:
+        state = _load_registry()
+        item = state["entries"].get(key)
+        if not isinstance(item, dict) or not isinstance(item.get("entry"), dict) or item.get("profile") != profile:
+            return 0  # removed while the site was being asked
+        if token is None:
+            item["knowledge_failures"] = item.get("knowledge_failures", 0) + 1
+        else:
+            item.pop("knowledge_failures", None)
+            if not item["entry"].get("knowledgeToken"):
+                item.update(entry=validate_entry({**item["entry"], "knowledgeToken": token}),
+                            updated_at=int(time.time()))
+        rental._save_state(REGISTRY_FILENAME, state)
+        return item.get("knowledge_failures", 0)
+
+
 async def set_enabled(profile: str, enabled: bool) -> int:
     """Switch every entry of ``profile`` on or off: the bot answers nothing for a disabled one. A
     customer who cancelled (``bl_offboarding.py``). How many entries the profile has."""

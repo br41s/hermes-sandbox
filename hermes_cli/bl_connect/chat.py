@@ -9,7 +9,8 @@
    invite to their inbox. The report's Agent Bot token arrives in ``bl_site_ops``'s ``secrets``.
 2. The lead bot's registry entry (``bl_chat_registry.upsert``, Contract 1), with the profile's
    OpenRouter key. A WordPress site also gets ``CHAT_KNOWLEDGE_TOKEN`` in its profile's ``.env`` and
-   the entry's ``knowledgeUrl`` / ``knowledgeToken`` (``ops/chat-assistant-wordpress.md``).
+   the entry's ``knowledgeUrl`` / ``knowledgeToken`` (``ops/chat-assistant-wordpress.md``). A bl-site
+   site answers for itself: ``knowledge.py`` gives it the token in the same sweep.
 3. The widget. bl-site: its panel API sets it (Contract 2, ``POST /api/site/texts``, from
    bl-site-package 1.39.0; an older site waits, retried every round, and the CEO hears it once).
    WordPress: the customer pastes it: the done page and one e-mail give the snippet and the WPCode
