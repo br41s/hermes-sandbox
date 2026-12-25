@@ -98,14 +98,15 @@ _PAGE: dict[str, dict[str, Any]] = {
         "steps": (f"<li>Entra en {_APPS} con la cuenta de Facebook de tu empresa, crea una app con el caso de uso de "
                   "WhatsApp y añade tu número (Step 2, Production setup). Si usabas ese número en WhatsApp, borra antes "
                   "su cuenta en el móvil.</li>"
-                  "<li>En esa misma pantalla, copia el <strong>Phone Number ID</strong> y el <strong>WhatsApp Business "
-                  "Account ID</strong>.</li>"
-                  f"<li>En {_USERS.format('usuarios del sistema')}, crea uno y asígnale tu app y tu cuenta de WhatsApp con "
-                  "todos los permisos. Después genera un token que no caduque nunca, con los permisos "
+                  "<li>En esa misma pantalla, copia el <strong>Phone Number ID</strong> y el <strong>Messaging account ID"
+                  "</strong> (antes se llamaba WhatsApp Business Account ID).</li>"
+                  f"<li>En {_USERS.format('usuarios del sistema')}, crea uno y asígnale con todos los permisos tres cosas: "
+                  "tu app, tu número (en «WhatsApp accounts») y tu cuenta de mensajes (en «Messaging "
+                  "accounts»). Después genera un token que no caduque nunca, con los permisos "
                   "<code>whatsapp_business_management</code> y <code>whatsapp_business_messaging</code>.</li>"
                   "<li>Publica la app: App settings → Basic (pide la dirección de tu política de privacidad) y luego "
                   "Publish. Sin publicar, Meta no entrega nada.</li><li>Pega aquí los tres datos.</li>"),
-        "phone_id": "Phone Number ID", "waba_id": "WhatsApp Business Account ID", "token": "Token permanente",
+        "phone_id": "Phone Number ID", "waba_id": "Messaging account ID", "token": "Token permanente",
         "token_hint": "Pégalo solo aquí. No lo envíes nunca por correo ni por chat, tampoco a nosotros.",
         "save": "Conectar WhatsApp",
         "connecting": "Estamos conectando tu WhatsApp: suele tardar unos 5 minutos. Esta página se actualiza sola.",
@@ -126,10 +127,11 @@ _PAGE: dict[str, dict[str, Any]] = {
             "skipped": "Para que tu recepcionista conteste también las llamadas de WhatsApp, conéctalo otra vez abajo."},
         "again": "Cambiar el número o el token", "again_calls": "Conectar otra vez, para añadir las llamadas",
         "errors": {
-            "token": ("Meta no acepta ese token. Genera otro, con los dos permisos y con tu cuenta de WhatsApp asignada al "
-                      "usuario del sistema, y vuelve a probar."),
+            "token": ("Meta no acepta ese token. Genera otro, con los dos permisos y con la app, el número y la cuenta de "
+                      "mensajes asignados al usuario del sistema, y vuelve a probar."),
             "ids": ("Meta no encuentra ese número en esa cuenta de WhatsApp. Comprueba los dos identificadores y que el "
-                    "usuario del sistema tenga asignada tu cuenta de WhatsApp."),
+                    "usuario del sistema tenga asignados el número («WhatsApp accounts») y la cuenta de mensajes "
+                    "(«Messaging accounts»)."),
             "number_taken": ("Tu bandeja no ha aceptado ese número: puede que ya esté conectado en otra cuenta. Lo estamos "
                              "mirando y te escribimos."),
             "failed": "Algo ha fallado al conectar tu WhatsApp. Ya lo sabemos; puedes volver a intentarlo."},
@@ -153,14 +155,15 @@ _PAGE: dict[str, dict[str, Any]] = {
         "steps": (f"<li>Go to {_APPS} with your company's Facebook account, create an app with the WhatsApp use case and add "
                   "your number (Step 2, Production setup). If you used that number on WhatsApp, delete its account on your "
                   "phone first.</li>"
-                  "<li>On that same screen, copy the <strong>Phone Number ID</strong> and the <strong>WhatsApp Business "
-                  "Account ID</strong>.</li>"
-                  f"<li>In {_USERS.format('system users')}, create one and assign it your app and your WhatsApp account with "
-                  "all permissions. Then generate a token that never expires, with the permissions "
+                  "<li>On that same screen, copy the <strong>Phone Number ID</strong> and the <strong>Messaging account ID"
+                  "</strong> (it used to be called WhatsApp Business Account ID).</li>"
+                  f"<li>In {_USERS.format('system users')}, create one and assign it three things with all permissions: "
+                  "your app, your number (under “WhatsApp accounts”) and your messaging account (under “Messaging "
+                  "accounts”). Then generate a token that never expires, with the permissions "
                   "<code>whatsapp_business_management</code> and <code>whatsapp_business_messaging</code>.</li>"
                   "<li>Publish the app: App settings → Basic (it asks for your privacy policy's address), then Publish. "
                   "Until it's published, Meta delivers nothing.</li><li>Paste the three values here.</li>"),
-        "phone_id": "Phone Number ID", "waba_id": "WhatsApp Business Account ID", "token": "Permanent token",
+        "phone_id": "Phone Number ID", "waba_id": "Messaging account ID", "token": "Permanent token",
         "token_hint": "Paste it only here. Never send it by e-mail or chat, not even to us.",
         "save": "Connect WhatsApp",
         "connecting": "We're connecting your WhatsApp: it usually takes about 5 minutes. This page refreshes itself.",
@@ -181,10 +184,10 @@ _PAGE: dict[str, dict[str, Any]] = {
             "skipped": "For your receptionist to answer WhatsApp calls too, connect it again below."},
         "again": "Change the number or the token", "again_calls": "Connect again, to add the calls",
         "errors": {
-            "token": ("Meta doesn't accept that token. Generate another one, with both permissions and with your WhatsApp "
-                      "account assigned to the system user, and try again."),
-            "ids": ("Meta can't find that number in that WhatsApp account. Check both ids, and that the system user has your "
-                    "WhatsApp account assigned."),
+            "token": ("Meta doesn't accept that token. Generate another one, with both permissions and with the app, the "
+                      "number and the messaging account assigned to the system user, and try again."),
+            "ids": ("Meta can't find that number in that WhatsApp account. Check both ids, and that the system user has "
+                    "both the number (“WhatsApp accounts”) and the messaging account (“Messaging accounts”) assigned."),
             "number_taken": ("Your inbox didn't accept that number: it may already be connected to another account. We're "
                              "looking into it and we'll write to you."),
             "failed": "Something failed while connecting your WhatsApp. We know; you can try again."},

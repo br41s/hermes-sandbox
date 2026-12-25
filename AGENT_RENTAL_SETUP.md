@@ -805,9 +805,11 @@ of BigLobster's (Brais, 2026-12-25; `WHATSAPP-BOT-PLAN.md`).
 The two are separate products, so each has its own block on its own screen, once the services the
 customer bought are ready: «Mensajes de WhatsApp» with the chat, «Llamadas de WhatsApp» with the
 receptionist, each with only its own warnings. A customer with both has one number, and connecting it
-on either screen connects both. The block has the Meta steps and three fields: Phone Number ID, WhatsApp
-Business Account ID and a permanent token. The app, the number and Meta's bill are the customer's. The
-token goes to the runner once and into their Chatwoot inbox; Hermes keeps no copy, so a failed attempt
+on either screen connects both. The block has the Meta steps and three fields: Phone Number ID, Messaging
+account ID (Meta's new name for the WhatsApp Business Account ID) and a permanent token. Meta now splits
+the number («WhatsApp accounts») from that account («Messaging accounts»), and the token's system user
+needs both assigned: with only the number, it answers HTTP 400, code 100 for the account (2026-12-25). The app,
+the number and Meta's bill are the customer's. The token goes to the runner once and into their Chatwoot inbox; Hermes keeps no copy, so a failed attempt
 needs it pasted again. Never ask for it by e-mail or chat (`hermes_cli/bl_connect/whatsapp.py`).
 
 - **Messages**: a WhatsApp inbox in their Chatwoot account. The bot that answers the web chat answers it

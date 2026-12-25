@@ -323,6 +323,15 @@ def _open(client, agents):
     return client.get("/conectar").text
 
 
+@pytest.mark.parametrize("lang", ["es", "en"])
+def test_the_steps_and_the_error_ask_for_both_halves_of_metas_account(lang):
+    """Meta keeps the number and the messaging account apart: a system user with only the number is refused."""
+    t = whatsapp_page._PAGE[lang]
+    for text in (t["steps"], t["errors"]["ids"]):
+        assert "WhatsApp accounts" in text and "Messaging accounts" in text
+    assert t["waba_id"] in t["steps"]
+
+
 def test_the_customer_connects_it_from_the_page(client, env):
     _customer(chats={OID: CHAT}, voices={OID: VOICE})
     page = _open(client, ["chat-assistant", "ai-receptionist"])
