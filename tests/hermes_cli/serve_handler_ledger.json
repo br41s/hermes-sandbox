@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 419
+   "undecided": 422
   },
   "rpc": {
    "authority": 128,
@@ -229,6 +229,7 @@
   {"current_path": "hermes_cli.bl_status:estado", "decision": "undecided", "handler": "GET /estado", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.fork_ext.web:health_check", "decision": "undecided", "handler": "GET /health", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:login_page", "decision": "undecided", "handler": "GET /login", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_house_rules_page:reglas", "decision": "undecided", "handler": "GET /reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.gateway_connections_reach:oauth_callback; surface: gateway_connections", "decision": "undecided", "handler": "GET /webapp/gateway-connections/oauth/callback", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:launch_page", "decision": "undecided", "handler": "GET /webapp/launch", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:child_window_page", "decision": "undecided", "handler": "GET /webapp/window", "kind": "http", "ref": ""},
@@ -408,6 +409,8 @@
   {"current_path": "hermes_cli.bl_connect.domain:domain_submit", "decision": "undecided", "handler": "POST /conectar/dominio", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:renew_link", "decision": "undecided", "handler": "POST /conectar/nuevo-enlace", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.rules:rules_submit", "decision": "undecided", "handler": "POST /conectar/reglas", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_house_rules_page:guardar", "decision": "undecided", "handler": "POST /reglas", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_house_rules_page:volver", "decision": "undecided", "handler": "POST /reglas/original", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:redeem_window_ticket", "decision": "undecided", "handler": "POST /webapp/window-session", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.config_env:update_config", "decision": "undecided", "handler": "PUT /api/config", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.analytics:update_config_raw", "decision": "undecided", "handler": "PUT /api/config/raw", "kind": "http", "ref": ""},

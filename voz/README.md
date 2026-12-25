@@ -333,6 +333,14 @@ cambia en la UI, se copia aquí. Desde el prompt v24, los hechos (productos, pre
 oferta y el contacto) no están en ninguno de los dos ficheros: llegan en cada llamada en
 `{{initial_context.hechos}}`, así que un cambio en la web llega a Ali sin publicar nada. Lo que la
 web no publica en ese bloque sigue en `negocio/biglobster.md`.
+
+Las reglas de BigLobster se editan en `https://hermes.biglobster.top/reglas` (`hermes_cli/bl_house_rules.py`,
+detrás del login del panel), sin desplegar ni publicar nada: Hermes las sirve con el registro del lead
+bot (`rules`) y en un minuto las usan el chat, el WhatsApp y Ali, que las recibe con el pre-call. Mandan
+sobre `negocio/biglobster.md`, que queda de texto original y de respaldo: lo usa el lead bot si nadie ha
+guardado nada en la página o si arranca con Hermes caído. Desde que se guarda allí, un cambio en el
+fichero no llega a nadie hasta copiarlo en la página (ella avisa de que el original ha cambiado), y
+`build_prompt.py --con-reglas`, que usa el simulador, sigue leyendo el fichero.
 Resto de la configuración, hecha en la UI el 11/12/2026:
 
 - Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo

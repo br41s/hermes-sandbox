@@ -11,6 +11,7 @@ import {
   refreshHermesRegistry,
   refreshSeconds,
 } from "./registry.js";
+import { resolveBusinessRules } from "./business.js";
 
 const SAMPLE = { "2": { chatwootAccountId: 2, siteUrl: "https://example.com", enabled: true } };
 
@@ -265,5 +266,47 @@ test("biglobsterNoticeEntry: only the local registry; a Hermes entry with that i
     if (saved === undefined) delete process.env.DIGEST_PREVIEW_ACCOUNT;
     else process.env.DIGEST_PREVIEW_ACCOUNT = saved;
     _resetHermesRegistryForTests();
+  }
+});
+
+test("hermes: the rules edited on /reglas win over the file, and leave with them", async () => {
+  const cap = captureLogs();
+  const text = () => resolveBusinessRules({ businessRules: "biglobster" }, null);
+  const fetchBody = (body) => refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond(body), log: cap.log });
+  try {
+    await freshWithHermes(cap.log);
+    assert.equal(text().source, "file");
+    await fetchBody({ ...HERMES_BODY, version: "v2", rules: { biglobster: "\n### Del panel\n" } });
+    assert.deepEqual(text(), { text: "### Del panel", takesOrders: true, source: "panel" });
+    // The site's own rules still come first, and another customer's name is untouched.
+    assert.equal(resolveBusinessRules({ businessRules: "biglobster" }, { business_rules: { sells: "Coco" } }).source, "site");
+    assert.equal(resolveBusinessRules({ businessRules: "shoroban" }, null).source, "file");
+    // A failed fetch keeps them; a body without them brings the file back.
+    await refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond({}, 503), log: cap.log });
+    assert.equal(text().source, "panel");
+    await fetchBody({ ...HERMES_BODY, version: "v3" });
+    assert.equal(text().source, "file");
+  } finally {
+    cap.restore();
+    _resetHermesRegistryForTests();
+    clearEnv();
+  }
+});
+
+test("hermes: rules that cannot be used are ignored without losing the customers", async () => {
+  const cap = captureLogs();
+  try {
+    await freshWithHermes(cap.log);
+    for (const [i, bad] of [{ biglobster: "" }, { biglobster: 7 }, { biglobster: "x".repeat(20_001) }, { "../x": "hola" }, []].entries()) {
+      const body = { ...HERMES_BODY, version: `bad${i}`, rules: bad };
+      assert.equal(await refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond(body), log: cap.log }), "ok");
+      assert.equal(resolveBusinessRules({ businessRules: "biglobster" }, null).source, "file");
+      assert.equal(getRegistryEntry(5).siteUrl, "https://cliente.example");
+    }
+    assert.ok(!cap.lines.some((l) => l.includes("hola")), "a rule text is never logged");
+  } finally {
+    cap.restore();
+    _resetHermesRegistryForTests();
+    clearEnv();
   }
 });

@@ -718,6 +718,8 @@ def informe(resultado, previas, n_runs, n_elegibles):
         for i, leccion in enumerate(lecciones, 1):
             origen = _build_prompt().source_of("biglobster", str(leccion.get("texto_viejo") or ""))
             sufijo = f" (en {origen})" if origen else " (texto no encontrado en el repo)"
+            if origen and "/negocio/" in origen:
+                sufijo = f" (en {origen}; si las reglas se editaron en el panel de Hermes, cámbialo en /reglas)"
             lecciones_lineas.append(
                 f"{i}. {leccion.get('titulo')} — sección «{leccion.get('seccion')}»{sufijo}"
             )
