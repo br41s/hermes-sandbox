@@ -435,6 +435,7 @@ def add_relay(token: str, relay: dict, site_url: str) -> str:
 
 CHAT_SERVICE_EMAIL = "chatwoot-runner@biglobster.top"  # the service user; never a person's address
 CHAT_BOT_NAME = "BigLobster"
+CHATWOOT_SERVICE = "zizhirxoo2p6azitnkr7rf4w"  # Coolify's uuid for Chatwoot; ``CHATWOOT_SERVICE_UUID=`` overrides it
 BOT_WEBHOOK_PREFIX = "https://wa.biglobster.top/webhook?secret="
 CHAT_ORDER_RE = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
 ORIGIN_RE = re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")
@@ -442,6 +443,10 @@ ORIGIN_RE = re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")
 
 class ChatwootError(RuntimeError):
     """A Chatwoot call that failed; its text names the call and the status, never a body or a token."""
+
+    def __init__(self, text: str, status: int = 0):
+        super().__init__(text)
+        self.status = status
 
 
 def chatwoot(base: str, method: str, path: str, token: str, body: dict | None = None):
@@ -454,7 +459,7 @@ def chatwoot(base: str, method: str, path: str, token: str, body: dict | None = 
         with urllib.request.urlopen(request, timeout=60) as response:
             text = response.read().decode()
     except urllib.error.HTTPError as exc:  # its body may echo what was sent: never forwarded
-        raise ChatwootError(f"Chatwoot {method} {label} answered {exc.code}") from None
+        raise ChatwootError(f"Chatwoot {method} {label} answered {exc.code}", exc.code) from None
     except (urllib.error.URLError, OSError) as exc:
         raise ChatwootError(f"Chatwoot {method} {label} unreachable ({type(exc).__name__})") from None
     try:
@@ -468,6 +473,35 @@ def _items(answer) -> list:
     if isinstance(answer, dict):
         answer = answer.get("payload", answer.get("data", []))
     return [x for x in answer if isinstance(x, dict)] if isinstance(answer, list) else []
+
+
+def _platform_account(base: str, platform: str, account_id: int) -> dict | None:
+    """The account, asked for by its id; ``None`` when it is gone. Not looked up in the list, which one
+    deleted account can break for all (``_forget_account``)."""
+    try:
+        return chatwoot(base, "GET", f"/platform/api/v1/accounts/{account_id}", platform)
+    except ChatwootError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def _forget_account(config: dict, account_id: int) -> str:
+    """Remove our platform app's permission on a deleted account; why not, or "". Chatwoot leaves it behind
+    and has no API to remove it, and its account list then answers 500 for every account (2026-12-25)."""
+    service = config.get("CHATWOOT_SERVICE_UUID") or CHATWOOT_SERVICE
+    try:
+        names = subprocess.run(["docker", "ps", "-q", "--filter", f"label=coolify.serviceUuid={service}",
+                                "--filter", "label=com.docker.compose.service=rails"],
+                               capture_output=True, text=True, timeout=60, check=True).stdout.split()
+        if len(names) != 1:
+            return f"{len(names)} Chatwoot rails containers are running, not 1"
+        code = f'PlatformAppPermissible.where(permissible_type: "Account", permissible_id: {int(account_id)}).delete_all'
+        done = subprocess.run(["docker", "exec", names[0], "bundle", "exec", "rails", "runner", code],
+                              capture_output=True, text=True, timeout=300, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"the account's permission in Chatwoot was not removed ({type(exc).__name__})"
+    return f"the account's permission in Chatwoot was not removed (exit {done.returncode})" if done.returncode else ""
 
 
 def _token_of(value) -> str:
@@ -920,8 +954,7 @@ def connect_whatsapp(config: dict, task: dict) -> dict:
         return {"ok": False, "error": f"{kind}{exc}"}
     account_id = int(fields["account_id"])
     try:
-        account = next((a for a in _items(chatwoot(base, "GET", "/platform/api/v1/accounts", platform))
-                        if a.get("id") == account_id), {})
+        account = _platform_account(base, platform, account_id) or {}
         if str((account.get("custom_attributes") or {}).get("bl_order_id") or "") != fields["order_id"]:
             return {"ok": False, "error": f"Chatwoot account {account_id} is not this order's"}
         admin = _chat_admin_token(base, platform, account_id)
@@ -1045,10 +1078,10 @@ def delete_chat_account(config: dict, task: dict) -> dict:
     if not ID_RE.match(account) or not CHAT_ORDER_RE.match(order_id):
         return {"ok": False, "error": "the task carries no valid account_id and order_id"}
     try:
-        found = next((a for a in _items(chatwoot(base, "GET", "/platform/api/v1/accounts", platform))
-                      if str(a.get("id")) == account), None)
-        if found is None:
-            return {"ok": True, "already_gone": True}
+        found = _platform_account(base, platform, int(account))
+        if found is None:  # an earlier run may have stopped before the permission
+            problem = _forget_account(config, int(account))
+            return {"ok": False, "error": f"{problem} (account {account})"} if problem else {"ok": True, "already_gone": True}
         if str((found.get("custom_attributes") or {}).get("bl_order_id") or "") != order_id:
             return {"ok": False, "error": f"account {account} was not made for this order: refusing"}
         refusal = _too_many("delete_chat_account", account)
@@ -1063,6 +1096,9 @@ def delete_chat_account(config: dict, task: dict) -> dict:
     except (ChatwootError, KeyError, TypeError, ValueError) as exc:
         detail = str(exc) if isinstance(exc, ChatwootError) else f"Chatwoot answered an unexpected shape ({type(exc).__name__})"
         return {"ok": False, "error": f"{detail} (account {account})"}
+    problem = _forget_account(config, int(account))
+    if problem:
+        return {"ok": False, "error": f"{problem} (account {account})"}
     log(f"chat {order_id}: account {account} deleted")
     return {"ok": True}
 

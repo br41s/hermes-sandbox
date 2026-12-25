@@ -205,6 +205,11 @@ class FakeChatwoot:
             self.accounts.append({"id": len(self.accounts) + 1, "name": body["name"],
                                   "custom_attributes": body["custom_attributes"]})
             return self.accounts[-1]
+        if method == "GET" and (one := re.fullmatch(r"/platform/api/v1/accounts/(\d+)", path)):
+            found = next((a for a in self.accounts if a["id"] == int(one[1])), None)
+            if found is None:
+                raise runner.ChatwootError("Chatwoot GET /platform/api/v1/accounts/:id answered 404", 404)
+            return found
         if (method, path) == ("POST", "/platform/api/v1/users"):
             return self.users.setdefault(body["email"], {"id": 7, "email": body["email"]})
         if path.endswith("/account_users"):
@@ -917,12 +922,43 @@ class LeavingChatwoot(FakeChatwoot):
 
 
 def test_delete_chat_account_takes_the_customers_users_off_first(monkeypatch, ledger):
-    fake = LeavingChatwoot()
+    fake, forgotten = LeavingChatwoot(), []
     monkeypatch.setattr(runner, "chatwoot", fake)
+    monkeypatch.setattr(runner, "_forget_account", lambda config, account: forgotten.append(account) or "")
     assert runner.delete_chat_account(CONFIG, {"account_id": "4", "order_id": "ord_1"}) == {"ok": True}
-    assert fake.deleted == ["/api/v1/accounts/4/agents/2", "/platform/api/v1/accounts/4"]
+    assert fake.deleted == ["/api/v1/accounts/4/agents/2", "/platform/api/v1/accounts/4"] and forgotten == [4]
     fake.accounts.pop(0)
     assert runner.delete_chat_account(CONFIG, {"account_id": "4", "order_id": "ord_1"})["already_gone"] is True
+    assert forgotten == [4, 4]
+    assert ("GET", "/platform/api/v1/accounts") not in fake.calls, "one deleted account breaks that list"
+
+
+def test_a_permission_left_behind_is_a_failed_deletion_and_a_retry_finishes_it(monkeypatch, ledger):
+    fake, answers = LeavingChatwoot(), ["not removed", "not removed", ""]
+    monkeypatch.setattr(runner, "chatwoot", fake)
+    monkeypatch.setattr(runner, "_forget_account", lambda config, account: answers.pop(0))
+    task = {"account_id": "4", "order_id": "ord_1"}
+    assert runner.delete_chat_account(CONFIG, task) == {"ok": False, "error": "not removed (account 4)"}
+    fake.accounts.pop(0)
+    assert not runner.delete_chat_account(CONFIG, task)["ok"]
+    assert runner.delete_chat_account(CONFIG, task) == {"ok": True, "already_gone": True}
+
+
+@pytest.mark.parametrize("containers, code, ok", [("abc\n", 0, True), ("abc\n", 1, False), ("", 0, False), ("a\nb\n", 0, False)])
+def test_forgetting_an_account_touches_only_its_permission_in_the_one_rails_container(monkeypatch, containers, code, ok):
+    ran = []
+
+    def run(argv, **kw):
+        ran.append(argv)
+        return SimpleNamespace(returncode=0 if argv[1] == "ps" else code, stdout=containers, stderr="")
+
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    assert (runner._forget_account({}, 6) == "") is ok
+    if containers == "abc\n":
+        assert ran[1] == ["docker", "exec", "abc", "bundle", "exec", "rails", "runner",
+                          'PlatformAppPermissible.where(permissible_type: "Account", permissible_id: 6).delete_all']
+    else:
+        assert len(ran) == 1
 
 
 @pytest.mark.parametrize("task", [{"account_id": "4", "order_id": "ord_2"}, {"account_id": "5", "order_id": "ord_1"},
