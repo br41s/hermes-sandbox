@@ -451,6 +451,21 @@ def test_plates_are_checked_before_anything_is_uploaded(home, monkeypatch, plate
     assert fake.sent("POST", "/wp/v2/media") == [] and fake.writes(1) == []
 
 
+def test_a_background_in_the_svg_is_refused_only_over_a_plate(home, monkeypatch):
+    """Over a plate an opaque ground hides the artwork; without one it is the graphic's own ground."""
+    ready(monkeypatch, Site([post(1, AGENT_BODY)]))
+    folder = home / "infographic" / "plates"
+    folder.mkdir(parents=True)
+    Image.new("RGB", (30, 20)).save(folder / "abcdef012345.png")
+    grounded = SVG.replace("</desc>", '</desc><rect x="0" y="0" width="800" height="400" fill="#FFF7F2"/>')
+    plates = [{"plate_id": "abcdef012345", "rect": [40, 290, 720, 100]}]
+
+    covered = call(action="check", **args(svg=grounded, plates=plates))
+    assert not covered["ok"] and any("poster-art-covered" in item for item in covered["findings"])
+    assert call(action="check", **args(svg=grounded))["ok"], "no plate, nothing to hide"
+    assert call(action="check", **args(plates=plates))["ok"], "bars alone leave the artwork visible"
+
+
 # ── skip ────────────────────────────────────────────────────────────────────
 
 def test_skip_marks_a_post_considered_so_the_next_run_moves_on(home, monkeypatch):
