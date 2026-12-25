@@ -250,6 +250,9 @@ services:
       # One file per customer SIP user, written by /opt/voz/sip_clientes.py on
       # the host and picked up with `module reload res_pjsip.so` (no restart).
       - ./clientes-sip:/etc/asterisk/clientes:ro
+      # voz.pem, the certificate of VOZ_TLS_HOST for WhatsApp calls, renewed by
+      # tls/exportar_cert.py. The directory, not the file: a renewal replaces it.
+      - ./tls:/etc/asterisk/tls:ro
 
   coturn:
     # TURN for Dograh's browser test calls (phase E3). Host networking, like

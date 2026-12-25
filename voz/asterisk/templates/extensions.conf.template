@@ -23,6 +23,17 @@ exten => _[a-z0-9].,1,NoOp(Cliente ${CHANNEL(endpoint)}: ${CALLERID(num)} -> ${E
  same => n(dograh),Stasis(${DOGRAH_STASIS_APP})
  same => n,Hangup()
 
+[from-whatsapp]
+; A customer's WhatsApp number (clientes/*.wa.conf). Meta dials the business
+; number itself, so the endpoint, which that number picked and Meta's password
+; proved, gives the SIP user Dograh routes on. A caller may arrive as a WhatsApp
+; user id (BSUID) instead of a phone number: that is dropped, so nobody reads it
+; as a number to call back.
+exten => _[+0-9].,1,NoOp(WhatsApp ${CHANNEL(endpoint)}: ${CALLERID(num)} -> ${EXTEN})
+ same => n,GotoIf(${REGEX("^[+]?[0-9]{7,15}$" ${CALLERID(num)})}?dograh)
+ same => n,Set(CALLERID(all)=)
+ same => n(dograh),Goto(from-cliente,${CHANNEL(endpoint)},1)
+
 [voz-fallback]
 exten => s,1,NoOp(Dograh unavailable or call returned from Stasis: ${STASISSTATUS})
 ; ===== TODO(Brais): fallback when Dograh is down =====

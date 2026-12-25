@@ -3,12 +3,15 @@
 ;     (see pjsip_zadarma.conf).
 ;   - Twilio: Twilio dials us with <Dial><Sip> and is identified by the IP
 ;     ranges of its SIP signalling (see pjsip_twilio.conf).
-; entrypoint.sh always writes both included files; for a disabled line it
+; WhatsApp calls need a TLS transport of their own (pjsip_whatsapp.conf), also
+; optional: Meta dials us over TLS, one endpoint per customer number.
+; entrypoint.sh always writes the included files; for a disabled line it
 ; writes a single comment instead, so these #include lines always resolve.
 ;
 ; A third kind of line: each customer's own number (Twilio <Dial><Sip>, or a
 ; Zadarma SIP URI forward) dials a SIP user of its own, one file per customer
-; in clientes/ (written by /opt/voz/sip_clientes.py, mounted read-only).
+; in clientes/ (written by /opt/voz/sip_clientes.py, mounted read-only). A
+; customer's WhatsApp number is a second file there, <customer>.wa.conf.
 
 [global]
 type=global
@@ -29,5 +32,6 @@ local_net=127.0.0.0/8
 
 #include pjsip_zadarma.conf
 #include pjsip_twilio.conf
+#include pjsip_whatsapp.conf
 ; No customer yet, or no mount: #tryinclude matches nothing and is skipped.
 #tryinclude clientes/*.conf

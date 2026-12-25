@@ -1,0 +1,13 @@
+# Traefik dynamic file: copy to /data/coolify/proxy/dynamic/voz-cert.yaml.
+# Its only job is to make Traefik request and renew the certificate of the voice
+# server's name, which tls/exportar_cert.py then hands to Asterisk. Nothing is
+# served over HTTPS here: noop@internal answers 418 to everyone.
+http:
+  routers:
+    voz-cert:
+      rule: Host(`voz.biglobster.top`)
+      entryPoints:
+        - https
+      service: noop@internal
+      tls:
+        certResolver: letsencrypt
