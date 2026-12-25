@@ -185,6 +185,17 @@ def test_it_is_off_until_the_owner_turns_it_on(client, env, monkeypatch):
     assert "whatsapp_token" not in _open(client, ["chat-assistant"])
 
 
+@pytest.mark.parametrize("value, offered", [
+    (OID, True), (f"ord_x, {OID}", True), ("ON", True), ("ord_x", False), (f"{OID}2", False), ("off", False), ("", False)])
+def test_it_can_be_offered_to_some_orders_only(client, env, monkeypatch, value, offered):
+    _customer(chats={OID: CHAT})
+    monkeypatch.setattr(voice, "_number_link", lambda oid: "https://hermes.test/conectar?o=x")
+    monkeypatch.setenv("BL_WHATSAPP_CONNECT", value)
+    assert ("whatsapp_token" in _open(client, ["chat-assistant"])) is offered
+    assert ("WhatsApp" in chat._rules_paragraph(CHAT, OID)) is offered
+    assert _connect() == (None if offered else "not_ready")
+
+
 def test_the_chats_ready_e_mail_links_to_it_only_while_it_is_on(env, monkeypatch):
     monkeypatch.setattr(voice, "_number_link", lambda oid: "https://hermes.test/conectar?o=x")
     assert "https://hermes.test/conectar?o=x" in chat._rules_paragraph(CHAT, OID)
