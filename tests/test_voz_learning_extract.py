@@ -80,6 +80,7 @@ def _raw_run(**overrides):
 def _data(runs=None, prompt="Prompt de Ali", saludo="Hola"):
     return {
         "def": {
+            "workflow_id": 2,
             "definition_id": 12,
             "version_number": 12,
             "workflow_json": {
@@ -305,14 +306,29 @@ class TestBuildSql:
         assert "COMMIT;" in sql
 
 
+    def test_default_flow_is_the_one_on_biglobsters_number(self):
+        sql = mod.build_sql(None, DESDE, HASTA)
+        lookup = f"(SELECT inbound_workflow_id FROM telephony_phone_numbers\n      WHERE ltrim(address, '+') = '{mod.NUMERO_BIGLOBSTER}'"
+        assert sql.count(lookup) == 2  # the published prompt and the calls come from the same flow
+        assert "telephony_phone_numbers" not in mod.build_sql(1, DESDE, HASTA)
+
+
 class TestOutput:
+    def test_the_flow_read_is_the_one_reported(self):
+        assert mod.build_output(_data(), DESDE, HASTA)["workflow_id"] == 2
+
+    def test_no_flow_on_the_number_is_an_error_not_an_empty_week(self, tmp_path):
+        salida = tmp_path / "salida"
+        rc = mod.main(["--salida", str(salida)], runner=_runner_returning({"def": None, "runs": []}))
+        assert rc == 1 and not salida.exists()
+
     def test_semana_label(self):
-        output = mod.build_output(_data(), DESDE, HASTA, 1)
+        output = mod.build_output(_data(), DESDE, HASTA)
         assert output["semana"] == "2026-W50"
 
     def test_prompt_sha256(self):
         prompt = "  Prompt de Ali  \n"
-        output = mod.build_output(_data(prompt=prompt, saludo="Hola, soy Ali"), DESDE, HASTA, 1)
+        output = mod.build_output(_data(prompt=prompt, saludo="Hola, soy Ali"), DESDE, HASTA)
         publicada = output["version_publicada"]
         assert publicada["prompt"] == prompt
         assert publicada["saludo"] == "Hola, soy Ali"

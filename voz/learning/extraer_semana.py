@@ -38,7 +38,8 @@ from pathlib import Path
 DEFAULT_COMPOSE_DIR = "/opt/voz"
 DEFAULT_SALIDA = "/data/hermes/opt-data/voz-learning/entrada"
 DEFAULT_DIAS = 7
-DEFAULT_WORKFLOW = 1
+# BigLobster's line: the week is read from whichever flow answers it, not from a fixed id.
+NUMERO_BIGLOBSTER = "15755735553"
 DEFAULT_RETENER_SEMANAS = 8
 DEFAULT_OWNER = "10000:10000"
 PSQL_TIMEOUT_S = 120
@@ -485,7 +486,7 @@ def _semana_de(momento: datetime) -> str:
     return f"{iso.year}-W{iso.week:02d}"
 
 
-def build_output(data: dict, desde: datetime, hasta: datetime, workflow_id: int) -> dict:
+def build_output(data: dict, desde: datetime, hasta: datetime) -> dict:
     """El documento completo: versión publicada y una entrada por llamada."""
     data = _dict(data)
     definicion = _dict(data.get("def"))
@@ -512,7 +513,7 @@ def build_output(data: dict, desde: datetime, hasta: datetime, workflow_id: int)
         "desde": desde.isoformat(),
         "hasta": hasta.isoformat(),
         "generado": datetime.now(UTC).isoformat(),
-        "workflow_id": workflow_id,
+        "workflow_id": _entero_o_none(definicion.get("workflow_id")),
         "version_publicada": {
             "definition_id": _entero_o_none(definicion.get("definition_id")),
             "version_number": _entero_o_none(definicion.get("version_number")),
@@ -524,15 +525,21 @@ def build_output(data: dict, desde: datetime, hasta: datetime, workflow_id: int)
     }
 
 
-def build_sql(workflow_id: int, desde: datetime, hasta: datetime) -> str:
-    """SELECT de solo lectura de la semana; solo entran tipos ya validados."""
-    if type(workflow_id) is not int:
+def build_sql(workflow_id: int | None, desde: datetime, hasta: datetime) -> str:
+    """SELECT de solo lectura de la semana; solo entran tipos ya validados.
+
+    Sin ``workflow_id``, el flujo es el que atiende hoy el número de BigLobster."""
+    if workflow_id is not None and type(workflow_id) is not int:
         raise ValueError("workflow_id debe ser un entero")
     for nombre, valor in (("desde", desde), ("hasta", hasta)):
         if not isinstance(valor, datetime) or valor.tzinfo is None or valor.utcoffset() is None:
             raise ValueError(f"{nombre} debe ser un datetime con zona horaria")
 
-    wf = str(workflow_id)
+    wf = str(workflow_id) if workflow_id is not None else (
+        "(SELECT inbound_workflow_id FROM telephony_phone_numbers\n"
+        f"      WHERE ltrim(address, '+') = '{NUMERO_BIGLOBSTER}' AND is_active AND inbound_workflow_id IS NOT NULL\n"
+        "      ORDER BY id LIMIT 1)"
+    )
     inicio = desde.isoformat()
     fin = hasta.isoformat()
     return (
@@ -540,6 +547,7 @@ def build_sql(workflow_id: int, desde: datetime, hasta: datetime) -> str:
         "SELECT json_build_object(\n"
         "  'def', (\n"
         "    SELECT json_build_object(\n"
+        "      'workflow_id', w.id,\n"
         "      'definition_id', w.released_definition_id,\n"
         "      'version_number', d.version_number,\n"
         "      'workflow_json', d.workflow_json\n"
@@ -693,8 +701,8 @@ def main(argv=None, *, runner=run_sql) -> int:
                         help="días hacia atrás desde --hasta")
     parser.add_argument("--hasta", default=None,
                         help="fin de la ventana en ISO-8601 (por defecto, ahora en UTC)")
-    parser.add_argument("--workflow", type=int, default=DEFAULT_WORKFLOW,
-                        help="id del workflow de Dograh")
+    parser.add_argument("--workflow", type=int, default=None,
+                        help="id del workflow de Dograh (por defecto, el que atiende el número de BigLobster)")
     parser.add_argument("--retener-semanas", type=int, default=DEFAULT_RETENER_SEMANAS,
                         help="semanas de ficheros que se conservan")
     parser.add_argument("--owner", default=DEFAULT_OWNER,
@@ -723,7 +731,11 @@ def main(argv=None, *, runner=run_sql) -> int:
         return 1
 
     try:
-        output = build_output(_parse_sql_stdout(raw), desde, hasta, args.workflow)
+        data = _parse_sql_stdout(raw)
+        if not _dict(data).get("def"):
+            print("ERROR: ningún flujo de Dograh atiende el número (o no existe ese --workflow)", file=sys.stderr)
+            return 1
+        output = build_output(data, desde, hasta)
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
         print(f"ERROR: salida de psql ilegible ({type(exc).__name__})", file=sys.stderr)
         return 1
