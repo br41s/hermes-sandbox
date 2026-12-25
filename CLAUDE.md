@@ -707,7 +707,7 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   them (`AGENT_RENTAL_SETUP.md`, AI images).
 
 - **A customer's WhatsApp: messages to the chat, calls to the receptionist** (2026-12-25,
-  `hermes_cli/bl_connect/whatsapp.py`, `AGENT_RENTAL_SETUP.md`). Off until `BL_WHATSAPP_CONNECT=on`.
+  `hermes_cli/bl_connect/whatsapp.py`, `AGENT_RENTAL_SETUP.md`). Off until `BL_WHATSAPP_CONNECT` is `on` (everyone) or lists order ids (only those).
   Hermes never keeps the customer's Meta token: runner once, then their Chatwoot inbox. Calls reach
   Asterisk over SIP TLS on 5061, open only to Meta's ranges, which change (`voz/README.md`).
 

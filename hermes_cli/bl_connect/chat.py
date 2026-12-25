@@ -302,7 +302,7 @@ def _rules_paragraph(rec: dict, order_id: str) -> str:
 
     lang = "en" if rec.get("lang") == "en" else "es"
     link = rules.link_for(order_id, rec.get("lang") or "es")
-    page = voice._number_link(order_id) if whatsapp.enabled() else None
+    page = voice._number_link(order_id) if whatsapp.enabled(order_id) else None
     return ((_RULES_LINE[lang].format(rules=link) + "\n\n" if link else "")
             + (_WHATSAPP_LINE[lang].format(link=page) + "\n\n" if page else ""))
 

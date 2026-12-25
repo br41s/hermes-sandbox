@@ -16,8 +16,8 @@ later has one number, and connecting it again adds the calls to the inbox it alr
 Every customer uses their own Meta app and account (Brais, 2026-12-25): never one of BigLobster's, which
 would reach other businesses' accounts and need Tech Provider status (``WHATSAPP-BOT-PLAN.md``).
 
-Off until ``BL_WHATSAPP_CONNECT=on`` in the service env: the server needs its one-time set-up first
-(``voz/README.md``).
+Off until ``BL_WHATSAPP_CONNECT`` in the service env: ``on`` offers it to every customer, a list of order
+ids only to those (to try it on an order of ours). The server needs its set-up first (``voz/README.md``).
 
 State: ``bl_whatsapp_setup.json`` (0600, the rental webhook's lock), one record per customer, moved by
 the order sweep and at once by the page. The token is never on the record: it waits in the runner's
@@ -46,9 +46,11 @@ _VOICE_READY = ("needs_number", "adding_number", "testing", "live")
 _CUSTOMER_ERRORS = ("token", "ids", "number_taken")
 
 
-def enabled() -> bool:
-    """Whether customers are offered it. The service env: the connect page runs in no profile's scope."""
-    return os.environ.get("BL_WHATSAPP_CONNECT", "").strip().lower() == "on"
+def enabled(order_id: str) -> bool:
+    """Whether this order is offered it: ``on`` is every order, anything else a list of order ids.
+    The service env: the connect page runs in no profile's scope."""
+    value = os.environ.get("BL_WHATSAPP_CONNECT", "").strip()
+    return value.lower() == "on" or order_id in re.findall(r"[^\s,]+", value)
 
 
 def _services(order_id: str) -> Optional[dict]:
@@ -85,7 +87,7 @@ def _of_profile(numbers: dict, profile: str) -> tuple[Optional[str], dict]:
 def facts(order_id: str) -> Optional[dict]:
     """What the page shows: the services the number would serve and where it stands. None until they
     are ready. Caller holds the lock."""
-    services = _services(order_id) if enabled() else None
+    services = _services(order_id) if enabled(order_id) else None
     if not services:
         return None
     _, rec = _of_profile(rental._load_state(WHATSAPP_FILENAME).get("numbers") or {}, services["profile"])
@@ -103,7 +105,7 @@ async def connect(order_id: str, phone_number_id: str, waba_id: str, token: str)
         return "bad_token"
     now = int(time.time())
     async with rental._state_lock:
-        services = _services(order_id) if enabled() else None
+        services = _services(order_id) if enabled(order_id) else None
         if not services:
             return "not_ready"
         state = rental._load_state(WHATSAPP_FILENAME)
