@@ -18,10 +18,10 @@
  */
 
 import { createHash } from "node:crypto";
-import { Router, json } from "express";
-import { findEntryByVoiceSecret, voiceNoticeTarget } from "./registry.js";
+import { Router, json, urlencoded } from "express";
+import { findEntryByAfterDialToken, findEntryByVoiceSecret, voiceNoticeTarget } from "./registry.js";
 import { fetchKnowledge, searchCatalogue } from "./knowledge.js";
-import { parseCallNote, notifyCallEnded } from "./notify.js";
+import { parseCallNote, notifyCallEnded, notifyMissedCall } from "./notify.js";
 import { lookupMemory, rememberCall, forgetCaller } from "./memory.js";
 import { getSnapshot } from "./snapshot.js";
 import { renderFacts, hasNet } from "./facts.js";
@@ -54,7 +54,16 @@ const MAX_ORDER_LINES = 30;
 const MAX_UNITS = 9999;
 const REF = /^[A-Za-z0-9._-]{1,64}$/;
 
+// Missed-call emails: one per call and kind, and a ceiling per customer and hour, because the
+// URL's token is all that protects the route.
+const MAX_MISSED_PER_HOUR = 30;
+const CALL_SID = /^CA[0-9a-f]{32}$/i;
+const missedDone = new Set();
+const missedSent = new Map(); // account id -> times of the last hour
+
 export function resetVoiceStateForTests() {
+  missedDone.clear();
+  missedSent.clear();
   doneKeys.clear();
   runs.clear();
 }
@@ -402,6 +411,66 @@ export async function processPreCall({ authorization, body } = {}) {
   return { status: 200, json: { initial_context: { ...memory, hechos, reglas } } };
 }
 
+// --- the receptionist did not answer ----------------------------------------
+
+const VOICEMAIL_SAY = {
+  es: { language: "es-ES", greeting: "Ahora mismo no podemos atenderte. Deja tu nombre y tu mensaje después de la señal y te llamaremos.", bye: "Gracias, hemos recibido tu mensaje." },
+  en: { language: "en-US", greeting: "We can't take your call right now. Please leave your name and message after the tone and we'll call you back.", bye: "Thank you, we have received your message." },
+};
+
+const twiml = (body) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
+
+function mayNotifyMissed(entry, key) {
+  if (missedDone.has(key)) return false;
+  const now = Date.now();
+  const recent = (missedSent.get(entry.chatwootAccountId) ?? []).filter((at) => now - at < 60 * 60 * 1000);
+  if (recent.length >= MAX_MISSED_PER_HOUR) return false;
+  missedDone.add(key);
+  if (missedDone.size > MAX_DONE) missedDone.delete(missedDone.values().next().value);
+  missedSent.set(entry.chatwootAccountId, [...recent, now]);
+  return true;
+}
+
+// Only Twilio's own recording address goes into an email, never whatever a request carries.
+function twilioRecordingUrl(value) {
+  try {
+    const url = new URL(String(value ?? ""));
+    const ok = url.protocol === "https:" && url.hostname === "api.twilio.com" && !url.port && !url.username;
+    return ok && /^\/2010-04-01\/Accounts\/AC[0-9a-f]{32}\/Recordings\/RE[0-9a-f]{32}$/i.test(url.pathname) ? `${url.origin}${url.pathname}.mp3` : null;
+  } catch {
+    return null;
+  }
+}
+
+// Pure, exported for tests. Twilio calls it (the `action` of the customer's <Dial>) when the leg
+// to the receptionist ends, and again with the recording. An answered call just hangs up; any
+// other one gets the voicemail, and the customer an email.
+export async function processAfterDial({ token, lang, body, recorded = false } = {}) {
+  const entry = findEntryByAfterDialToken(token);
+  if (!entry) return { status: 404, xml: twiml("<Hangup/>") };
+  const language = lang === "en" ? "en" : "es";
+  const say = (key) => `<Say language="${VOICEMAIL_SAY[language].language}">${VOICEMAIL_SAY[language][key]}</Say>`;
+  const callSid = CALL_SID.test(body?.CallSid ?? "") ? body.CallSid : null;
+  const details = { callerNumber: body?.From, calledNumber: body?.To };
+
+  if (recorded) {
+    const recordingUrl = twilioRecordingUrl(body?.RecordingUrl);
+    if (callSid && recordingUrl && mayNotifyMissed(entry, `${callSid}:recording`)) {
+      await notifyMissedCall(voiceNoticeTarget(entry), { ...details, recordingUrl, durationSeconds: body?.RecordingDuration });
+    }
+    return { status: 200, xml: twiml(`${say("bye")}<Hangup/>`) };
+  }
+
+  const status = String(body?.DialCallStatus ?? "");
+  // `canceled`: the caller hung up while it rang; there is nobody left to talk to.
+  if (["completed", "answered", "canceled"].includes(status)) return { status: 200, xml: twiml("<Hangup/>") };
+  console.log(`voice line not answered for ${entry.companyName} (${/^[a-z-]{1,20}$/.test(status) ? status : "unknown"})`);
+  // Not awaited: the caller is on the line, and the email never throws.
+  if (callSid && mayNotifyMissed(entry, `${callSid}:missed`)) void notifyMissedCall(voiceNoticeTarget(entry), details);
+  const action = `/voice/after-dial/${token}/recording?l=${language}`;
+  return { status: 200, xml: twiml(`${say("greeting")}<Record action="${action}" maxLength="120" timeout="5" playBeep="true"/><Hangup/>`) };
+}
+
 // --- routes -----------------------------------------------------------------
 
 router.post("/call-ended", json({ limit: "64kb" }), async (req, res) => {
@@ -443,5 +512,12 @@ router.post("/pre-call", json({ limit: "16kb" }), async (req, res) => {
   });
   res.status(status).json(reply);
 });
+
+for (const recorded of [false, true]) {
+  router.post(`/after-dial/:token${recorded ? "/recording" : ""}`, urlencoded({ extended: false, limit: "16kb" }), async (req, res) => {
+    const { status, xml } = await processAfterDial({ token: req.params.token, lang: req.query.l, body: req.body, recorded });
+    res.status(status).type("text/xml").send(xml);
+  });
+}
 
 export default router;

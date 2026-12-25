@@ -784,7 +784,9 @@ the public digits, to their flow: Asterisk trusts Twilio by IP, so digits would 
 account reach the receptionist. The SIP password comes back once through the ops task's secrets and
 stays in the voice record only until the line is live; the page shows the TwiML with it, the
 forwarding codes and «Ya he hecho la llamada de prueba». A customer who loses the TwiML after that:
-`sip_clientes.py clave-nueva <profile>` on the host, and give them the new TwiML by hand. `check_voice_test` looks for a phone call
+`sip_clientes.py clave-nueva <profile>` on the host, and give them the new TwiML by hand, keeping
+the `timeout` and `action` of the page's TwiML: they are the voicemail when Ali does not answer
+(`voz/README.md`, «Buzón de voz del cliente»). `check_voice_test` looks for a phone call
 of 10 s or more since the number was set; one found sets `voiceLive` (call notes go to the
 customer instead of BigLobster), e-mails the customer and tells the CEO. A step that fails three
 times blocks and alerts; fix it, then `scripts/bl_voice_retry.py <order_id>` as hermes. An

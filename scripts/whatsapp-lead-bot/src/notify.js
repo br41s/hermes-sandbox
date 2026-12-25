@@ -593,6 +593,37 @@ export async function notifyFactsFailure(entry, { subject, text }) {
   return deliverByEmail(entry, { subject, text }, "facts");
 }
 
+// Pure, exported for tests. A call the receptionist did not answer; `recordingUrl` when the
+// caller left a message (it stays in the customer's own Twilio account).
+export function missedCallEmail({ companyName, callerNumber, calledNumber, recordingUrl = null, durationSeconds = null }) {
+  const company = oneLine(companyName || "tu negocio");
+  const lines = [
+    recordingUrl
+      ? `Han dejado un mensaje en el buzón de voz de ${company}.`
+      : `El recepcionista de voz de ${company} no ha podido atender una llamada. Ha saltado el buzón de voz.`,
+    "",
+    `Llamó desde: ${oneLine(callerNumber) || "número oculto"}`,
+  ];
+  if (oneLine(calledNumber)) lines.push(`Llamó a: ${oneLine(calledNumber)}`);
+  if (recordingUrl) {
+    const duration = callDuration(durationSeconds);
+    if (duration) lines.push(`Duración: ${duration}`);
+    lines.push("", `Escúchalo: ${recordingUrl}`, "La grabación está en tu cuenta de Twilio (Monitor → Logs → Call recordings).");
+  } else {
+    lines.push("", "Si deja un mensaje, te llega en otro correo.");
+  }
+  return {
+    subject: `${recordingUrl ? "Mensaje de voz" : "Llamada sin atender"} · ${oneLine(companyName || "Cliente")}`,
+    text: lines.join("\n"),
+  };
+}
+
+// Never throws. Email only, like the call note: a caller's number never goes to Telegram.
+export async function notifyMissedCall(entry, details) {
+  const email = missedCallEmail({ companyName: entry?.companyName, ...details });
+  return deliverByEmail(entry, email, details.recordingUrl ? "voicemail" : "missed call");
+}
+
 // Never throws; weekly digest and its preview both go to the entry's alertEmail.
 export async function notifyDigest(entry, { subject, text }) {
   return deliverByEmail(entry, { subject, text }, "digest");

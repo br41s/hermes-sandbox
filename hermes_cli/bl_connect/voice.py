@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import hmac
 import logging
 import re
 import secrets
@@ -58,6 +60,7 @@ KEY = "ai-receptionist"
 VOICE_FILENAME = "bl_voice_setup.json"
 NUMBER_KINDS = ("forward", "twilio")  # Zadarma / SIP once its IPs are open on the firewall (E3)
 SIP_HOST = "62.83.91.62"  # netcup-nue, Asterisk (voz/README.md)
+AFTER_DIAL_URL = "https://wa.biglobster.top/voice/after-dial/"  # the lead bot, voicemail
 MAX_ATTEMPTS = 3
 ERRORS_TO_ALERT = 2
 STUCK_DAYS = 14
@@ -110,6 +113,17 @@ async def request(order: dict, openrouter_key: Optional[str] = None, now: Option
     await sweep(now, only=order_id)
 
 
+def after_dial_url(rec: dict) -> str:
+    """Where Twilio asks what to do when the receptionist did not answer (voicemail). The token
+    is derived, so the webhook secret stays out of the customer's Twilio; ``afterDialToken`` in
+    ``scripts/whatsapp-lead-bot/src/registry.js`` makes the same one."""
+    secret = str(rec.get("voice_webhook_secret") or "")
+    if not secret:
+        return ""
+    token = hmac.new(secret.encode(), b"after-dial", hashlib.sha256).hexdigest()[:40]
+    return f"{AFTER_DIAL_URL}{token}?l={'en' if rec.get('lang') == 'en' else 'es'}"
+
+
 def facts(order_id: str) -> Optional[dict]:
     """What the done page shows about the order's receptionist. Caller holds the lock."""
     rec = (rental._load_state(VOICE_FILENAME).get("voices") or {}).get(order_id)
@@ -121,7 +135,8 @@ def facts(order_id: str) -> Optional[dict]:
             "test_seen": bool(rec.get("test_seen")),
             # Shown while the customer sets up Twilio; dropped once the line is live.
             "sip_user": rec.get("sip_user", "") if rec.get("status") == "testing" else "",
-            "sip_password": rec.get("sip_password", "") if rec.get("status") == "testing" else ""}
+            "sip_password": rec.get("sip_password", "") if rec.get("status") == "testing" else "",
+            "after_dial_url": after_dial_url(rec) if rec.get("status") == "testing" else ""}
 
 
 async def set_number(order_id: str, kind: str, number: str) -> Optional[str]:

@@ -74,6 +74,9 @@ Llame a su número nuevo desde otro teléfono. Debe contestar Ali en unos segund
 pitido de error o nada, revise que pegó el texto entero y que guardó el número; si sigue igual,
 escríbanos.
 
+Si alguna vez Ali no contesta, su número pide a quien llama que deje un mensaje y usted lo recibe
+por correo. La grabación se guarda en su cuenta de Twilio.
+
 ---
 
 ## B. Un número nuevo en Zadarma

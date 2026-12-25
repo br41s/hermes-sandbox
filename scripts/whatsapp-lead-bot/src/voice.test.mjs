@@ -8,6 +8,7 @@ import { clearKnowledgeCache } from "./knowledge.js";
 import { parseCallNote, callNoteEmail, orderCsv, formatEur, setMailTransportForTests } from "./notify.js";
 import { acceptFeed, resetSnapshotsForTests } from "./snapshot.js";
 import {
+  processAfterDial,
   processCallEnded,
   processCatalogSearch,
   processOrder,
@@ -1021,4 +1022,90 @@ test("processCallEnded: before the receptionist has a number, the note goes to B
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, "equipo@biglobster.example");
   assert.equal(sent[0].subject, "Llamada · Panadería · pide que le llamen", "still named after the customer");
+});
+
+// --- voicemail ---------------------------------------------------------------
+
+const AFTER_DIAL_TOKEN = "64507b19839972df873e152d416b9be9d6527b25"; // HMAC of SECRET; Hermes's test holds the same vector
+const CALL = `CA${"1".repeat(32)}`;
+const RECORDING = `https://api.twilio.com/2010-04-01/Accounts/AC${"2".repeat(32)}/Recordings/RE${"3".repeat(32)}`;
+const dial = (overrides = {}) => ({ CallSid: CALL, From: "+34600000000", To: "+34986000000", DialCallStatus: "no-answer", ...overrides });
+
+function voicemailSetup(overrides) {
+  setRegistry({ "2": account(overrides) });
+  resetVoiceStateForTests();
+  const sent = [];
+  stubTransport(sent);
+  return sent;
+}
+
+test("after-dial: a call the receptionist took just hangs up", async () => {
+  const sent = voicemailSetup();
+  for (const status of ["completed", "answered", "canceled"]) {
+    const { status: http, xml } = await processAfterDial({ token: AFTER_DIAL_TOKEN, body: dial({ DialCallStatus: status }) });
+    assert.equal(http, 200);
+    assert.ok(xml.includes("<Hangup/>") && !xml.includes("<Record"), status);
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("after-dial: an unanswered call gets the voicemail and one email", async () => {
+  const sent = voicemailSetup();
+  for (const status of ["no-answer", "failed", "busy", undefined]) {
+    const { xml } = await processAfterDial({ token: AFTER_DIAL_TOKEN, lang: "es", body: dial({ DialCallStatus: status }) });
+    assert.ok(xml.includes(`<Record action="/voice/after-dial/${AFTER_DIAL_TOKEN}/recording?l=es"`), String(status));
+    assert.ok(xml.includes("después de la señal"));
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "equipo@panaderia.example");
+  assert.ok(sent[0].text.includes("+34600000000"));
+  assert.ok(!sent[0].subject.includes("600000000"));
+});
+
+test("after-dial: the recording is emailed once, and only from Twilio", async () => {
+  const sent = voicemailSetup();
+  const evil = ["https://evil.example/x", `http://api.twilio.com/2010-04-01/x`, `${RECORDING}/../../x`, `https://api.twilio.com@evil.example/`, ""];
+  for (const RecordingUrl of evil) {
+    await processAfterDial({ token: AFTER_DIAL_TOKEN, recorded: true, body: dial({ RecordingUrl }) });
+  }
+  assert.equal(sent.length, 0);
+  for (let i = 0; i < 2; i += 1) {
+    const { xml } = await processAfterDial({ token: AFTER_DIAL_TOKEN, lang: "en", recorded: true, body: dial({ RecordingUrl: RECORDING, RecordingDuration: "12" }) });
+    assert.ok(xml.includes("Thank you"));
+  }
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].text.includes(`${RECORDING}.mp3`));
+});
+
+test("after-dial: an unknown token is refused and emails nobody", async () => {
+  const sent = voicemailSetup();
+  for (const token of ["f".repeat(40), SECRET, "", undefined]) {
+    assert.equal((await processAfterDial({ token, body: dial() })).status, 404);
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("after-dial: a flood stops at the hourly ceiling and the caller still gets the voicemail", async () => {
+  const sent = voicemailSetup();
+  let last;
+  for (let i = 0; i < 40; i += 1) {
+    last = await processAfterDial({ token: AFTER_DIAL_TOKEN, body: dial({ CallSid: `CA${String(i).padStart(32, "0")}` }) });
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.length, 30);
+  assert.ok(last.xml.includes("<Record"));
+});
+
+test("after-dial: before the line is live the notice goes to BigLobster, never the customer", async () => {
+  const sent = voicemailSetup({ voiceLive: false });
+  await processAfterDial({ token: AFTER_DIAL_TOKEN, body: dial() });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.filter((m) => m.to === "equipo@panaderia.example").length, 1); // account 2 is BigLobster's own here
+  setRegistry({ "7": account({ chatwootAccountId: 7, voiceLive: false }) });
+  resetVoiceStateForTests();
+  sent.length = 0;
+  await processAfterDial({ token: AFTER_DIAL_TOKEN, body: dial() });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.length, 0);
 });
