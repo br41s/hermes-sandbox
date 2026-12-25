@@ -215,6 +215,16 @@ class TextRun:
 _CSS_RULE_RE = re.compile(r"\.([A-Za-z0-9_-]+)\s*\{([^}]*)\}")
 
 
+def opacity(raw):
+    """An opacity value as 0..1; anything unreadable counts as opaque, the browser default."""
+    raw = str(raw or "").strip()
+    try:
+        value = float(raw[:-1]) / 100 if raw.endswith("%") else float(raw)
+    except ValueError:
+        return 1.0
+    return min(max(value, 0.0), 1.0)
+
+
 def parse_css_classes(css):
     """Map class name -> text style, for SVGs that style via a <style> block.
 
@@ -254,11 +264,13 @@ class SvgParser(HTMLParser):
         self.viewbox = None
         self.runs = []
         self.shapes = []          # (tag, x0, y0, x1, y1, tracked)
+        self.opaque_panels = []   # (tag, x0, y0, x1, y1) of shapes whose fill hides what is under it
         self.tags_seen = []       # (tag, attrs) in document order
         self.raw_attrs = []       # (tag, attr, value) for regex-style checks
         self.css = {}             # class name -> text style, set before feed()
         self._ctm = [(0.0, 0.0, 1.0, 1.0, True)]
-        self._style = [{"font_size": 16.0, "weight": 400, "anchor": "start", "family": None}]
+        self._style = [{"font_size": 16.0, "weight": 400, "anchor": "start", "family": None,
+                        "fill": "black", "fill_opacity": 1.0, "opacity": 1.0}]
         self._text_stack = []     # active <text> frames
         self._pending = None      # run being accumulated
 
@@ -278,6 +290,13 @@ class SvgParser(HTMLParser):
             st["anchor"] = str(attrs["text-anchor"]).strip()
         if "font-family" in attrs:
             st["family"] = attrs["font-family"]
+        if attrs.get("fill"):
+            st["fill"] = attrs["fill"].strip().lower()
+        if "fill-opacity" in attrs:
+            st["fill_opacity"] = opacity(attrs["fill-opacity"])
+        # `opacity` is not inherited: each group's value multiplies the ones around it.
+        if "opacity" in attrs:
+            st["opacity"] = parent["opacity"] * opacity(attrs["opacity"])
         # A CSS rule beats a presentation attribute in SVG, so classes apply last.
         for cls in str(attrs.get("class", "")).split():
             st.update(self.css.get(cls, {}))
@@ -439,6 +458,10 @@ class SvgParser(HTMLParser):
             ys.append(ay)
             tracked = tracked and tr
         self.shapes.append((tag, min(xs), min(ys), max(xs), max(ys), tracked))
+        st = self._style[-1]
+        if (tracked and st["fill"] not in ("none", "transparent")
+                and st["fill_opacity"] * st["opacity"] >= OPAQUE_FROM):
+            self.opaque_panels.append((tag, min(xs), min(ys), max(xs), max(ys)))
 
 
 _PATH_CMD_RE = re.compile(r"([MLHVCSQTAZmlhvcsqtaz])([^MLHVCSQTAZmlhvcsqtaz]*)")
@@ -873,11 +896,51 @@ FIGURE_RE = re.compile(
 SVG_RE = re.compile(r"<svg\b.*?</svg>", re.DOTALL | re.IGNORECASE)
 
 
+def extract_graphics(source):
+    """What ``validate`` judges: each infographic's whole <figure>, or a bare <svg>.
+
+    The poster checks read the <img> and the figure's class. Handing them the <svg> alone, as
+    this file did until 2026-12-25, skipped every one of them without a word.
+    """
+    figures = [m.group(0) for m in FIGURE_RE.finditer(source) if SVG_RE.search(m.group(1))]
+    return figures or SVG_RE.findall(source)
+
+
 def extract_svgs(source):
     """Pull infographic SVGs out of raw SVG, a <figure>, or a whole article."""
     figures = FIGURE_RE.findall(source)
     haystack = "\n".join(figures) if figures else source
     return SVG_RE.findall(haystack)
+
+
+# A tint under 0.3 lets the artwork read through. The share of the canvas is measured on the
+# bounding box, which a slanted path or a ring overstates, so only a rect is judged at 30%.
+OPAQUE_FROM = 0.3
+PANEL_MAX_SHARE = {"rect": 0.3}
+PANEL_MAX_SHARE_OTHER = 0.6
+
+
+def check_art_covered(p, box, findings):
+    """An opaque panel in the <svg> hides the poster's artwork, which lies UNDER it.
+
+    2026-12-25: a figure opened with a ground-coloured rect the size of the canvas. Every label
+    was right and every other check passed, and the page showed a blank third of a poster.
+    """
+    if not box:
+        return
+    bx, by, vw, vh = box
+    for tag, x0, y0, x1, y1 in p.opaque_panels:
+        w = min(x1, bx + vw) - max(x0, bx)
+        h = min(y1, by + vh) - max(y0, by)
+        if w <= 0 or h <= 0:
+            continue
+        share = w * h / (vw * vh)
+        if share >= PANEL_MAX_SHARE.get(tag, PANEL_MAX_SHARE_OTHER):
+            findings.append(Finding(
+                "poster-art-covered",
+                f"An opaque <{tag}> of {w:g}x{h:g} covers {share:.0%} of the canvas.",
+                "The <svg> lies over the artwork, so this panel hides it. The plate already "
+                "carries the ground colour: delete the panel."))
 
 
 def check_poster(source, box, findings):
@@ -1011,7 +1074,11 @@ def check_parts(source, findings):
                 "Say something more from the article, or drop the interactive parts."))
 
 
-def validate(svg, stack, skip_spelling=False, vocabulary=None):
+def validate(svg, stack, skip_spelling=False, vocabulary=None, over_artwork=False):
+    """Findings for one graphic: a whole <figure>, or a bare <svg>.
+
+    ``over_artwork`` is for a caller that lays a bare <svg> over a plate itself (WordPress).
+    """
     parser = SvgParser()
     parser.css = parse_css_classes(
         " ".join(re.findall(r"<style[^>]*>(.*?)</style>", svg, re.DOTALL | re.IGNORECASE)))
@@ -1028,6 +1095,8 @@ def validate(svg, stack, skip_spelling=False, vocabulary=None):
     check_unneeded_breaks(parser, box, findings)
     check_shapes(parser, box, findings)
     check_poster(svg, box, findings)
+    if over_artwork or "article-infographic--poster" in svg:
+        check_art_covered(parser, box, findings)
     check_parts(svg, findings)
     check_forbidden(parser, findings)
     check_geometry_tokens(parser, findings)
@@ -1056,7 +1125,7 @@ def main(argv=None):
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    svgs = extract_svgs(source)
+    svgs = extract_graphics(source)
     if not svgs:
         print("error: no <svg> found in the input", file=sys.stderr)
         return 3

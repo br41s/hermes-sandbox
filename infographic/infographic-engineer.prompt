@@ -348,6 +348,10 @@ MECHANICS — all mandatory, all checked by VALIDATOR:
     hid this for weeks; an olive one scores 1.96:1 on its own ground and is
     illegible. palette.py computes `atext` by darkening the accent until it
     clears 4.5:1. Never substitute your own shade.
+  - NO BACKGROUND IN THE SVG. The <svg> lies ON TOP of the artwork, and the plate
+    already carries the ground colour. A canvas-sized <rect> "for the background"
+    hides the whole drawing: one shipped that way on 2026-12-25, a poster with a
+    blank hole where its picture was.
   - One number per geometry attribute. `rx="8 8 0 0"` is not the CSS shorthand;
     the browser discards it whole and draws rx=0.
   - FORBIDDEN: <style>, <defs>, <marker>, <use>, <image>, <script>,
