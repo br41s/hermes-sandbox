@@ -49,9 +49,9 @@ _STRING_KEYS = frozenset({
     "siteUrl", "knowledgeUrl", "knowledgeToken", "openrouterApiKey", "alertEmail", "companyName",
     "webhookSecret", "agentBotToken", "businessRules", "voiceWebhookSecret",
 })
-_BOOL_KEYS = frozenset({"enabled", "answersPricing", "voiceLive"})
+_BOOL_KEYS = frozenset({"enabled", "answersPricing", "voiceLive", "voiceMemory"})
 # The receptionist's keys belong to ``bl_connect/voice.py``: the chat's ``upsert`` keeps them.
-VOICE_KEYS = ("voiceWebhookSecret", "voiceLive")
+VOICE_KEYS = ("voiceWebhookSecret", "voiceLive", "voiceMemory")
 MIN_VOICE_SECRET_LENGTH = 32  # registry.js refuses a shorter one
 ALLOWED_KEYS = _STRING_KEYS | _BOOL_KEYS
 _HTTPS_KEYS = ("siteUrl", "knowledgeUrl")
