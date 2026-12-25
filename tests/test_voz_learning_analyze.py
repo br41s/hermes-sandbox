@@ -509,7 +509,7 @@ class TestMain(unittest.TestCase):
         }
         texto = analizar_semana.informe(resultado, None, 1, 1)
         self.assertIn(
-            "1. Aclara el tono — sección «Cómo hablas» (en voz/agents/biglobster/prompt.md)",
+            "1. Aclara el tono — sección «Cómo hablas» (en voz/agents/base.md)",
             texto,
         )
         self.assertIn(
