@@ -13,8 +13,11 @@ in the WhatsApp app, so without it the messages people send would reach nobody.
 The services count by profile, not by order: a customer who bought the chat first and the receptionist
 later has one number, and connecting it again adds the calls to the inbox it already has.
 
-Off until ``BL_WHATSAPP_CONNECT=on`` in the service env: Meta wants whoever offers WhatsApp to its
-customers enrolled as a Tech Provider, and the server needs its one-time set-up (``voz/README.md``).
+Every customer uses their own Meta app and account (Brais, 2026-12-25): never one of BigLobster's, which
+would reach other businesses' accounts and need Tech Provider status (``WHATSAPP-BOT-PLAN.md``).
+
+Off until ``BL_WHATSAPP_CONNECT=on`` in the service env: the server needs its one-time set-up first
+(``voz/README.md``).
 
 State: ``bl_whatsapp_setup.json`` (0600, the rental webhook's lock), one record per customer, moved by
 the order sweep and at once by the page. The token is never on the record: it waits in the runner's

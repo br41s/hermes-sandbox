@@ -798,9 +798,9 @@ flow 4 and BigLobster's flow 2 are never touched: only orders from the connect p
 
 **The customer's WhatsApp number: messages to the chat, calls to the receptionist (2026-12-25).**
 Off until `BL_WHATSAPP_CONNECT=on` in Coolify. Before turning it on: `connect_whatsapp` in the copy of
-the runner on the server (`ops/README.md`), the voice server's one-time set-up for the calls
-(`voz/README.md`, «Llamadas de WhatsApp»), and BigLobster's Meta **Tech Provider** status settled
-(`WHATSAPP-BOT-PLAN.md`: Meta requires it of whoever offers WhatsApp to customers).
+the runner on the server (`ops/README.md`) and the voice server's one-time set-up for the calls
+(`voz/README.md`, «Llamadas de WhatsApp»). Each customer uses their own Meta app and account, never one
+of BigLobster's (Brais, 2026-12-25; `WHATSAPP-BOT-PLAN.md`).
 Once the services the customer bought are ready, the done page shows a WhatsApp block (under the chat;
 under the receptionist without one) with the Meta steps and three fields: Phone Number ID, WhatsApp
 Business Account ID and a permanent token. The app, the number and Meta's bill are the customer's. The
