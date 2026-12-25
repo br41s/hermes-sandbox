@@ -706,6 +706,11 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   Provisioning writes the boot's config keys itself, so a rental's first job already has
   them (`AGENT_RENTAL_SETUP.md`, AI images).
 
+- **A customer's WhatsApp: messages to the chat, calls to the receptionist** (2026-12-25,
+  `hermes_cli/bl_connect/whatsapp.py`, `AGENT_RENTAL_SETUP.md`). Off until `BL_WHATSAPP_CONNECT=on`.
+  Hermes never keeps the customer's Meta token: runner once, then their Chatwoot inbox. Calls reach
+  Asterisk over SIP TLS on 5061, open only to Meta's ranges, which change (`voz/README.md`).
+
 ### The Infographic Engineer is one agent for every site
 
 `infographic/infographic-engineer.prompt` serves biglobster AND every rental. The

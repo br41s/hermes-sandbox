@@ -29,7 +29,7 @@ BACKUPS_DIRNAME = "bl-site-backups"
 BY_ORDER = (("bl_rental_orders.json", ""), ("bl_order_notices.json", "orders"),
             ("bl_order_notices.json", "once"), ("bl_order_notices.json", "renewed"),
             ("bl_site_domains.json", "domains"), ("bl_chat_setup.json", "chats"),
-            ("bl_voice_setup.json", "voices"), ("bl_site_password.json", "orders"))
+            ("bl_voice_setup.json", "voices"), ("bl_whatsapp_setup.json", "numbers"), ("bl_site_password.json", "orders"))
 
 
 class Refused(ValueError):

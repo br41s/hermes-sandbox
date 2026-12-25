@@ -75,6 +75,11 @@ MESSAGES = {
                          "456."),
     "voice_number_taken": "Ese número ya lo usa otra recepcionista. Escribe otro.",
     "voice_not_ready": ("Tu recepcionista aún no está lista para eso. Vuelve a abrir este enlace en unos minutos."),
+    "whatsapp_bad_ids": ("Los dos identificadores son solo números, y distintos: cópialos de Step 2 en tu app de Meta. "
+                         "El teléfono no vale."),
+    "whatsapp_bad_token": "Ese token no parece completo. Cópialo entero, sin espacios, y vuelve a pegarlo.",
+    "whatsapp_taken": "Ese número ya está conectado por otro cliente. Comprueba el Phone Number ID.",
+    "whatsapp_not_ready": "Todavía no podemos conectar tu WhatsApp. Vuelve a abrir este enlace en unos minutos.",
 }
 
 MESSAGES_EN = {
@@ -121,6 +126,11 @@ MESSAGES_EN = {
     "voice_bad_number": ("That number doesn't look valid. Write it with the country code, e.g. +34 986 123 456."),
     "voice_number_taken": "That number is already used by another receptionist. Enter another one.",
     "voice_not_ready": "Your receptionist isn't ready for that yet. Open this link again in a few minutes.",
+    "whatsapp_bad_ids": ("Both ids are digits only, and different: copy them from Step 2 in your Meta app. "
+                         "The phone number won't do."),
+    "whatsapp_bad_token": "That token doesn't look complete. Copy all of it, without spaces, and paste it again.",
+    "whatsapp_taken": "That number is already connected by another customer. Check the Phone Number ID.",
+    "whatsapp_not_ready": "We can't connect your WhatsApp yet. Open this link again in a few minutes.",
 }
 
 _MESSAGES = {"es": MESSAGES, "en": MESSAGES_EN}

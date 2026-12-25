@@ -290,13 +290,21 @@ _RULES_LINE = {
 }
 
 
-def _rules_paragraph(rec: dict, order_id: str) -> str:
-    from hermes_cli.bl_connect import rules  # health: allow PLC0415 -- rules imports chat
+# And where to connect their WhatsApp number (``whatsapp.py``), when the order's link can be renewed.
+_WHATSAPP_LINE = {
+    "es": "Tu asistente también puede contestar tu WhatsApp. Conéctalo cuando quieras aquí: {link}",
+    "en": "Your assistant can answer your WhatsApp too. Connect it any time here: {link}",
+}
 
+
+def _rules_paragraph(rec: dict, order_id: str) -> str:
+    from hermes_cli.bl_connect import rules, voice, whatsapp  # health: allow PLC0415 -- all three import chat
+
+    lang = "en" if rec.get("lang") == "en" else "es"
     link = rules.link_for(order_id, rec.get("lang") or "es")
-    if link is None:
-        return ""
-    return _RULES_LINE["en" if rec.get("lang") == "en" else "es"].format(rules=link) + "\n\n"
+    page = voice._number_link(order_id) if whatsapp.enabled() else None
+    return ((_RULES_LINE[lang].format(rules=link) + "\n\n" if link else "")
+            + (_WHATSAPP_LINE[lang].format(link=page) + "\n\n" if page else ""))
 
 
 def _mail_live(rec: dict, order_id: str) -> dict:

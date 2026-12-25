@@ -54,7 +54,7 @@ RUNNER_SILENT_SECONDS = 1800
 POOL_EMPTY_ALERT_SECONDS = 3600
 MAX_BODY_BYTES = 8192
 QUEUED_TYPES = ("add_domain", "set_turnstile", "create_chat_inbox", "redeploy_app", "create_phone_inbox",
-                "create_voice_flow", "set_voice_number", "check_voice_test",
+                "create_voice_flow", "set_voice_number", "check_voice_test", "connect_whatsapp",
                 # A customer who cancelled (bl_offboarding.py): the last three delete.
                 "switch_voice", "delete_site", "delete_chat_account", "delete_voice")
 # What a queued task's report may add to the task, by type, each checked; anything else is dropped.
@@ -67,14 +67,20 @@ _RESULT_FIELDS = {"create_chat_inbox": {
     "create_voice_flow": {"workflow_id": re.compile(r"^[1-9][0-9]{0,11}$")},
     "set_voice_number": {"phone_number_id": re.compile(r"^[1-9][0-9]{0,11}$"),
                          "sip_user": re.compile(r"^ali[a-z0-9]{8,40}$")},  # E3's sip_clientes.py
-    "check_voice_test": {"calls": re.compile(r"^[0-9]{1,6}$")}}
-# Kept in ``secrets``, never in the task: the chat's Agent Bot token, the receptionist's SIP password.
-_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token", "set_voice_number": "sip_password"}
+    "check_voice_test": {"calls": re.compile(r"^[0-9]{1,6}$")},
+    # The customer's WhatsApp number (bl_connect/whatsapp.py): its inbox, and what became of its calls.
+    "connect_whatsapp": {"inbox_id": re.compile(r"^[1-9][0-9]{0,11}$"), "number": re.compile(r"^\+[1-9][0-9]{7,14}$"),
+                         "calls": re.compile(r"^(live|skipped|limit|unavailable|failed)$"),
+                         "base_url": re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")}}
+# Kept in ``secrets``, never in the task: the chat's Agent Bot token, the receptionist's SIP password,
+# the word Meta's webhook check expects from the customer's WhatsApp inbox.
+_SECRET_RESULT = {"create_chat_inbox": "agent_bot_token", "set_voice_number": "sip_password",
+                  "connect_whatsapp": "verify_token"}
 _SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 FINISHED_KEPT = 50  # finished queued tasks kept for their owner to read
 # A queued task's secrets (the bot URL carries one; the receptionist's task carries the customer's
-# OpenRouter key and its webhook secret) wait in the queue, go to the runner once, then are dropped.
-_NEVER_STORED = ("secret", "bot_webhook_url", "openrouter_key", "voice_webhook_secret")
+# OpenRouter key and its webhook secret; the WhatsApp one, their Meta token) wait in the queue, go to the runner once, then are dropped.
+_NEVER_STORED = ("secret", "bot_webhook_url", "openrouter_key", "voice_webhook_secret", "whatsapp_token")
 # Only an address of the pool's own shape is registered, whatever the report says (D2).
 POOL_URL_RE = re.compile(r"^https://s-[a-z0-9]{6}\.sites\.biglobster\.top$")
 # The release gate: bl-site-package's RELEASE.md tests every change on the canary first.

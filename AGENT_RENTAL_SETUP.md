@@ -796,6 +796,31 @@ blocked set-up alerts the CEO, who refunds that part on the MoR if it
 is not ready 48 h after the order. Shoroban's
 flow 4 and BigLobster's flow 2 are never touched: only orders from the connect page get a record.
 
+**The customer's WhatsApp number: messages to the chat, calls to the receptionist (2026-12-25).**
+Off until `BL_WHATSAPP_CONNECT=on` in Coolify. Before turning it on: `connect_whatsapp` in the copy of
+the runner on the server (`ops/README.md`), the voice server's one-time set-up for the calls
+(`voz/README.md`, «Llamadas de WhatsApp»), and BigLobster's Meta **Tech Provider** status settled
+(`WHATSAPP-BOT-PLAN.md`: Meta requires it of whoever offers WhatsApp to customers).
+Once the services the customer bought are ready, the done page shows a WhatsApp block (under the chat;
+under the receptionist without one) with the Meta steps and three fields: Phone Number ID, WhatsApp
+Business Account ID and a permanent token. The app, the number and Meta's bill are the customer's. The
+token goes to the runner once and into their Chatwoot inbox; Hermes keeps no copy, so a failed attempt
+needs it pasted again. Never ask for it by e-mail or chat (`hermes_cli/bl_connect/whatsapp.py`).
+
+- **Messages**: a WhatsApp inbox in their Chatwoot account. The bot that answers the web chat answers it
+  too; a receptionist-only customer answers by hand. Last step, on the page: the webhook's address and
+  verify token in their Meta app, with the `messages` field on.
+- **Calls**: Meta sends them over SIP to the voice Asterisk and from there to the same Dograh flow. Without
+  an ordinary number, the receptionist's test call is made over WhatsApp, and the page still offers
+  to add a phone number. Meta requires a messaging limit of 2,000 a day: below it the
+  messages work, the page says so, and the customer connects again once the limit goes up.
+- A number on Meta's Cloud API stops working in the WhatsApp app: advise a new one.
+- An existing customer opens a fresh link to their order (their e-mail's one may have expired).
+- Bought in two orders, the services share the number: it stays in the chat's Chatwoot account. The
+  other way round (connected with the receptionist, the chat bought later) ends in `number_taken`:
+  delete the WhatsApp inbox of the receptionist's account in Chatwoot, and have them connect it again.
+- The CEO hears what the customer cannot fix; the reason is in `/var/log/bl-sites-runner.log`.
+
 **`site_launch: true` — the free website, self-serve.** BigLobster's pack offer (Website
 Maintenance, mandatory since 2026-12-19 because it hosts the site, plus two more yearly agents,
 `biglobster/src/offer.js` `isFreeWebsitePack`) sends a

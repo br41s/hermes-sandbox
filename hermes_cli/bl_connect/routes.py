@@ -38,7 +38,7 @@ from starlette.background import BackgroundTask
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli.bl_connect import (chat, domain, flow, google_access, hold, notices, order_link, pages, pending, rules, sessions,
-                                   site_launch, voice, voice_page)
+                                   site_launch, voice, voice_page, whatsapp, whatsapp_page)
 from tools.site_adapters.base import PUBLISH_MODES
 
 router = APIRouter()
@@ -220,11 +220,29 @@ async def connect_page(request: Request, o: Optional[str] = None, g: Optional[st
         session = {**session, "done": {**(session.get("done") or {}), "voice_html": voice_html,
                                        "voice_action": voice_action,
                                        "refresh": voice_page.waiting(voice_info, order_waits)}}
+    session = await _with_whatsapp(session)
     if session.get("step") == "pending":  # pending.py retries every 30 minutes: the page follows by itself
         session = {**session, "done": {**(session.get("done") or {}), "refresh": True}}
     if g and session.get("step") == "done":  # one service's screen; pages checks it is one of this order's
         session = {**session, "guide": g}
     return _html(pages.render(session, notice))
+
+
+async def _with_whatsapp(session: dict) -> dict:
+    """The customer's WhatsApp number, under the chat (or the receptionist, without a chat)."""
+    if session.get("step") != "done" or not (session.get("chat") or session.get("voice")):
+        return session
+    order_id, lang, done = str(session["order"]["order_id"]), str(pages.lang_of(session["order"])), session.get("done") or {}
+    for alert in await whatsapp.sweep(only=order_id):  # a task done since the last sweep: settled now
+        await asyncio.to_thread(rental._notify_ceo, alert)
+    async with rental._state_lock:
+        info = whatsapp.facts(order_id)
+    where = "chat" if session.get("chat") else "voice"
+    done = {**done, f"{where}_html": done.get(f"{where}_html", "") + whatsapp_page.page_html(
+        info, lang, str(session["csrf"]), where), "refresh": bool(done.get("refresh")) or whatsapp_page.waiting(info)}
+    if where == "chat" and session.get("voice"):
+        done["voice_html"] = done.get("voice_html", "") + whatsapp_page.pointer(info, lang)
+    return {**session, "done": done}
 
 
 # ── POST /conectar ──────────────────────────────────────────────────────────
@@ -449,10 +467,19 @@ async def _action_voice_test(session: dict, _form: dict) -> Optional[str]:
     return "voice_not_ready" if error == "not_ready" else None
 
 
+async def _action_whatsapp(session: dict, form: dict) -> Optional[str]:
+    if session.get("step") != "done" or not (session.get("chat") or session.get("voice")):
+        return None
+    error = await whatsapp.connect(str(session["order"]["order_id"]), form.get("phone_number_id", "")[:40],
+                                   form.get("waba_id", "")[:40], form.get("whatsapp_token", "")[:700])
+    return f"whatsapp_{error}" if error else None
+
+
 _ACTIONS = {"site": _action_site, "panel": _action_panel, "password": _action_password,
             "questionnaire": _action_questionnaire,
             "q_step": _action_q_step, "restart": _action_restart,
-            "finish": _action_finish, "voice_number": _action_voice_number, "voice_test": _action_voice_test}
+            "finish": _action_finish, "voice_number": _action_voice_number, "voice_test": _action_voice_test,
+            "whatsapp": _action_whatsapp}
 
 
 @router.post("/conectar")
