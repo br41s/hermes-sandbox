@@ -439,6 +439,14 @@ def test_a_full_background_is_fine_without_artwork_under_it():
         f.code for f in mod.validate(figure, "biglobster", skip_spelling=True)]
 
 
+def test_a_bare_svg_is_checked_when_the_caller_says_it_goes_over_artwork():
+    """The WordPress adapter validates the <svg> alone, so only ``over_artwork`` can say so."""
+    drawing = svg('<rect width="800" height="400" fill="#F4EDE6"/>' + LABEL)
+    assert "poster-art-covered" not in codes_of(drawing)
+    assert "poster-art-covered" in [
+        f.code for f in mod.validate(drawing, "biglobster", skip_spelling=True, over_artwork=True)]
+
+
 def test_the_command_line_runs_the_poster_checks(tmp_path, capsys):
     """The agent's gate is the CLI. It passed only the <svg> on, so no poster check ever ran."""
     article = tmp_path / "article.html"
