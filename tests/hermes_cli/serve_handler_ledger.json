@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 413
+   "undecided": 419
   },
   "rpc": {
    "authority": 128,
@@ -213,6 +213,8 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_callback", "decision": "undecided", "handler": "GET /auth/callback", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_login", "decision": "undecided", "handler": "GET /auth/login", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_authorize", "decision": "undecided", "handler": "GET /auth/native/authorize", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_offboarding_page:bajas", "decision": "undecided", "handler": "GET /bajas", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_offboarding_page:copia", "decision": "undecided", "handler": "GET /bajas/copia", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:connect_page", "decision": "undecided", "handler": "GET /conectar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.password:password_page", "decision": "undecided", "handler": "GET /conectar/contrasena", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.domain:domain_page", "decision": "undecided", "handler": "GET /conectar/dominio", "kind": "http", "ref": ""},
@@ -249,6 +251,7 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:api_auth_ws_ticket", "decision": "undecided", "handler": "POST /api/auth/ws-ticket", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_site_ops:ops_pending", "decision": "undecided", "handler": "POST /api/bl/ops/pending", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_site_ops:ops_result", "decision": "undecided", "handler": "POST /api/bl/ops/result", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_offboarding:order_cancelled", "decision": "undecided", "handler": "POST /api/bl/order/cancelled", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.notices:order_notify", "decision": "undecided", "handler": "POST /api/bl/order/notify", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.notices:order_sweep", "decision": "undecided", "handler": "POST /api/bl/order/sweep", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_rental_webhook:post_bl_rental_provision", "decision": "undecided", "handler": "POST /api/bl/rental/provision", "kind": "http", "ref": ""},
@@ -397,6 +400,9 @@
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_refresh", "decision": "undecided", "handler": "POST /auth/native/refresh", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_native_token", "decision": "undecided", "handler": "POST /auth/native/token", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.dashboard_auth.routes:auth_password_login", "decision": "undecided", "handler": "POST /auth/password-login", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_offboarding_page:borrar", "decision": "undecided", "handler": "POST /bajas/borrar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_offboarding_page:deshacer", "decision": "undecided", "handler": "POST /bajas/deshacer", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_offboarding_page:iniciar", "decision": "undecided", "handler": "POST /bajas/iniciar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:connect_submit", "decision": "undecided", "handler": "POST /conectar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.password:password_submit", "decision": "undecided", "handler": "POST /conectar/contrasena", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.domain:domain_submit", "decision": "undecided", "handler": "POST /conectar/dominio", "kind": "http", "ref": ""},
