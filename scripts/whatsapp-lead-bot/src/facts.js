@@ -59,6 +59,14 @@ export function hasNet(net, gross) {
   return Number.isFinite(net) && Number.isFinite(gross) && net < gross;
 }
 
+// Whether the site's data carries at least one product price the bot can quote.
+export function hasPublishedPrices(...productLists) {
+  return productLists.some(
+    (products) =>
+      Array.isArray(products) && products.some((p) => Number.isFinite(p?.price_eur) || Number.isFinite(p?.price_usd)),
+  );
+}
+
 function netText(net) {
   return `, sin IVA ${formatNumber(net)} €`;
 }

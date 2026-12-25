@@ -231,7 +231,9 @@ def served_entries(state: dict) -> dict:
     for key, record in (state.get("entries") or {}).items():
         entry = record.get("entry") if isinstance(record, dict) else None
         if isinstance(entry, dict):
-            out[key] = {k: v for k, v in entry.items() if k in ALLOWED_KEYS}
+            # A customer's bot quotes the prices their own site publishes; the bot still hands a price
+            # question over when the site carries none. Only an explicit false keeps them quiet.
+            out[key] = {"answersPricing": True, **{k: v for k, v in entry.items() if k in ALLOWED_KEYS}}
     return out
 
 

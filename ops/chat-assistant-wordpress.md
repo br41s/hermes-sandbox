@@ -106,7 +106,8 @@ already a WordPress rental profile (`SITE_PLATFORM=wordpress`, `BL_SITE_URL`, `W
      Address, `www.` included or not). Replies may only link under it.
    - `knowledgeUrl`: `https://hermes.biglobster.top/api/bl/knowledge?client=<profile>`
    - `knowledgeToken`: the same value as `CHAT_KNOWLEDGE_TOKEN`.
-   - `answersPricing: true` only if the shop publishes prices and the customer wants them quoted.
+   - `answersPricing`: leave it out. Hermes serves it as `true`, and a site whose data has no price
+     still hands a price question to a person. `false` only if the customer does not want them quoted.
    - The rest as for any customer (`openrouterApiKey`, `alertEmail`, `companyName`…).
 3. **Check it** before turning the bot on:
    `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" 'https://hermes.biglobster.top/api/bl/knowledge?client=<profile>'`
