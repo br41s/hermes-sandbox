@@ -1177,6 +1177,10 @@ def _daily_links(config: dict, html: dict[str, str]) -> dict:
     }
 
 
+# nodemailer's codes for "never reached the server", as opposed to a rejection by it.
+_MAIL_UNREACHABLE = frozenset({"ESOCKET", "ECONNECTION", "ETIMEDOUT", "EDNS"})
+
+
 def _owner_delivery(payload: dict, not_persisted_detail: str) -> dict:
     """Shared pass/fail rule for the test form and the test order."""
     payload = payload if isinstance(payload, dict) else {}
@@ -1188,6 +1192,11 @@ def _owner_delivery(payload: dict, not_persisted_detail: str) -> dict:
     error = owner.get("error")
     if error == "smtp_not_configured":
         return {"status": "fail", "detail": "the site's e-mail sending is not configured"}
+    if error in _MAIL_UNREACHABLE:
+        return {
+            "status": "fail",
+            "detail": f"the site could not connect to its mail server ({error})",
+        }
     if error:
         return {
             "status": "fail",

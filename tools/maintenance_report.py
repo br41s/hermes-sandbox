@@ -94,6 +94,8 @@ def failure_detail_es(name: str, check: dict) -> str:
         # the cause in plain Spanish when it is one we can name.
         if "not configured" in detail:
             cause = " El envío de correo de tu web no está configurado, así que sus avisos no pueden salir."
+        elif "could not connect to its mail server" in detail:
+            cause = " Tu web no pudo conectar con el servidor de correo."
         elif "refused" in detail:
             cause = " El servidor de correo de tu web rechazó el aviso."
         else:

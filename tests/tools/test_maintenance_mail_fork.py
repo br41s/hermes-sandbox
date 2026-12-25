@@ -5,6 +5,7 @@ envelope and never in a header, a BigLobster sender, settings from the service e
 a send that never raises and never echoes the password.
 """
 
+import errno
 from email import message_from_string
 from email.policy import default
 
@@ -107,13 +108,65 @@ def test_an_unconfigured_account_sends_nothing(smtp, missing):
     assert result["error"] == "smtp_not_configured" and smtp.messages == []
 
 
-def test_a_server_that_does_not_answer_is_reported_not_raised():
+@pytest.fixture
+def pauses(monkeypatch):
+    slept = []
+    monkeypatch.setattr(mail.time, "sleep", slept.append)
+    return slept
+
+
+def flaky(errors):
+    """An SMTP factory that raises each of ``errors`` in turn, then connects."""
+    left = list(errors)
+
+    def connect(*args, **kwargs):
+        if left:
+            raise left.pop(0)
+        return NoTlsSMTP(*args, **kwargs)
+    return connect
+
+
+def test_a_connection_cut_for_seconds_still_sends_once(smtp, pauses):
+    cut = OSError(errno.EHOSTUNREACH, "No route to host")
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo", conf=conf(smtp.port),
+                       smtp_factory=flaky([cut, cut]))
+    assert result["sent"] is True and len(smtp.messages) == 1
+    assert pauses == [1, 4]
+
+
+def test_a_timeout_is_not_tried_again(smtp, pauses):
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo", conf=conf(smtp.port),
+                       smtp_factory=flaky([TimeoutError("timed out")]))
+    assert result["error"] == "smtp_error" and pauses == [] and smtp.messages == []
+
+
+def test_a_failure_after_connecting_is_not_tried_again(smtp, pauses):
+    """The server may already have the message: a retry could send it twice."""
+    opened = []
+
+    class CutWhileSending(NoTlsSMTP):
+        def __init__(self, *args, **kwargs):
+            opened.append(1)
+            super().__init__(*args, **kwargs)
+
+        def send_message(self, *args, **kwargs):
+            super().send_message(*args, **kwargs)
+            raise ConnectionResetError("cut")
+
+    result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo", conf=conf(smtp.port),
+                       smtp_factory=CutWhileSending)
+    assert result["error"] == "smtp_error" and pauses == []
+    assert len(opened) == 1 and len(smtp.messages) == 1
+
+
+def test_a_server_that_does_not_answer_is_reported_not_raised(pauses):
     with running() as server:
         port = server.port
     result = mail.send("cliente@tienda.example", "Asunto", "Cuerpo", conf=conf(port, password="pw-123"),
                        smtp_factory=NoTlsSMTP)
     assert result["sent"] is False and result["error"] == "smtp_error"
     assert result["detail"] and "pw-123" not in result["detail"]
+    assert pauses == [1, 4]
 
 
 def test_settings_come_from_the_service_env_only():
