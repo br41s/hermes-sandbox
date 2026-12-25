@@ -840,6 +840,16 @@ def _whatsapp_number(task: dict) -> str:
     return number
 
 
+def _whatsapp_app(token: str) -> str:
+    """The id of the Meta app the token belongs to, so the page can link its exact screens; "" if Meta
+    does not say, and the page links the list of apps instead."""
+    try:
+        app = str(graph("the app", "GET", "app?fields=id", token).get("id") or "")
+    except GraphError:
+        return ""
+    return app if META_ID_RE.match(app) else ""
+
+
 def _whatsapp_inbox(base: str, admin: str, account_id: int, task: dict, number: str) -> tuple[int, str]:
     """The number's inbox, made or given the token of now; ``(id, webhook verify token)``. With the Chat
     Assistant the account has its Agent Bot, which goes on it; without, a person answers."""
@@ -938,7 +948,7 @@ def _whatsapp_task(task: dict) -> tuple[dict, str]:
 
 def connect_whatsapp(config: dict, task: dict) -> dict:
     """The customer's WhatsApp number: its messages in their Chatwoot account and, with a ``workflow_id``,
-    its calls to their receptionist. The report ``{ok, inbox_id, number, calls, base_url, verify_token}``;
+    its calls to their receptionist. The report ``{ok, inbox_id, number, calls, base_url, app_id, verify_token}``;
     an error the customer can fix starts with ``token:``, ``ids:`` or ``number_taken:``. A retry finds
     what an earlier run made."""
     base, platform = config.get("CHATWOOT_URL", "").rstrip("/"), config.get("CHATWOOT_PLATFORM_TOKEN", "")
@@ -967,10 +977,11 @@ def connect_whatsapp(config: dict, task: dict) -> dict:
         chatwoot(base, "POST", f"/api/v1/accounts/{account_id}/inboxes/{inbox_id}/register_webhook", admin)
     except ChatwootError as exc:  # the page asks the customer to set the webhook in their app anyway
         log(f"whatsapp {fields['order_id']}: {exc}")
+    app_id = _whatsapp_app(fields["whatsapp_token"])
     calls, why = _whatsapp_calls(config, fields, number) if fields["workflow_id"] else ("skipped", "")
     log(f"whatsapp {fields['order_id']}: inbox {inbox_id}, calls {calls}{f': {why}' if why else ''}")
     return {"ok": True, "inbox_id": inbox_id, "number": number, "calls": calls, "base_url": base,
-            "verify_token": verify}
+            "app_id": app_id, "verify_token": verify}
 
 
 DELETIONS = Path("/var/lib/bl-sites-runner/deletions.jsonl")  # date, kind and id of each: nothing personal

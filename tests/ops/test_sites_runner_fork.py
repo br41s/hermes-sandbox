@@ -1051,6 +1051,8 @@ def wa(monkeypatch):
         state.graph.append((method, path, body))
         if (method, path) in state.fail:
             raise runner.GraphError(step, *state.fail[method, path])
+        if path == "app?fields=id":
+            return {"id": "2065020744170000"}
         if path.startswith("106540352242922?"):
             return {"display_phone_number": "+34 986 12 34 56"}
         if "/phone_numbers?" in path:
@@ -1076,7 +1078,7 @@ def wa(monkeypatch):
 def test_connect_whatsapp_makes_the_inbox_and_points_the_calls_at_the_receptionist(wa, capsys):
     report = runner.connect_whatsapp(WA_CONFIG, dict(WA_TASK))
     assert report == {"ok": True, "inbox_id": 40, "number": WA_NUMBER, "calls": "live", "base_url": CW,
-                      "verify_token": "v" * 32}
+                      "app_id": "2065020744170000", "verify_token": "v" * 32}
     inbox = wa.cw.inboxes[-1]
     assert inbox["phone_number"] == WA_NUMBER and inbox["provider_config"]["api_key"] == WA_TOKEN
     assert inbox["bot"] is None  # no Chat Assistant in this account: a person answers
@@ -1089,6 +1091,12 @@ def test_connect_whatsapp_makes_the_inbox_and_points_the_calls_at_the_receptioni
     assert wa.dograh[0]["address"] == "alih2m4kq7tz" and wa.dograh[0]["workflow_id"] == 5
     out = capsys.readouterr().out + json.dumps(report)
     assert WA_TOKEN not in out and WA_PASSWORD not in out
+
+
+def test_a_token_whose_app_meta_does_not_say_still_connects(wa):
+    wa.fail["GET", "app?fields=id"] = (400, 100)
+    report = runner.connect_whatsapp(WA_CONFIG, {**WA_TASK, "workflow_id": ""})
+    assert report["ok"] and report["app_id"] == ""
 
 
 def test_the_chat_assistants_bot_answers_the_whatsapp_inbox(wa):

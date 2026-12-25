@@ -254,7 +254,7 @@ _T = {
             "cuenta, se crea en ese momento).</li>"
             "<li>Pon un <strong>límite de gasto</strong> a la clave si te lo ofrece (mira la tabla) y pulsa "
             "<strong>Authorize</strong>. Volverás aquí solo.</li>"
-            "<li>Añade saldo: en OpenRouter, <strong>Credits → Add credits</strong>, con tarjeta. Con 10 € tienes "
+            "<li>Añade saldo: en <a href=\"https://openrouter.ai/settings/credits\" target=\"_blank\" rel=\"noopener noreferrer\">OpenRouter → Credits</a>, pulsa <strong>Add credits</strong> y paga con tarjeta. Con 10 € tienes "
             "para empezar de sobra. Sin saldo tus agentes no pueden escribir y esta página te lo dirá.</li></ol>"),
         "cost_title": "¿Cuánto vas a gastar?",
         "cost_intro": ("Depende de cuánto publiquen tus agentes. Son estimaciones con los precios de hoy de los "
@@ -300,8 +300,9 @@ _T = {
         "mode_live": "Los artículos se publicarán directamente en tu blog.",
         "working_on": "Tus agentes ya están trabajando en <strong>{url}</strong>.",
         "revoke": ("Puedes retirar el acceso cuando quieras: en WordPress, Usuarios → Perfil → Contraseñas de "
-                   "aplicación; en OpenRouter, Settings → Keys. Si lo haces, escríbenos para dar de baja el servicio."),
-        "revoke_bl": ("Puedes retirar el acceso cuando quieras: en OpenRouter, Settings → Keys. Si cambias la "
+                   "aplicación; en OpenRouter, <a href=\"https://openrouter.ai/settings/keys\" target=\"_blank\" rel=\"noopener noreferrer\">Settings → Keys</a>. Si lo haces, escríbenos para dar de baja el servicio."),
+        "revoke_bl": ("Puedes retirar el acceso cuando quieras: en OpenRouter, "
+                      "<a href=\"https://openrouter.ai/settings/keys\" target=\"_blank\" rel=\"noopener noreferrer\">Settings → Keys</a>. Si cambias la "
                       "contraseña de tu panel, tus agentes dejarán de poder publicar: escríbenos y la actualizamos."),
         "refund_one": "{names} no se puede poner en marcha en tu web, así que te devolvemos su parte del pago; no tienes que hacer nada.",
         "refund_many": "{names} no se pueden poner en marcha en tu web, así que te devolvemos su parte del pago; no tienes que hacer nada.",
@@ -418,7 +419,7 @@ _T = {
             "account, it's created there and then).</li>"
             "<li>Set a <strong>spending limit</strong> on the key if it offers one (see the table) and press "
             "<strong>Authorize</strong>. You come back here by yourself.</li>"
-            "<li>Add credit: in OpenRouter, <strong>Credits → Add credits</strong>, by card. 10 € is plenty to "
+            "<li>Add credit: in <a href=\"https://openrouter.ai/settings/credits\" target=\"_blank\" rel=\"noopener noreferrer\">OpenRouter → Credits</a>, press <strong>Add credits</strong> and pay by card. 10 € is plenty to "
             "start. Without credit your agents can't write, and this page will tell you.</li></ol>"),
         "cost_title": "How much will you spend?",
         "cost_intro": ("It depends on how much your agents publish. These are estimates at today's prices of the "
@@ -464,8 +465,9 @@ _T = {
         "mode_live": "The articles will be published directly on your blog.",
         "working_on": "Your agents are now working on <strong>{url}</strong>.",
         "revoke": ("You can withdraw the access whenever you like: in WordPress, Users → Profile → Application "
-                   "Passwords; in OpenRouter, Settings → Keys. If you do, write to us to cancel the service."),
-        "revoke_bl": ("You can withdraw the access whenever you like: in OpenRouter, Settings → Keys. If you change "
+                   "Passwords; in OpenRouter, <a href=\"https://openrouter.ai/settings/keys\" target=\"_blank\" rel=\"noopener noreferrer\">Settings → Keys</a>. If you do, write to us to cancel the service."),
+        "revoke_bl": ("You can withdraw the access whenever you like: in OpenRouter, "
+                      "<a href=\"https://openrouter.ai/settings/keys\" target=\"_blank\" rel=\"noopener noreferrer\">Settings → Keys</a>. If you change "
                       "your panel password, your agents can no longer publish: write to us and we'll update it."),
         "refund_one": "{names} can't run on your site, so we refund its part of the payment; there's nothing you need to do.",
         "refund_many": "{names} can't run on your site, so we refund their part of the payment; there's nothing you need to do.",

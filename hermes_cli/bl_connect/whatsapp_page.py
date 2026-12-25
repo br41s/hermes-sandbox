@@ -55,9 +55,24 @@ def _connected(info: dict, t: dict, number: str, guide: str) -> str:
         if info.get("chat"):
             return "".join([*parts, f'<p class="muted">{t["finish_in_chat"]}</p>'])
     test = t["test_chat" if guide == "chat" else "test_person"].format(number=number)
-    parts += [f'<p>{t["webhook"]}</p>', _pre(info.get("callback_url")), _pre(info.get("verify_token")),
-              f'<p>{t["webhook_then"]}</p>', f"<p>{test}</p>"]
+    app = str(info.get("app_id") or "")
+    parts += [f'<p>{t["finish"]}</p><ol><li>{t["publish"].format(**_app_links(app))}</li>',
+              f'<li>{t["webhook"].format(**_app_links(app))}{_pre(info.get("callback_url"))}{_pre(info.get("verify_token"))}',
+              f'{t["webhook_then"]}</li><li>{test}</li></ol>']
     return "".join(parts)
+
+
+def _app_links(app_id: str) -> dict[str, str]:
+    """The exact screens of the customer's own Meta app; the list of their apps when its id is unknown."""
+    base = f"https://developers.facebook.com/apps/{app_id}" if app_id else ""
+    return {name: _link(f"{base}/{path}" if base else "https://developers.facebook.com/apps", label) for name, path, label in (
+        ("basic", "settings/basic/", "App settings → Basic"), ("live", "go_live/", "Publish"),
+        ("setup", "use_cases/customize/wa-configurations-v2/?use_case_enum=WHATSAPP_BUSINESS_MESSAGING",
+         "Step 2 → Configure Webhooks"))}
+
+
+def _link(url: str, label: str) -> str:
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(label)}</a>'
 
 
 def _form(t: dict, csrf: str, guide: str) -> str:
@@ -73,9 +88,10 @@ def _form(t: dict, csrf: str, guide: str) -> str:
         f'{fields}<p class="muted">{t["token_hint"]}</p><button class="button" type="submit">{t["save"]}</button></form>')
 
 
-_APPS = '<a href="https://developers.facebook.com/apps" target="_blank" rel="noopener noreferrer">developers.facebook.com/apps</a>'
-_USERS = ('<a href="https://business.facebook.com/latest/settings/system_users" target="_blank" '
-          'rel="noopener noreferrer">{}</a>')
+_CREATE_APP = "https://developers.facebook.com/apps/creation/"
+# ``/latest/settings/system_users`` answers «content isn't available» without a business id; this one
+# asks which business first (tried 2026-12-25).
+_USERS = "https://business.facebook.com/settings/system-users"
 
 _PAGE: dict[str, dict[str, Any]] = {
     "es": {
@@ -94,26 +110,29 @@ _PAGE: dict[str, dict[str, Any]] = {
                         "nuevo.</li><li>La cuenta de Meta, el número y la factura son tuyos.</li>"),
         "both_chat": "El mismo número sirve para tu recepcionista: al conectarlo aquí, también le llegan las llamadas.",
         "both_voice": "El mismo número sirve para tu Chat Assistant: al conectarlo aquí, también contesta los mensajes.",
-        "finish_in_chat": 'Para los mensajes queda un paso, en <a href="/conectar?g=chat">Chat Assistant</a>.',
-        "steps": (f"<li>Entra en {_APPS} con la cuenta de Facebook de tu empresa, crea una app con el caso de uso de "
-                  "WhatsApp y añade tu número (Step 2, Production setup). Si usabas ese número en WhatsApp, borra antes "
+        "finish_in_chat": 'Para los mensajes queda terminar, en <a href="/conectar?g=chat">Chat Assistant</a>.',
+        "steps": (f"<li>{_link(_CREATE_APP, 'Crea una app en Meta')} con la cuenta de Facebook de tu empresa, con el caso de "
+                  "uso de WhatsApp, y añade tu número (Step 2, Production setup). Si usabas ese número en WhatsApp, borra antes "
                   "su cuenta en el móvil.</li>"
                   "<li>En esa misma pantalla, copia el <strong>Phone Number ID</strong> y el <strong>Messaging account ID"
                   "</strong> (antes se llamaba WhatsApp Business Account ID).</li>"
-                  f"<li>En {_USERS.format('usuarios del sistema')}, crea uno y asígnale con todos los permisos tres cosas: "
+                  f"<li>En {_link(_USERS, 'usuarios del sistema')}, crea uno y asígnale con todos los permisos tres cosas: "
                   "tu app, tu número (en «WhatsApp accounts») y tu cuenta de mensajes (en «Messaging "
                   "accounts»). Después genera un token que no caduque nunca, con los permisos "
                   "<code>whatsapp_business_management</code> y <code>whatsapp_business_messaging</code>.</li>"
-                  "<li>Publica la app: App settings → Basic (pide la dirección de tu política de privacidad) y luego "
-                  "Publish. Sin publicar, Meta no entrega nada.</li><li>Pega aquí los tres datos.</li>"),
+                  "<li>Pega aquí los tres datos.</li>"),
         "phone_id": "Phone Number ID", "waba_id": "Messaging account ID", "token": "Token permanente",
         "token_hint": "Pégalo solo aquí. No lo envíes nunca por correo ni por chat, tampoco a nosotros.",
         "save": "Conectar WhatsApp",
         "connecting": "Estamos conectando tu WhatsApp: suele tardar unos 5 minutos. Esta página se actualiza sola.",
         "connected": "Hemos conectado el {number}.",
-        "webhook": ("Último paso, en tu app de Meta: Step 2 → Configure Webhooks. Pega la primera línea en «Callback URL» "
-                    "y la segunda en «Verify token», y pulsa «Verify and save»."),
-        "webhook_then": "En la tabla «Webhook fields» de esa misma pantalla, activa <strong>messages</strong>: viene apagado.",
+        "finish": "Queda terminar en tu app de Meta:",
+        "publish": ("Publica la app: en {basic}, pon la dirección de tu política de privacidad y guarda; después pulsa {live}. "
+                    "Sin publicar, Meta no entrega los mensajes."),
+        "webhook": ("En {setup}, pega la primera línea en «Callback URL» y la segunda en «Verify token», y pulsa «Verify and "
+                    "save»."),
+        "webhook_then": ("En la tabla «Webhook fields» de esa misma pantalla, comprueba que <strong>messages</strong> está "
+                         "activado («Subscribed»)."),
         "test_chat": "Para probarlo, escribe al {number} desde otro móvil: tu asistente te contesta en unos segundos.",
         "test_person": "Para probarlo, escribe al {number} desde otro móvil: el mensaje aparece en tu bandeja de Chatwoot.",
         "calls": {
@@ -151,26 +170,30 @@ _PAGE: dict[str, dict[str, Any]] = {
                         "account, the number and the bill are yours.</li>"),
         "both_chat": "The same number serves your receptionist: connect it here and it gets the calls too.",
         "both_voice": "The same number serves your Chat Assistant: connect it here and it answers the messages too.",
-        "finish_in_chat": 'One step is left for the messages, in <a href="/conectar?g=chat">Chat Assistant</a>.',
-        "steps": (f"<li>Go to {_APPS} with your company's Facebook account, create an app with the WhatsApp use case and add "
+        "finish_in_chat": 'The messages still need finishing, in <a href="/conectar?g=chat">Chat Assistant</a>.',
+        "steps": (f"<li>{_link(_CREATE_APP, 'Create an app at Meta')} with your company's Facebook account "
+                  "and the WhatsApp use case, and add "
                   "your number (Step 2, Production setup). If you used that number on WhatsApp, delete its account on your "
                   "phone first.</li>"
                   "<li>On that same screen, copy the <strong>Phone Number ID</strong> and the <strong>Messaging account ID"
                   "</strong> (it used to be called WhatsApp Business Account ID).</li>"
-                  f"<li>In {_USERS.format('system users')}, create one and assign it three things with all permissions: "
+                  f"<li>In {_link(_USERS, 'system users')}, create one and assign it three things with all permissions: "
                   "your app, your number (under “WhatsApp accounts”) and your messaging account (under “Messaging "
                   "accounts”). Then generate a token that never expires, with the permissions "
                   "<code>whatsapp_business_management</code> and <code>whatsapp_business_messaging</code>.</li>"
-                  "<li>Publish the app: App settings → Basic (it asks for your privacy policy's address), then Publish. "
-                  "Until it's published, Meta delivers nothing.</li><li>Paste the three values here.</li>"),
+                  "<li>Paste the three values here.</li>"),
         "phone_id": "Phone Number ID", "waba_id": "Messaging account ID", "token": "Permanent token",
         "token_hint": "Paste it only here. Never send it by e-mail or chat, not even to us.",
         "save": "Connect WhatsApp",
         "connecting": "We're connecting your WhatsApp: it usually takes about 5 minutes. This page refreshes itself.",
         "connected": "We've connected {number}.",
-        "webhook": ("Last step, in your Meta app: Step 2 → Configure Webhooks. Paste the first line into “Callback URL” and "
-                    "the second into “Verify token”, then press “Verify and save”."),
-        "webhook_then": "In the “Webhook fields” table on that same screen, turn on <strong>messages</strong>: it starts off.",
+        "finish": "What's left is in your Meta app:",
+        "publish": ("Publish the app: in {basic}, enter your privacy policy's address and save; then press {live}. Until it's "
+                    "published, Meta doesn't deliver the messages."),
+        "webhook": ("In {setup}, paste the first line into “Callback URL” and the second into “Verify token”, then press "
+                    "“Verify and save”."),
+        "webhook_then": ("In the “Webhook fields” table on that same screen, check that <strong>messages</strong> is on "
+                         "(“Subscribed”)."),
         "test_chat": "To test it, message {number} from another phone: your assistant answers within seconds.",
         "test_person": "To test it, message {number} from another phone: the message shows up in your Chatwoot inbox.",
         "calls": {
