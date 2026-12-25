@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Construye el prompt que se publica en Dograh a partir de dos ficheros.
+"""Construye el prompt que se publica en Dograh.
 
-Junta la capa de voz (``voz/agents/<agente>/prompt.md``) con las reglas del negocio
+El guion de Ali es común (``voz/agents/base.md``) y cada empresa pone su capa
+(``voz/agents/<agente>/prompt.md``): la línea ``{{BASE}}`` trae el guion y los bloques de la capa
+sustituyen a los del mismo nombre. Una capa con texto suelto, un bloque que el guion no tiene o uno
+repetido es un error: nada escrito en la capa se pierde en silencio.
+
+Junta después la capa de voz con las reglas del negocio
 (``scripts/whatsapp-lead-bot/negocio/<agente>.md``), la fuente única que comparte con el
 asistente de chat, en la línea ``{{NEGOCIO}}``. ``prompt.md`` nunca se pega tal cual: en Dograh
 va la salida de este script (``python3 voz/agents/build_prompt.py biglobster``).
@@ -22,6 +27,10 @@ _AGENTE = re.compile(r"^[a-z0-9-]+$")
 _MARCADOR = "{{NEGOCIO}}"
 _REGLAS_EN_LLAMADA = "{{initial_context.reglas}}"
 _ENCABEZADO_PROMPT = "## Prompt"
+_BASE = "{{BASE}}"
+_EMPRESA = "__EMPRESA__"
+_LINEA_EMPRESA = re.compile(r"^<!-- empresa: (.+?) -->\n", re.MULTILINE)
+_BLOQUE = re.compile(r"^<!-- bloque: ([a-z_]+) -->\n(.*?)^<!-- fin -->(?:\n|\Z)", re.MULTILINE | re.DOTALL)
 
 
 def repo_root() -> Path:
@@ -37,10 +46,48 @@ def _rutas(agent: str, root: Path) -> tuple[Path, Path]:
     )
 
 
+def _bloques(texto: str, ruta: Path) -> dict[str, str]:
+    bloques: dict[str, str] = {}
+    for nombre, cuerpo in _BLOQUE.findall(texto):
+        if nombre in bloques:
+            raise ValueError(f"{ruta}: bloque repetido: {nombre}")
+        if "<!-- bloque:" in cuerpo:
+            raise ValueError(f"{ruta}: al bloque {nombre} le falta su <!-- fin -->")
+        bloques[nombre] = cuerpo
+    return bloques
+
+
+def _empresa(capa: str) -> str:
+    match = _LINEA_EMPRESA.search(capa)
+    return match.group(1) if match else _EMPRESA
+
+
+def _con_base(prompt: str, prompt_path: Path, root: Path) -> str:
+    """El prompt con el guion común en su línea ``{{BASE}}``; tal cual si no la tiene."""
+    cabecera, marca, capa = prompt.partition(f"\n{_BASE}\n")
+    if not marca:
+        return prompt
+    base_path = root / "voz" / "agents" / "base.md"
+    guion = prompt_section(base_path.read_text(encoding="utf-8")) + "\n"
+    propios = _bloques(capa, prompt_path)
+    desconocidos = sorted(set(propios) - set(_bloques(guion, base_path)))
+    if desconocidos:
+        raise ValueError(f"{prompt_path}: bloques que {base_path.name} no tiene: {', '.join(desconocidos)}")
+    suelto = _LINEA_EMPRESA.sub("", _BLOQUE.sub("", capa), count=1).strip()
+    if suelto:
+        raise ValueError(f"{prompt_path}: texto fuera de un bloque: {suelto.splitlines()[0]!r}")
+    texto = _BLOQUE.sub(lambda m: propios.get(m.group(1), m.group(2)), guion)
+    if "<!--" in texto:
+        raise ValueError(f"{base_path}: queda una marca de bloque sin cerrar")
+    # An empty block leaves its blank lines behind.
+    texto = re.sub(r"\n{3,}", "\n\n", texto).replace(_EMPRESA, _empresa(capa))
+    return f"{cabecera}\n{texto}"
+
+
 def build(agent: str, root: Path | None = None, con_reglas: bool = False) -> str:
     root = repo_root() if root is None else Path(root)
     prompt_path, negocio_path = _rutas(agent, root)
-    prompt = prompt_path.read_text(encoding="utf-8")
+    prompt = _con_base(prompt_path.read_text(encoding="utf-8"), prompt_path, root)
 
     marcador = _MARCADOR
     indices = [i for i, linea in enumerate(prompt.splitlines()) if linea.strip() == _MARCADOR]
@@ -94,6 +141,11 @@ def source_of(agent: str, fragment: str, root: Path | None = None) -> str | None
             continue
         if fragment in texto:
             return ruta.relative_to(root).as_posix()
+        if ruta == prompt_path and f"\n{_BASE}\n" in texto:
+            base_path = root / "voz" / "agents" / "base.md"
+            guion = base_path.read_text(encoding="utf-8").replace(_EMPRESA, _empresa(texto))
+            if fragment in guion:
+                return base_path.relative_to(root).as_posix()
     return None
 
 

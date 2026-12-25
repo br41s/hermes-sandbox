@@ -80,7 +80,8 @@
  *   BL_CHAT_REGISTRY_SECRET set, it is fetched at start and every
  *   REGISTRY_REFRESH_SECONDS (default 60), signed with
  *   `X-BL-Chat-Signature: t=<unix s>,v1=<hex HMAC-SHA256 of "<t>.GET.<path>">`.
- *   A new customer needs no restart.
+ *   A new customer needs no restart. The body may also carry `rules`,
+ *   BigLobster's own text edited on Hermes's page /reglas (`src/business.js`).
  *
  * The local registry wins for any account id it holds. Hermes's entries carry
  * no chatwootAccountId (the account id is their key), so the merge fills it in
@@ -105,7 +106,7 @@
 
 import { readFileSync } from "node:fs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { loadBusinessRules } from "./business.js";
+import { loadBusinessRules, setPanelRules } from "./business.js";
 
 // A voice secret identifies the customer, so it must be long enough to be a
 // secret and not a label. Anything shorter is ignored as if unconfigured.
@@ -183,7 +184,7 @@ function parseHermesBody(body) {
     }
     entries[id] = { ...entry, chatwootAccountId: Number(id) };
   }
-  return { version: body.version, entries, skipped };
+  return { version: body.version, entries, rules: body.rules, skipped };
 }
 
 function errorClass(err) {
@@ -222,6 +223,7 @@ export async function refreshHermesRegistry({ env = process.env, fetchImpl = fet
     lastFailure = null;
     if (parsed.version !== hermesVersion) {
       for (const id of parsed.skipped) log.warn(`registry: hermes entry ${id} skipped: its businessRules file is not in this image`);
+      for (const name of setPanelRules(parsed.rules)) log.warn(`registry: rules of ${JSON.stringify(name.slice(0, 40))} from hermes ignored; the file stays`);
       hermesEntries = parsed.entries;
       hermesVersion = parsed.version;
       registry = mergeRegistries(localRegistry, hermesEntries);
@@ -270,6 +272,7 @@ export function hermesRegistryState(env = process.env) {
 }
 
 export function _resetHermesRegistryForTests() {
+  setPanelRules(null);
   hermesEntries = {};
   hermesVersion = null;
   lastFailure = null;

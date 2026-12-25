@@ -320,7 +320,12 @@ Los workflows 1 (cascada: Azure STT, gpt-oss-120b y voz de Google en sus última
 12/12) y 2 (realtime, `gemini-3.8-live`)
 llevan el mismo prompt y se publican siempre juntos. El número entra en el 2 desde el 13/12/2026.
 
-El texto vive en `agents/biglobster/prompt.md` (saludo + prompt del nodo de inicio) y las reglas
+Desde el v29 (sin publicar), el guion es común a todas las líneas, `agents/base.md`, y cada empresa
+tiene encima su capa, `agents/<agente>/prompt.md`, con solo lo suyo (cómo funciona, en la cabecera de
+`base.md`). Un cambio en el guion común hay que publicarlo en cada flujo, y antes pasar el simulador
+con `--agent biglobster` y `--agent shoroban`, y con `--prompt` para la salida de la plantilla.
+
+El texto vive en `agents/biglobster/prompt.md` (saludo + capa del nodo de inicio) y las reglas
 del negocio, en `scripts/whatsapp-lead-bot/negocio/biglobster.md`, la fuente que comparte con el
 asistente de chat. En Dograh se pega la salida de `python3 voz/agents/build_prompt.py biglobster`,
 que pone esas reglas en el lugar de `{{NEGOCIO}}`; `prompt.md` nunca se pega tal cual. Si se
@@ -328,6 +333,14 @@ cambia en la UI, se copia aquí. Desde el prompt v24, los hechos (productos, pre
 oferta y el contacto) no están en ninguno de los dos ficheros: llegan en cada llamada en
 `{{initial_context.hechos}}`, así que un cambio en la web llega a Ali sin publicar nada. Lo que la
 web no publica en ese bloque sigue en `negocio/biglobster.md`.
+
+Las reglas de BigLobster se editan en `https://hermes.biglobster.top/reglas` (`hermes_cli/bl_house_rules.py`,
+detrás del login del panel), sin desplegar ni publicar nada: Hermes las sirve con el registro del lead
+bot (`rules`) y en un minuto las usan el chat, el WhatsApp y Ali, que las recibe con el pre-call. Mandan
+sobre `negocio/biglobster.md`, que queda de texto original y de respaldo: lo usa el lead bot si nadie ha
+guardado nada en la página o si arranca con Hermes caído. Desde que se guarda allí, un cambio en el
+fichero no llega a nadie hasta copiarlo en la página (ella avisa de que el original ha cambiado), y
+`build_prompt.py --con-reglas`, que usa el simulador, sigue leyendo el fichero.
 Resto de la configuración, hecha en la UI el 11/12/2026:
 
 - Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo
@@ -690,7 +703,9 @@ que dio, un resumen corto y el pedido.
   contacto si lo creó la memoria (atributo `origen: voz`) y nadie lo ha usado en otra bandeja.
 - **12 meses:** las notas más viejas se borran al leerlas y en una pasada diaria del lead bot.
 - **Se activa por cliente** con `"voiceMemory": true` en su entrada del registro del lead bot
-  (`REGISTRY_JSON_BASE64` en Coolify): el cliente es el responsable de esos datos.
+  (`REGISTRY_JSON_BASE64` en Coolify; para un cliente de la página de conexión,
+  `bl_chat_registry.set_voice(<perfil>, <cuenta>, {"voiceMemory": True})` en el pod): el cliente es
+  el responsable de esos datos, así que solo cuando lo haya aceptado por escrito.
 - **Suplantación:** el número se puede falsificar. Ali saluda por el nombre (decisión de Brais del
   13/12), pero no lee resúmenes ni pedidos anteriores si no los saca quien llama.
 

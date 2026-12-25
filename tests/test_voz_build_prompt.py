@@ -103,9 +103,12 @@ def test_source_of_dice_de_que_fichero_sale_el_texto():
         == "scripts/whatsapp-lead-bot/negocio/biglobster.md"
     )
     assert (
-        build_prompt.source_of("biglobster", "### Cómo hablas")
+        build_prompt.source_of("biglobster", "### Cómo nombras los agentes")
         == "voz/agents/biglobster/prompt.md"
     )
+    # Common text, also when it carries the company's name.
+    for comun in ("### Cómo hablas", "«Gracias por llamar a BigLobster"):
+        assert build_prompt.source_of("biglobster", comun) == "voz/agents/base.md"
     assert build_prompt.source_of("biglobster", "texto que no está en ningún fichero") is None
     assert build_prompt.source_of("biglobster", "") is None
 
@@ -134,3 +137,67 @@ def test_cli_sale_dos_con_nombre_invalido():
     )
     assert salida.returncode == 2
     assert "ERROR" in salida.stderr
+
+
+BASE = """# Guion
+
+## Prompt
+
+Eres Ali, de __EMPRESA__.
+
+<!-- bloque: saluda -->
+Hola.
+<!-- fin -->
+
+<!-- bloque: extra -->
+<!-- fin -->
+
+{{initial_context.reglas}}
+"""
+
+
+def _capa(tmp_path, capa):
+    raiz = _arbol(tmp_path, prompt="# Título\n\n## Prompt\n\n{{BASE}}\n\n" + capa)
+    (raiz / "voz" / "agents" / "base.md").write_text(BASE, encoding="utf-8")
+    return raiz
+
+
+def test_la_capa_cambia_sus_bloques_y_el_resto_es_el_guion_comun(tmp_path):
+    capa = "<!-- empresa: Demo S.L. -->\n\n<!-- bloque: saluda -->\nBuenas.\n<!-- fin -->\n"
+    assert build_prompt.build("demo", _capa(tmp_path / "a", capa)) == (
+        "# Título\n\n## Prompt\n\nEres Ali, de Demo S.L..\n\nBuenas.\n\n{{initial_context.reglas}}\n"
+    )
+    # Without a layer: the common script, with the token the sign-up replaces.
+    assert build_prompt.prompt_section(build_prompt.build("demo", _capa(tmp_path / "b", ""))) == (
+        "Eres Ali, de __EMPRESA__.\n\nHola.\n\n{{initial_context.reglas}}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("capa", "error"),
+    [
+        ("<!-- bloque: saluds -->\nBuenas.\n<!-- fin -->\n", "saluds"),
+        ("<!-- bloque: extra -->\na\n<!-- fin -->\n<!-- bloque: extra -->\nb\n<!-- fin -->\n", "repetido"),
+        ("<!-- bloque: saluda -->\na\n<!-- bloque: extra -->\nb\n<!-- fin -->\n", "fin"),
+        ("<!-- bloque: saluda -->\nBuenas.\n", "fuera de un bloque"),
+        ("Una regla suelta.\n", "fuera de un bloque"),
+    ],
+)
+def test_una_capa_mal_escrita_es_error(tmp_path, capa, error):
+    with pytest.raises(ValueError, match=error):
+        build_prompt.build("demo", _capa(tmp_path, capa))
+
+
+@pytest.mark.parametrize("agente", ["biglobster", "shoroban", "plantilla"])
+def test_todas_las_lineas_salen_del_guion_comun(agente):
+    texto = build_prompt.prompt_section(build_prompt.build(agente))
+    for comun in ("### Seguridad", "### Si pide que borremos sus datos", "{{initial_context.reglas}}"):
+        assert texto.count(comun) == 1
+    assert "<!--" not in texto and "{{BASE}}" not in texto
+    # The order steps stay in sequence whatever the layer changes.
+    pedidos = texto.split("### Pedidos por teléfono")[1].split("\n### ")[0]
+    assert [linea[0] for linea in pedidos.splitlines() if linea[:2] in {f"{n}." for n in range(1, 10)}] == list("12345")
+    # Only the template keeps the token; no customer reads another one's name.
+    assert ("__EMPRESA__" in texto) == (agente == "plantilla")
+    for otra in {"BigLobster", "Shoroban"} - {{"biglobster": "BigLobster", "shoroban": "Shoroban"}.get(agente)}:
+        assert otra.lower() not in texto.lower()

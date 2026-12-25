@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from hermes_cli.bl_chat_registry import router as _bl_chat_registry_router
 from hermes_cli.bl_connect import router as _bl_connect_router
+from hermes_cli.bl_house_rules_page import router as _bl_house_rules_router
 from hermes_cli.bl_knowledge import router as _bl_knowledge_router
 from hermes_cli.bl_offboarding import router as _bl_offboarding_router
 from hermes_cli.bl_offboarding_page import router as _bl_offboarding_page_router
@@ -60,6 +61,10 @@ router.include_router(_bl_status_router)
 # owner's page /bajas, behind the dashboard login: it is where a customer's data gets deleted.
 router.include_router(_bl_offboarding_router)
 router.include_router(_bl_offboarding_page_router)
+
+# BigLobster's own rules for its chat and Ali (/reglas), behind the dashboard login. See
+# hermes_cli/bl_house_rules_page.py.
+router.include_router(_bl_house_rules_router)
 
 # The self-serve connect page for rentals on the customer's own site (/conectar).
 # Public, behind a signed order link; see hermes_cli/bl_connect/routes.py.

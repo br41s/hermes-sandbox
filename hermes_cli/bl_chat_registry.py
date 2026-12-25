@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from hermes_cli import bl_house_rules
 from hermes_cli import bl_rental_webhook as rental
 
 SECRET_ENV_VAR = "BL_CHAT_REGISTRY_SECRET"
@@ -49,9 +50,9 @@ _STRING_KEYS = frozenset({
     "siteUrl", "knowledgeUrl", "knowledgeToken", "openrouterApiKey", "alertEmail", "companyName",
     "webhookSecret", "agentBotToken", "businessRules", "voiceWebhookSecret",
 })
-_BOOL_KEYS = frozenset({"enabled", "answersPricing", "voiceLive"})
+_BOOL_KEYS = frozenset({"enabled", "answersPricing", "voiceLive", "voiceMemory"})
 # The receptionist's keys belong to ``bl_connect/voice.py``: the chat's ``upsert`` keeps them.
-VOICE_KEYS = ("voiceWebhookSecret", "voiceLive")
+VOICE_KEYS = ("voiceWebhookSecret", "voiceLive", "voiceMemory")
 MIN_VOICE_SECRET_LENGTH = 32  # registry.js refuses a shorter one
 ALLOWED_KEYS = _STRING_KEYS | _BOOL_KEYS
 _HTTPS_KEYS = ("siteUrl", "knowledgeUrl")
@@ -268,8 +269,9 @@ def served_entries(state: dict) -> dict:
     return out
 
 
-def registry_version(entries: dict) -> str:
-    canonical = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def registry_version(entries: dict, rules: Optional[dict] = None) -> str:
+    """Changes with anything the bot must pick up: it ignores a body whose version it already has."""
+    canonical = json.dumps({"entries": entries, "rules": rules} if rules else entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -280,9 +282,11 @@ async def chat_registry(request: Request):
     try:
         async with rental._state_lock:
             state = _load_registry()
-    except RuntimeError:
+            rules = bl_house_rules.served()
+    except RuntimeError as exc:
         # The bot keeps its last good registry; the file needs a person, not an empty answer.
-        _log.error("chat registry: %s is unreadable; serving 503", REGISTRY_FILENAME)
+        _log.error("chat registry: %s; serving 503", exc)
         return JSONResponse(status_code=503, content={"status": "unavailable"}, headers=_NO_STORE)
     entries = served_entries(state)
-    return JSONResponse(content={"version": registry_version(entries), "entries": entries}, headers=_NO_STORE)
+    body = {"version": registry_version(entries, rules), "entries": entries, **({"rules": rules} if rules else {})}
+    return JSONResponse(content=body, headers=_NO_STORE)

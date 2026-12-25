@@ -273,3 +273,11 @@ def test_the_bot_is_served_the_voice_keys(client, home):
     assert served["voiceWebhookSecret"] == VOICE_SECRET and served["voiceLive"] is False
     body = client.get(PATH, headers=_sig()).json()
     assert body["entries"]["7"]["voiceWebhookSecret"] == VOICE_SECRET and body["entries"]["7"]["voiceLive"] is False
+
+
+def test_call_memory_is_off_until_set_and_survives_a_chat_change(client, home):
+    _upsert(7)
+    assert "voiceMemory" not in client.get(PATH, headers=_sig()).json()["entries"]["7"]
+    asyncio.run(reg.set_voice("bl-cliente", 7, {"voiceMemory": True}))
+    _upsert(7, {**ENTRY, "companyName": "Otro S.L."})
+    assert client.get(PATH, headers=_sig()).json()["entries"]["7"]["voiceMemory"] is True
