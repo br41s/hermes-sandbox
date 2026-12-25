@@ -24,6 +24,9 @@ customer's report address, written from the order by the provisioner and the con
 and read by every agent that e-mails the customer (Website Maintenance, the Off-Site GEO
 Scout). The name predates the second agent; it is kept so no existing profile needs a change.
 
+A connection that fails at once is tried again after a short pause
+(:func:`_open_with_retry`); nothing after that point is.
+
 :func:`send` never raises and never puts the password, or a full address, in what it
 returns: the result goes into the job's output.
 """
@@ -35,6 +38,7 @@ import os
 import re
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import Callable, Mapping, Optional
@@ -43,6 +47,8 @@ from hermes_cli import config as hermes_config
 
 DEFAULT_PORT = 587
 TIMEOUT = 30
+# Pauses before each new try at opening the connection. Short: a customer's page may be waiting.
+CONNECT_RETRY_PAUSES = (1, 4)
 _EMAIL_RE = re.compile(r"^[^@\s,;<>\"']+@[^@\s,;<>\"'.]+(\.[^@\s,;<>\"'.]+)+$")
 _SPACE_RE = re.compile(r"\s+")
 
@@ -151,6 +157,23 @@ def _open(conf: dict, factory: Optional[SmtpFactory]) -> smtplib.SMTP:
     return smtp
 
 
+def _open_with_retry(conf: dict, factory: Optional[SmtpFactory]) -> smtplib.SMTP:
+    """Open the connection, trying again when it is cut at once.
+
+    2026-12-24: the route to the relay was down for seconds ("No route to host") and that day's
+    report was lost. Only this step is retried, before any message is handed over, so a retry can
+    never send twice. A timeout is not retried: each one already took ``TIMEOUT`` seconds.
+    """
+    for pause in CONNECT_RETRY_PAUSES:
+        try:
+            return _open(conf, factory)
+        except TimeoutError:
+            raise
+        except OSError:  # smtplib's own errors included: they are OSErrors
+            time.sleep(pause)
+    return _open(conf, factory)
+
+
 def send(to: Optional[str], subject: str, body: str, *, conf: Optional[dict] = None,
          smtp_factory: Optional[SmtpFactory] = None) -> dict:
     """Send one message (text, with the same text as HTML) to ``to``, blind-copied to ``OPERATOR_EMAIL`` when set.
@@ -173,7 +196,7 @@ def send(to: Optional[str], subject: str, body: str, *, conf: Optional[dict] = N
     recipients = [to] + ([conf["operator"]] if conf.get("operator") and conf["operator"] != to else [])
     try:
         msg = _message(conf, to, subject, body)
-        with _open(conf, smtp_factory) as smtp:
+        with _open_with_retry(conf, smtp_factory) as smtp:
             if conf.get("user"):
                 smtp.login(conf["user"], conf.get("password") or "")
             refused = smtp.send_message(msg, to_addrs=recipients)

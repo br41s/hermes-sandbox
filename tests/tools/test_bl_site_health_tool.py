@@ -891,6 +891,17 @@ def test_daily_form_and_order_need_test_mode(monkeypatch, fake_api, status):
     assert dt["emails"]["failure_alert"] is None
 
 
+@pytest.mark.parametrize(("error", "detail", "customer"), [
+    ("ESOCKET", "could not connect to its mail server (ESOCKET)", "no pudo conectar con el servidor de correo"),
+    ("EAUTH", "mail server refused the notification (EAUTH)", "rechazó el aviso"),
+])
+def test_a_lost_connection_is_not_reported_as_a_rejection(error, detail, customer):
+    payload = {"persisted": True, "owner_email": {"sent": False, "error": error}}
+    check = health._owner_delivery(payload, "not stored")
+    assert check["status"] == "fail" and detail in check["detail"]
+    assert customer in health._failure_detail_es("form", check)
+
+
 def test_daily_form_reports_unconfigured_mailer(monkeypatch, fake_api):
     fake_api.owner_error = "smtp_not_configured"
     dt = run(monkeypatch)["daily_tests"]
