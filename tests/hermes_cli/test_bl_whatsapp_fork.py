@@ -323,6 +323,38 @@ def _open(client, agents):
     return client.get("/conectar").text
 
 
+@pytest.mark.parametrize("lang", ["es", "en"])
+def test_the_steps_and_the_error_ask_for_both_halves_of_metas_account(lang):
+    """Meta keeps the number and the messaging account apart: a system user with only the number is refused."""
+    t = whatsapp_page._PAGE[lang]
+    for text in (t["steps"], t["errors"]["ids"]):
+        assert "WhatsApp accounts" in text and "Messaging accounts" in text
+    assert t["waba_id"] in t["steps"]
+
+
+@pytest.mark.parametrize("lang", ["es", "en"])
+@pytest.mark.parametrize("app_id", ["", "2065020744170000"])
+def test_every_step_at_meta_links_its_own_screen(lang, app_id):
+    html = whatsapp_page.page_html(_facts(), lang, "tok", "chat")
+    assert "facebook.com/apps/creation/" in html and "facebook.com/settings/system-users" in html
+    done = whatsapp_page.page_html(_facts(status="connected", number=NUMBER, app_id=app_id), lang, "tok", "chat")
+    links = re.findall(r'href="(https://developers.facebook.com/apps[^"]*)"', done.split("<details>")[0])
+    if not app_id:
+        assert links == ["https://developers.facebook.com/apps"] * 3
+    else:
+        base = f"https://developers.facebook.com/apps/{app_id}"
+        assert links[:2] == [f"{base}/settings/basic/", f"{base}/go_live/"] and "/wa-configurations-v2/?use_case_enum=" in links[2]
+
+
+@pytest.mark.parametrize(("app_id", "kept"), [({"app_id": "2065020744170000"}, "2065020744170000"), ({}, ""), ({"app_id": "x"}, "")])
+def test_a_report_without_the_app_id_still_connects(client, env, app_id, kept):
+    _customer(chats={OID: CHAT})
+    _connect()
+    _run(client, **DONE, **app_id)
+    asyncio.run(whatsapp.sweep())
+    assert _rec()["status"] == "connected" and _rec()["app_id"] == kept
+
+
 def test_the_customer_connects_it_from_the_page(client, env):
     _customer(chats={OID: CHAT}, voices={OID: VOICE})
     page = _open(client, ["chat-assistant", "ai-receptionist"])

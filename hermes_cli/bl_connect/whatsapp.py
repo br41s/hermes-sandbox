@@ -92,7 +92,7 @@ def facts(order_id: str) -> Optional[dict]:
         return None
     _, rec = _of_profile(rental._load_state(WHATSAPP_FILENAME).get("numbers") or {}, services["profile"])
     return {"chat": services["chat"], "voice": services["voice"],
-            **{k: str(rec.get(k) or "") for k in ("status", "error", "number", "calls", "callback_url", "verify_token")}}
+            **{k: str(rec.get(k) or "") for k in ("status", "error", "number", "calls", "callback_url", "verify_token", "app_id")}}
 
 
 async def connect(order_id: str, phone_number_id: str, waba_id: str, token: str) -> Optional[str]:
@@ -157,7 +157,7 @@ def _settle(rec: dict, outcome: dict, verify_token: str, services: Optional[dict
         rec.update(status="failed", error=kind if kind in _CUSTOMER_ERRORS else "failed")
         return [] if rec["error"] in ("token", "ids") else [f"⚠️ {who} was not connected: {error}"]
     rec.update(status="connected", error="", number=outcome["number"], calls=outcome["calls"],
-               inbox_id=outcome["inbox_id"], verify_token=verify_token, connected_at=now,
+               inbox_id=outcome["inbox_id"], app_id=outcome.get("app_id") or "", verify_token=verify_token, connected_at=now,
                callback_url=f"{outcome['base_url']}/webhooks/whatsapp/{outcome['number']}")
     if rec["calls"] == "live":
         _calls_live(services, rec["number"], now)
@@ -202,15 +202,15 @@ async def sweep(now: Optional[float] = None, only: Optional[str] = None) -> list
 
 
 _MAIL = {
-    "es": {"connected": ("Tu WhatsApp está conectado: falta un paso",
-                         "Hola:\n\nYa hemos conectado el WhatsApp {number}. Queda el último paso, en tu app de Meta: "
-                         "la página te dice qué pegar y cómo probarlo.\n\n{link}\n\nBigLobster\n"),
+    "es": {"connected": ("Tu WhatsApp está conectado: falta terminar en Meta",
+                         "Hola:\n\nYa hemos conectado el WhatsApp {number}. Queda terminar en tu app de Meta: "
+                         "la página te dice qué pulsar, con los enlaces, y cómo probarlo.\n\n{link}\n\nBigLobster\n"),
            "failed": ("No hemos podido conectar tu WhatsApp",
                       "Hola:\n\nNo hemos podido conectar tu WhatsApp. La página te dice qué ha pasado y te deja "
                       "volver a intentarlo.\n\n{link}\n\nBigLobster\n")},
-    "en": {"connected": ("Your WhatsApp is connected: one step left",
-                         "Hi,\n\nWe've connected the WhatsApp number {number}. The last step is in your Meta app: "
-                         "the page tells you what to paste and how to test it.\n\n{link}\n\nBigLobster\n"),
+    "en": {"connected": ("Your WhatsApp is connected: finish at Meta",
+                         "Hi,\n\nWe've connected the WhatsApp number {number}. What's left is in your Meta app: "
+                         "the page tells you what to press, with the links, and how to test it.\n\n{link}\n\nBigLobster\n"),
            "failed": ("We couldn't connect your WhatsApp",
                       "Hi,\n\nWe couldn't connect your WhatsApp. The page tells you what happened and lets you try "
                       "again.\n\n{link}\n\nBigLobster\n")},

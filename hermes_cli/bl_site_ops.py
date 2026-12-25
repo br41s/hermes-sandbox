@@ -72,6 +72,8 @@ _RESULT_FIELDS = {"create_chat_inbox": {
     "connect_whatsapp": {"inbox_id": re.compile(r"^[1-9][0-9]{0,11}$"), "number": re.compile(r"^\+[1-9][0-9]{7,14}$"),
                          "calls": re.compile(r"^(live|skipped|limit|unavailable|failed)$"),
                          "base_url": re.compile(r"^https://[a-z0-9.-]+(:[0-9]{2,5})?$")}}
+# Fields a report may leave out: the runner on the server is updated by hand, so it can be older.
+_OPTIONAL_FIELDS = {"connect_whatsapp": {"app_id": re.compile(r"^([1-9][0-9]{5,24})?$")}}  # their Meta app
 # Kept in ``secrets``, never in the task: the chat's Agent Bot token, the receptionist's SIP password,
 # the word Meta's webhook check expects from the customer's WhatsApp inbox.
 _SECRET_RESULT = {"create_chat_inbox": "agent_bot_token", "set_voice_number": "sip_password",
@@ -149,7 +151,7 @@ def _keep_finished(ops: dict, task: dict) -> None:
 def _record_result(ops: dict, task: dict, body: dict) -> None:
     """A queued task's report: its own checked fields on the task, its one secret apart."""
     ok = body.get("ok") is True
-    for key, pattern in _RESULT_FIELDS.get(task["type"], {}).items():
+    for key, pattern in {**_RESULT_FIELDS.get(task["type"], {}), **_OPTIONAL_FIELDS.get(task["type"], {})}.items():
         value = "" if body.get(key) is None else str(body.get(key))  # a count of 0 is a value
         if ok and pattern.match(value):
             task[key] = value

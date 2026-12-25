@@ -743,7 +743,10 @@ Assistant left that set with Site Launch step 8: in `agents` or in `manual`, the
 up (`hermes_cli/bl_connect/chat.py`): a Chatwoot account and inbox through the sites runner,
 the bot's registry entry in Hermes (`hermes_cli/bl_chat_registry.py`, picked up within a
 minute, no restart), and the widget (bl-site through its panel from 1.39.0; WordPress by the
-snippet on the done page and by e-mail). A profile with no OpenRouter key is asked for one;
+snippet on the done page and by e-mail). On a bl-site site the assistant reads `/api/knowledge` with a
+key of its own that the order sweep saves there through the panel and in the registry entry, existing
+entries included (`hermes_cli/bl_connect/knowledge.py`, bl-site-package 1.53.2); without it every
+question goes to a person, and the CEO hears it. A profile with no OpenRouter key is asked for one;
 the chat alone for a site with no profile gets a profile with no agents provisioned
 automatically (`provision(..., allow_no_agents=True)`), no CEO hand-over. An e-mail tells the
 customer when a bl-site chat goes live by itself, and the same news waits on the overview of the
@@ -807,9 +810,11 @@ of BigLobster's (Brais, 2026-12-25; `WHATSAPP-BOT-PLAN.md`).
 The two are separate products, so each has its own block on its own screen, once the services the
 customer bought are ready: «Mensajes de WhatsApp» with the chat, «Llamadas de WhatsApp» with the
 receptionist, each with only its own warnings. A customer with both has one number, and connecting it
-on either screen connects both. The block has the Meta steps and three fields: Phone Number ID, WhatsApp
-Business Account ID and a permanent token. The app, the number and Meta's bill are the customer's. The
-token goes to the runner once and into their Chatwoot inbox; Hermes keeps no copy, so a failed attempt
+on either screen connects both. The block has the Meta steps and three fields: Phone Number ID, Messaging
+account ID (Meta's new name for the WhatsApp Business Account ID) and a permanent token. Meta now splits
+the number («WhatsApp accounts») from that account («Messaging accounts»), and the token's system user
+needs both assigned: with only the number, it answers HTTP 400, code 100 for the account (2026-12-25). The app,
+the number and Meta's bill are the customer's. The token goes to the runner once and into their Chatwoot inbox; Hermes keeps no copy, so a failed attempt
 needs it pasted again. Never ask for it by e-mail or chat (`hermes_cli/bl_connect/whatsapp.py`).
 
 - **Messages**: a WhatsApp inbox in their Chatwoot account. The bot that answers the web chat answers it
