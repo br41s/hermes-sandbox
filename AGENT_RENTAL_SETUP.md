@@ -801,8 +801,10 @@ Off until `BL_WHATSAPP_CONNECT=on` in Coolify. Before turning it on: `connect_wh
 the runner on the server (`ops/README.md`) and the voice server's one-time set-up for the calls
 (`voz/README.md`, «Llamadas de WhatsApp»). Each customer uses their own Meta app and account, never one
 of BigLobster's (Brais, 2026-12-25; `WHATSAPP-BOT-PLAN.md`).
-Once the services the customer bought are ready, the done page shows a WhatsApp block (under the chat;
-under the receptionist without one) with the Meta steps and three fields: Phone Number ID, WhatsApp
+The two are separate products, so each has its own block on its own screen, once the services the
+customer bought are ready: «Mensajes de WhatsApp» with the chat, «Llamadas de WhatsApp» with the
+receptionist, each with only its own warnings. A customer with both has one number, and connecting it
+on either screen connects both. The block has the Meta steps and three fields: Phone Number ID, WhatsApp
 Business Account ID and a permanent token. The app, the number and Meta's bill are the customer's. The
 token goes to the runner once and into their Chatwoot inbox; Hermes keeps no copy, so a failed attempt
 needs it pasted again. Never ask for it by e-mail or chat (`hermes_cli/bl_connect/whatsapp.py`).
@@ -812,8 +814,10 @@ needs it pasted again. Never ask for it by e-mail or chat (`hermes_cli/bl_connec
   verify token in their Meta app, with the `messages` field on.
 - **Calls**: Meta sends them over SIP to the voice Asterisk and from there to the same Dograh flow. Without
   an ordinary number, the receptionist's test call is made over WhatsApp, and the page still offers
-  to add a phone number. Meta requires a messaging limit of 2,000 a day: below it the
-  messages work, the page says so, and the customer connects again once the limit goes up.
+  to add a phone number. Meta requires a messaging limit of 2,000 a day, which
+  comes with verifying the company in Meta Business (minutes to 14 working days) or with messaging
+  2,000 different people in 30 days (third-party guides, 2026-12-25). Until then the messages work,
+  the page says so, and the customer connects again once verified.
 - A number on Meta's Cloud API stops working in the WhatsApp app: advise a new one.
 - An existing customer opens a fresh link to their order (their e-mail's one may have expired).
 - Bought in two orders, the services share the number: it stays in the chat's Chatwoot account. The

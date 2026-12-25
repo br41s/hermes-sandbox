@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import re
 import time
 
 import pytest
@@ -260,22 +261,39 @@ def test_the_page_never_shows_a_form_while_it_reloads_itself(lang):
 
 
 @pytest.mark.parametrize("lang", ["es", "en"])
-def test_the_page_asks_for_the_three_values_and_says_what_went_wrong(lang):
+def test_each_product_explains_only_its_own(lang):
     t = whatsapp_page._PAGE[lang]
-    html = whatsapp_page.page_html(_facts(status="failed", error="token"), lang, "to<k", "chat")
-    assert t["errors"]["token"] in html and t["does_both"] in html and t["limit_note"] in html
-    assert 'type="password"' in html and "to&lt;k" in html and 'value="chat"' in html
-    assert t["limit_note"] not in whatsapp_page.page_html(_facts(voice=False), lang, "tok", "chat")
+    chat_only = whatsapp_page.page_html(_facts(voice=False), lang, "tok", "chat")
+    assert t["know_chat"] in chat_only and "2.000" not in chat_only and "2,000" not in chat_only
+    assert t["both_chat"] not in chat_only
+    assert whatsapp_page.page_html(_facts(voice=False), lang, "tok", "voice") == ""  # not bought: not offered
+    voice_only = whatsapp_page.page_html(_facts(chat=False), lang, "tok", "voice")
+    assert t["know_voice"] in voice_only and t["messages_by_hand"] in voice_only and t["both_voice"] not in voice_only
+    assert whatsapp_page.page_html(_facts(chat=False), lang, "tok", "chat") == ""
+    both = whatsapp_page.page_html(_facts(), lang, "tok", "voice")
+    assert t["both_voice"] in both and t["messages_by_hand"] not in both
+    assert set(whatsapp_page._PAGE["es"]) == set(whatsapp_page._PAGE["en"])
 
 
 @pytest.mark.parametrize("lang", ["es", "en"])
-def test_a_connected_number_shows_the_webhook_and_what_became_of_the_calls(lang):
+def test_a_failure_shows_with_the_form_open(lang):
+    html = whatsapp_page.page_html(_facts(status="failed", error="token"), lang, "to<k", "chat")
+    assert whatsapp_page._PAGE[lang]["errors"]["token"] in html and "<details open>" in html
+    assert 'type="password"' in html and "to&lt;k" in html and 'value="chat"' in html
+
+
+@pytest.mark.parametrize("lang", ["es", "en"])
+def test_a_connected_number_shows_what_is_left_on_the_screen_it_belongs_to(lang):
     t = whatsapp_page._PAGE[lang]
     info = _facts(status="connected", number=NUMBER, calls="limit", callback_url="https://chat.test/w", verify_token=VERIFY)
-    html = whatsapp_page.page_html(info, lang, "tok", "chat")
-    assert "https://chat.test/w" in html and VERIFY in html and t["calls"]["limit"] in html and t["again_calls"] in html
+    on_chat = whatsapp_page.page_html(info, lang, "tok", "chat")
+    assert "https://chat.test/w" in on_chat and VERIFY in on_chat and t["calls"]["limit"] not in on_chat
+    on_voice = whatsapp_page.page_html(info, lang, "tok", "voice")
+    assert t["calls"]["limit"] in on_voice and t["again_calls"] in on_voice and VERIFY not in on_voice
+    assert t["finish_in_chat"] in on_voice
+    voice_only = whatsapp_page.page_html({**info, "chat": False}, lang, "tok", "voice")
+    assert VERIFY in voice_only and t["test_person"].format(number=NUMBER) in voice_only
     assert set(whatsapp_page._PAGE["es"]["calls"]) == set(whatsapp_page._PAGE["en"]["calls"])
-    assert t["calls"]["limit"] not in whatsapp_page.page_html({**info, "voice": False}, lang, "tok", "chat")
 
 
 @pytest.mark.parametrize("lang", ["es", "en"])
@@ -297,8 +315,7 @@ def _open(client, agents):
 def test_the_customer_connects_it_from_the_page(client, env):
     _customer(chats={OID: CHAT}, voices={OID: VOICE})
     page = _open(client, ["chat-assistant", "ai-receptionist"])
-    assert page.count('name="whatsapp_token"') == 1  # once, under the chat
-    assert 'href="/conectar?g=chat"' in page
+    assert page.count('name="whatsapp_token"') == 2 and len(set(re.findall(r' id="([^"]+)"', page))) == page.count(' id="')
     csrf = page.split('name="csrf" value="')[1].split('"')[0]
     form = {"action": "whatsapp", "g": "chat", "csrf": csrf, "phone_number_id": PHONE_ID, "waba_id": WABA_ID}
     client.post("/conectar", data={**form, "whatsapp_token": "x"})
@@ -316,3 +333,10 @@ def test_a_receptionist_only_customer_connects_it_on_the_receptionists_screen(cl
     _customer(voices={OID: VOICE})
     page = _open(client, ["ai-receptionist"])
     assert page.count('name="whatsapp_token"') == 1 and whatsapp_page._PAGE["es"]["does_voice"] in page
+
+
+def test_a_chat_only_customer_sees_messages_and_nothing_about_calls(client, env):
+    _customer(chats={OID: CHAT})
+    page = _open(client, ["chat-assistant"])
+    assert page.count('name="whatsapp_token"') == 1 and whatsapp_page._PAGE["es"]["title_chat"] in page
+    assert whatsapp_page._PAGE["es"]["title_voice"] not in page and "2.000" not in page

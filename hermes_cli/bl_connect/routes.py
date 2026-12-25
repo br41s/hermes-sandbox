@@ -229,7 +229,8 @@ async def connect_page(request: Request, o: Optional[str] = None, g: Optional[st
 
 
 async def _with_whatsapp(session: dict) -> dict:
-    """The customer's WhatsApp number, under the chat (or the receptionist, without a chat)."""
+    """The customer's WhatsApp number on each product's screen: messages with the chat, calls with the
+    receptionist."""
     if session.get("step") != "done" or not (session.get("chat") or session.get("voice")):
         return session
     order_id, lang, done = str(session["order"]["order_id"]), str(pages.lang_of(session["order"])), session.get("done") or {}
@@ -237,11 +238,11 @@ async def _with_whatsapp(session: dict) -> dict:
         await asyncio.to_thread(rental._notify_ceo, alert)
     async with rental._state_lock:
         info = whatsapp.facts(order_id)
-    where = "chat" if session.get("chat") else "voice"
-    done = {**done, f"{where}_html": done.get(f"{where}_html", "") + whatsapp_page.page_html(
-        info, lang, str(session["csrf"]), where), "refresh": bool(done.get("refresh")) or whatsapp_page.waiting(info)}
-    if where == "chat" and session.get("voice"):
-        done["voice_html"] = done.get("voice_html", "") + whatsapp_page.pointer(info, lang)
+    done = {**done, "refresh": bool(done.get("refresh")) or whatsapp_page.waiting(info)}
+    for guide in ("chat", "voice"):
+        if session.get(guide):
+            done[f"{guide}_html"] = done.get(f"{guide}_html", "") + whatsapp_page.page_html(
+                info, lang, str(session["csrf"]), guide)
     return {**session, "done": done}
 
 
