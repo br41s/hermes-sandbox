@@ -231,9 +231,10 @@ def greeting_for(prompt_text, language, company="BigLobster"):
     if match:
         return match.group(1)
     if language == "en":
-        from api.services.pipecat.voz_region import ENGLISH_GREETING
+        from api.services.pipecat.voz_region import english_greeting
 
-        return ENGLISH_GREETING
+        start = {"type": "startCall", "data": {"greeting": spanish_greeting(company)}}
+        return english_greeting({"nodes": [start]})
     return spanish_greeting(company)
 
 

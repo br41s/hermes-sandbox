@@ -137,7 +137,9 @@ RUN_PIPELINE_REPLACEMENTS = [
     # voz: callers from countries that do not speak Spanish are greeted in English.
     from api.services.pipecat.voz_region import region_greeting_vars
 
-    merged_call_context_vars.update(region_greeting_vars(merged_call_context_vars))""",
+    merged_call_context_vars.update(
+        region_greeting_vars(merged_call_context_vars, workflow_run.definition.workflow_json)
+    )""",
     ),
 ]
 

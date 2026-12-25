@@ -77,7 +77,7 @@ services:
 
   api:
     build: ./dograh
-    image: voz-dograh-api:1.53.0-lid6-or5
+    image: voz-dograh-api:1.53.0-lid7-or5
     restart: unless-stopped
     mem_limit: 1536m
     # Same as mem_limit = no swap. Idle between calls, the server swapped this process out and
