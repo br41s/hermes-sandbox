@@ -269,8 +269,8 @@ class SvgParser(HTMLParser):
         self.raw_attrs = []       # (tag, attr, value) for regex-style checks
         self.css = {}             # class name -> text style, set before feed()
         self._ctm = [(0.0, 0.0, 1.0, 1.0, True)]
-        self._style = [{"font_size": 16.0, "weight": 400, "anchor": "start", "family": None,
-                        "fill": "black", "fill_opacity": 1.0, "opacity": 1.0}]
+        self._style = [{"font_size": 16.0, "weight": 400, "anchor": "start", "family": None}]
+        self._paint: list[tuple[str, float, float]] = [("black", 1.0, 1.0)]  # fill, fill-opacity, opacity
         self._text_stack = []     # active <text> frames
         self._pending = None      # run being accumulated
 
@@ -290,22 +290,25 @@ class SvgParser(HTMLParser):
             st["anchor"] = str(attrs["text-anchor"]).strip()
         if "font-family" in attrs:
             st["family"] = attrs["font-family"]
-        if attrs.get("fill"):
-            st["fill"] = attrs["fill"].strip().lower()
-        if "fill-opacity" in attrs:
-            st["fill_opacity"] = opacity(attrs["fill-opacity"])
-        # `opacity` is not inherited: each group's value multiplies the ones around it.
-        if "opacity" in attrs:
-            st["opacity"] = parent["opacity"] * opacity(attrs["opacity"])
         # A CSS rule beats a presentation attribute in SVG, so classes apply last.
         for cls in str(attrs.get("class", "")).split():
             st.update(self.css.get(cls, {}))
         self._style.append(st)
+        fill, fill_opacity, group_opacity = self._paint[-1]
+        if attrs.get("fill"):
+            fill = attrs["fill"].strip().lower()
+        if "fill-opacity" in attrs:
+            fill_opacity = opacity(attrs["fill-opacity"])
+        # `opacity` is not inherited: each group's value multiplies the ones around it.
+        if "opacity" in attrs:
+            group_opacity *= opacity(attrs["opacity"])
+        self._paint.append((fill, fill_opacity, group_opacity))
         self._ctm.append(parse_transform(attrs.get("transform"), self._ctm[-1]))
 
     def _pop(self):
         if len(self._style) > 1:
             self._style.pop()
+            self._paint.pop()
         if len(self._ctm) > 1:
             self._ctm.pop()
 
@@ -458,9 +461,9 @@ class SvgParser(HTMLParser):
             ys.append(ay)
             tracked = tracked and tr
         self.shapes.append((tag, min(xs), min(ys), max(xs), max(ys), tracked))
-        st = self._style[-1]
-        if (tracked and st["fill"] not in ("none", "transparent")
-                and st["fill_opacity"] * st["opacity"] >= OPAQUE_FROM):
+        fill, fill_opacity, group_opacity = self._paint[-1]
+        if (tracked and fill not in ("none", "transparent")
+                and fill_opacity * group_opacity >= OPAQUE_FROM):
             self.opaque_panels.append((tag, min(xs), min(ys), max(xs), max(ys)))
 
 
