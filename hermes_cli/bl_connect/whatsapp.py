@@ -16,8 +16,9 @@ later has one number, and connecting it again adds the calls to the inbox it alr
 Every customer uses their own Meta app and account (Brais, 2026-12-25): never one of BigLobster's, which
 would reach other businesses' accounts and need Tech Provider status (``WHATSAPP-BOT-PLAN.md``).
 
-Off until ``BL_WHATSAPP_CONNECT`` in the service env: ``on`` offers it to every customer, a list of order
-ids only to those (to try it on an order of ours). The server needs its set-up first (``voz/README.md``).
+Off until ``BL_WHATSAPP_CONNECT`` in the service env, a list: ``on`` offers messages and calls to every
+customer, ``messages`` only the messages, and an order id both to that order (to try it on one of ours).
+The calls need the voice server's set-up first (``voz/README.md``).
 
 State: ``bl_whatsapp_setup.json`` (0600, the rental webhook's lock), one record per customer, moved by
 the order sweep and at once by the page. The token is never on the record: it waits in the runner's
@@ -46,22 +47,35 @@ _VOICE_READY = ("needs_number", "adding_number", "testing", "live")
 _CUSTOMER_ERRORS = ("token", "ids", "number_taken")
 
 
+def _offered(order_id: str) -> str:
+    """What this order is offered: ``all``, ``messages`` or nothing. The service env: the connect page
+    runs in no profile's scope."""
+    values = re.findall(r"[^\s,]+", os.environ.get("BL_WHATSAPP_CONNECT", ""))
+    words = {value.lower() for value in values}
+    return "all" if "on" in words or order_id in values else "messages" if "messages" in words else ""
+
+
 def enabled(order_id: str) -> bool:
-    """Whether this order is offered it: ``on`` is every order, anything else a list of order ids.
-    The service env: the connect page runs in no profile's scope."""
-    value = os.environ.get("BL_WHATSAPP_CONNECT", "").strip()
-    return value.lower() == "on" or order_id in re.findall(r"[^\s,]+", value)
+    return bool(_offered(order_id))
 
 
-def _services(order_id: str) -> Optional[dict]:
+def _offered_services(order_id: str) -> Optional[dict]:
+    """``_services`` of what this order is offered. Caller holds the lock."""
+    offered = _offered(order_id)
+    return _services(order_id, calls=offered == "all") if offered else None
+
+
+def _services(order_id: str, calls: bool = True) -> Optional[dict]:
     """The customer's chat and receptionist, whichever order each came in: ``{"profile", "account_id",
     "account_order", "chat", "voice", "workflow_id", "company_name", "email", "lang"}``. None while one is
-    still being set up, or when neither is ready. Caller holds the lock."""
+    still being set up, or when neither is ready. Without ``calls`` the receptionist does not count.
+    Caller holds the lock."""
     site = chat._order_profile(order_id)
     if not site:
         return None
     found: dict[str, tuple[str, dict]] = {}
-    for name, filename, key in (("chat", chat.CHAT_FILENAME, "chats"), ("voice", voice.VOICE_FILENAME, "voices")):
+    stores = (("chat", chat.CHAT_FILENAME, "chats"), ("voice", voice.VOICE_FILENAME, "voices"))
+    for name, filename, key in stores if calls else stores[:1]:
         for oid, rec in (rental._load_state(filename).get(key) or {}).items():
             if rec.get("status") == "blocked" or (chat._order_profile(oid) or {}).get("profile") != site["profile"]:
                 continue
@@ -87,7 +101,7 @@ def _of_profile(numbers: dict, profile: str) -> tuple[Optional[str], dict]:
 def facts(order_id: str) -> Optional[dict]:
     """What the page shows: the services the number would serve and where it stands. None until they
     are ready. Caller holds the lock."""
-    services = _services(order_id) if enabled(order_id) else None
+    services = _offered_services(order_id)
     if not services:
         return None
     _, rec = _of_profile(rental._load_state(WHATSAPP_FILENAME).get("numbers") or {}, services["profile"])
@@ -105,7 +119,7 @@ async def connect(order_id: str, phone_number_id: str, waba_id: str, token: str)
         return "bad_token"
     now = int(time.time())
     async with rental._state_lock:
-        services = _services(order_id) if enabled(order_id) else None
+        services = _offered_services(order_id)
         if not services:
             return "not_ready"
         state = rental._load_state(WHATSAPP_FILENAME)

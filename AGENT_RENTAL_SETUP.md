@@ -827,8 +827,9 @@ is not ready 48 h after the order. Shoroban's
 flow 4 and BigLobster's flow 2 are never touched: only orders from the connect page get a record.
 
 **The customer's WhatsApp number: messages to the chat, calls to the receptionist (2026-12-25).**
-Off until `BL_WHATSAPP_CONNECT` is set in Coolify: `on` offers it to every customer; order ids separated
-by commas offer it only to those orders, to try it on one of ours first. Before turning it on: `connect_whatsapp` in the copy of
+Off until `BL_WHATSAPP_CONNECT` is set in Coolify, a list separated by commas: `on` offers messages and
+calls to every customer; `messages` offers only the messages, to those with the chat; an order id offers
+both to that order, to try it on one of ours first (`messages, canary-20261215`). Before turning it on: `connect_whatsapp` in the copy of
 the runner on the server (`ops/README.md`) and the voice server's one-time set-up for the calls
 (`voz/README.md`, «Llamadas de WhatsApp»). Each customer uses their own Meta app and account, never one
 of BigLobster's (Brais, 2026-12-25; `WHATSAPP-BOT-PLAN.md`).

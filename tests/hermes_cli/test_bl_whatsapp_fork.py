@@ -196,6 +196,19 @@ def test_it_can_be_offered_to_some_orders_only(client, env, monkeypatch, value, 
     assert _connect() == (None if offered else "not_ready")
 
 
+def test_messages_can_be_offered_to_everyone_while_the_calls_are_not(client, env, monkeypatch):
+    monkeypatch.setenv("BL_WHATSAPP_CONNECT", "messages, ord_x")
+    _customer(voices={OID: VOICE})
+    assert whatsapp.facts(OID) is None and _connect() == "not_ready"  # only a receptionist: nothing to offer yet
+    _customer(chats={OID: CHAT}, voices={OID: VOICE})
+    info = whatsapp.facts(OID)
+    assert info["chat"] is True and info["voice"] is False
+    assert _connect() is None
+    assert _run(client, **{**DONE, "calls": "skipped"})["workflow_id"] == ""  # the runner then leaves the calls alone
+    monkeypatch.setenv("BL_WHATSAPP_CONNECT", f"messages, {OID}")
+    assert whatsapp.facts(OID)["voice"] is True
+
+
 def test_the_chats_ready_e_mail_links_to_it_only_while_it_is_on(env, monkeypatch):
     monkeypatch.setattr(voice, "_number_link", lambda oid: "https://hermes.test/conectar?o=x")
     assert "https://hermes.test/conectar?o=x" in chat._rules_paragraph(CHAT, OID)
