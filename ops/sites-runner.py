@@ -428,6 +428,10 @@ def add_relay(token: str, relay: dict, site_url: str) -> str:
 #   _inbox.json.jbuilder), the bot on it (``POST .../inboxes/:id/set_agent_bot`` with ``agent_bot``;
 #   without it Chatwoot REMOVES the bot, so it is always sent), and the customer invited as
 #   administrator (``POST .../agents`` with ``agent: {name, email, role}``: Chatwoot e-mails the invite).
+# - Chatwoot refuses the message history to an Agent Bot, so the lead bot reads it as one user of ours
+#   (its ``CHATWOOT_USER_API_TOKEN``; that user's id is ``CHATWOOT_READER_USER_ID`` here). That user must
+#   be an administrator of every account: without it the bot takes the message and stays silent
+#   (2026-12-26, account 4).
 #
 # Every step looks before it creates, keyed on the order id in the account's custom attributes, so
 # a retry finds what an earlier run made. Only ``delete_chat_account`` deletes. The Agent Bot's token goes to
@@ -539,6 +543,23 @@ def _chat_account(base: str, platform: str, task: dict) -> int:
     return int(made["id"])
 
 
+def _chatwoot_config(config: dict) -> tuple[str, str, int, str]:
+    """``(url, platform token, the lead bot's reading user, "")``, or why this runner cannot set up an account."""
+    base, platform = config.get("CHATWOOT_URL", "").rstrip("/"), config.get("CHATWOOT_PLATFORM_TOKEN", "")
+    reader = config.get("CHATWOOT_READER_USER_ID", "")
+    if not ORIGIN_RE.match(base) or len(platform) < 10:
+        return "", "", 0, f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"
+    if not re.match(r"^[1-9][0-9]{0,8}$", reader):
+        return "", "", 0, f"{CONFIG} lacks CHATWOOT_READER_USER_ID: the assistant could not read this account's messages"
+    return base, platform, int(reader), ""
+
+
+def _chat_reader(base: str, platform: str, account_id: int, reader: int) -> None:
+    """The user the lead bot reads messages as, administrator of the account; a repeat changes nothing."""
+    chatwoot(base, "POST", f"/platform/api/v1/accounts/{account_id}/account_users", platform,
+             {"user_id": reader, "role": "administrator"})
+
+
 def _chat_admin_token(base: str, platform: str, account_id: int) -> str:
     """The runner's service user, administrator of the account, and its access token for this run."""
     user = chatwoot(base, "POST", "/platform/api/v1/users", platform, {  # an existing user is returned as is
@@ -597,16 +618,16 @@ def _chat_invite(base: str, admin: str, account_id: int, task: dict) -> None:
 def create_chat_inbox(config: dict, task: dict) -> dict:
     """The customer's Chatwoot account, Agent Bot and website inbox, found or made; the report
     ``{ok, account_id, inbox_id, website_token, agent_bot_token, base_url}``."""
-    base = config.get("CHATWOOT_URL", "").rstrip("/")
-    platform = config.get("CHATWOOT_PLATFORM_TOKEN", "")
-    if not ORIGIN_RE.match(base) or len(platform) < 10:
-        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    base, platform, reader, problem = _chatwoot_config(config)
+    if problem:
+        return {"ok": False, "error": problem}
     fields, problem = _chat_task(task)
     if problem:
         return {"ok": False, "error": problem}
     account_id = 0
     try:
         account_id = _chat_account(base, platform, fields)
+        _chat_reader(base, platform, account_id, reader)
         admin = _chat_admin_token(base, platform, account_id)
         bot_id, bot_token = _chat_bot(base, admin, account_id, fields["bot_webhook_url"])
         inbox_id, website_token = _chat_inbox(base, admin, account_id, fields, bot_id)
@@ -635,16 +656,16 @@ def _phone_inbox(base: str, admin: str, account_id: int) -> int:
 def create_phone_inbox(config: dict, task: dict) -> dict:
     """A receptionist-only customer's Chatwoot account with only the «Teléfono» inbox, and the
     customer invited; the report ``{ok, account_id, inbox_id}``."""
-    base = config.get("CHATWOOT_URL", "").rstrip("/")
-    platform = config.get("CHATWOOT_PLATFORM_TOKEN", "")
-    if not ORIGIN_RE.match(base) or len(platform) < 10:
-        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    base, platform, reader, problem = _chatwoot_config(config)
+    if problem:
+        return {"ok": False, "error": problem}
     fields, problem = _chat_task({**task, "bot_webhook_url": BOT_WEBHOOK_PREFIX + "x" * 32})  # no bot here
     if problem:
         return {"ok": False, "error": problem}
     account_id = 0
     try:
         account_id = _chat_account(base, platform, fields)
+        _chat_reader(base, platform, account_id, reader)
         admin = _chat_admin_token(base, platform, account_id)
         inbox_id = _phone_inbox(base, admin, account_id)
         _chat_invite(base, admin, account_id, fields)
@@ -951,9 +972,9 @@ def connect_whatsapp(config: dict, task: dict) -> dict:
     its calls to their receptionist. The report ``{ok, inbox_id, number, calls, base_url, app_id, verify_token}``;
     an error the customer can fix starts with ``token:``, ``ids:`` or ``number_taken:``. A retry finds
     what an earlier run made."""
-    base, platform = config.get("CHATWOOT_URL", "").rstrip("/"), config.get("CHATWOOT_PLATFORM_TOKEN", "")
-    if not ORIGIN_RE.match(base) or len(platform) < 10:
-        return {"ok": False, "error": f"{CONFIG} lacks CHATWOOT_URL or CHATWOOT_PLATFORM_TOKEN"}
+    base, platform, reader, problem = _chatwoot_config(config)
+    if problem:
+        return {"ok": False, "error": problem}
     fields, problem = _whatsapp_task(task)
     if problem:
         return {"ok": False, "error": problem}
@@ -967,6 +988,7 @@ def connect_whatsapp(config: dict, task: dict) -> dict:
         account = _platform_account(base, platform, account_id) or {}
         if str((account.get("custom_attributes") or {}).get("bl_order_id") or "") != fields["order_id"]:
             return {"ok": False, "error": f"Chatwoot account {account_id} is not this order's"}
+        _chat_reader(base, platform, account_id, reader)
         admin = _chat_admin_token(base, platform, account_id)
         inbox_id, verify = _whatsapp_inbox(base, admin, account_id, fields, number)
     except (ChatwootError, KeyError, TypeError, ValueError, AttributeError) as exc:

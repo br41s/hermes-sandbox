@@ -176,7 +176,8 @@ CW = "https://chat.example.com"
 BOT_URL = "https://wa.biglobster.top/webhook?secret=" + "s" * 43
 CHAT_TASK = {"order_id": "cs_test_1", "company_name": "Tienda", "customer_email": "Ana@Tienda.es",
              "site_url": "https://tienda.es", "bot_webhook_url": BOT_URL}
-CONFIG = {"CHATWOOT_URL": CW, "CHATWOOT_PLATFORM_TOKEN": "platform-token-123"}
+CONFIG = {"CHATWOOT_URL": CW, "CHATWOOT_PLATFORM_TOKEN": "platform-token-123",
+          "CHATWOOT_READER_USER_ID": "2"}
 BOT_TOKEN = "botTokenSecretValue1234"
 
 
@@ -185,7 +186,7 @@ class FakeChatwoot:
 
     def __init__(self):
         self.accounts, self.bots, self.inboxes, self.agents, self.calls = [], [], [], [], []
-        self.users, self.admins = {}, set()
+        self.users, self.admins, self.readers = {}, set(), set()
 
     def __call__(self, base, method, path, token, body=None):
         assert base == CW
@@ -213,7 +214,8 @@ class FakeChatwoot:
         if (method, path) == ("POST", "/platform/api/v1/users"):
             return self.users.setdefault(body["email"], {"id": 7, "email": body["email"]})
         if path.endswith("/account_users"):
-            self.admins.add(int(path.split("/")[5]))
+            assert body["role"] == "administrator", "an agent sees only the inboxes it is a member of"
+            (self.readers if body["user_id"] == 2 else self.admins).add(int(path.split("/")[5]))
             return {}
         if path.endswith("/token"):
             return {"access_token": "admin-token"}
@@ -265,6 +267,24 @@ def test_create_chat_inbox_makes_the_account_bot_inbox_and_invite(cw, capsys):
     assert cw.bots[0]["outgoing_url"] == BOT_URL and cw.inboxes[0]["bot"] == cw.bots[0]["id"]
     assert cw.agents == [{"name": "Tienda", "email": "ana@tienda.es", "role": "administrator"}]
     assert BOT_TOKEN not in capsys.readouterr().out and "s" * 43 not in capsys.readouterr().out
+
+
+def test_the_user_the_lead_bot_reads_messages_as_is_on_every_account(cw):
+    """Without it the bot takes the visitor's message and says nothing (2026-12-26)."""
+    runner.create_chat_inbox(CONFIG, dict(CHAT_TASK))
+    assert cw.readers == {1}
+    cw.readers.clear()
+    runner.create_phone_inbox(CONFIG, dict(CHAT_TASK))
+    assert cw.readers == {1}
+
+
+@pytest.mark.parametrize("reader", ["", "0", "2 or 1=1", "bot@example.com"])
+def test_no_account_is_made_when_the_reading_user_is_not_configured(cw, reader):
+    config = {**CONFIG, "CHATWOOT_READER_USER_ID": reader}
+    for create in (runner.create_chat_inbox, runner.create_phone_inbox, runner.connect_whatsapp):
+        report = create(config, dict(CHAT_TASK))
+        assert not report["ok"] and "CHATWOOT_READER_USER_ID" in report["error"]
+    assert cw.calls == []
 
 
 def test_create_chat_inbox_again_finds_everything_and_creates_nothing(cw):
@@ -762,7 +782,7 @@ def _phone_task(**overrides):
 def test_a_phone_inbox_is_an_api_inbox_called_telefono_with_the_customer_invited_and_a_repeat_finds_it(monkeypatch):
     fake = PhoneChatwoot()
     monkeypatch.setattr(runner, "chatwoot", fake)
-    config = {"CHATWOOT_URL": "https://chat.example", "CHATWOOT_PLATFORM_TOKEN": "p" * 12}
+    config = {"CHATWOOT_URL": "https://chat.example", "CHATWOOT_PLATFORM_TOKEN": "p" * 12, "CHATWOOT_READER_USER_ID": "2"}
     assert runner.create_phone_inbox(config, _phone_task()) == {"ok": True, "account_id": 7, "inbox_id": 12}
     created = [(m, p) for m, p, _ in fake.calls if m == "POST" and p.endswith(("/inboxes", "/agents", "/accounts"))]
     assert created == [("POST", "/platform/api/v1/accounts"), ("POST", "/api/v1/accounts/7/inboxes"),
@@ -780,7 +800,7 @@ def test_a_phone_inbox_is_an_api_inbox_called_telefono_with_the_customer_invited
 def test_a_phone_inbox_without_config_or_a_valid_task_calls_nothing(monkeypatch):
     fake = PhoneChatwoot()
     monkeypatch.setattr(runner, "chatwoot", fake)
-    config = {"CHATWOOT_URL": "https://chat.example", "CHATWOOT_PLATFORM_TOKEN": "p" * 12}
+    config = {"CHATWOOT_URL": "https://chat.example", "CHATWOOT_PLATFORM_TOKEN": "p" * 12, "CHATWOOT_READER_USER_ID": "2"}
     assert runner.create_phone_inbox({}, _phone_task())["ok"] is False
     assert runner.create_phone_inbox(config, _phone_task(customer_email="nope"))["ok"] is False
     assert runner.create_phone_inbox(config, _phone_task(site_url="http://x.example"))["ok"] is False
@@ -1073,6 +1093,11 @@ def wa(monkeypatch):
     monkeypatch.setattr(runner.subprocess, "run", run)
     monkeypatch.setattr(runner, "dograh", dograh)
     return state
+
+
+def test_connecting_whatsapp_repairs_an_account_the_bot_could_not_read(wa):
+    wa.cw.readers.clear()
+    assert runner.connect_whatsapp(CONFIG, dict(WA_TASK))["ok"] and wa.cw.readers == {1}
 
 
 def test_connect_whatsapp_makes_the_inbox_and_points_the_calls_at_the_receptionist(wa, capsys):
