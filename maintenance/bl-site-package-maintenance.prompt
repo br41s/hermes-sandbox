@@ -75,7 +75,9 @@ los 5 más graves y di en el informe cuántos quedan; el resto caen mañana.
    avísalo. Cuenta como un arreglo de los 5 permitidos.
 3. **Imagen sin `alt`.** Escribe un `alt` descriptivo en español de lo que se ve.
    Página → `update_page_text` sobre `page_<nombre>_image_alt`. Post →
-   `update_blog_post` con `image_alt`.
+   `update_blog_post` con `image_alt`. **Nunca la imagen de una infografía**
+   (`<figure class="article-infographic…">`): su `alt=""` es a propósito, porque
+   la descripción la lleva el `<svg>` que va encima.
 4. **Imagen enlazada desde otro dominio (`hotlinked`).** Súbela al propio sitio
    con `bl_site_publish` `action: "upload_image"` (el sitio la reoptimiza a
    WebP) y sustituye la URL antigua por la `/uploads/...webp` que te devuelve.

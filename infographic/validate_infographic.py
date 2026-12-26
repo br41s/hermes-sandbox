@@ -1110,6 +1110,11 @@ def validate(svg, stack, skip_spelling=False, vocabulary=None, over_artwork=Fals
     return findings
 
 
+# Required of a new figure, but no reason to redraw a live one: the page looks right, and
+# rewriting 78 posters of one client one run at a time was all the agent did (2026-12).
+NOT_DAMAGE_WHEN_PUBLISHED = frozenset({"poster-alt-not-empty"})
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Validate an infographic SVG before publishing it.")
@@ -1120,6 +1125,9 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--no-spelling", action="store_true",
                     help="skip the hunspell pass")
+    ap.add_argument("--published", action="store_true",
+                    help="judge a figure that is already live: leave out the findings "
+                         "that are not damage a reader can see")
     args = ap.parse_args(argv)
 
     try:
@@ -1138,6 +1146,8 @@ def main(argv=None):
     # it is a new misspelling.
     vocab = article_vocabulary(source)
     results = [validate(svg, args.stack, args.no_spelling, vocab) for svg in svgs]
+    if args.published:
+        results = [[f for f in r if f.code not in NOT_DAMAGE_WHEN_PUBLISHED] for r in results]
     total = sum(len(r) for r in results)
 
     if args.json:

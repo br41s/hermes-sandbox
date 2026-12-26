@@ -127,7 +127,7 @@ HARD GUARDRAILS
 STEP 1 — Pick the target (deterministic, oldest first)
 
 An article is DONE if its source/content contains `article-infographic` AND that
-figure passes VALIDATOR. A figure that FAILS the validator, or whose <img> src
+figure passes VALIDATOR (`--published`). A figure that FAILS it, or whose <img> src
 returns anything but HTTP 200, is not done — it is damage, and it outranks a bare
 article.
 
@@ -136,8 +136,11 @@ Work in this order:
   1. BROKEN   a figure whose image 404s. Five articles on one client site sat
               like that for two months before anyone noticed. Nothing else is
               more urgent: a broken image is worse than no image.
-  2. DEFECTIVE a figure VALIDATOR rejects: off-canvas viewBox, <style>/<defs>,
-              text outside its box, labels printed over each other.
+  2. DEFECTIVE a LIVE figure VALIDATOR rejects when you run it with `--published`:
+              off-canvas viewBox, <style>/<defs>, text outside its box, labels
+              printed over each other. `--published` leaves out what no reader
+              can see (a poster whose <img> has an alt text): never open a run
+              for that. The figure you write yourself is checked WITHOUT it.
   3. BARE     an article with no figure at all, oldest first.
 
 NEVER rewrite a figure that passes the validator and sits on the 800 canvas, even

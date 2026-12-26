@@ -190,6 +190,9 @@ MAX_EXTRA_URLS = 10
 
 _HREF_RE = re.compile(r"""<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 _IMG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_INFOGRAPHIC_FIGURE_RE = re.compile(
+    r"""<figure\b[^>]*\bclass\s*=\s*["'][^"']*\barticle-infographic\b[^"']*["'][^>]*>.*?</figure>""",
+    re.IGNORECASE | re.DOTALL)
 _IMG_SRC_RE = re.compile(r"""\bsrc\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 _IMG_ALT_RE = re.compile(r"""\balt\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
@@ -339,13 +342,20 @@ def _links_in(html: str) -> list[str]:
 
 
 def _images_in(html: str) -> list[dict]:
+    """Every ``<img>``. ``decorative`` marks the poster of one of our infographics: its ``alt=""``
+    is required (``infographic/validate_infographic.py``, the ``<svg>`` over it carries the
+    description), so it is never a missing alt. Reporting it made Website Maintenance write a text
+    that the Infographic Engineer then removed as a defect, day after day (2026-12-25)."""
+    figures = [match.span() for match in _INFOGRAPHIC_FIGURE_RE.finditer(html)]
     out = []
-    for tag in _IMG_RE.findall(html):
+    for match in _IMG_RE.finditer(html):
+        tag = match.group(0)
         src = _IMG_SRC_RE.search(tag)
         alt = _IMG_ALT_RE.search(tag)
         out.append({
             "src": src.group(1) if src else "",
             "alt": alt.group(1).strip() if alt else None,
+            "decorative": any(start <= match.start() < end for start, end in figures),
         })
     return out
 
@@ -1522,7 +1532,7 @@ def _run_check(site_url: str, token: str) -> dict:
                 record["title_present"] = bool(titles[path])
                 record["meta_description_present"] = bool(descriptions[path])
                 for img in _images_in(res["body"]):
-                    if img["alt"] is None or img["alt"] == "":
+                    if img["alt"] is None or (img["alt"] == "" and not img["decorative"]):
                         image_issues.append({"page": path, "src": img["src"], "issue": "missing_alt"})
                     elif img["src"].startswith("http") and site_url not in img["src"]:
                         image_issues.append({"page": path, "src": img["src"], "issue": "hotlinked"})
