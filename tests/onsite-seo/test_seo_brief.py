@@ -138,6 +138,8 @@ def test_a_link_is_offered_from_pages_about_the_subject_not_from_passing_mention
              passing: page("SEO", "google search results " * 100 + "whatsapp"), HUB: page("Pricing", "plans " * 300)}
     site = make_site(pages=pages, sources={url: brief.Source("x", "en") for url in pages})
     assert brief.link_sources(site, guide) == [about]
+    site.pages[passing]["main_text"] = "guide " * 40
+    assert brief.link_sources(site, guide) == [about], "a generic word of the title is not the subject"
 
 
 def test_a_page_edited_since_google_read_it_waits_for_google():
@@ -148,6 +150,18 @@ def test_a_page_edited_since_google_read_it_waits_for_google():
     assert brief.index_tasks(read)
     read.edited = {SELL: days_ago(2)}
     assert brief.index_tasks(read) == []
+    few = make_site(index={SELL: {**outside(), "leida": days_ago(4)}}, edited=read.edited)
+    assert [task.kind for task in brief.index_tasks(few)] == [brief.ENLACES], "links to it do not wait"
+
+
+def test_a_change_to_the_whole_site_is_not_an_edit_of_each_page(repo, monkeypatch):
+    subprocess.run(["git", "-C", str(repo), "fetch", "-q", "origin"], check=True)
+    with brief.fresh_copy(repo) as (copy, _current):
+        sources = brief.read_sources(copy)
+    monkeypatch.setattr(brief, "WIDE_COMMIT", 1)
+    assert set(brief.last_edits(repo, sources, date(2020, 1, 1))) == {SELL, POST}
+    monkeypatch.setattr(brief, "WIDE_COMMIT", 0)
+    assert brief.last_edits(repo, sources, date(2020, 1, 1)) == {}
 
 
 def test_the_report_shows_a_fall_that_two_bad_months_would_hide():

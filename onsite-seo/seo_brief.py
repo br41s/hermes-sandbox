@@ -75,6 +75,7 @@ DEAD_DAYS = 480
 MONTHS_DAYS = 200  # about six whole months, for the weekly report
 MIN_QUERY_IMPRESSIONS = 10
 MIN_CTR_IMPRESSIONS = 100
+WIDE_COMMIT = 10  # files; a commit over more than these is a change to the whole site, not to a page
 WELL_LINKED = 8  # pages linking to it; past this, one more link is not what a page lacks
 SIMILAR = 40
 MAX_SOURCES = 6
@@ -94,6 +95,12 @@ STOPWORDS = frozenset(
     "a al con como cual cuales cuando de del donde el en es esta este for from how i in is it la las lo los mas me mi "
     "my no o of on or para pero por que se si sin sobre su the to un una unos vs was what when which who why with y "
     "you your and are be can do does".split())
+
+# Words of a title that do not say what the page is about.
+GENERIC = frozenset(
+    "biglobster guide guides guia guias guía guías small business businesses company companies pyme pymes empresa "
+    "empresas negocio negocios autonomos autónomos smb smbs web website best mejor mejores new nuevo nueva complete "
+    "completa practical practica práctica 2025 2026 2027".split())
 
 FRONTMATTER = re.compile(r"\A---json\s*\n(.*?)\n---\s*\n", re.DOTALL)
 TAG = re.compile(r"<[^>]+>")
@@ -209,14 +216,16 @@ def read_patch(patch: str) -> tuple[str, list[str]]:
 
 
 def last_edits(repo: Path, sources: dict[str, Source], since: date) -> dict[str, str]:
-    """``{url: day}`` of the last commit, by anybody, that touched each page since ``since``."""
+    """``{url: day}`` of the last commit, by anybody, that touched each page since ``since``.
+
+    A commit over many pages (a menu, a style) is not new content on any of them."""
     by_file = {source.file: url for url, source in sources.items()}
     log = git(repo, "log", "origin/main", f"--since={since.isoformat()}", "--no-merges", "--no-renames",
               "--format=%x1e%cs", "--name-only", "--", "site")
     edits: dict[str, str] = {}
     for commit in log.split("\x1e")[1:]:
         day, *files = commit.split()
-        for name in files:
+        for name in files if len(files) <= WIDE_COMMIT else []:
             if name in by_file:
                 edits[by_file[name]] = max(day, edits.get(by_file[name], ""))
     return edits
@@ -438,23 +447,25 @@ def _sells(url: str) -> bool:
 def link_sources(site: Site, target: str) -> list[str]:
     """Pages in the same language that talk about what ``target`` is about and do not link to it.
 
-    The subject is the words of its title and address, the rarest on the site weighing most. A page
-    that only mentions them in passing is left out: a link there would be forced. Between equals,
-    those Google already has come first."""
+    The subject is the words of its title (of its address, when the title says nothing), the rarest
+    on the site weighing most. A page that only mentions them in passing is left out: a link there
+    would be forced. Between equals, those Google already has come first."""
     source = site.sources.get(target)
     if source is None:
         return []
     texts = {url: Counter(re.findall(r"\w+", f"{page['title']} {page['main_text']}".lower()))
              for url, page in site.pages.items() if url in site.sources and site.sources[url].lang == source.lang}
     slug = urlsplit(target).path.rsplit("/", 1)[-1].removesuffix(".html").replace("-", " ")
-    subject = words(f"{site.pages[target]['title']} {slug}") - {"biglobster"}
+    subject = words(site.pages[target]["title"]) - GENERIC or words(slug) - GENERIC
     rarity = {word: math.log(len(texts) / max(1, sum(word in text for text in texts.values()))) for word in subject}
 
     def about(url: str) -> float:
-        # Mentions per thousand words, so a long page does not win by length alone.
+        # Mentions per thousand words, so a long page does not win by length alone, times how much of the
+        # subject it covers, so a page that repeats one word of it does not either.
         text = texts[url]
         size = max(300, text.total())
-        return sum(weight * min(10.0, 1000 * text[word] / size) for word, weight in rarity.items())
+        covered = sum(weight for word, weight in rarity.items() if text[word]) / (sum(rarity.values()) or 1)
+        return covered * sum(weight * min(10.0, 1000 * text[word] / size) for word, weight in rarity.items())
 
     scores = {url: about(url) for url in texts
               if url != target and not site.sources[url].noindex and target not in site.pages[url]["internal"]
@@ -506,8 +517,6 @@ def index_tasks(site: Site) -> list[Task]:
         unread = "unknown" in state or "discovered" in state
         if not score or not (unread or "crawled" in state):
             continue  # a redirect, a canonical, a noindex: reported, not worked on
-        if not unread and site.edited.get(url, "") >= (entry.get("leida") or "9999"):
-            continue  # what Google turned down is not what is published now: wait for it to come back
         reason = (f"Google no la tiene en su índice ({clean(entry['estado'])}). La enlazan {inbound} páginas de su "
                   "idioma.")
         able = link_sources(site, url)
@@ -515,7 +524,8 @@ def index_tasks(site: Site) -> list[Task]:
             tasks.append(Task(
                 ENLACES, url, reason, "Enlázala desde 1 a 3 de estas páginas, solo donde el párrafo ya hable de ello. "
                 "Edita las páginas que enlazan, no esta.", score, [f"{source} · {site.file(source)}" for source in able]))
-        elif not unread:
+        elif not unread and site.edited.get(url, "") < (entry.get("leida") or "9999"):
+            # Edited since Google read it: what it turned down is not what is published now, so wait.
             twin, share = closest(site, url)
             facts = [f"Palabras propias: {page['main_words']}"]
             if share >= SIMILAR:
@@ -685,7 +695,8 @@ def review(repo: Path, state: dict, folder: Path, client, google: Google | None,
     pages, broken = crawl(client, sources)
     site = Site(pages, sources, hubs, state["indice"], broken=broken)
     since = today - timedelta(days=HISTORY_DAYS)
-    changes, site.edited = read_changes(repo, sources, since), last_edits(repo, sources, since)
+    changes, site.edited = read_changes(repo, sources, since), last_edits(
+        repo, sources, today - timedelta(days=COOLDOWN_DAYS))  # it does not wait for Google for longer than this
     daily: dict[str, dict[date, int]] = {}
     try:
         if google is None:
@@ -765,8 +776,9 @@ def weekly(site: Site, state: dict, notes: list[str], technical: int, today: dat
     asked = [url for url in site.pages if url in index]
     inside = sum(index[url]["dentro"] for url in asked)
     out = sorted((url for url in asked if not index[url]["dentro"] and (url in site.hubs or _sells(url))),
-                 # Asking helps most with a page Google has never read.
-                 key=lambda url: ("unknown" not in index[url]["estado"].lower(), url not in site.hubs, url))
+                 # Asking helps most with a page Google has never read; then the main pages, one level deep.
+                 key=lambda url: ("unknown" not in index[url]["estado"].lower(),
+                                  urlsplit(url).path.removeprefix("/es").count("/"), url))
     earlier = [week for week in state["semanas"] if week["fecha"] < today.isoformat()]
     lines = [f"📈 SEO de biglobster.top · semana hasta el {today:%d/%m}", ""]
     if asked:
@@ -790,7 +802,7 @@ def weekly(site: Site, state: dict, notes: list[str], technical: int, today: dat
     needs = []
     if out:
         needs.append(f"Pedir a Google que indexe estas páginas (Search Console, «Inspeccionar URL», «Solicitar "
-                     f"indexación»). Faltan {len(out)} de las importantes; las primeras:\n" + "\n".join(f"   {url}" for url in out[:5]))
+                     f"indexación»). Faltan {len(out)} de las importantes; empieza por estas:\n" + "\n".join(f"   {url}" for url in out[:5]))
     if state["muertas"]:
         needs.append("Decidir a dónde llevan estas direcciones que ya no existen:\n" + "\n".join(
             f"   {page['url']}" for page in state["muertas"][:5]))
