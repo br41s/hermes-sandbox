@@ -47,7 +47,7 @@ CONFIG  (the only project-specific block — change these to retarget)
                    them — a write there is read by the auditor as an agent
                    following the pre-migration workflow, and is a run failure.
   SCANNER        : node scripts/content-decay/scan.mjs --json
-                   [--gsc /tmp/gsc.json] — the
+                   [--gsc <GSC_FILE of STEP 0b>] — the
                    deterministic decay scanner, committed in the repo. It
                    ranks the corpus. You do not re-implement its judgement
                    and you do not second-guess its ranking; you start from
@@ -128,16 +128,19 @@ STEP 0b — Traffic data (optional, best-effort):
       dimensions=["page"], row_limit=25000, start_date=<today-31>,
       end_date=<today-3>)`. The 3-day lag is deliberate: GSC has not finished
       counting the last two days, and a half-counted day reads as a traffic drop.
-   b. Write the response to `$HERMES_HOME/tmp/gsc.json` with `write_file`, RAW
-      and untransformed — the scanner parses the GSC response shape directly,
-      so there is nothing for you to reshape and no reason to open it. Create
-      the directory first if it does not exist.
+   b. Write the response to `$HERMES_HOME/tmp/gsc-<today, YYYY-MM-DD>.json` (GSC_FILE
+      from here on) with `write_file`, RAW and untransformed — the scanner
+      parses the GSC response shape directly, so there is nothing for you to reshape and no reason to open it. Create
+      the directory first if it does not exist. The date in the name matters:
+      `write_file` refuses to replace a file this run has not read, so a fixed
+      name kept the first day's data for weeks and every ranking since used it.
+      If GSC_FILE is already there, today's data is in it: use it as it is.
    c. **It MUST be under `HERMES_WRITE_SAFE_ROOT` (/opt/data), and NEVER inside
       the repo.** `/tmp` is outside the safe root: `write_file` denies it, and
       then the scanner silently ranks every article at reach 1.0 with no
       traffic data — a run that looks completely normal. (That is exactly what
       happened on the first live run, 2026-09-16.) Inside the repo is equally
-      wrong: a stray gsc.json dirties the tree (STEP 8 requires it clean), or
+      wrong: a stray file dirties the tree (STEP 8 requires it clean), or
       gets committed — a JSON file at the repo root is system tier and would
       cost the whole PR its Lane A auto-merge.
    c2. After running SCANNER, CHECK ITS GSC LINE. `GSC: no --gsc file` or
@@ -149,7 +152,7 @@ STEP 0b — Traffic data (optional, best-effort):
       your report that you ranked without traffic data.
 
 STEP 1 — Select target (deterministic, idempotent):
-   a. Run SCANNER, passing `--gsc /tmp/gsc.json` if STEP 0b produced it. It
+   a. Run SCANNER, passing `--gsc <GSC_FILE>` if STEP 0b produced it. It
       returns the ranked queue with a per-signal breakdown. Since 2026-11-01
       it also leaves out pairs whose halves all carry `"googleNoindex": true`
       (`excludedByGoogleNoindex`): they are out of Google on purpose, so a
