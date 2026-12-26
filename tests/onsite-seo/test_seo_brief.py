@@ -37,6 +37,7 @@ def make_site(**changes):
     sources = {SELL: brief.Source("site/en/agents/chat.html", "en"),
                POST: brief.Source("site/en/blog/chat.html", "en", "P3"),
                HUB: brief.Source("site/en/pricing.html", "en")}
+    pages[SELL]["main_text"], pages[POST]["main_text"] = "Un chat para tu web", "Cómo elegir un chat"
     return brief.Site(**{"pages": pages, "sources": sources, "hubs": {HUB: "P5"}, "index": {}, **changes})
 
 
@@ -112,6 +113,7 @@ def test_only_the_seo_agents_commits_count_and_a_link_is_credited_to_its_target(
         assert brief.read_hubs(copy) == {HUB: "P5"}
     assert not current, "a transport outside https/ssh is refused, and the last fetched copy is used"
     assert set(sources) == {SELL, POST} and sources[POST].pillar == "P3" and sources[SELL].lang == "en"
+    assert set(brief.last_edits(repo, sources, date(2020, 1, 1))) == {SELL, POST}
     (change,) = brief.read_changes(repo, sources, date(2020, 1, 1))
     assert (change["tipo"], change["url"], change["editada"]) == (brief.ENLACES, SELL, POST)
 
@@ -128,6 +130,37 @@ def test_a_page_google_never_read_needs_links_and_one_it_read_needs_something_to
     read = make_site(pages={**base.pages, **pages}, sources={**base.sources, **sources}, index={SELL: outside()})
     (task,) = brief.index_tasks(read)
     assert task.kind == brief.CONTENIDO
+
+
+def test_a_link_is_offered_from_pages_about_the_subject_not_from_passing_mentions():
+    guide, about, passing = (f"{SITE}/blog/{name}.html" for name in ("whatsapp-leads-guide", "whatsapp-price", "seo"))
+    pages = {guide: page("WhatsApp leads guide"), about: page("WhatsApp price change", "whatsapp price " * 40),
+             passing: page("SEO", "google search results " * 100 + "whatsapp"), HUB: page("Pricing", "plans " * 300)}
+    site = make_site(pages=pages, sources={url: brief.Source("x", "en") for url in pages})
+    assert brief.link_sources(site, guide) == [about]
+
+
+def test_a_page_edited_since_google_read_it_waits_for_google():
+    pages = {f"{SITE}/blog/{n}.html": page(links=[SELL]) for n in range(brief.WELL_LINKED)}
+    base = make_site()
+    read = make_site(pages={**base.pages, **pages}, sources={**base.sources, **{u: brief.Source("x", "en") for u in pages}},
+                     index={SELL: {**outside(), "leida": days_ago(4)}})
+    assert brief.index_tasks(read)
+    read.edited = {SELL: days_ago(2)}
+    assert brief.index_tasks(read) == []
+
+
+def test_the_report_shows_a_fall_that_two_bad_months_would_hide():
+    state = {"meses": {"2026-10": 1053, "2026-11": 36}, "totales": {"impresiones": 55}}
+    assert "1053 veces en octubre, 55 en los últimos 28 días (−95 %)" in brief.fall(state)
+    assert brief.fall({**state, "totales": {"impresiones": 900}}) is None
+    assert brief.fall({"meses": {"2026-10": 40}, "totales": {"impresiones": 3}}) is None
+
+
+def test_only_whole_months_are_compared():
+    rows = [{"keys": [days_ago(n)], "impressions": 1} for n in range(3, 3 + brief.MONTHS_DAYS)]
+    months = brief.Google(lambda *_a: {"rows": rows}, TODAY).months()
+    assert months["2026-11"] == 30 and "2026-12" not in months and min(months) == "2026-07"
 
 
 @pytest.mark.parametrize("entry", [
@@ -252,11 +285,18 @@ def test_the_weekly_report_gives_real_figures_and_admits_what_it_cannot_know():
              "cambios": {"1": record(SELL, 3), "2": record(POST, 50, resultado=learning.SIN_DATOS)},
              "totales": {"impresiones": 151, "clics": 2, "impresiones_antes": 106, "clics_antes": 4}}
     text = brief.weekly(make_site(index=state["indice"]), state, [], 8, TODAY)
-    assert "1 de 2 páginas" in text and "151 veces y tuvimos 2 clics; en los 28 anteriores, 106 y 4" in text
-    assert "todavía no significa nada" in text and "%" not in text
-    assert "• explica los límites del chat" in text and "1 cambio sin visitas suficientes" in text
+    assert "1 de las 2 páginas consultadas" in text and "151 veces y tuvimos 2 clics; en los 28 anteriores, 106 y 4" in text
+    assert "demasiado pequeña para significar nada" in text and "%" not in text
+    assert "• explica los límites del chat (/agents/chat.html)" in text and "1 cambio sin visitas suficientes" in text
     assert SELL in text.split("Necesito de ti:")[1] and "Avisos técnicos sin resolver: 8" in text
     assert state["semanas"][0]["dentro"] == 1
+
+
+def test_the_pages_google_never_read_are_asked_for_first():
+    state = {"indice": {HUB: outside(), SELL: outside("URL is unknown to Google")}, "muertas": [], "semanas": [],
+             "cambios": {}}
+    text = brief.weekly(make_site(index=state["indice"]), state, [], 0, TODAY)
+    assert text.index(SELL) < text.index(HUB)
 
 
 class Site404:

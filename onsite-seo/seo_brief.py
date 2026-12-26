@@ -37,6 +37,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import logging
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -70,11 +72,15 @@ INSPECT_PER_RUN = 40  # Google allows 2,000 a day per property; the whole site g
 HISTORY_DAYS = 180
 QUERY_DAYS = 90
 DEAD_DAYS = 480
+MONTHS_DAYS = 200  # about six whole months, for the weekly report
 MIN_QUERY_IMPRESSIONS = 10
 MIN_CTR_IMPRESSIONS = 100
 WELL_LINKED = 8  # pages linking to it; past this, one more link is not what a page lacks
 SIMILAR = 40
 MAX_SOURCES = 6
+MIN_FALL = 200  # impressions in the best month; below it there was nothing to fall from
+MONTH_NAMES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+               "noviembre", "diciembre")
 
 # Clicks per hundred impressions a result usually gets at each position, rounded down. Only used
 # to notice a page far below it, never quoted as a forecast.
@@ -202,6 +208,20 @@ def read_patch(patch: str) -> tuple[str, list[str]]:
     return (kinds.pop() if len(kinds) == 1 else MIXTO), gained
 
 
+def last_edits(repo: Path, sources: dict[str, Source], since: date) -> dict[str, str]:
+    """``{url: day}`` of the last commit, by anybody, that touched each page since ``since``."""
+    by_file = {source.file: url for url, source in sources.items()}
+    log = git(repo, "log", "origin/main", f"--since={since.isoformat()}", "--no-merges", "--no-renames",
+              "--format=%x1e%cs", "--name-only", "--", "site")
+    edits: dict[str, str] = {}
+    for commit in log.split("\x1e")[1:]:
+        day, *files = commit.split()
+        for name in files:
+            if name in by_file:
+                edits[by_file[name]] = max(day, edits.get(by_file[name], ""))
+    return edits
+
+
 def read_changes(repo: Path, sources: dict[str, Source], since: date) -> list[dict]:
     """The SEO agent's changes, oldest first: one per page affected and commit.
 
@@ -262,10 +282,22 @@ class Google:
             out["clics" + suffix] += int(row.get("clicks") or 0)
         return out
 
+    def months(self) -> dict[str, int]:
+        """Impressions of each whole month of the last ``MONTHS_DAYS`` days, ``{"2026-11": 36}``."""
+        out: dict[str, int] = {}
+        for row in self.rows(["date"], MONTHS_DAYS):
+            month = row["keys"][0][:7]
+            out[month] = out.get(month, 0) + int(row.get("impressions") or 0)
+        partial = {(self.end - timedelta(days=MONTHS_DAYS - 1)).isoformat()[:7]}
+        if (self.end + timedelta(days=1)).day != 1:
+            partial.add(self.end.isoformat()[:7])
+        return {month: total for month, total in out.items() if month not in partial}
+
     def inspect(self, url: str) -> dict:
         answer = self.request("POST", INSPECT_URL, {"inspectionUrl": url, "siteUrl": PROPERTY})
         result = (answer.get("inspectionResult") or {}).get("indexStatusResult") or {}
-        return {"dentro": result.get("verdict") == "PASS", "estado": str(result.get("coverageState") or "")[:120]}
+        return {"dentro": result.get("verdict") == "PASS", "estado": str(result.get("coverageState") or "")[:120],
+                "leida": str(result.get("lastCrawlTime") or "")[:10]}
 
 
 def connect(today: date) -> Google:
@@ -376,12 +408,17 @@ class Site:
     traffic: dict[str, dict] = field(default_factory=dict)  # 90 days per page
     broken: dict[str, list[str]] = field(default_factory=dict)
     dead: list[dict] = field(default_factory=list)
+    edited: dict[str, str] = field(default_factory=dict)  # last commit on each page, by anybody
 
     def file(self, url: str) -> str:
         return self.sources[url].file if url in self.sources else "(sin archivo: página generada)"
 
     def links_to(self, url: str) -> list[str]:
-        return [source for source, page in self.pages.items() if source != url and url in page["internal"]]
+        """Pages in its own language that link to it. The language switcher and the generated blog index link
+        every page, so they say nothing about this one."""
+        lang = self.sources[url].lang
+        return [other for other, page in self.pages.items() if other != url and url in page["internal"]
+                and other in self.sources and self.sources[other].lang == lang]
 
 
 def clean(text: str, limit: int = 90) -> str:
@@ -399,21 +436,32 @@ def _sells(url: str) -> bool:
 
 
 def link_sources(site: Site, target: str) -> list[str]:
-    """Pages in the same language that could link to ``target`` and do not: same pillar first, then
-    those Google already has, most seen first."""
+    """Pages in the same language that talk about what ``target`` is about and do not link to it.
+
+    The subject is the words of its title and address, the rarest on the site weighing most. A page
+    that only mentions them in passing is left out: a link there would be forced. Between equals,
+    those Google already has come first."""
     source = site.sources.get(target)
-    pillar = site.hubs.get(target) or (source.pillar if source else "")
+    if source is None:
+        return []
+    texts = {url: Counter(re.findall(r"\w+", f"{page['title']} {page['main_text']}".lower()))
+             for url, page in site.pages.items() if url in site.sources and site.sources[url].lang == source.lang}
+    slug = urlsplit(target).path.rsplit("/", 1)[-1].removesuffix(".html").replace("-", " ")
+    subject = words(f"{site.pages[target]['title']} {slug}") - {"biglobster"}
+    rarity = {word: math.log(len(texts) / max(1, sum(word in text for text in texts.values()))) for word in subject}
 
-    def rank(url: str) -> tuple:
-        other = site.hubs.get(url) or site.sources[url].pillar
-        return (not (pillar and other == pillar), not (site.index.get(url) or {}).get("dentro"),
-                -(site.traffic.get(url) or {}).get("impressions", 0), url)
+    def about(url: str) -> float:
+        # Mentions per thousand words, so a long page does not win by length alone.
+        text = texts[url]
+        size = max(300, text.total())
+        return sum(weight * min(10.0, 1000 * text[word] / size) for word, weight in rarity.items())
 
-    able = [url for url, page in site.pages.items()
-            if url != target and url in site.sources and source and site.sources[url].lang == source.lang
-            and not site.sources[url].noindex and target not in page["internal"]
-            and not LEGAL.search(urlsplit(url).path)]
-    return sorted(able, key=rank)[:MAX_SOURCES]
+    scores = {url: about(url) for url in texts
+              if url != target and not site.sources[url].noindex and target not in site.pages[url]["internal"]
+              and not LEGAL.search(urlsplit(url).path)}
+    top = max(scores.values(), default=0.0)
+    able = [url for url, score in scores.items() if score > 0 and score >= top / 2]
+    return sorted(able, key=lambda url: (-scores[url], not (site.index.get(url) or {}).get("dentro"), url))[:MAX_SOURCES]
 
 
 def broken_tasks(site: Site) -> list[Task]:
@@ -458,7 +506,10 @@ def index_tasks(site: Site) -> list[Task]:
         unread = "unknown" in state or "discovered" in state
         if not score or not (unread or "crawled" in state):
             continue  # a redirect, a canonical, a noindex: reported, not worked on
-        reason = f"Google no la tiene en su índice ({clean(entry['estado'])}). La enlazan {inbound} páginas del sitio."
+        if not unread and site.edited.get(url, "") >= (entry.get("leida") or "9999"):
+            continue  # what Google turned down is not what is published now: wait for it to come back
+        reason = (f"Google no la tiene en su índice ({clean(entry['estado'])}). La enlazan {inbound} páginas de su "
+                  "idioma.")
         able = link_sources(site, url)
         if inbound < WELL_LINKED and able:
             tasks.append(Task(
@@ -633,7 +684,8 @@ def review(repo: Path, state: dict, folder: Path, client, google: Google | None,
         notes.append("No se pudo actualizar el repositorio: la lista usa la última copia descargada.")
     pages, broken = crawl(client, sources)
     site = Site(pages, sources, hubs, state["indice"], broken=broken)
-    changes = read_changes(repo, sources, today - timedelta(days=HISTORY_DAYS))
+    since = today - timedelta(days=HISTORY_DAYS)
+    changes, site.edited = read_changes(repo, sources, since), last_edits(repo, sources, since)
     daily: dict[str, dict[date, int]] = {}
     try:
         if google is None:
@@ -643,7 +695,7 @@ def review(repo: Path, state: dict, folder: Path, client, google: Google | None,
         site.dead = find_dead(google, set(sources) | set(pages), folder)
         state["muertas"] = [{"url": page["url"], "impresiones": page["impressions"]}
                             for page in site.dead if not page["destino"]]
-        state["totales"] = google.totals()
+        state["totales"], state["meses"] = google.totals(), google.months()
         wanted = {url for url in pages if url in hubs or _sells(url)}
         if not update_index(state["indice"], list(pages), wanted, google, today):
             notes.append("Google dejó de responder a las consultas de indexación: sigo mañana.")
@@ -686,38 +738,59 @@ def _count(number: int, one: str, many: str) -> str:
     return f"{number} {one if number == 1 else many}"
 
 
+def fall(state: dict) -> str | None:
+    """How far we are below our best recent month: two bad months compared with each other look normal."""
+    months, now = state.get("meses") or {}, (state.get("totales") or {}).get("impresiones")
+    if not months or now is None:
+        return None
+    best = max(months, key=lambda month: months[month])
+    if months[best] < MIN_FALL or now > months[best] / 2:
+        return None
+    return (f"🔻 Seguimos muy por debajo de lo que tuvimos: {months[best]} veces en {MONTH_NAMES[int(best[5:]) - 1]}, "
+            f"{now} en los últimos 28 días (−{round(100 * (1 - now / months[best]))} %).")
+
+
+def done_lines(records: list[dict]) -> list[str]:
+    """What was changed, each thing once, with the page it was done on."""
+    done: dict[str, set[str]] = {}
+    for record in records:
+        done.setdefault(record["texto"].split(":", 1)[-1].strip(), set()).add(urlsplit(record["editada"]).path)
+    lines = [f"• {text} ({min(paths) if len(paths) == 1 else f'{len(paths)} páginas'})" for text, paths in done.items()]
+    return lines[:6] + ([f"• y {_count(len(lines) - 6, 'cambio', 'cambios')} más"] if len(lines) > 6 else [])
+
+
 def weekly(site: Site, state: dict, notes: list[str], technical: int, today: date) -> str:
     """The week for Telegram: where we stand, what was done, what worked, what is needed."""
     index, since = state["indice"], (today - timedelta(days=7)).isoformat()
     asked = [url for url in site.pages if url in index]
     inside = sum(index[url]["dentro"] for url in asked)
     out = sorted((url for url in asked if not index[url]["dentro"] and (url in site.hubs or _sells(url))),
-                 key=lambda url: (url not in site.hubs, url))
+                 # Asking helps most with a page Google has never read.
+                 key=lambda url: ("unknown" not in index[url]["estado"].lower(), url not in site.hubs, url))
     earlier = [week for week in state["semanas"] if week["fecha"] < today.isoformat()]
     lines = [f"📈 SEO de biglobster.top · semana hasta el {today:%d/%m}", ""]
     if asked:
         compared = f" (en el informe anterior, {earlier[-1]['dentro']} de {earlier[-1]['revisadas']})" if earlier else ""
-        left = f" Quedan {len(site.pages) - len(asked)} por consultar." if len(asked) < len(site.pages) else ""
-        lines.append(f"Google tiene en su índice {inside} de {len(asked)} páginas{compared}.{left}")
+        left = f" Quedan {len(site.pages) - len(asked)} por consultar; empezamos por las que venden." if len(asked) < len(site.pages) else ""
+        lines.append(f"Google tiene en su índice {inside} de las {len(asked)} páginas consultadas{compared}.{left}")
     totals = state.get("totales")
     if totals:
         lines.append(f"En 28 días salimos {totals['impresiones']} veces y tuvimos {_count(totals['clics'], 'clic', 'clics')}; "
                      f"en los 28 anteriores, {totals['impresiones_antes']} y {totals['clics_antes']}.")
         if max(totals["impresiones"], totals["impresiones_antes"]) < 500:
-            lines.append("Son cifras tan pequeñas que una subida o una bajada todavía no significa nada.")
-    done = [record for record in state["cambios"].values() if record["fecha"] > since]
-    subjects = list(dict.fromkeys(record["texto"] for record in done))
-    lines += ["", "Hecho esta semana:" if subjects else "Esta semana no ha cambiado nada en la web."]
-    lines += [f"• {subject.split(':', 1)[-1].strip()}" for subject in subjects[:6]]
-    if len(subjects) > 6:
-        lines.append(f"• y {len(subjects) - 6} cambios más")
+            lines.append("Entre esos dos periodos la diferencia es demasiado pequeña para significar nada.")
+        dropped = fall(state)
+        if dropped:
+            lines.append(dropped)
+    done = done_lines([record for record in state["cambios"].values() if record["fecha"] > since])
+    lines += ["", "Hecho esta semana:" if done else "Esta semana no ha cambiado nada en la web.", *done]
     results = learned(state)
     if results:
         lines += ["", "Resultado de los cambios, 28 días después:", *(f"• {line}" for line in results)]
     needs = []
     if out:
         needs.append(f"Pedir a Google que indexe estas páginas (Search Console, «Inspeccionar URL», «Solicitar "
-                     f"indexación»). Faltan {len(out)} de las que venden:\n" + "\n".join(f"   {url}" for url in out[:5]))
+                     f"indexación»). Faltan {len(out)} de las importantes; las primeras:\n" + "\n".join(f"   {url}" for url in out[:5]))
     if state["muertas"]:
         needs.append("Decidir a dónde llevan estas direcciones que ya no existen:\n" + "\n".join(
             f"   {page['url']}" for page in state["muertas"][:5]))
@@ -739,6 +812,7 @@ def open_findings() -> int:
 
 
 def main(argv=None) -> int:
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per page otherwise
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("--repo", type=Path, required=True, help="A checkout of br41s/biglobster.")
     parser.add_argument("--state", type=Path, help="State folder (default: <profile home>/seo).")

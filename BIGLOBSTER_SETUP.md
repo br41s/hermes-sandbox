@@ -983,7 +983,7 @@ Job `20ec3607f2c6` (`biglobster` store, checkout `/opt/data/checkouts/biglobster
 
 - **Why it was rebuilt:** of 315 changes in its own ledger it called 17 successful, all with a "before" of zero, and nothing it learned changed what it did next. The old crawler reported 522 broken links that were not broken.
 - **The brief** reads the live site, Search Console and Google's index status for 40 pages a day, and lists **at most 2 tasks**, in this order: broken links, dead addresses, pages Google does not index, searches without an answer, titles nobody opens, missing descriptions. With no task the model is not called, so a quiet day costs nothing.
-- **Learning** (`tools/seo_learning.py`): each commit is judged once, 28 days later, against the rest of the site over the same days. Too few impressions is an answer of its own and teaches nothing. A page rests 28 days after a change, and a kind of change that hurts more than it helps is paused.
+- **Learning** (`tools/seo_learning.py`): each commit is judged once, 28 days later, against the rest of the site over the same days. Too few impressions is an answer of its own and teaches nothing. A page rests 28 days after a change, and a kind of change that hurts more than it helps is paused. With December 2026 traffic (55 impressions in 28 days) all 128 past changes came out as "not enough visits": it cannot learn from impressions until Google shows the site again.
 - **State:** `/opt/data/profiles/biglobster/seo/estado.json`. The old files beside it (`seo-actions`, `site-state.json`, rules, helper copies) are no longer read.
 - **Reports:** a short message only when something was published, plus a weekly report by script, `seo_weekly.sh`.
 - **After the deploy, once**, as `hermes`:
