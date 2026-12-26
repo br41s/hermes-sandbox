@@ -355,7 +355,9 @@ def page_posts(limit: int = 25) -> list[dict[str, Any]]:
         if raw.get("id") in seen:
             continue
         seen.add(raw.get("id"))
-        items.append({"id": raw.get("id"), "url": raw.get("permalink_url"),
+        url = raw.get("permalink_url")  # relative ("/reel/<id>/") on /video_reels
+        items.append({"id": raw.get("id"),
+                      "url": f"https://www.facebook.com{url}" if str(url or "").startswith("/") else url,
                       "created": raw.get("created_time"),
                       "text": raw.get("message") or raw.get("description") or ""})
     items.sort(key=lambda item: item.get("created") or "", reverse=True)
@@ -553,8 +555,9 @@ def _facebook_row(client, post: dict[str, Any], created: datetime) -> dict[str, 
         shares = (body.get("shares") or {}).get("count")
     except MetaError as exc:
         logger.warning("post_metrics: no Facebook totals for %s: %s", post.get("id"), exc)
-    reach = _best_metric(client, f"{post['id']}/insights", "post_impressions_unique")
-    views = _best_metric(client, f"{post['id']}/video_insights", "total_video_views_unique") if kind == "reel" else None
+    # Meta withdrew the impressions and reach metrics in 2026 for these two "media view" ones.
+    reach = _best_metric(client, f"{post['id']}/insights", "post_total_media_view_unique")
+    views = _best_metric(client, f"{post['id']}/insights", "post_media_view")
     return {"fecha": created.date().isoformat(), "red": "facebook", "enlace": url, "tipo": kind,
             "alcance": reach, "vistas": views, "likes": likes, "comentarios": comments,
             "compartidos": shares, "guardados": None}
@@ -579,6 +582,14 @@ def _instagram_row(client, media: dict[str, Any], created: datetime) -> dict[str
             "compartidos": insights.get("shares"), "guardados": insights.get("saved")}
 
 
+def _without_repeated_reels(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A Reel comes twice: as a post, which has the totals and insights, and as a video, which has
+    neither. Keep the post: the one whose link names the other's id."""
+    named_by_another = {part for post in posts for part in (post.get("url") or "").split("/")
+                        if part != str(post.get("id"))}
+    return [post for post in posts if str(post.get("id")) not in named_by_another]
+
+
 def post_metrics(days: int = 14) -> list[dict[str, Any]]:
     """One row per Facebook post and Instagram media created in the last ``days`` days, newest first.
 
@@ -590,7 +601,7 @@ def post_metrics(days: int = 14) -> list[dict[str, Any]]:
     cutoff = datetime.now(UTC) - timedelta(days=days)
     rows: list[tuple[datetime, dict[str, Any]]] = []
     with _client() as client:
-        for post in page_posts():
+        for post in _without_repeated_reels(page_posts()):
             created = _when(post.get("created"))
             if created is not None and created >= cutoff:
                 rows.append((created, _facebook_row(client, post, created)))

@@ -973,6 +973,39 @@ class _MetricsClient:
         return _Resp({})
 
 
+def test_a_reel_is_one_row_with_reach_and_views(env, monkeypatch):
+    """Every Reel was listed twice, and Meta refused the metric names we asked for."""
+    from plugins.shorts.social import meta as meta_mod
+
+    when = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+
+    class Client(_MetricsClient):
+        def get(self, url, **kw):
+            metric = (kw.get("params") or {}).get("metric", "")
+            if url.endswith("/published_posts"):
+                return _Resp({"data": [
+                    {"id": "1_9", "permalink_url": "https://www.facebook.com/reel/77/", "created_time": when},
+                    {"id": "1_8", "permalink_url": "https://www.facebook.com/1/posts/8", "created_time": when}]})
+            if url.endswith("/video_reels"):
+                return _Resp({"data": [{"id": "77", "permalink_url": "/reel/77/", "created_time": when},
+                                       {"id": "66", "permalink_url": "/reel/66/", "created_time": when}]})
+            if "/1_9/insights" in url and metric in ("post_total_media_view_unique", "post_media_view"):
+                value = 12 if metric.endswith("unique") else 30
+                return _Resp({"data": [{"name": metric, "values": [{"value": value}]}]})
+            if "insights" in url:
+                return _ErrResp(400, {"error": {"message": "The value must be a valid insights metric"}})
+            return _Resp({})
+
+    monkeypatch.setattr(meta_mod, "ig_media", lambda limit=25: [])
+    monkeypatch.setattr(meta_mod, "_client", Client)
+    rows = {row["enlace"]: row for row in meta_mod.post_metrics(14)}
+
+    assert sorted(rows) == ["https://www.facebook.com/1/posts/8", "https://www.facebook.com/reel/66/",
+                            "https://www.facebook.com/reel/77/"]
+    reel = rows["https://www.facebook.com/reel/77/"]
+    assert (reel["tipo"], reel["alcance"], reel["vistas"]) == ("reel", 12, 30)
+
+
 def test_post_metrics_survives_an_insights_meta_error(env, monkeypatch):
     from plugins.shorts.social import meta as meta_mod
 
