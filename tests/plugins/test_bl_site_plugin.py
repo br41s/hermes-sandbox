@@ -24,6 +24,8 @@ EXPECTED_TOOLSETS = {
     "site_infographic": "site_infographic",
     # The rented Off-Site GEO Scout (tools/geo_scout_tool.py).
     "geo_scout": "geo_scout",
+    # The rented SEO/GEO On-Site agent (tools/seo_onsite.py), in the toolset its live jobs already name.
+    "bl_site_seo": "bl_site_publish",
 }
 
 

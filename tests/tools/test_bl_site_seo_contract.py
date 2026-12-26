@@ -20,11 +20,14 @@ WORDPRESS = ROOT / "onsite-seo" / "wordpress-seo-agent.prompt"
 
 SHARED_SECTIONS = (
     ("[IMPORTANT: You are running as a scheduled cron job.", "\n\nEres el agente"),
+    ("## ANTES DE NADA — tu memoria", "**Pasa siempre"),
+    ("**Lo que solo puede cambiar el cliente**", "\n\n"),
     ("   - **SEO**: ¿el título es específico", "\n\n### FASE 2"),
     ('1. `bl_site_publish(action: "list_posts")` para tener los artículos', "4. Para cada uno"),
     ('1. `bl_site_redirect(action: "scan")` — una sola vez', '2. `bl_site_redirect(action: "scan_legacy")`'),
 )
 SHARED_LINES = (
+    '**Pasa siempre `author: "onsite-seo"` en cada escritura de `bl_site_publish`.**',
     "SIEMPRE responde en español (salvo que el cliente haya indicado otro idioma).",
     "Máximo **3 artículos modificados por ejecución**. Si un artículo tiene todos los",
     "enlaces bien, déjalo tal cual: no se toca nada para tener algo que reportar.",

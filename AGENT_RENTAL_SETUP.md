@@ -168,8 +168,24 @@ own `/api/site/notify` instead. The outcome is `customer_email` in the tool's an
 failed mail never fails the write. Every other agent stays quiet on purpose: link repairs,
 infographics and translation reviews do not change what an article says, and product sheets
 arrive ten a day. **Still unseen by the customer:** on WordPress, the changes the Content
-Updater and SEO/GEO On-Site only *propose* (the owner's own posts and pages) live in the job's
-report.
+Updater only *proposes* (the owner's own posts and pages) live in the job's report.
+
+**SEO/GEO On-Site has its own monthly mail** (`tools/seo_onsite.py`, 2026-12-26), worded in code:
+what changed with before and after, impressions and visits from Google, how the changes measured so
+far turned out, and up to 6 recommendations with the exact text to paste, each sent once. It leaves
+on the agent's first run from the 5th of the month, or up to the 12th while it waits for Monday's
+Google data.
+
+- **Off until the service env says so:** `SEO_CUSTOMER_MAIL=preview` sends it to `OPERATOR_EMAIL`
+  only, `on` sends it to the customer. Unset sends nothing; the record is kept either way.
+- **The record** is `seo_onsite.json` in the profile home, written by `bl_site_publish` (when
+  `author` is `onsite-seo`) and `bl_site_redirect`, never by the agent. The same code refuses a
+  second edit of a text within 31 days, and a "link repair" that changes anything but link targets.
+- **The verdicts** are `seo_results.json`, written on Mondays by `maintenance/search_console_watch.py`.
+  A customer with no Search Console access gets no verdicts, and the mail offers to connect it.
+- **Existing rentals** need the new prompt after the deploy:
+  `hermes -p <profile> cron sync-prompt <job_id> --prompt-source /opt/hermes/onsite-seo/bl-site-package-seo-agent.prompt`
+  (or `wordpress-seo-agent.prompt`). Toolsets do not change.
 
 Every prompt that calls it says so, and ties its quality rules to it: since
 nothing catches a bad article afterwards, the rules have to hold *before* the
