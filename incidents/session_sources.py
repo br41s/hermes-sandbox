@@ -10,8 +10,12 @@ RUNS_PAGE = 200
 
 
 def cron_runs_in(db: Path, since_epoch: float) -> list[tuple]:
-    """One store's ended ``cron_*`` runs started after ``since_epoch``, read through the storage layer
-    (``persistence_assembly``), newest first, paged until the listing reaches older runs."""
+    """One store's ended cron runs started after ``since_epoch``, read through the storage layer
+    (``persistence_assembly``), newest first, paged until the listing reaches older runs.
+
+    Chosen by ``source``, never by id: the unified runtime names a run ``local-<hash>``, and while
+    this looked for ``cron_*`` ids it matched no run at all from 2026-10-24 to 2026-12-26 and the
+    sweep called that clean. The last column is the run's job id, which that id no longer says."""
     from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
     from persistence.conversation.messages import TranscriptRead, TranscriptView
     from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
@@ -31,15 +35,16 @@ def cron_runs_in(db: Path, since_epoch: float) -> list[tuple]:
                 if not isinstance(started_at, (int, float)) or started_at <= since_epoch:
                     return found  # started_at order, newest first: the rest are older
                 session_id = str(row.get("id") or "")
-                if not session_id.startswith("cron_") or row.get("ended_at") is None:
+                if row.get("source") != "cron" or row.get("ended_at") is None:
                     continue
                 cap_hit = any(
                     wire.get("role") == "user" and isinstance(wire.get("content"), str)
                     and wire["content"].startswith(MAX_ITERATIONS_SUMMARY_REQUEST)
                     for wire in (message.as_wire_row() for message in store.messages.read_transcript(
                         SessionId(session_id), TranscriptRead(view=TranscriptView.ALL))))
+                run = store.sessions.cron_run_identity(SessionId(session_id))
                 found.append((session_id, started_at, row.get("api_call_count"), row.get("model"),
-                              row.get("end_reason"), int(cap_hit)))
+                              row.get("end_reason"), int(cap_hit), run.cron_job_id if run else ""))
             if len(entries) < RUNS_PAGE:
                 return found
             offset += RUNS_PAGE

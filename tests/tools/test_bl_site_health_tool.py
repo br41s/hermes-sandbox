@@ -436,6 +436,19 @@ def test_image_issues_split_missing_alt_from_hotlinked(monkeypatch):
     assert not any(i["src"] == "/uploads/a.webp" for i in result["image_issues"])
 
 
+def test_the_empty_alt_of_an_infographic_poster_is_not_an_issue(monkeypatch):
+    """It is required there; flagging it set two agents undoing each other's work."""
+    figure = ('<figure class="article-infographic article-infographic--poster">'
+              '<img src="/uploads/poster.webp" alt=""><svg></svg></figure>'
+              '<figure class="article-infographic"><img src="/uploads/sin-alt.webp"></figure>'
+              '<figure class="foto"><img src="/uploads/foto.webp" alt=""></figure>')
+    result = run(monkeypatch, overrides={
+        SITE + "/": {"status": 200, "body": page(body=figure)}})
+    missing = {i["src"] for i in result["image_issues"] if i["issue"] == "missing_alt"}
+    assert "/uploads/poster.webp" not in missing
+    assert {"/uploads/sin-alt.webp", "/uploads/foto.webp"} <= missing
+
+
 def test_slow_and_heavy_pages_use_fixed_budgets(monkeypatch):
     result = run(monkeypatch, overrides={
         SITE + "/servicios": {

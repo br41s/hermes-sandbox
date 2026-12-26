@@ -101,6 +101,11 @@ incident (`incidents/site_backups.py`): an older site answers 404 (`unsupported`
 without Website Maintenance has no backup at all. `/estado` lists every site's last copy. Restore
 by hand: bl-site-package `RELEASE.md`, «Copias de seguridad … y cómo restaurar».
 
+**What the daily check finds reaches BigLobster through the incident watcher.** The job delivers
+`local`, so nobody reads its report: `incidents/rental_health.py` reads each profile's
+`bl_site_health_history.json` and raises a customer e-mail that did not go out, and a daily test
+(contact form, order, links) that keeps failing, at most once a week each.
+
 **Content Updater needs the client's site on bl-site-package >= 1.8.0.** It is
 the only agent here that rewrites prose that is already published, and what
 makes that defensible is the version history that release added: every write
@@ -242,7 +247,11 @@ sitemap run-to-run (its own history file, `bl_site_redirect_history.json` —
 kept separate from Website Maintenance's history so the two products' state
 never entangles, and so a client who buys only one of the two still gets the
 capability), confirming a URL dead only after it's missing on two separate
-runs. For each confirmed-dead catalog URL, `find_target` reads the URL's last
+runs. Each scan asks for only a few dead URLs, with a pause between requests,
+and stops at the first refused connection (`SCAN_DEAD_LIMIT` and its
+neighbours): from 22 to 25 Dec 2026 a client's server stopped accepting our IP
+right after a scan that got 6-7 404s in a row. A confirmed URL is not asked for
+again for 7 days. For each confirmed-dead catalog URL, `find_target` reads the URL's last
 Wayback Machine snapshot and matches it to a live product by barcode or
 manufacturer reference — structured data only, never a title-similarity
 guess — and only that checksum-verified match auto-publishes through the

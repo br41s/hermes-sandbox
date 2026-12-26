@@ -97,6 +97,7 @@ from incidents.disk_space import (DISK_ALERT_PERCENT, DISK_MIN_FREE_GB,
                                   disk_space_incidents)
 from incidents.last_sweep import write_last_sweep
 from incidents.phone_health import phone_health_incidents
+from incidents.rental_health import rental_health_incidents
 from incidents.site_backups import site_backup_incidents
 from incidents.site_probes import site_down_incidents
 
@@ -462,7 +463,7 @@ def _session_dbs(home: Optional[Path] = None) -> list[Path]:
 
 
 def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
-    """((session_id, started_at, api_call_count, model, end_reason, cap_hit) rows,
+    """((session_id, started_at, api_call_count, model, end_reason, cap_hit, job_id) rows,
     unreadable_dbs), read through the storage layer.
 
     ``cap_hit`` is 1 when the session holds the ``user`` row run_agent appends
@@ -558,7 +559,7 @@ def runaway_incidents(*, now: Optional[datetime] = None,
                          "$HERMES_HOME/profiles/*/state.db for the sweep user."),
             ))
 
-    for sid, _started, calls, model, end_reason, cap_hit in rows:
+    for sid, _started, calls, model, end_reason, cap_hit, *job in rows:
         hit = bool(cap_hit)
         if not hit:
             if not isinstance(calls, int) or calls < threshold:
@@ -567,10 +568,7 @@ def runaway_incidents(*, now: Optional[datetime] = None,
                 # Near the cap, no forced summary request, and the scheduler saw
                 # a real reply as the last row: it chose to stop (Shoroban 85/90).
                 continue
-        job_id = ""
-        parts = str(sid).split("_")
-        if len(parts) >= 2:
-            job_id = parts[1]
+        job_id = str(job[0] or "") if job else ""
         shown = calls if isinstance(calls, int) else "?"
         if hit:
             title = f"Agent run burned its full iteration budget ({shown}/{max_turns})"
@@ -1681,6 +1679,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
           disk_space: Optional[list[Incident]] = None,
           phone_health: Optional[list[Incident]] = None,
           site_backup: Optional[list[Incident]] = None,
+          rental_health: Optional[list[Incident]] = None,
           state_path: Optional[Path] = None,
           dry_run: bool = False, ledger_path: Optional[Path] = None,
           modes_path: Optional[Path] = None) -> str:
@@ -1713,6 +1712,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
     ds = disk_space if disk_space is not None else disk_space_incidents(now=now)
     ph = phone_health if phone_health is not None else phone_health_incidents(now=now)
     sb = site_backup if site_backup is not None else site_backup_incidents(now=now)
+    rh = rental_health if rental_health is not None else rental_health_incidents(now=now)
 
     # Dependency advisories are handled apart from the other signals because
     # they need two things none of the others do: a baseline (the standing
@@ -1748,7 +1748,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + runaway_incidents(now=now)
                  + list(lf) + list(bc) + list(cd) + list(dd) + list(ad) + list(jl)
                  + list(ue) + list(lb) + list(sd) + list(vb) + list(hb) + list(ob)
-                 + list(ds) + list(ph) + list(sb))
+                 + list(ds) + list(ph) + list(sb) + list(rh))
     if not dry_run:
         write_last_sweep(state_path.parent / "last-sweep.json", now,
                           incidents + da_blind, len(da_raw) + len(da_blind))

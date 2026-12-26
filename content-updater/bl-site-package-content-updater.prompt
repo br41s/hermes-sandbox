@@ -243,7 +243,9 @@ PASO 6 — Editar, mínimamente:
 
 PASO 7 — Ledger:
    Actualiza LEDGER con `write_file`: fila del artículo con la fecha de hoy y una
-   nota de una línea con lo que cambiaste (o "revisado, sin cambios").
+   nota de una línea con lo que cambiaste (o "revisado, sin cambios"). Máximo
+   200 caracteres: el LEDGER se relee entero en cada ejecución, y el detalle (textos,
+   fuentes) va en tu informe, no aquí. Si una fila antigua es más larga, déjala.
 
    Escríbela TAMBIÉN en las ejecuciones en las que no cambiaste nada. Un artículo
    revisado y correcto tiene que entrar en el periodo de espera igual, o mañana

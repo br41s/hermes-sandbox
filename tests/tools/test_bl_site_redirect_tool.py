@@ -8,6 +8,7 @@ error.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -449,6 +450,7 @@ DEAD_PATH = SITE + "/productos/viejo.html"
 @pytest.fixture(autouse=True)
 def _scan_history(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "_scan_history_path", lambda: tmp_path / "redirect_history.json")
+    monkeypatch.setattr(mod, "SCAN_PAUSE_SECONDS", 0)
 
 
 def run_scan(monkeypatch, sitemap, overrides=None):
@@ -504,6 +506,77 @@ def test_scan_url_reappearing_alive_clears_the_watch(monkeypatch):
     assert result["checked"] == 0
     assert result["confirmed_dead"] == []
     assert result["pending_confirmation"] == []
+
+
+# --- scan: stay under a client firewall's 404 count (Dec 2026 bans) --------
+
+
+def _withdrawn(n):
+    return [f"{SITE}/productos/p{i:02d}.html" for i in range(n)]
+
+
+def _count_fetches(monkeypatch, answer):
+    """Run one scan against a one-page sitemap; return its result and the URLs asked."""
+    asked = []
+
+    def fetch(url):
+        if url.endswith("/sitemap.xml"):
+            return {"status": 200, "body": SITEMAP_ONE_URL}
+        asked.append(url)
+        return {"status": answer(url), "body": ""}
+
+    monkeypatch.setattr(mod, "_scan_fetch", fetch)
+    return json.loads(mod.bl_site_redirect(action="scan")), asked
+
+
+def test_scan_stops_after_a_few_dead_urls_and_reaches_the_rest_later(monkeypatch):
+    urls = _withdrawn(5)
+    _seed_history([f"{SITE}/", *urls])
+    confirmed = []
+    for _run in range(6):
+        result, asked = _count_fetches(monkeypatch, lambda _u: 404)
+        assert len(asked) <= mod.SCAN_DEAD_LIMIT
+        confirmed += [r["url"] for r in result["confirmed_dead"]]
+    assert sorted(confirmed) == urls
+
+
+def test_scan_does_not_ask_again_for_a_url_it_just_confirmed(monkeypatch):
+    _seed_history([f"{SITE}/", DEAD_PATH])
+    _count_fetches(monkeypatch, lambda _u: 404)
+    confirmed, _ = _count_fetches(monkeypatch, lambda _u: 404)
+    assert [r["url"] for r in confirmed["confirmed_dead"]] == [DEAD_PATH]
+
+    result, asked = _count_fetches(monkeypatch, lambda _u: 404)
+    assert asked == []
+    assert result["confirmed_dead"] == []
+
+    history = json.loads(mod._scan_history_path().read_text(encoding="utf-8"))
+    old = (datetime.now(UTC) - timedelta(days=mod.DEAD_RECHECK_DAYS + 1)).isoformat()
+    history["redirect_watch"][DEAD_PATH]["confirmed_at"] = old
+    mod._scan_history_path().write_text(json.dumps(history), encoding="utf-8")
+    result, asked = _count_fetches(monkeypatch, lambda _u: 404)
+    assert asked == [DEAD_PATH]
+    assert [r["url"] for r in result["confirmed_dead"]] == [DEAD_PATH]
+
+
+def test_scan_stops_at_the_first_refused_connection_and_loses_nothing(monkeypatch):
+    urls = _withdrawn(4)
+    _seed_history([f"{SITE}/", *urls])
+    result, asked = _count_fetches(monkeypatch, lambda _u: 0)
+    assert len(asked) == 1
+    assert result["stopped"] == "site_not_answering"
+    assert result["left_for_next_run"] == 4
+    history = json.loads(mod._scan_history_path().read_text(encoding="utf-8"))
+    assert set(urls) <= set(history["known_sitemap_urls"])
+
+
+def test_scan_pauses_between_requests(monkeypatch):
+    pauses = []
+    monkeypatch.setattr(mod, "SCAN_PAUSE_SECONDS", 1.0)
+    monkeypatch.setattr(mod.time, "sleep", pauses.append)
+    _seed_history([f"{SITE}/", *_withdrawn(3)])
+    _count_fetches(monkeypatch, lambda _u: 200)
+    assert pauses == [1.0, 1.0]
 
 
 # --- scan: the client's access gate (HTTP Basic Auth on public pages) ------
@@ -722,3 +795,28 @@ def test_scan_legacy_a_url_find_target_already_attempted_is_not_resuggested(monk
     monkeypatch.setattr(mod, "_scan_fetch", lambda url: {"status": 404, "body": ""})
     result = json.loads(mod.bl_site_redirect(action="scan_legacy"))
     assert result["new_candidates"] == [LEGACY_CAT_PATH]
+
+
+def test_scan_legacy_limits_404s_and_keeps_offering_known_dead_urls(monkeypatch):
+    found = [f"https://old.example.net/product/{i}-x.html" for i in range(4)]
+    first = run_scan_legacy(monkeypatch, found)
+    assert len(first["new_candidates"]) == mod.LEGACY_DEAD_LIMIT
+
+    second = run_scan_legacy(monkeypatch, found)
+    assert len(second["new_candidates"]) == 2 * mod.LEGACY_DEAD_LIMIT
+    asked = []
+    monkeypatch.setattr(
+        mod, "_scan_fetch", lambda url: asked.append(url) or {"status": 404, "body": ""}
+    )
+    third = json.loads(mod.bl_site_redirect(action="scan_legacy"))
+    assert asked == []
+    assert third["new_candidates"] == second["new_candidates"]
+
+
+def test_scan_legacy_stops_when_the_site_refuses_connections(monkeypatch):
+    found = [f"https://old.example.net/product/{i}-x.html" for i in range(3)]
+    result = run_scan_legacy(
+        monkeypatch, found,
+        live_overrides={f"{SITE}/product/0-x.html": {"status": 0}},
+    )
+    assert result["new_candidates"] == []

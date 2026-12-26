@@ -457,6 +457,18 @@ def test_the_command_line_runs_the_poster_checks(tmp_path, capsys):
     assert "poster-art-covered" in out and "poster-alt-not-empty" in out
 
 
+def test_a_live_poster_with_an_alt_is_no_reason_to_redraw_it(tmp_path):
+    """Website Maintenance had filled in 78 alts on one site; each became a repair run."""
+    article = tmp_path / "article.html"
+    live = POSTER.format(svg=svg(LABEL)).replace('alt=""', 'alt="Un taller"')
+    article.write_text("<p>Texto.</p>" + live)
+    argv = ["--stack", "biglobster", "--no-spelling", "--file", str(article)]
+    assert mod.main(argv) == 1
+    assert mod.main([*argv, "--published"]) == 0
+    article.write_text("<p>Texto.</p>" + live.replace('height="400" loading', 'height="1200" loading'))
+    assert mod.main([*argv, "--published"]) == 1
+
+
 def test_a_plain_svg_figure_is_still_fine():
     """Not every graphic is a poster: a token-based SVG stays valid."""
     fig = ('<figure class="article-infographic">'

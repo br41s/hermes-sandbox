@@ -1018,7 +1018,7 @@ Every morning a `no_agent` script, `maintenance/biglobster_daily_check.py`, prov
 
 **What it checks, on the live site:**
 - the eight critical pages still answer 200: both homepages, the agents-for-rent page, the pricing page and the contact page, each in both languages;
-- `/health` still reports `contact`, `payments`, `bankTransfer`, `turnstile`, `voicemail` and `maintTest` as expected, plus the deployed `sha`;
+- `/health` still reports `contact`, `payments`, `bankTransfer`, `turnstile`, `voicemail` and `maintTest` as expected (`bankTransfer` is expected `off`, on purpose since 2026-12-26), plus the deployed `sha`;
 - both homepages and both contact pages still carry the WhatsApp (`wa.me`) and phone (`tel:`) links;
 - the contact form accepts an authenticated, marked test submission and the site mails the owner «TEST: el formulario funciona».
 
