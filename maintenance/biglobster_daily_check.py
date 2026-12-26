@@ -63,7 +63,8 @@ EXPECTED_HEALTH = {
     "status": "ok",
     "contact": "enabled",
     "payments": "enabled",
-    "bankTransfer": "enabled",
+    # Off on purpose (Brais, 2026-12-26). Change it here if transfers come back.
+    "bankTransfer": "disabled",
     "turnstile": "enforced",
     "voicemail": "on",
     "maintTest": "on",

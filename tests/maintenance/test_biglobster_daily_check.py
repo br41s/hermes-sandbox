@@ -45,7 +45,7 @@ def health(**overrides):
         "status": "ok",
         "contact": "enabled",
         "payments": "enabled",
-        "bankTransfer": "enabled",
+        "bankTransfer": "disabled",
         "turnstile": "enforced",
         "voicemail": "on",
         "maintTest": "on",
@@ -189,6 +189,12 @@ def test_site_without_test_mode_fails_formulario():
     formulario = named(checks, "formulario")
     assert not formulario.ok
     assert "falta desplegar" in formulario.detail
+
+
+def test_bank_transfer_turned_back_on_is_reported():
+    site = Site({"/health": httpx.Response(200, json=health(bankTransfer="enabled"))})
+    checks, _sha = run(site)
+    assert any("bankTransfer=enabled" in c.detail for c in checks if not c.ok)
 
 
 def test_health_unreachable_fails_estado_without_raising():
