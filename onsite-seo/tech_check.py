@@ -256,8 +256,9 @@ def parse_page(html):
     parser = _PageParser()
     parser.feed(html)
     main_words = None
+    main_text = "".join(parser._main_parts)
     if parser._has_main:
-        main_words = len(re.findall(r"\w+", "".join(parser._main_parts)))
+        main_words = len(re.findall(r"\w+", main_text))
     return {
         "title": parser.title.strip(),
         "description": parser.description,
@@ -268,6 +269,7 @@ def parse_page(html):
         "links": parser.links,
         "jsonld": parser.jsonld,
         "main_words": main_words,
+        "main_text": main_text,
     }
 
 

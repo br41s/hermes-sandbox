@@ -554,6 +554,31 @@ chmod +x "$HERMES_HOME/scripts/seo_tech_check.sh"
 chown hermes:hermes "$HERMES_HOME/scripts/seo_tech_check.sh" 2>/dev/null || true
 echo "[03-biglobster] Seeded scripts/seo_tech_check.sh"
 
+# --- 5l: seed the SEO agent's brief and its weekly report into the BIGLOBSTER profile ---
+# onsite-seo/seo_brief.py chooses the day's work, judges past changes and, with --weekly, writes
+# the week's Telegram report. Run from the image, so a copy on the volume can never go stale.
+# After deploy, ONCE (in the container shell):
+#   hermes -p biglobster cron edit 20ec3607f2c6 --script seo_brief.sh
+#   hermes -p biglobster cron create "30 8 * * 1" --no-agent --script seo_weekly.sh \
+#     --deliver "telegram:-1004224848555:2" --name "SEO — informe semanal"
+if [ -d "$HERMES_HOME/profiles/biglobster" ]; then
+    seo_scripts="$HERMES_HOME/profiles/biglobster/scripts"
+    as_hermes mkdir -p "$seo_scripts"
+    for seo_script in brief weekly; do
+        seo_flag=""
+        [ "$seo_script" = weekly ] && seo_flag=" --weekly"
+        cat > "$seo_scripts/seo_$seo_script.sh" <<SEOBRIEF
+#!/bin/bash
+# Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
+cd /opt/hermes || exit 1
+exec .venv/bin/python onsite-seo/seo_brief.py --repo /opt/data/checkouts/biglobster-seo$seo_flag
+SEOBRIEF
+        chmod +x "$seo_scripts/seo_$seo_script.sh"
+        chown hermes:hermes "$seo_scripts/seo_$seo_script.sh" 2>/dev/null || true
+    done
+    echo "[03-biglobster] Seeded profiles/biglobster/scripts/seo_brief.sh and seo_weekly.sh"
+fi
+
 # --- 5k: seed the hourly sweep of paid orders (overwrite every boot to stay current) ---
 # Reminders to customers who paid and have not finished /conectar (24 h, 72 h), the 7-day
 # alert and the 09:00 Madrid digest (hermes_cli/bl_connect/notices.py). no_agent, default store,
