@@ -75,6 +75,7 @@ from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import Optional
 
+from tools import seo_onsite
 from tools.bl_site_client import request_json
 from tools.site_adapters import configured_platform, platform_refusal, wordpress_redirects
 from tools.bl_site_health_tool import _site_access_header, _sweepable
@@ -715,21 +716,24 @@ BL_SITE_REDIRECT_SCHEMA = {
 # rented profile already has it enabled, so no client config changes and no
 # new toolset gets switched on anywhere else — same reasoning bl_site_health
 # already documents for itself.
+def _handle(args: dict) -> str:
+    action = args.get("action", "")
+    result = bl_site_redirect(
+        action=action,
+        old_path=args.get("old_path"),
+        new_path=args.get("new_path"),
+        match_tier=args.get("match_tier"),
+        evidence=args.get("evidence"),
+        redirect_id=args.get("redirect_id"),
+    )
+    return seo_onsite.record_redirect(result) if action in ("propose", "publish") else result
+
+
 def register(ctx) -> None:
     """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
     ctx.register_tool(
         name="bl_site_redirect",
         toolset="bl_site_publish",
         schema=BL_SITE_REDIRECT_SCHEMA,
-        handler=lambda args, **kw: _tool_call(
-            lambda a: bl_site_redirect(
-                action=a.get("action", ""),
-                old_path=a.get("old_path"),
-                new_path=a.get("new_path"),
-                match_tier=a.get("match_tier"),
-                evidence=a.get("evidence"),
-                redirect_id=a.get("redirect_id"),
-            ),
-            args,
-        ),
+        handler=lambda args, **kw: _tool_call(_handle, args),
     )

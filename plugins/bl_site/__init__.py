@@ -27,7 +27,7 @@ class _ExplicitOnly:
 def register(ctx) -> None:
     """Register the rental site tools. Called once per profile by the plugin loader."""
     from tools import (bl_site_health_tool, bl_site_product_tool, bl_site_publish_tool,
-                       bl_site_redirect_tool, geo_scout_tool, product_enrich_tool, site_infographic_tool)
+                       bl_site_redirect_tool, geo_scout_tool, product_enrich_tool, seo_onsite, site_infographic_tool)
     for module in (bl_site_health_tool, bl_site_product_tool, product_enrich_tool,
-                   bl_site_publish_tool, bl_site_redirect_tool, site_infographic_tool, geo_scout_tool):
+                   bl_site_publish_tool, bl_site_redirect_tool, site_infographic_tool, geo_scout_tool, seo_onsite):
         module.register(_ExplicitOnly(ctx))

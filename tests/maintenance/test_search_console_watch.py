@@ -175,3 +175,58 @@ def test_without_a_key_the_run_fails_in_one_plain_line(tmp_path, monkeypatch, ca
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     assert watch.main() == 1
     assert "no pudo empezar" in capsys.readouterr().out
+
+
+def test_without_one_measurable_site_the_week_is_not_called_in_order(tmp_path):
+    message = _run(FakeGoogle({"sc-domain:a.example": (1, 1)}), tmp_path, TODAY)
+    assert "en orden" not in message and "ninguna web tiene todavía visibilidad" in message
+
+
+def _changed(home, days_ago, url="https://a.example/servicios", number="c1", kind="titulo"):
+    row = {"id": number, "fecha": (TODAY - timedelta(days=days_ago)).isoformat(), "url": url, "tipo": kind}
+    path = home / watch.LEDGER_FILE
+    rows = json.loads(path.read_text(encoding="utf-8"))["cambios"] if path.exists() else []
+    path.write_text(json.dumps({"cambios": [*rows, row]}), encoding="utf-8")
+
+
+class Raised(FakeGoogle):
+    """A page that doubles from ``changed`` on while the rest of the site stays flat."""
+
+    def __init__(self, changed):
+        super().__init__({"sc-domain:a.example": (100, 100)})
+        self.changed, self.filters = changed, []
+
+    def __call__(self, method, path, body=None):
+        answer = super().__call__(method, path, body)
+        if body and body.get("dimensionFilterGroups"):
+            self.filters.append(body["dimensionFilterGroups"][0]["filters"][0]["expression"])
+            for row in answer["rows"]:
+                row["impressions"] = 40 if date.fromisoformat(row["keys"][0]) >= self.changed else 10
+        return answer
+
+
+def test_a_rentals_change_is_judged_once_by_us_and_reported(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://a.example")
+    _changed(home, 40)
+    _changed(home, 5, number="c2")
+    _changed(home, 40, url="https://otro.example/x", number="c3")
+    google = Raised(TODAY - timedelta(days=40))
+    message = _run(google, tmp_path, TODAY)
+    results = json.loads((home / watch.RESULTS_FILE).read_text(encoding="utf-8"))
+    assert list(results["cambios"]) == ["c1"] and results["cambios"]["c1"]["resultado"] == "mejora"
+    assert set(results["meses"]) == {"2026-09", "2026-10", "2026-11", "2026-12"}
+    assert results["meses"]["2026-11"] == {"impresiones": 3000, "clics": 30}
+    assert google.filters == [r"^https?://(www\.)?a\.example/servicios/?$"]
+    assert "a.example: 1 cambios en 28 días. Medidos: 1 a mejor" in message
+    _run(google, tmp_path, TODAY + timedelta(days=1))
+    assert len(google.filters) == 1, "a verdict is final"
+
+
+def test_a_planted_ledger_symlink_is_not_read(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://a.example")
+    other = tmp_path / "otro.json"
+    other.write_text(json.dumps({"cambios": [{"id": "c1", "fecha": "2026-11-01", "url": "https://a.example/", "tipo": "titulo"}]}),
+                     encoding="utf-8")
+    (home / watch.LEDGER_FILE).symlink_to(other)
+    _run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    assert not (home / watch.RESULTS_FILE).exists()
