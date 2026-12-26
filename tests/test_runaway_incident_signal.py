@@ -242,7 +242,7 @@ def test_recent_runs_reads_the_marker_by_its_shared_content(tmp_path):
 
 
 def test_recent_runs_skips_open_runs_and_other_sessions(tmp_path):
-    """Only ended ``cron_*`` sessions count: a run still going, or a chat, is not a run that hit the cap."""
+    """Only ended cron sessions count: a run still going, or a chat, is not a run that hit the cap."""
     from persistence.conversation.sessions import NewSession
     from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
@@ -257,6 +257,26 @@ def test_recent_runs_skips_open_runs_and_other_sessions(tmp_path):
     assert unreadable == []
     assert [r[0] for r in rows] == ["cron_done_3"]
     assert _recent_runs([tmp_path / "state.db"], since_epoch=9_999_999_999)[0] == []
+
+
+def test_a_unified_runtime_run_is_seen_and_named(tmp_path):
+    """Since 2026-10-24 a run's id is ``local-<hash>``; only its admission names the job. The signal
+    filtered on ``cron_*`` ids and saw no run for two months while the sweep said "all clean"."""
+    import sqlite3
+
+    _store_with_runs(tmp_path, {"local-3f9a": [
+        ("user", MAX_ITERATIONS_SUMMARY_REQUEST), ("assistant", "Summary: ...")]})
+    con = sqlite3.connect(tmp_path / "state.db")
+    con.execute(
+        "INSERT INTO session_admissions (admission_id, request_id, principal_id, target_session_id,"
+        " lineage_json, payload_json, payload_digest, intent, status)"
+        " VALUES ('a', 'cron:b2f774557766:42', 'cron-owner', 'local-3f9a', '[]', '{}', 'd', 'queue', 'terminal')")
+    con.commit()
+    con.close()
+
+    out = runaway_incidents(home=tmp_path)
+    assert [i.id for i in out] == ["runaway:local-3f9a"]
+    assert "job: b2f774557766\n" in out[0].detail
 
 
 # --- the signal must not go silently blind (auditor review, PR #237) ---------

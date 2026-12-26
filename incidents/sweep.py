@@ -462,7 +462,7 @@ def _session_dbs(home: Optional[Path] = None) -> list[Path]:
 
 
 def _recent_runs(dbs: list[Path], *, since_epoch: float) -> tuple:
-    """((session_id, started_at, api_call_count, model, end_reason, cap_hit) rows,
+    """((session_id, started_at, api_call_count, model, end_reason, cap_hit, job_id) rows,
     unreadable_dbs), read through the storage layer.
 
     ``cap_hit`` is 1 when the session holds the ``user`` row run_agent appends
@@ -558,7 +558,7 @@ def runaway_incidents(*, now: Optional[datetime] = None,
                          "$HERMES_HOME/profiles/*/state.db for the sweep user."),
             ))
 
-    for sid, _started, calls, model, end_reason, cap_hit in rows:
+    for sid, _started, calls, model, end_reason, cap_hit, *job in rows:
         hit = bool(cap_hit)
         if not hit:
             if not isinstance(calls, int) or calls < threshold:
@@ -567,10 +567,7 @@ def runaway_incidents(*, now: Optional[datetime] = None,
                 # Near the cap, no forced summary request, and the scheduler saw
                 # a real reply as the last row: it chose to stop (Shoroban 85/90).
                 continue
-        job_id = ""
-        parts = str(sid).split("_")
-        if len(parts) >= 2:
-            job_id = parts[1]
+        job_id = str(job[0] or "") if job else ""
         shown = calls if isinstance(calls, int) else "?"
         if hit:
             title = f"Agent run burned its full iteration budget ({shown}/{max_turns})"
