@@ -1,10 +1,12 @@
 """Unit tests for the simulated-report tables. Run with plain python3."""
 
+import asyncio
 import json
 import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.modules.setdefault("httpx", types.ModuleType("httpx"))  # simulate imports it at module level
@@ -168,6 +170,51 @@ class ScenariosTest(unittest.TestCase):
         for scenario in scenarios:
             for key in ("id", "language", "persona", "expectations"):
                 self.assertIn(key, scenario, scenario.get("id"))
+
+
+class GreetingTest(unittest.TestCase):
+    def test_english_greeting_names_the_company(self):
+        for company in ("BigLobster", "Shoroban"):
+            greeting = simulate.greeting_for("Eres Ali", "en", company)
+            self.assertIn(f"{company}'s AI assistant", greeting)
+
+
+class PartialReportTest(unittest.TestCase):
+    def test_a_run_that_dies_keeps_the_calls_it_finished(self):
+        stored = types.ModuleType("api.services.configuration.model_connections")
+
+        async def resolve(_org):
+            llm = types.SimpleNamespace(model="m")
+            return types.SimpleNamespace(effective=types.SimpleNamespace(llm=llm))
+
+        async def close():
+            return None
+
+        async def run_one(_llm, scenario, *_rest):
+            if scenario["id"] == "dos":
+                raise ImportError("boom")
+            return result(scenario["id"], 1, 8)
+
+        stored.resolve_model_configuration = resolve
+        saved = []
+        args = types.SimpleNamespace(ali="cascade", caller_model=None, judge_model=None, runs=1)
+        client = types.SimpleNamespace(close=close)
+        with (
+            mock.patch.dict(sys.modules, {stored.__name__: stored}),
+            mock.patch.object(simulate, "LlmClient", lambda _config: client),
+            mock.patch.object(simulate, "run_one", run_one),
+            self.assertRaises(ImportError),
+        ):
+            asyncio.run(
+                simulate.simulate(
+                    args,
+                    [{"id": "uno"}, {"id": "dos"}],
+                    "",
+                    "",
+                    save=lambda results, _backend: saved.append([r["id"] for r in results]),
+                )
+            )
+        self.assertEqual(saved, [["uno"]])
 
 
 if __name__ == "__main__":

@@ -17,6 +17,14 @@ import httpx
 
 import checks
 
+try:
+    # run.sh copies the repo's voz_region.py next to this file: the greeting under test is the
+    # repo's, and the image on the server may not have english_greeting yet.
+    from voz_region import english_greeting
+except ImportError:  # running locally from the repo
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dograh"))
+    from voz_region import english_greeting
+
 
 def spanish_greeting(company="BigLobster"):
     return (
@@ -231,8 +239,6 @@ def greeting_for(prompt_text, language, company="BigLobster"):
     if match:
         return match.group(1)
     if language == "en":
-        from api.services.pipecat.voz_region import english_greeting
-
         start = {"type": "startCall", "data": {"greeting": spanish_greeting(company)}}
         return english_greeting({"nodes": [start]})
     return spanish_greeting(company)
@@ -719,12 +725,19 @@ def main():
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) / stamp
     out.mkdir(parents=True, exist_ok=True)  # before any paid call, so a bad folder costs nothing
-    results, backend = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt, hechos))
-    return write_outputs(out, results, backend, args.runs, hechos)
+
+    def save(results, backend):
+        write_files(out, results, backend, args.runs, hechos)
+
+    results, _ = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt, hechos, save))
+    return print_summary(results, args.runs)
 
 
-async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
-    """Every simulated call, in order: (results, backend line for the report)."""
+async def simulate(args, scenarios, prompt_text, ali_prompt, hechos="", save=None):
+    """Every simulated call, in order: (results, backend line for the report).
+
+    `save(results, backend)` runs after each call, so a run that dies halfway keeps the report of
+    the calls it already paid for."""
     from api.services.configuration.model_connections import resolve_model_configuration
 
     rt = None
@@ -762,14 +775,15 @@ async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
                         tools,
                     )
                 )
+                if save is not None:
+                    save(results, backend)
     finally:
         await llm.close()
     return results, backend
 
 
-def write_outputs(out, results, backend, runs, hechos=""):
+def write_files(out, results, backend, runs, hechos=""):
     averages = averages_of(results)
-    per_scenario = averages if runs > 1 else None
     (out / "summary.json").write_text(
         json.dumps(
             {"results": summary_of(results), "averages": averages},
@@ -779,9 +793,14 @@ def write_outputs(out, results, backend, runs, hechos=""):
         encoding="utf-8",
     )
     (out / "report.md").write_text(
-        render_report(results, per_scenario, backend, hechos), encoding="utf-8"
+        render_report(results, averages if runs > 1 else None, backend, hechos), encoding="utf-8"
     )
-    print("\n".join(average_rows(averages) if per_scenario else table_rows(results)))
+
+
+def print_summary(results, runs):
+    """Print the table; the exit code is 1 when a check failed or a score is under 7."""
+    averages = averages_of(results)
+    print("\n".join(average_rows(averages) if runs > 1 else table_rows(results)))
     failed = any(
         finding["level"] == "fail" for result in results for finding in result["findings"]
     ) or any(average["score"] is not None and average["score"] < 7 for average in averages)
