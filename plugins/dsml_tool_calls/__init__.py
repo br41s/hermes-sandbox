@@ -79,9 +79,9 @@ def _tool_names(request: Any) -> set[str]:
 
 def recover(response: Any, request: Any) -> bool:
     """Put leaked calls in ``response`` (a chat completion). True when it did."""
-    choices = getattr(response, "choices", None)
-    choice = choices[0] if isinstance(choices, (list, tuple)) and choices else None
-    message = getattr(choice, "message", None)
+    choices: Any = getattr(response, "choices", None)
+    choice: Any = choices[0] if isinstance(choices, (list, tuple)) and choices else None
+    message: Any = getattr(choice, "message", None)
     content = getattr(message, "content", None)
     if (not isinstance(content, str) or "<｜DSML｜" not in content
             or getattr(message, "tool_calls", None)
@@ -103,8 +103,7 @@ def recover(response: Any, request: Any) -> bool:
     return True
 
 
-def dsml_tool_calls_middleware(request: Any = None, next_call: Optional[Callable[..., Any]] = None,
-                               **_context: Any) -> Any:
+def dsml_tool_calls_middleware(request: Any, next_call: Callable[..., Any], **_context: Any) -> Any:
     response = next_call()
     try:
         recover(response, request)

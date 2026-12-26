@@ -1,13 +1,13 @@
 """The monthly agent review reads production, so it must read the right rows and change nothing."""
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from agent_review.collect import collect, digest
 
-NOW = datetime(2026, 12, 26, 9, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 26, 9, tzinfo=UTC)
 KEY = "sk-or-v1-" + "a1b2c3d4" * 6
 
 

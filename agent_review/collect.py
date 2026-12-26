@@ -19,12 +19,13 @@ import re
 import sqlite3
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
 from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
 from agent.redact import redact_sensitive_text
+from sqlite_support import ExitSafeConnection
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MAX_ERROR_CHARS = 400
@@ -49,7 +50,8 @@ def redact(text: str) -> str:
 def _read_only(path: Path) -> Optional[sqlite3.Connection]:
     if not path.is_file():
         return None
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10,
+                           factory=ExitSafeConnection)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -63,7 +65,7 @@ def _parse(stamp: Any) -> Optional[datetime]:
         value = datetime.fromisoformat(str(stamp))
     except ValueError:
         return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def stores(root: Path) -> list[tuple[str, Path]]:
@@ -190,7 +192,7 @@ def prompt_state(job: dict[str, Any], repo: Path) -> dict[str, Any]:
 
 def collect(root: Path, repo: Path, *, days: int, keep: int, chars: int,
             now: Optional[datetime] = None) -> dict[str, Any]:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     since = now - timedelta(days=days)
     report: dict[str, Any] = {"generated_at": now.isoformat(), "days": days, "jobs": [], "problems": []}
     for profile, home in stores(root):
