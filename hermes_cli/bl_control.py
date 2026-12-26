@@ -209,11 +209,11 @@ def _section_models(home: Path) -> str:
     rows = []
     for name, folder in folders:
         path = folder / "config.yaml"
-        if not path.is_file():
-            continue
         try:
             config = yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}  # config-reader: ok — shows each profile's file as it is, from one process
             main, spare = _model_name(config.get("model")), _model_name(config.get("fallback_model"))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except (OSError, ValueError, AttributeError, yaml.YAMLError):
             main, spare = "no se puede leer", "—"
         rows.append(f"<tr><td>{_e(name)}</td><td>{_e(main)}</td><td>{_e(spare)}</td></tr>")
