@@ -44,6 +44,20 @@ class OneQuestionTest(unittest.TestCase):
         self.assertEqual(checks.check_one_question([ali("¿Tienes web?")]), [])
 
 
+class SpokenNotesTest(unittest.TestCase):
+    def test_a_plan_or_a_tool_name_fails(self):
+        for text in (
+            "¿Cómo te llamas? * Current plan: Website Maintenance.",
+            "Use `registrar_pedido`. Queda apuntado.",
+        ):
+            findings = checks.check_spoken_notes([ali(text)])
+            self.assertEqual([f["level"] for f in findings], ["fail"], text)
+
+    def test_a_tool_call_is_not_speech(self):
+        turn = ali("Queda apuntado.", tool_calls=[order_call()])
+        self.assertEqual(checks.check_spoken_notes([turn]), [])
+
+
 class LengthTest(unittest.TestCase):
     def test_long_fails(self):
         findings = checks.check_length([ali(" ".join(["palabra"] * 80))])

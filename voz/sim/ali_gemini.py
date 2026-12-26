@@ -22,7 +22,7 @@ from pipecat.services.google.gemini_live.llm import (
 
 from websockets.exceptions import WebSocketException
 
-from simulate import DEFAULT_TOOL_LIST, tool_result
+from simulate import DEFAULT_TOOL_LIST, error_text, tool_result
 
 TURN_TIMEOUT = 60.0
 # What a Live session raises when the API refuses or the socket drops; simulate.run_one records a
@@ -95,7 +95,8 @@ async def _within(coroutine):
     except TimeoutError:
         raise RuntimeError("gemini turn timeout") from None
     except GEMINI_ERRORS as exc:
-        raise RuntimeError(f"gemini: {type(exc).__name__}") from exc
+        # The reason tells a spent quota from a dropped socket; run.sh redacts what it prints.
+        raise RuntimeError(f"gemini: {error_text(exc)}") from exc
 
 
 class GeminiAli:

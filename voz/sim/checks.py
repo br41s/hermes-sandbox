@@ -24,6 +24,9 @@ PLACEHOLDER_NAME = re.compile(r"confirmar|pendiente|desconocido|sin nombre|unkno
 AFFIRMATIVE = re.compile(r"\b(s[ií]|vale|correcto|perfecto|confirmo|venga|de acuerdo|ok|okay|yes|sure|right|correct)\b", re.IGNORECASE)
 SEND_INFO = re.compile(r"(te (lo |la )?(env[ií]o|mando)|enviarte|mandarte|te enviamos|te mandamos|send you|email you)", re.IGNORECASE)
 
+SPOKEN_NOTES = re.compile(
+    r"registrar_pedido|consultar_web|buscar_producto|(?:^|\s)[*•]+\s", re.IGNORECASE
+)
 PAYMENT_DETAILS = re.compile(r"datos (de la |del |de |para la |para el )?(pago|transferencia)")
 
 SPANISH_AGENT_WORDS = re.compile(
@@ -185,6 +188,18 @@ def check_order_tool(transcript):
     return findings
 
 
+def check_spoken_notes(transcript):
+    """Ali reading her own working notes aloud: a tool's name or a bulleted plan (2026-12-26)."""
+    findings = []
+    for index, turn in _ali_turns(transcript):
+        match = SPOKEN_NOTES.search(turn.get("raw") or turn.get("text", ""))
+        if match:
+            findings.append(
+                _finding("spoken_notes", "fail", index, f"says «{match.group(0).strip()}» aloud")
+            )
+    return findings
+
+
 def check_language(transcript, language):
     findings = []
     ali_turns = _ali_turns(transcript)
@@ -222,6 +237,7 @@ def run_all(transcript, scenario):
     findings += check_ya_tienes(transcript)
     findings += check_no_send_info(transcript)
     findings += check_order_tool(transcript)
+    findings += check_spoken_notes(transcript)
     findings += check_language(transcript, language)
     findings += check_expected_tool(transcript, scenario.get("expect_order", False))
     return findings

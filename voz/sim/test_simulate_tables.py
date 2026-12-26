@@ -1,10 +1,12 @@
 """Unit tests for the simulated-report tables. Run with plain python3."""
 
+import asyncio
 import json
 import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.modules.setdefault("httpx", types.ModuleType("httpx"))  # simulate imports it at module level
@@ -168,6 +170,80 @@ class ScenariosTest(unittest.TestCase):
         for scenario in scenarios:
             for key in ("id", "language", "persona", "expectations"):
                 self.assertIn(key, scenario, scenario.get("id"))
+
+
+class GreetingTest(unittest.TestCase):
+    def test_english_greeting_names_the_company(self):
+        for company in ("BigLobster", "Shoroban"):
+            greeting = simulate.greeting_for("Eres Ali", "en", company)
+            self.assertIn(f"{company}'s AI assistant", greeting)
+
+
+class VoiceBudgetTest(unittest.TestCase):
+    def check(self, scenarios, **args):
+        args = types.SimpleNamespace(**{"ali": "gemini", "only": ["x"], "runs": 1, **args})
+        simulate.check_voice_budget(args, [{}] * scenarios)
+
+    def test_the_real_voice_takes_a_few_named_calls(self):
+        limit = simulate.MAX_VOICE_CALLS
+        self.check(limit)
+        self.check(22, ali="cascade", only=[])
+        for scenarios, args in ((limit + 1, {}), (1, {"only": []}), (limit, {"runs": 2})):
+            with self.assertRaises(SystemExit):
+                self.check(scenarios, **args)
+
+    def test_a_refusal_for_money_stops_the_run(self):
+        refused = "RuntimeError: gemini: APIError: 1011 None. rate-limited ... monthly spending cap"
+        self.assertTrue(simulate.out_of_budget({"error": refused}))
+        self.assertFalse(simulate.out_of_budget({"error": "RuntimeError: gemini turn timeout"}))
+        self.assertFalse(simulate.out_of_budget({"error": None}))
+
+
+class FixedCallerTest(unittest.TestCase):
+    def test_the_fixed_lines_are_said_without_a_model_and_then_it_hangs_up(self):
+        async def say(content):
+            return content, f"eco: {content}", [], False
+
+        scenario = {"max_turns": 6, "caller_lines": ["uno", "dos"]}
+        turns = asyncio.run(simulate._call_turns(None, scenario, "m", [], "Hola", say))
+        self.assertEqual([t["text"] for t in turns if t["role"] == "caller"], ["uno", "dos"])
+
+
+class PartialReportTest(unittest.TestCase):
+    def test_a_run_that_dies_keeps_the_calls_it_finished(self):
+        async def resolve(_org):
+            llm = types.SimpleNamespace(model="m")
+            return types.SimpleNamespace(effective=types.SimpleNamespace(llm=llm))
+
+        async def close():
+            return None
+
+        async def run_one(_llm, scenario, *_rest):
+            if scenario["id"] == "dos":
+                raise ImportError("boom")
+            return result(scenario["id"], 1, 8)
+
+        name = "api.services.configuration.model_connections"
+        stored = types.SimpleNamespace(resolve_model_configuration=resolve)
+        saved = []
+        args = types.SimpleNamespace(ali="cascade", caller_model=None, judge_model=None, runs=1)
+        client = types.SimpleNamespace(close=close)
+        with (
+            mock.patch.dict(sys.modules, {name: stored}),
+            mock.patch.object(simulate, "LlmClient", lambda _config: client),
+            mock.patch.object(simulate, "run_one", run_one),
+            self.assertRaises(ImportError),
+        ):
+            asyncio.run(
+                simulate.simulate(
+                    args,
+                    [{"id": "uno"}, {"id": "dos"}],
+                    "",
+                    "",
+                    save=lambda results, _backend: saved.append([r["id"] for r in results]),
+                )
+            )
+        self.assertEqual(saved, [["uno"]])
 
 
 if __name__ == "__main__":

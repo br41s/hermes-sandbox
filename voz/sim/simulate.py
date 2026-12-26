@@ -17,6 +17,14 @@ import httpx
 
 import checks
 
+try:
+    # run.sh copies the repo's voz_region.py next to this file: the greeting under test is the
+    # repo's, and the image on the server may not have english_greeting yet.
+    from voz_region import english_greeting
+except ImportError:  # running locally from the repo
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dograh"))
+    from voz_region import english_greeting
+
 
 def spanish_greeting(company="BigLobster"):
     return (
@@ -29,6 +37,10 @@ SPANISH_GREETING = spanish_greeting("BigLobster")
 SILENCE_MESSAGE = (
     "The user has been quiet. Politely and briefly ask if they're still there in the language "
     "that the user has been speaking so far."
+)
+MAX_VOICE_CALLS = 3
+OUT_OF_BUDGET = re.compile(
+    r"spending cap|quota|rate.?limit|resource.exhausted|\b402\b|\b429\b", re.IGNORECASE
 )
 HANGUP = re.compile(r"\[\s*(CUELGA|HANG UP)\s*\]", re.IGNORECASE)
 JUDGE_SYSTEM = (
@@ -231,8 +243,6 @@ def greeting_for(prompt_text, language, company="BigLobster"):
     if match:
         return match.group(1)
     if language == "en":
-        from api.services.pipecat.voz_region import english_greeting
-
         start = {"type": "startCall", "data": {"greeting": spanish_greeting(company)}}
         return english_greeting({"nodes": [start]})
     return spanish_greeting(company)
@@ -324,7 +334,8 @@ async def ali_reply(llm, messages, temperature, scenario, tools=DEFAULT_TOOL_LIS
         for call in calls:
             arguments = parse_arguments(call)
             name = (call.get("function") or {}).get("name")
-            tool_calls.append({"name": name, "arguments": arguments})
+            # At 0: only the reply after the tool's answer is kept, so every call came before it.
+            tool_calls.append({"name": name, "arguments": arguments, "at": 0})
             messages.append(
                 {
                     "role": "tool",
@@ -341,10 +352,14 @@ async def _call_turns(llm, scenario, caller_model, caller_messages, greeting, sa
         {"role": "ali", "text": greeting, "raw": greeting, "tool_calls": []},
     ]
     missed = set(scenario.get("missed_turns") or [])
+    lines = scenario.get("caller_lines")
     for turn_number in range(1, scenario["max_turns"] + 1):
-        caller_reply = await llm.chat(caller_messages, caller_model, 0.7)
-        caller_raw = (caller_reply.get("content") or "").strip()
-        caller_raw = first_caller_line(caller_raw, other)
+        if lines:
+            # Fixed lines, for a caller the model refuses to play; the last one hangs up.
+            caller_raw = lines[turn_number - 1] + (" [CUELGA]" if turn_number == len(lines) else "")
+        else:
+            caller_reply = await llm.chat(caller_messages, caller_model, 0.7)
+            caller_raw = first_caller_line((caller_reply.get("content") or "").strip(), other)
         hung_up = bool(HANGUP.search(caller_raw))
         caller_text = HANGUP.sub("", caller_raw).strip()
         transcript.append({"role": "caller", "text": caller_text})
@@ -507,14 +522,30 @@ def parse_args():
     parser.add_argument(
         "--ali",
         choices=["gemini", "cascade"],
-        default="gemini",
-        help="Ali sobre Gemini Live como en producción, o con el modelo de texto de OpenRouter",
+        default="cascade",
+        help="Ali con el modelo de texto de OpenRouter, o sobre Gemini Live como en producción "
+        f"(gasta el saldo de las llamadas reales: como mucho {MAX_VOICE_CALLS} llamadas, con --only)",
     )
     parser.add_argument("--workflow", type=int, default=2, help="workflow de Dograh para Gemini Live")
     parser.add_argument("--caller-model", help="modelo de quien llama (por defecto, el de Ali)")
     parser.add_argument("--judge-model", help="modelo del juez (por defecto, el de Ali)")
     parser.add_argument("--runs", type=int, default=1, help="veces que se ejecuta cada escenario")
     return parser.parse_args()
+
+
+def check_voice_budget(args, scenarios):
+    """Gemini Live spends the monthly cap of the real calls: on 2026-12-26 two full runs reached it
+    and nobody could be answered on the phone. Only a few named calls may use it."""
+    if args.ali == "gemini" and (not args.only or len(scenarios) * args.runs > MAX_VOICE_CALLS):
+        raise SystemExit(
+            f"--ali gemini gasta el saldo de las llamadas reales: elige con --only como mucho "
+            f"{MAX_VOICE_CALLS} llamadas en total (escenarios × --runs)"
+        )
+
+
+def out_of_budget(result):
+    """Whether the provider refused this call for money or quota: the next ones would fail too."""
+    return bool(result["error"] and OUT_OF_BUDGET.search(result["error"]))
 
 
 def error_text(exc):
@@ -716,15 +747,23 @@ def main():
         scenarios = [scenario for scenario in scenarios if scenario["id"] in wanted]
         if not scenarios:
             raise SystemExit(f"ningún escenario coincide con --only {' '.join(args.only)}")
+    check_voice_budget(args, scenarios)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) / stamp
     out.mkdir(parents=True, exist_ok=True)  # before any paid call, so a bad folder costs nothing
-    results, backend = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt, hechos))
-    return write_outputs(out, results, backend, args.runs, hechos)
+
+    def save(results, backend):
+        write_files(out, results, backend, args.runs, hechos)
+
+    results, _ = asyncio.run(simulate(args, scenarios, prompt_text, ali_prompt, hechos, save))
+    return print_summary(results, args.runs)
 
 
-async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
-    """Every simulated call, in order: (results, backend line for the report)."""
+async def simulate(args, scenarios, prompt_text, ali_prompt, hechos="", save=None):
+    """Every simulated call, in order: (results, backend line for the report).
+
+    `save(results, backend)` runs after each call, so a run that dies halfway keeps the report of
+    the calls it already paid for."""
     from api.services.configuration.model_connections import resolve_model_configuration
 
     rt = None
@@ -762,14 +801,18 @@ async def simulate(args, scenarios, prompt_text, ali_prompt, hechos=""):
                         tools,
                     )
                 )
+                if save is not None:
+                    save(results, backend)
+                if out_of_budget(results[-1]):
+                    print("paro aquí: el proveedor ha cortado por saldo o cuota", file=sys.stderr)
+                    return results, backend
     finally:
         await llm.close()
     return results, backend
 
 
-def write_outputs(out, results, backend, runs, hechos=""):
+def write_files(out, results, backend, runs, hechos=""):
     averages = averages_of(results)
-    per_scenario = averages if runs > 1 else None
     (out / "summary.json").write_text(
         json.dumps(
             {"results": summary_of(results), "averages": averages},
@@ -779,9 +822,14 @@ def write_outputs(out, results, backend, runs, hechos=""):
         encoding="utf-8",
     )
     (out / "report.md").write_text(
-        render_report(results, per_scenario, backend, hechos), encoding="utf-8"
+        render_report(results, averages if runs > 1 else None, backend, hechos), encoding="utf-8"
     )
-    print("\n".join(average_rows(averages) if per_scenario else table_rows(results)))
+
+
+def print_summary(results, runs):
+    """Print the table; the exit code is 1 when a check failed or a score is under 7."""
+    averages = averages_of(results)
+    print("\n".join(average_rows(averages) if runs > 1 else table_rows(results)))
     failed = any(
         finding["level"] == "fail" for result in results for finding in result["findings"]
     ) or any(average["score"] is not None and average["score"] < 7 for average in averages)

@@ -136,7 +136,7 @@ redact() { perl -pe "$REDACT"; }
 # The folder stays in /tmp (no rm from here); the server clears /tmp on reboot.
 RDIR=$(ssh netcup-nue 'mktemp -d /tmp/voz-sim.XXXXXX')
 ssh netcup-nue "mkdir -m 700 $RDIR/out"
-scp -q "$SIM_DIR/simulate.py" "$SIM_DIR/ali_gemini.py" "$SIM_DIR/checks.py" "$SIM_DIR/scenarios.json" "netcup-nue:$RDIR/"
+scp -q "$SIM_DIR/simulate.py" "$SIM_DIR/ali_gemini.py" "$SIM_DIR/checks.py" "$SIM_DIR/scenarios.json" "$REPO_ROOT/voz/dograh/voz_region.py" "netcup-nue:$RDIR/"
 scp -q "$PROMPT" "netcup-nue:$RDIR/prompt.md"
 scp -q "$ARGS_FILE" "netcup-nue:$RDIR/args.txt"
 if [[ -n "$HECHOS" ]]; then
