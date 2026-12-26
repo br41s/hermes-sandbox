@@ -201,8 +201,6 @@ class VoiceBudgetTest(unittest.TestCase):
 
 class PartialReportTest(unittest.TestCase):
     def test_a_run_that_dies_keeps_the_calls_it_finished(self):
-        stored = types.ModuleType("api.services.configuration.model_connections")
-
         async def resolve(_org):
             llm = types.SimpleNamespace(model="m")
             return types.SimpleNamespace(effective=types.SimpleNamespace(llm=llm))
@@ -215,12 +213,13 @@ class PartialReportTest(unittest.TestCase):
                 raise ImportError("boom")
             return result(scenario["id"], 1, 8)
 
-        stored.resolve_model_configuration = resolve
+        name = "api.services.configuration.model_connections"
+        stored = types.SimpleNamespace(resolve_model_configuration=resolve)
         saved = []
         args = types.SimpleNamespace(ali="cascade", caller_model=None, judge_model=None, runs=1)
         client = types.SimpleNamespace(close=close)
         with (
-            mock.patch.dict(sys.modules, {stored.__name__: stored}),
+            mock.patch.dict(sys.modules, {name: stored}),
             mock.patch.object(simulate, "LlmClient", lambda _config: client),
             mock.patch.object(simulate, "run_one", run_one),
             self.assertRaises(ImportError),
