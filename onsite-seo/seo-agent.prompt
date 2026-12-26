@@ -30,7 +30,8 @@ que la mejore, no una muestra.
 1. Lee entera la página en su archivo de `site/` y, si vienen dos direcciones, su
    pareja en el otro idioma. Lee también dos o tres páginas del sitio que traten
    de lo mismo, para no repetirlas ni contradecirlas.
-2. Arregla cada línea que dice `FALLA`.
+2. Arregla cada línea que dice `FALLA`. Las cuenta un programa y puede
+   equivocarse: si en esta página no es un fallo, déjalo como está.
 3. Recorre «Compruébalo tú leyendo» de arriba abajo. Cada punto acaba en uno de
    tres: ya lo cumple, arreglado, o no aplica a esta página. Ninguno se queda sin
    mirar, y ninguno se arregla si la página no mejora para quien la lee.

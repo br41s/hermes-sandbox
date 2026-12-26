@@ -30,7 +30,7 @@ def page(title="Un title propio", text="", links=(), description="Una descripci�
     raw = {"links": [(link, "", "") for link in links], "alternates": []}
     return {"title": title, "description": description, "main_text": text, "main_words": words,
             "internal": set(links), "raw": raw, "canonical": "", "robots": "", "jsonld": [], "alternates": [],
-            "detail": page_review.read(f"<main><h1>{title}</h1><p>{text}</p></main>")}
+            "detail": page_review.read(f"<html lang=en><main><h1>{title}</h1><p>{text}</p></main>")}
 
 
 def make_site(**changes):
@@ -420,9 +420,10 @@ def test_google_news_is_only_what_was_not_there_last_time():
         body = f"<rss><channel>{items}</channel></rss>"
         return type("Client", (), {"get": lambda self, _url: type("R", (), {"status_code": 200, "text": body})()})()
 
-    state = {}
-    assert brief.google_news(feed("a"), state) == []
-    assert brief.google_news(feed("b", "a"), state) == ["b · https://developers.google.com/b"]
-    assert brief.google_news(type("C", (), {"get": lambda self, _u: type("R", (), {"status_code": 200, "text": "<"})()})(),
-                             state) == []
-    assert brief.google_news(feed("b", "a"), state) == []
+    broken = type("C", (), {"get": lambda self, _u: type("R", (), {"status_code": 200, "text": "<"})()})()
+    state, tomorrow = {}, TODAY + timedelta(days=1)
+    assert brief.google_news(feed("a"), state, TODAY) == []
+    assert brief.google_news(feed("b", "a"), state, TODAY) == ["b · https://developers.google.com/b"]
+    assert brief.google_news(broken, state, TODAY) == []
+    assert len(brief.google_news(feed("b", "a"), state, tomorrow)) == 1, "a failed run does not lose it"
+    assert brief.google_news(feed("b", "a"), state, tomorrow + timedelta(days=1)) == []

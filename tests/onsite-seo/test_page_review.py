@@ -37,7 +37,6 @@ def test_a_good_page_passes_everything():
 
 @pytest.mark.parametrize(("rule", "html", "more"), [
     ("titulo-largo", GOOD, {"title": "Website chat " * 9}),
-    ("titulo-titular", GOOD, {"title": "Something unrelated"}),
     ("titulo-propio", GOOD, {"repeated_title": "https://biglobster.top/x.html"}),
     ("anio", GOOD, {"title": "Website chat in 2025"}),
     ("descripcion-largo", GOOD, {"description": "short"}),
@@ -57,6 +56,7 @@ def test_a_good_page_passes_everything():
     ("indexable", GOOD.replace("<main>", '<meta name="googlebot" content="noindex"><main>'), {}),
     ("fragmento", GOOD, {"robots": "nosnippet"}),
     ("idioma-declarado", GOOD.replace(' lang="en"', ""), {}),
+    ("idioma-declarado", GOOD, {"lang": "es"}),
     ("pareja", GOOD, {"has_twin": True}),
     ("tarjeta", GOOD.replace("og:image", "x"), {}),
     ("datos-estructurados", GOOD, {"jsonld": ["{"]}),
@@ -65,6 +65,15 @@ def test_a_good_page_passes_everything():
 ])
 def test_each_check_sees_its_own_fault(rule, html, more):
     assert rule in failing(html, **more)
+
+
+def test_a_side_box_keeps_the_heading_its_template_gives_it():
+    box = "<aside><h3>Key concepts</h3><p>Text.</p></aside><h2>Price"
+    assert "orden-encabezados" not in failing(GOOD.replace("<h2>Price", box))
+
+
+def test_a_link_with_the_whole_address_counts_as_the_sites_own():
+    assert "enlaces-dentro" not in failing(GOOD.replace("/b.html", "https://biglobster.top/b.html"))
 
 
 def test_a_link_that_names_what_it_shows_is_not_vague():

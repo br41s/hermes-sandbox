@@ -22,6 +22,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from html.parser import HTMLParser
+from itertools import pairwise
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -29,13 +30,12 @@ TITLE_MAX = 65
 DESCRIPTION = range(70, 161)
 LONG_SECTION = 350  # words under one heading with no list or table to rest on
 LONG_PARAGRAPH = 120
-SAME_TEXT = 60  # % of words shared with another page
+SAME_TEXT = 45  # % of words shared with another page
 YEAR_DAYS = 365
 PROVEN = 3  # reviews that improved with a rule before it is taken to other pages
 
 VAGUE_LINKS = frozenset("aquí aqui here click pincha enlace link más mas more leer read ver see".split())
 VAGUE_FILLER = frozenset("haz clic en this de la el the page página pagina información information".split())
-SMALL_WORDS = frozenset("the for and your you with how what para por con los las una del que cómo como tus".split())
 LISTS = ("ul", "ol", "table", "dl")
 SKIPPED = ("script", "style", "noscript", "template", "svg", "nav")
 
@@ -48,12 +48,13 @@ class _Reader(HTMLParser):
         self.lang, self.h1, self.byline = "", 0, False
         self.meta: dict[str, str] = {}
         self.headings: list[tuple[int, str]] = []
+        self.outline: list[tuple[int, str]] = []  # the headings outside side boxes
         self.sections = [[0, False]]  # words, has a list or a table
         self.paragraphs: list[str] = []
         self.links: list[tuple[str, str]] = []
         self.images: list[dict[str, str | None]] = []
         self.figures = 0
-        self._main = self._skip = 0
+        self._main = self._skip = self._aside = 0
         self._heading: list[str] | None = None
         self._link: tuple[str, list[str]] | None = None
         self._paragraph: list[str] | None = None
@@ -66,6 +67,7 @@ class _Reader(HTMLParser):
         if tag == "svg" and not self._skip:
             self.figures += 1
         self._skip += tag in SKIPPED
+        self._aside += tag == "aside"
         if not self._skip:
             self._inside(tag, values)
 
@@ -96,9 +98,13 @@ class _Reader(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "main" and self._main:
             self._main -= 1
+        if tag == "aside" and self._aside:
+            self._aside -= 1
         if tag in SKIPPED and self._skip:
             self._skip -= 1
         elif self._heading is not None and re.fullmatch(r"h[1-6]", tag):
+            if not self._aside:  # a side box has its own heading, styled as the site's template wants it
+                self.outline.append((int(tag[1]), " ".join("".join(self._heading).split())))
             self.headings.append((int(tag[1]), " ".join("".join(self._heading).split())))
             self.sections.append([0, False])
             self._heading = None
@@ -137,6 +143,7 @@ class Page:
     description: str
     text: str
     detail: _Reader
+    lang: str = "en"
     is_post: bool = False
     canonical: str = ""
     robots: str = ""
@@ -150,11 +157,6 @@ class Page:
 
 
 # ── the checks a program can do. Each returns the problem, or "" ────────────
-
-def _words(text: str) -> set[str]:
-    """Beginnings of words, so that «chat» and «chatbot», or a plural, are the same."""
-    return {word[:4] for word in re.findall(r"\w+", text.lower()) if len(word) > 2} - SMALL_WORDS
-
 
 def _title_length(page: Page, today: date) -> str:
     return f"tiene {len(page.title)} caracteres" if not 0 < len(page.title) <= TITLE_MAX else ""
@@ -170,11 +172,6 @@ def _old_year(page: Page, today: date) -> str:
     return f"nombra {max(years)}" if years and max(years) < today.year else ""
 
 
-def _title_h1(page: Page, today: date) -> str:
-    headline = " ".join(text for level, text in page.detail.headings if level == 1)
-    return "" if not headline or _words(page.title) & _words(headline) else f"el titular dice «{headline[:90]}»"
-
-
 def _description_length(page: Page, today: date) -> str:
     return "" if len(page.description) in DESCRIPTION else f"tiene {len(page.description)} caracteres"
 
@@ -184,12 +181,11 @@ def _description_own(page: Page, today: date) -> str:
 
 
 def _heading_order(page: Page, today: date) -> str:
-    levels = [level for level, _text in page.detail.headings]
-    jump = next((text for (before, _), (level, text) in zip(page.detail.headings, page.detail.headings[1:])
-                 if level > before + 1), None)
+    outline = page.detail.outline
+    jump = next((text for (before, _), (level, text) in pairwise(outline) if level > before + 1), None)
     if jump:
         return f"se salta un nivel en «{jump[:60]}»"
-    return "" if levels else "no hay ninguno"
+    return "" if outline else "no hay ninguno"
 
 
 def _heading_own(page: Page, today: date) -> str:
@@ -234,15 +230,16 @@ def _vague_link(page: Page, today: date) -> str:
 
 
 def _links_out(page: Page, today: date) -> str:
-    inside = {href.split("#")[0] for href, _text in page.detail.links if href.startswith("/") and len(href) > 1}
-    return "" if len(inside) >= 3 else f"solo enlaza {len(inside)}"
+    parts = [urlsplit(href) for href, _text in page.detail.links]
+    inside = {part.path for part in parts if part.netloc in ("", urlsplit(page.url).netloc) and len(part.path) > 1}
+    return "" if len(inside) >= 3 else f"en el texto solo enlaza {len(inside)}"
 
 
 def _sources(page: Page, today: date) -> str:
     figures = len(re.findall(r"\d\s?%", page.text))
     outside = any(href.startswith("http") and "biglobster.top" not in urlsplit(href).netloc
                   and "wa.me" not in href for href, _text in page.detail.links)
-    return f"da {figures} porcentajes y no enlaza ninguna fuente" if page.is_post and figures and not outside else ""
+    return f"da {figures} porcentajes y no enlaza ninguna fuente; si alguno viene de fuera, le falta" if page.is_post and figures and not outside else ""
 
 
 def _different(page: Page, today: date) -> str:
@@ -268,10 +265,7 @@ def _snippet(page: Page, today: date) -> str:
 
 
 def _language(page: Page, today: date) -> str:
-    expected = "es" if urlsplit(page.url).path.startswith("/es/") or "/sectores/" in page.url else ""
-    if not page.detail.lang:
-        return "no lo dice"
-    return f"dice «{page.detail.lang}»" if expected and not page.detail.lang.startswith(expected) else ""
+    return "" if page.detail.lang.startswith(page.lang) else f"dice «{page.detail.lang or 'nada'}»"
 
 
 def _twin(page: Page, today: date) -> str:
@@ -351,7 +345,7 @@ RULES: tuple[Rule, ...] = (
     Rule("titulo-util", "El título dice lo que hay dentro con las palabras de quien busca, sin exagerar."),
     Rule("titulo-largo", f"El título tiene hasta {TITLE_MAX} caracteres.", _title_length),
     Rule("titulo-propio", "Ninguna otra página tiene el mismo título.", _title_own),
-    Rule("titulo-titular", "El título y el titular hablan de lo mismo.", _title_h1),
+    Rule("titulo-titular", "El título y el titular hablan de lo mismo, aunque lo digan con otras palabras."),
     Rule("descripcion-util", "La descripción da un motivo para entrar y no repite el título."),
     Rule("descripcion-largo", "La descripción tiene entre 70 y 160 caracteres.", _description_length),
     Rule("descripcion-propia", "Ninguna otra página tiene la misma descripción.", _description_own),

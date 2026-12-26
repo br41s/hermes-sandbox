@@ -633,7 +633,7 @@ def review_pages(site: Site) -> dict[str, page_review.Page]:
         near = max(((100 * len(own & theirs) // max(1, len(own | theirs)), other) for other, theirs in vocabulary.items()
                     if other != url and site.sources[other].lang == source.lang), default=(0, ""))
         out[url] = page_review.Page(
-            url, page["title"], page["description"] or "", page["main_text"], page["detail"],
+            url, page["title"], page["description"] or "", page["main_text"], page["detail"], lang=source.lang,
             is_post="/blog/" in url and source.file.startswith(("site/blog/", "site/en/blog/")),
             canonical=page["canonical"] or "", robots=page["robots"] or "", jsonld=page["jsonld"],
             alternates=len(page["alternates"]), has_twin=site.twins.get(url) in site.pages,
@@ -701,7 +701,9 @@ def pick_page(site: Site, state: dict, problems: dict[str, dict[str, str]], task
 
     def value(url: str) -> int:
         entry = site.index.get(url) or {}
-        turned_down = "crawled" in entry.get("estado", "").lower() and not entry.get("dentro")
+        # What Google turned down is this page only while nobody has edited it since.
+        turned_down = ("crawled" in entry.get("estado", "").lower() and not entry.get("dentro")
+                       and site.edited.get(url, "") < (entry.get("leida") or "9999"))
         base = 30 if url in site.hubs else 25 if _sells(url) else 15 if site.sources[url].pillar else 0
         seen = min(20, (site.traffic.get(url) or {}).get("impressions", 0) // 10)
         return (first.get(due[url][0], 50) + base + seen + 15 * turned_down
@@ -717,22 +719,24 @@ def pick_page(site: Site, state: dict, problems: dict[str, dict[str, str]], task
     return state["revision"]
 
 
-def google_news(client, state: dict) -> list[str]:
-    """What Google has published about how it ranks since the last look, so the list of rules does not go stale."""
+def google_news(client, state: dict, today: date) -> list[str]:
+    """What Google has published about how it ranks since the last look, so the list of rules does not go stale.
+
+    Each item is shown two days running: a run that fails does not lose it."""
     try:
         answer = client.get(GOOGLE_NEWS)
         items = [(item.findtext("title") or "", item.findtext("link") or "", item.findtext("pubDate") or "")
                  for item in fromstring(answer.text).iter("item")] if answer.status_code == 200 else []
     except (ParseError, DefusedXmlException, httpx.HTTPError, OSError, ValueError):
         return []
-    seen, now = state.get("novedades"), [f"{title}|{day}" for title, _link, day in items]
     if not items:
         return []
-    state["novedades"] = now
-    if seen is None:
-        return []  # the first look: everything is old
-    return [f"{clean(title, 160)} · {link}" for (title, link, _day), key in zip(items, now)
-            if key not in seen and link.startswith("https://developers.google.com/")][:5]
+    # Day each item was first seen. Everything there on the first look is old.
+    seen, new = state.get("novedades"), today.isoformat() if state.get("novedades") is not None else ""
+    state["novedades"] = first = {f"{title}|{day}": (seen or {}).get(f"{title}|{day}", new) for title, _link, day in items}
+    recent = (today - timedelta(days=1)).isoformat()
+    return [f"{clean(title, 160)} · {link}" for title, link, day in items
+            if first[f"{title}|{day}"] >= recent and link.startswith("https://developers.google.com/")][:5]
 
 
 def choose(tasks: list[Task], records: dict, shown: dict, today: date, page: list[str] | None = None) -> list[Task]:
@@ -1008,7 +1012,7 @@ def main(argv=None) -> int:
         with httpx.Client(headers={"User-Agent": tech_check.UA}, timeout=tech_check.TIMEOUT,
                           follow_redirects=False) as client:
             site, notes = review(args.repo, state, folder, client, connect(today) if has_key else None, today)
-            news = [] if args.weekly else google_news(client, state)
+            news = [] if args.weekly else google_news(client, state, today)
     except tech_check.FatalCheckError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
