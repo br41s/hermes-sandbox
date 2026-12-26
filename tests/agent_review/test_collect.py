@@ -28,21 +28,30 @@ def _store(home, job_id, *, prompt="Do it.", source=None):
     db.close()
 
 
-def _sessions(path, *ids, child_of=None):
-    db = sqlite3.connect(path)
-    db.execute("CREATE TABLE sessions (id TEXT, model TEXT, end_reason TEXT, started_at REAL, "
-               "api_call_count INTEGER, input_tokens INTEGER, output_tokens INTEGER, "
-               "cache_read_tokens INTEGER, tool_call_count INTEGER, actual_cost_usd REAL, "
-               "estimated_cost_usd REAL, parent_session_id TEXT)")
-    db.execute("CREATE TABLE session_admissions (principal_id TEXT, request_id TEXT, target_session_id TEXT)")
-    db.execute("CREATE TABLE messages (session_id TEXT, role TEXT, tool_name TEXT, content TEXT)")
-    for sid in ids:
-        db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                   (sid, "m", "done", (NOW - timedelta(days=1)).timestamp(), 3, 10, 5, 0, 2, None, 0.02,
-                    (child_of or {}).get(sid)))
-        db.execute("INSERT INTO messages VALUES (?, 'tool', 'web_search', '{\"error\": \"blocked\"}')", (sid,))
-    # The unified runtime: the id says nothing, the admission names the job.
-    db.execute("INSERT INTO session_admissions VALUES ('cron-owner', 'cron:aaa:7', 'local-1')")
+def _sessions(home, *ids, child_of=None):
+    """A real session store; the unified runtime's ``local-1`` says nothing, its admission names the job."""
+    from persistence.conversation.messages import NewMessage
+    from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence, profile_scope
+
+    child_of = child_of or {}
+    with open_persistence(profile_scope(home=home), eager=True) as store:
+        for sid in ids:
+            parent = child_of.get(sid)
+            store.sessions.create(NewSession(
+                session_id=SessionId(sid), source="subagent" if parent else "cli" if sid == "chat" else "cron",
+                model="m", parent_session_id=SessionId(parent) if parent else None))
+            store.messages.append(SessionId(sid), NewMessage(
+                role="tool", tool_name="web_search", tool_call_id="c1", content='{"error": "blocked"}'))
+            store.sessions.end(SessionId(sid), "done")
+    db = sqlite3.connect(home / "state.db")
+    db.execute("UPDATE sessions SET started_at = ?, api_call_count = 3, input_tokens = 10, output_tokens = 5, "
+               "estimated_cost_usd = 0.02", ((NOW - timedelta(days=1)).timestamp(),))
+    if "local-1" in ids:
+        db.execute("INSERT INTO session_admissions (admission_id, request_id, principal_id, target_session_id,"
+                   " lineage_json, payload_json, payload_digest, intent, status)"
+                   " VALUES ('a', 'cron:aaa:7', 'cron-owner', 'local-1', '[]', '{}', 'd', 'queue', 'terminal')")
     db.commit()
     db.close()
 
@@ -52,9 +61,9 @@ def root(tmp_path):
     root = tmp_path / "data"
     _store(root, "aaa")
     _store(root / "profiles" / "client", "bbb", source="p.prompt")
-    _sessions(root / "state.db", "cron_aaa_20261225_090000", "cron_aaab_20261225_090000", "chat",
+    _sessions(root, "cron_aaa_20261225_090000", "cron_aaab_20261225_090000", "chat",
               "local-1", "sub-1", child_of={"sub-1": "local-1"})
-    _sessions(root / "profiles" / "client" / "state.db", "cron_bbb_20261225_090000")
+    _sessions(root / "profiles" / "client", "cron_bbb_20261225_090000")
     answer = root / "profiles" / "client" / "cron" / "output" / "bbb" / "2026-12-25_09-00-00.md"
     answer.write_text(f"# Cron Job: bbb\n\n## Prompt\n\nsecret prompt\n\n## Response\n\nHecho. password: {KEY}\n",
                       encoding="utf-8")
@@ -116,7 +125,18 @@ def test_an_unreadable_store_is_reported_not_counted_as_quiet(root, tmp_path):
     assert any(line.startswith("default/aaa: DatabaseError") for line in report["problems"])
 
 
+def test_an_unreadable_session_store_is_reported(root, tmp_path):
+    for leftover in root.glob("state.db-*"):
+        leftover.unlink()
+    (root / "state.db").write_bytes(b"not a database" * 100)
+    _, report = _run(root, tmp_path)
+    assert [line.split(":")[:2] for line in report["problems"]] == [["default", " state.db"]]
+
+
 def test_changes_nothing(root, tmp_path):
-    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    def files():
+        # SQLite's own -wal/-shm files come and go with any reader; they hold no change of ours.
+        return {p: p.read_bytes() for p in root.rglob("*") if p.is_file() and not p.name.endswith(("-wal", "-shm"))}
+    before = files()
     _run(root, tmp_path)
-    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+    assert files() == before

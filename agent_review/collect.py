@@ -21,13 +21,14 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
 from agent.redact import redact_sensitive_text
 from sqlite_support import ExitSafeConnection
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+PAGE = 200  # sessions read at a time
 MAX_ERROR_CHARS = 400
 JOB_FIELDS = ("name", "enabled", "state", "schedule", "schedule_display", "deliver", "model",
               "provider", "enabled_toolsets", "workdir", "script", "no_agent", "prompt_source",
@@ -102,63 +103,83 @@ def runs(home: Path, job_id: str, since: datetime) -> dict[str, Any]:
     }
 
 
-# A run's sessions: its own, plus every continuation and sub-agent under it. The unified runtime
-# names a run ``local-<hash>``; only its admission (``cron:<job>:<execution>``) says whose it is.
-_RUN_SESSIONS = """
-WITH RECURSIVE run(id, first) AS (
-    SELECT s.id, s.id FROM sessions s WHERE s.started_at >= :since AND (
-        (s.id >= :legacy AND s.id < :legacy_end)
-        OR s.id IN (SELECT target_session_id FROM session_admissions WHERE principal_id = 'cron-owner'
-                    AND request_id >= :request AND request_id < :request_end))
-    UNION SELECT c.id, run.first FROM sessions c JOIN run ON c.parent_session_id = run.id
-)
-SELECT s.*, run.first AS run_id FROM run JOIN sessions s ON s.id = run.id"""
+def job_runs(db: Path, since: datetime) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """``{job: {run: its sessions}}`` of one store, through the storage layer. A run's sessions are
+    its own plus every continuation and sub-agent under it. The unified runtime names a run
+    ``local-<hash>``; ``cron_run_identity`` says whose it is, from its admission."""
+    if not db.is_file():
+        return {}
+    from persistence.conversation.messages import TranscriptRead, TranscriptView
+    from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
+    from persistence.core.identity import SessionId
+    from persistence_assembly import open_persistence_reader
+
+    query = SessionQuery(include_children=True, include_hidden=True, include_subagents=True,
+                         include_archived=True, project_compression_tips=False, order=SessionOrder.STARTED_AT)
+    rows: dict[str, dict[str, Any]] = {}
+    job_of: dict[str, str] = {}
+    found: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    with open_persistence_reader(db) as store:
+        offset, in_window = 0, True
+        while in_window:
+            page = [entry.as_list_row() for entry in
+                    store.sessions.list_sessions(query, SessionWindow(limit=PAGE, offset=offset))]
+            recent = [row for row in page if (row.get("started_at") or 0) >= since.timestamp()]
+            rows.update((str(row["id"]), row) for row in recent)
+            in_window = len(recent) == PAGE  # newest first: the first older row ends it
+            offset += PAGE
+        for sid, row in rows.items():
+            if row.get("source") == "cron" and (run := store.sessions.cron_run_identity(SessionId(sid))):
+                job_of[sid] = run.cron_job_id
+        for sid, row in rows.items():
+            first, seen = sid, set()
+            while first not in job_of and first in rows and first not in seen:
+                seen.add(first)
+                first = str(rows[first].get("parent_session_id") or "")
+            if first in job_of:
+                transcript = store.messages.read_transcript(SessionId(sid), TranscriptRead(view=TranscriptView.ALL))
+                facts = {**row, **_message_facts(message.as_wire_row() for message in transcript)}
+                found.setdefault(job_of[first], {}).setdefault(first, []).append(facts)
+    return found
 
 
-def usage(path: Path, job_id: str, since: datetime) -> dict[str, Any]:
-    """Tokens, cost and tools of the job's agent runs, sub-agents included."""
-    conn = _read_only(path)
-    if conn is None:
-        return {"runs": 0}
-    total: Counter[str] = Counter()
+def _message_facts(messages: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Which tools a session called, which answered with an error, and whether the cap cut it."""
     tools: Counter[str] = Counter()
     failed: Counter[str] = Counter()
-    models: Counter[str] = Counter()
-    ends: Counter[str] = Counter()
-    per_run: Counter[str] = Counter()
-    cut: set[str] = set()
-    rows = conn.execute(_RUN_SESSIONS, {
-        "since": since.timestamp(), "legacy": f"cron_{job_id}_", "legacy_end": f"cron_{job_id}`",
-        "request": f"cron:{job_id}:", "request_end": f"cron:{job_id};"}).fetchall()
-    for row in rows:
-        if row["id"] == row["run_id"]:
-            ends[str(row["end_reason"])] += 1
-        models[str(row["model"])] += 1
-        per_run[row["run_id"]] += row["api_call_count"] or 0
-        for key in ("input_tokens", "output_tokens", "cache_read_tokens"):
-            total[key] += row[key] or 0
-        total["cost_microusd"] += round(1e6 * (row["actual_cost_usd"] or row["estimated_cost_usd"] or 0))
-        for message in conn.execute(
-                "SELECT tool_name, substr(content, 1, 300) AS head FROM messages "
-                "WHERE session_id = ? AND role = 'tool'", (row["id"],)):
+    cut = False
+    for message in messages:
+        text = str(message.get("content") or "")[:300]
+        if message.get("role") == "tool":
             # "tool_call" is only a bridge call that never reached a tool: a good one is
             # stored under the real tool's name. All its rows are errors, by construction.
-            name = str(message["tool_name"])
+            name = str(message.get("tool_name"))
             tools[name] += 1
-            if re.search(r'"success":\s*false|^\{"error"|"error":\s*"[^"]', str(message["head"])):
+            if re.search(r'"success":\s*false|^\{"error"|"error":\s*"[^"]', text):
                 failed[name] += 1
-        if conn.execute("SELECT 1 FROM messages WHERE session_id = ? AND role = 'user' "
-                        "AND substr(content, 1, ?) = ? LIMIT 1",
-                        (row["id"], len(MAX_ITERATIONS_SUMMARY_REQUEST), MAX_ITERATIONS_SUMMARY_REQUEST)).fetchone():
-            cut.add(row["run_id"])
-    conn.close()
-    if not rows:
+        cut = cut or (message.get("role") == "user" and text.startswith(MAX_ITERATIONS_SUMMARY_REQUEST[:300]))
+    return {"tools": tools, "failed": failed, "cut": cut}
+
+
+def usage(job: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Tokens, cost and tools of one job's agent runs (``job_runs``), sub-agents included."""
+    if not job:
         return {"runs": 0}
-    micro = total.pop("cost_microusd")
-    return {"runs": len(per_run), "cut_at_cap": len(cut), **total, "cost_usd": round(micro / 1e6, 4), "models": dict(models),
-            "end_reasons": dict(ends), "api_calls_max": max(per_run.values()),
-            "api_calls_mean": round(sum(per_run.values()) / len(per_run)),
-            "tools": dict(tools.most_common(20)), "tool_errors": dict(failed.most_common(10))}
+    sessions = [session for run in job.values() for session in run]
+    calls = [sum(session.get("api_call_count") or 0 for session in run) for run in job.values()]
+    tokens = {key: sum(session.get(key) or 0 for session in sessions)
+              for key in ("input_tokens", "output_tokens", "cache_read_tokens")}
+    cost = sum(session.get("actual_cost_usd") or session.get("estimated_cost_usd") or 0 for session in sessions)
+    tools = sum((session["tools"] for session in sessions), Counter())
+    failed = sum((session["failed"] for session in sessions), Counter())
+    return {
+        "runs": len(job), "cut_at_cap": sum(any(session["cut"] for session in run) for run in job.values()),
+        **tokens, "cost_usd": round(cost, 4),
+        "models": dict(Counter(str(session.get("model")) for session in sessions)),
+        "end_reasons": dict(Counter(str(session.get("end_reason")) for first, run in job.items()
+                                    for session in run if session["id"] == first)),
+        "api_calls_max": max(calls), "api_calls_mean": round(sum(calls) / len(calls)),
+        "tools": dict(tools.most_common(20)), "tool_errors": dict(failed.most_common(10))}
 
 
 def answers(home: Path, job_id: str, since: datetime, keep: int, chars: int) -> dict[str, Any]:
@@ -201,6 +222,11 @@ def collect(root: Path, repo: Path, *, days: int, keep: int, chars: int,
         except (OSError, ValueError) as exc:
             report["problems"].append(f"{profile}: jobs.json: {exc}")
             continue
+        agent_runs = None
+        try:
+            agent_runs = job_runs(home / "state.db", since)
+        except Exception as exc:  # health: allow BLE001 -- whatever the store raises becomes a line of the report
+            report["problems"].append(f"{profile}: state.db: {type(exc).__name__}: {exc}")
         for job in data.get("jobs", []) if isinstance(data, dict) else data:
             entry = {"profile": profile, "id": job.get("id")}
             for key in JOB_FIELDS:
@@ -210,9 +236,10 @@ def collect(root: Path, repo: Path, *, days: int, keep: int, chars: int,
             try:
                 entry["prompt"] = prompt_state(job, repo)
                 entry["runs"] = runs(home, job["id"], since)
-                entry["usage"] = usage(home / "state.db", job["id"], since)
+                entry["usage"] = usage((agent_runs or {}).get(job["id"], {}))
                 entry["answers"] = answers(home, job["id"], since, keep, chars)
-                if entry["runs"]["total"] and not entry["usage"]["runs"] and not job.get("no_agent"):
+                if (agent_runs is not None and entry["runs"]["total"] and not entry["usage"]["runs"]
+                        and not job.get("no_agent")):
                     report["problems"].append(
                         f"{profile}/{job['id']}: {entry['runs']['total']} runs but no agent session found")
             except (sqlite3.Error, OSError, KeyError) as exc:
