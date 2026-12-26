@@ -568,7 +568,7 @@ if [ -d "$HERMES_HOME/profiles/biglobster" ]; then
         seo_flag=""
         [ "$seo_script" = weekly ] && seo_flag=" --weekly"
         cat > "$seo_scripts/seo_$seo_script.sh" <<SEOBRIEF
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes || exit 1
 exec .venv/bin/python onsite-seo/seo_brief.py --repo /opt/data/checkouts/biglobster-seo$seo_flag

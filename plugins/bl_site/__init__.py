@@ -29,5 +29,6 @@ def register(ctx) -> None:
     from tools import (bl_site_health_tool, bl_site_product_tool, bl_site_publish_tool,
                        bl_site_redirect_tool, geo_scout_tool, product_enrich_tool, seo_onsite, site_infographic_tool)
     for module in (bl_site_health_tool, bl_site_product_tool, product_enrich_tool,
-                   bl_site_publish_tool, bl_site_redirect_tool, site_infographic_tool, geo_scout_tool, seo_onsite):
+                   bl_site_publish_tool, bl_site_redirect_tool, site_infographic_tool, geo_scout_tool):
         module.register(_ExplicitOnly(ctx))
+    seo_onsite.register(_ExplicitOnly(ctx), bl_site_publish_tool.profile_notify)

@@ -34,7 +34,7 @@ Para cada tarea, completa el ciclo entero antes de pasar a la siguiente:
 3. Si la página tiene pareja en el otro idioma (`site/_data/langmap.json`), haz
    el mismo cambio en las dos, cada una en su idioma. En las tareas de enlaces no
    hace falta: la otra versión tiene su propia tarea si la necesita.
-4. Comprueba con `npm test` y `npx eleventy --output=/tmp/seo-check`. Si algo
+4. Comprueba con `npm test` y `npx eleventy --output="${TMPDIR:-/tmp}/seo-check"`. Si algo
    falla y no es un error tuyo que sepas corregir, deshaz con
    `git checkout -- <archivo>` y sigue con la siguiente tarea.
 5. `git add <archivo>` por su nombre (nunca `-A` ni `.`), commit y

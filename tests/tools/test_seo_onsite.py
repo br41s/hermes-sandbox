@@ -182,6 +182,16 @@ def test_the_switch_off_sends_nothing_and_preview_only_reaches_us(rental, outbox
     assert context()["sent"] and outbox[1][0] == "ana@a.example" and "Contacta con Acme" in outbox[1][2]
 
 
+def test_a_rental_without_an_address_uses_its_own_sites_mail(rental, monkeypatch):
+    monkeypatch.setenv("SEO_CUSTOMER_MAIL", "on")
+    seo.context()
+    on(monkeypatch, 2027, 1, 13)
+    monkeypatch.setattr(seo.maintenance_mail, "send", lambda *_a: {"sent": False, "error": "no_recipient"})
+    sent = []
+    assert seo.context(lambda subject, _body: sent.append(subject) or {"sent": True})["monthly_mail"]["sent"]
+    assert sent == ["Acme: el SEO de tu web en diciembre"]
+
+
 def test_english_texts_have_the_same_keys_and_placeholders(rental):
     import re
     assert set(seo.TEXTS["es"]) == set(seo.TEXTS["en"])

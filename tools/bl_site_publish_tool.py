@@ -1063,9 +1063,25 @@ BL_SITE_PUBLISH_SCHEMA = {
     },
 }
 
+def profile_notify(subject: str, body: str) -> dict:
+    """``_site_notify`` for this profile's own site; not sent where there is no bl-site panel."""
+    if configured_platform() == "wordpress":
+        return {"sent": False, "error": "no_recipient"}
+    site_url, password, refusal = _profile_site()
+    if refusal or not site_url or not password:
+        return {"sent": False, "error": "no_recipient"}
+    try:
+        return _site_notify(site_url, _get_jwt(site_url, password))(subject, body)
+    except RuntimeError as exc:
+        return {"sent": False, "error": str(exc)[:200]}
+
+
+_PARAMETERS: dict[str, Any] = cast(dict, BL_SITE_PUBLISH_SCHEMA["parameters"])["properties"]
+
+
 def _call(args: dict) -> str:
-    return bl_site_publish(action=args.get("action", ""), **{
-        name: args.get(name) for name in BL_SITE_PUBLISH_SCHEMA["parameters"]["properties"] if name != "action"})
+    return bl_site_publish(action=args.get("action", ""),
+                           **{name: args.get(name) for name in _PARAMETERS if name != "action"})
 
 
 def register(ctx) -> None:

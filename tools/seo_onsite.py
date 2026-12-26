@@ -44,6 +44,7 @@ from tools import maintenance_mail, maintenance_report, seo_learning, stray_scri
 from tools.registry import tool_error
 
 _log = logging.getLogger(__name__)
+Notify = Callable[[str, str], dict]
 
 TOOL = "bl_site_seo"
 AUTHOR = "onsite-seo"
@@ -67,7 +68,7 @@ _PAGE_PATHS = {"index": "/", "quienes": "/quienes-somos", "servicios": "/servici
 _FIELD_KINDS = {"title": TITULO, "subtitle": CONTENIDO, "desc": DESCRIPCION}
 _LINK_TARGET = re.compile(r"(?<=\]\()[^)\s]+|(?<=href=\")[^\"]*|(?<=href=')[^']*")
 
-TEXTS = {
+TEXTS: dict[str, dict[str, Any]] = {
     "es": {
         "subject": "{name}: el SEO de tu web en {month}",
         "intro": "Hola:\n\nEste es el resumen de {month} del agente que cuida el SEO de {name}. En el mes ha revisado tu web {runs}.",
@@ -328,13 +329,13 @@ def _priorities(resting: set[str]) -> Optional[list[dict]]:
     return found[:MAX_PRIORITIES]
 
 
-def context() -> dict:
+def context(site_notify: Optional[Notify] = None) -> dict:
     data = _load()
     today = _now().date().isoformat()
     if today not in data["revisiones"]:
         data["revisiones"].append(today)
         _save(data)
-    mail = _monthly_mail(data)
+    mail = _monthly_mail(data, site_notify)
     changes = _judged(data["cambios"])
     resting = [c for c in changes if str(c.get("fecha")) > _since(COOLDOWN_DAYS)]
     counts = seo_learning.tally(changes)
@@ -469,19 +470,7 @@ def _due(data: dict, kind: str, today: date) -> Optional[str]:
     return period
 
 
-def _site_notify(subject: str, body: str) -> dict:
-    """The site's own mail to its owner: bl-site rentals with no report address."""
-    from tools import bl_site_publish_tool as publish
-    site_url, password = publish._get_site_credentials()
-    if publish.configured_platform() == "wordpress" or not site_url or not password:
-        return {"sent": False, "error": "no_recipient"}
-    try:
-        return publish._site_notify(site_url, publish._get_jwt(site_url, password))(subject, body)
-    except RuntimeError as error:
-        return {"sent": False, "error": str(error)[:200]}
-
-
-def _monthly_mail(data: dict) -> Optional[dict]:
+def _monthly_mail(data: dict, site_notify: Optional[Notify]) -> Optional[dict]:
     """Send last month's e-mail when it is due and the service switch allows it. Never raises."""
     mode = os.environ.get("SEO_CUSTOMER_MAIL", "").strip().lower()
     if mode not in ("on", "preview"):
@@ -498,8 +487,8 @@ def _monthly_mail(data: dict) -> Optional[dict]:
             operator = maintenance_mail.settings()["operator"]
             return maintenance_mail.send(operator, TEXTS[_language()]["preview"] + mail_subject, mail_body)
         result = maintenance_mail.send(maintenance_mail.customer_address(), mail_subject, mail_body)
-        if result.get("error") in maintenance_report.NOT_ATTEMPTED:
-            return _site_notify(mail_subject, mail_body)
+        if site_notify and result.get("error") in maintenance_report.NOT_ATTEMPTED:
+            return site_notify(mail_subject, mail_body)
         return result
 
     result = maintenance_report.send_once(data, kind, period, (subject, body), True, send, lambda: _save(data))
@@ -537,11 +526,11 @@ SCHEMA = {
 }
 
 
-def bl_site_seo(args: dict) -> str:
+def bl_site_seo(args: dict, site_notify: Optional[Notify] = None) -> str:
     action = args.get("action")
     try:
         if action == "context":
-            return json.dumps(context(), ensure_ascii=False)
+            return json.dumps(context(site_notify), ensure_ascii=False)
         if action == "recommend":
             return json.dumps(_recommend(args), ensure_ascii=False)
         return tool_error("action must be 'context' or 'recommend'.")
@@ -551,7 +540,10 @@ def bl_site_seo(args: dict) -> str:
         return tool_error(f"{error} Do not retry; report it.")
 
 
-def register(ctx) -> None:
-    """Add this tool to Hermes. In the ``bl_site_publish`` toolset, so live jobs get it with no edit."""
+def register(ctx, site_notify: Optional[Notify] = None) -> None:
+    """Add this tool to Hermes. In the ``bl_site_publish`` toolset, so live jobs get it with no edit.
+
+    ``site_notify(subject, body)`` is the site's own mail to its owner, for a rental with no report address.
+    """
     ctx.register_tool(name=TOOL, toolset="bl_site_publish", schema=SCHEMA,
-                      handler=lambda args, **kw: bl_site_seo(args))
+                      handler=lambda args, **kw: bl_site_seo(args, site_notify))
