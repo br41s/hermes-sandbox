@@ -303,8 +303,11 @@ Install by hand on the host:
    2026-12-23; the live token, "bl-sites-runner (netcup host cron)", expires on 2027-12-15), and for
    the Chat Assistant `CHATWOOT_URL=<Chatwoot's
    public origin, https>` and `CHATWOOT_PLATFORM_TOKEN=<a Platform App's token>` (Chatwoot super
-   admin → Platform Apps → New). Without the two Chatwoot lines every `create_chat_inbox` fails
-   with a message naming them, and the order sweep retries and alerts. And the SMTP relay every
+   admin → Platform Apps → New), and `CHATWOOT_READER_USER_ID=<the id of «WhatsApp Bot Integration»>`,
+   the Chatwoot user whose token the lead bot holds as `CHATWOOT_USER_API_TOKEN`: Chatwoot does not
+   let an Agent Bot read messages, so that user is made administrator of every account, and without
+   it the assistant receives a message and answers nothing (2026-12-26). Without the three Chatwoot
+   lines every `create_chat_inbox`, `create_phone_inbox` and `connect_whatsapp` fails with a message naming them, and the order sweep retries and alerts. And the SMTP relay every
    new site sends through until its owner sets their own SMTP (bl-site-package `mailer.js`):
    `RELAY_SMTP_HOST=smtp-relay.brevo.com`, `RELAY_SMTP_PORT=2525` (this server drops 587 and
    465), `RELAY_SMTP_USER=<Brevo SMTP login>`, `RELAY_SMTP_PASS=<a Brevo SMTP key used for nothing
