@@ -199,6 +199,16 @@ class VoiceBudgetTest(unittest.TestCase):
         self.assertFalse(simulate.out_of_budget({"error": None}))
 
 
+class FixedCallerTest(unittest.TestCase):
+    def test_the_fixed_lines_are_said_without_a_model_and_then_it_hangs_up(self):
+        async def say(content):
+            return content, f"eco: {content}", [], False
+
+        scenario = {"max_turns": 6, "caller_lines": ["uno", "dos"]}
+        turns = asyncio.run(simulate._call_turns(None, scenario, "m", [], "Hola", say))
+        self.assertEqual([t["text"] for t in turns if t["role"] == "caller"], ["uno", "dos"])
+
+
 class PartialReportTest(unittest.TestCase):
     def test_a_run_that_dies_keeps_the_calls_it_finished(self):
         async def resolve(_org):

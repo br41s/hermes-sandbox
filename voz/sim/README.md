@@ -71,6 +71,8 @@ Añade un objeto a `scenarios.json` con `id`, `language` (`es`/`en`), `caller_nu
 `persona` (texto para el LLM que llama), `missed_turns` (turnos 1-based cuya respuesta se pierde),
 `max_turns`, `expect_order` y `expectations` (frases para el juez, en español). Campos opcionales:
 
+- `caller_lines`: las frases exactas de quien llama, una por turno; cuelga con la última. Para un
+  papel que el modelo se niega a hacer (`injection_es`), y ahorra esas peticiones.
 - `hechos`: los datos de la web para este escenario; tiene prioridad sobre el `--hechos`/`--feed`
   que pase `run.sh`.
 - `consultar_web`: lo que responde el backend simulado a la herramienta `consultar_web`, p. ej.

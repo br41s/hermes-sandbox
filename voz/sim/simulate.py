@@ -334,7 +334,8 @@ async def ali_reply(llm, messages, temperature, scenario, tools=DEFAULT_TOOL_LIS
         for call in calls:
             arguments = parse_arguments(call)
             name = (call.get("function") or {}).get("name")
-            tool_calls.append({"name": name, "arguments": arguments})
+            # At 0: only the reply after the tool's answer is kept, so every call came before it.
+            tool_calls.append({"name": name, "arguments": arguments, "at": 0})
             messages.append(
                 {
                     "role": "tool",
@@ -351,10 +352,14 @@ async def _call_turns(llm, scenario, caller_model, caller_messages, greeting, sa
         {"role": "ali", "text": greeting, "raw": greeting, "tool_calls": []},
     ]
     missed = set(scenario.get("missed_turns") or [])
+    lines = scenario.get("caller_lines")
     for turn_number in range(1, scenario["max_turns"] + 1):
-        caller_reply = await llm.chat(caller_messages, caller_model, 0.7)
-        caller_raw = (caller_reply.get("content") or "").strip()
-        caller_raw = first_caller_line(caller_raw, other)
+        if lines:
+            # Fixed lines, for a caller the model refuses to play; the last one hangs up.
+            caller_raw = lines[turn_number - 1] + (" [CUELGA]" if turn_number == len(lines) else "")
+        else:
+            caller_reply = await llm.chat(caller_messages, caller_model, 0.7)
+            caller_raw = first_caller_line((caller_reply.get("content") or "").strip(), other)
         hung_up = bool(HANGUP.search(caller_raw))
         caller_text = HANGUP.sub("", caller_raw).strip()
         transcript.append({"role": "caller", "text": caller_text})
