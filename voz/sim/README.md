@@ -10,14 +10,19 @@ puntúan cada conversación. Sirve para probar un cambio del prompt antes de pub
 voz/sim/run.sh
 voz/sim/run.sh --only calabazas_sin_web_es
 voz/sim/run.sh --prompt voz/agents/biglobster/prompt-borrador.md --runs 3
-voz/sim/run.sh --ali cascade
+voz/sim/run.sh --ali gemini --only pedido_completo_es
 voz/sim/run.sh --feed scripts/whatsapp-lead-bot/src/fixtures/shoroban-knowledge.json --only accesos_consulta_web_es
 voz/sim/run.sh --hechos /tmp/hechos.txt
 voz/sim/run.sh --agent shoroban --company Shoroban --tools buscar_producto,registrar_pedido,consultar_web --scenarios voz/sim/scenarios-shoroban.json --feed <feed.json>
 ```
 
-Ali corre por defecto sobre Gemini Live (`--ali gemini`, workflow 2 de Dograh): el mismo modelo y la
-misma voz que en producción. `--ali cascade` la pasa al modelo de texto de OpenRouter, como antes.
+Ali corre por defecto con el modelo de texto de OpenRouter (`--ali cascade`): sirve para probar el
+guion, los datos y los pedidos. `--ali gemini` usa Gemini Live (workflow 2 de Dograh), el modelo y la
+voz de producción, y es solo para lo que depende de la voz: **gasta el saldo de las llamadas reales**,
+así que exige `--only` y no pasa de 3 llamadas (escenarios × `--runs`). El 26/12/2026 dos pasadas
+llegaron al tope mensual de Google y Ali dejó de poder contestar el teléfono. Antes de usarlo, mira
+cuánto queda (AI Studio → Gasto). Norma de Brais: no agotar nunca el presupuesto, y lo que no
+necesite la voz buena, sin ella.
 
 La empresa y las herramientas se eligen con `--company` (por defecto `BigLobster`) y `--tools`
 (lista separada por comas entre `registrar_pedido`, `consultar_web` y `buscar_producto`; por
@@ -42,9 +47,11 @@ la conexión de LLM que ya tiene Dograh (no se manejan claves) y trae el informe
 informe pasan por un filtro que tapa valores con forma de clave (`sk-…`, `AIza…`, `Bearer …`,
 `…KEY=`, credenciales en URLs).
 
-**Coste.** Con `--ali gemini`, Ali gasta la clave de Gemini (plan gratuito mientras dure), pero
-quien llama y el juez van por la conexión de OpenRouter de Dograh: la misma que escribe las notas de
-llamada, con un tope de 1 $ a la semana (13/12/2026: quedaban 0,40 $ después de cinco pasadas). Con
+**Coste.** Con `--ali gemini`, Ali gasta la clave de Gemini de las llamadas reales (150 THB al mes el
+20/12/2026). Quien llama y el juez, y Ali en `cascade`, van por la conexión de OpenRouter de Dograh:
+la misma que escribe las notas de llamada, con un tope de 1 $ a la semana (13/12/2026: quedaban
+0,40 $ después de cinco pasadas), así que elige con `--only` los escenarios que toca el cambio. Si un
+proveedor corta por saldo o cuota, la pasada se para y guarda lo que lleva. Con
 modelos caros OpenRouter contesta 402 antes de empezar, porque reserva el coste máximo de la
 respuesta. Quien llama usa por defecto el modelo de Ali en Dograh (`gpt-oss-120b`);
 `--caller-model` lo cambia. Para pasadas grandes, primero sube el tope o usa otra clave.

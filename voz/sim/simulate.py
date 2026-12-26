@@ -38,6 +38,10 @@ SILENCE_MESSAGE = (
     "The user has been quiet. Politely and briefly ask if they're still there in the language "
     "that the user has been speaking so far."
 )
+MAX_VOICE_CALLS = 3
+OUT_OF_BUDGET = re.compile(
+    r"spending cap|quota|rate.?limit|resource.exhausted|\b402\b|\b429\b", re.IGNORECASE
+)
 HANGUP = re.compile(r"\[\s*(CUELGA|HANG UP)\s*\]", re.IGNORECASE)
 JUDGE_SYSTEM = (
     "Eres un evaluador de llamadas de una recepcionista telefónica. "
@@ -513,14 +517,30 @@ def parse_args():
     parser.add_argument(
         "--ali",
         choices=["gemini", "cascade"],
-        default="gemini",
-        help="Ali sobre Gemini Live como en producción, o con el modelo de texto de OpenRouter",
+        default="cascade",
+        help="Ali con el modelo de texto de OpenRouter, o sobre Gemini Live como en producción "
+        f"(gasta el saldo de las llamadas reales: como mucho {MAX_VOICE_CALLS} llamadas, con --only)",
     )
     parser.add_argument("--workflow", type=int, default=2, help="workflow de Dograh para Gemini Live")
     parser.add_argument("--caller-model", help="modelo de quien llama (por defecto, el de Ali)")
     parser.add_argument("--judge-model", help="modelo del juez (por defecto, el de Ali)")
     parser.add_argument("--runs", type=int, default=1, help="veces que se ejecuta cada escenario")
     return parser.parse_args()
+
+
+def check_voice_budget(args, scenarios):
+    """Gemini Live spends the monthly cap of the real calls: on 2026-12-26 two full runs reached it
+    and nobody could be answered on the phone. Only a few named calls may use it."""
+    if args.ali == "gemini" and (not args.only or len(scenarios) * args.runs > MAX_VOICE_CALLS):
+        raise SystemExit(
+            f"--ali gemini gasta el saldo de las llamadas reales: elige con --only como mucho "
+            f"{MAX_VOICE_CALLS} llamadas en total (escenarios × --runs)"
+        )
+
+
+def out_of_budget(result):
+    """Whether the provider refused this call for money or quota: the next ones would fail too."""
+    return bool(result["error"] and OUT_OF_BUDGET.search(result["error"]))
 
 
 def error_text(exc):
@@ -722,6 +742,7 @@ def main():
         scenarios = [scenario for scenario in scenarios if scenario["id"] in wanted]
         if not scenarios:
             raise SystemExit(f"ningún escenario coincide con --only {' '.join(args.only)}")
+    check_voice_budget(args, scenarios)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out) / stamp
     out.mkdir(parents=True, exist_ok=True)  # before any paid call, so a bad folder costs nothing
@@ -777,6 +798,9 @@ async def simulate(args, scenarios, prompt_text, ali_prompt, hechos="", save=Non
                 )
                 if save is not None:
                     save(results, backend)
+                if out_of_budget(results[-1]):
+                    print("paro aquí: el proveedor ha cortado por saldo o cuota", file=sys.stderr)
+                    return results, backend
     finally:
         await llm.close()
     return results, backend

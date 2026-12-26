@@ -179,6 +179,26 @@ class GreetingTest(unittest.TestCase):
             self.assertIn(f"{company}'s AI assistant", greeting)
 
 
+class VoiceBudgetTest(unittest.TestCase):
+    def check(self, scenarios, **args):
+        args = types.SimpleNamespace(**{"ali": "gemini", "only": ["x"], "runs": 1, **args})
+        simulate.check_voice_budget(args, [{}] * scenarios)
+
+    def test_the_real_voice_takes_a_few_named_calls(self):
+        limit = simulate.MAX_VOICE_CALLS
+        self.check(limit)
+        self.check(22, ali="cascade", only=[])
+        for scenarios, args in ((limit + 1, {}), (1, {"only": []}), (limit, {"runs": 2})):
+            with self.assertRaises(SystemExit):
+                self.check(scenarios, **args)
+
+    def test_a_refusal_for_money_stops_the_run(self):
+        refused = "RuntimeError: gemini: APIError: 1011 None. rate-limited ... monthly spending cap"
+        self.assertTrue(simulate.out_of_budget({"error": refused}))
+        self.assertFalse(simulate.out_of_budget({"error": "RuntimeError: gemini turn timeout"}))
+        self.assertFalse(simulate.out_of_budget({"error": None}))
+
+
 class PartialReportTest(unittest.TestCase):
     def test_a_run_that_dies_keeps_the_calls_it_finished(self):
         stored = types.ModuleType("api.services.configuration.model_connections")
