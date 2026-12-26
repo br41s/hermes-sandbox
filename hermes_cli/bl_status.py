@@ -54,7 +54,20 @@ tr.bad td{background:#fdeaea}
 code{font-size:.9em}
 li{margin:.35rem 0}
 footer{margin-top:2rem}
+nav{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin:0 0 1.25rem;font-size:.95rem}
+nav b{color:#1d1b19}
 """
+
+# The owner's pages. Control opens in the panel's own tab (plugins/control), which keeps the menu.
+_PAGES = (("/control", "/panel-control", "Control"),
+          ("/control/agentes", "/control/agentes", "Agentes"), ("/estado", "/estado", "Estado"), ("/reglas", "/reglas", "Reglas"), ("/bajas", "/bajas", "Bajas"))
+
+
+def nav(current: str) -> str:
+    """The links between the owner's pages, on top of each one."""
+    return "<nav>" + "".join(
+        f"<b>{label}</b>" if path == current else f'<a href="{href}">{label}</a>'
+        for path, href, label in _PAGES) + "</nav>"
 
 
 def _e(value: Any) -> str:
@@ -235,28 +248,32 @@ def _section_backups(now: float, home: Path) -> str:
     return "".join(parts)
 
 
-def _section_orders(now: float) -> str:
+def open_orders() -> list[tuple[str, dict]]:
+    """Paid orders the customer has not finished connecting, oldest first."""
     notices_state = rental._load_state(notices.NOTICES_FILENAME)
     records = notices_state.get("orders", {})
     if not isinstance(records, dict):
         records = {}
     order_states = rental._load_state(rental.ORDERS_FILENAME)
-    open_orders = []
+    found = []
     for order_id, record in records.items():
         if not isinstance(record, dict):
             continue
         if notices._settled(order_states.get(order_id) or {}):
             continue
-        open_orders.append((order_id, record))
-    open_orders.sort(key=lambda item: float(item[1].get("received_at") or 0))
+        found.append((order_id, record))
+    return sorted(found, key=lambda item: float(item[1].get("received_at") or 0))
 
+
+def _section_orders(now: float) -> str:
+    waiting = open_orders()
     parts = ["<h2>Pedidos pagados sin terminar</h2>"]
-    if not open_orders:
+    if not waiting:
         parts.append('<p class="box ok">Ninguno.</p>')
         return "".join(parts)
 
     items = []
-    for order_id, record in open_orders:
+    for order_id, record in waiting:
         agents = [str(a) for a in (record.get("agents") or [])]
         agent_text = ", ".join(agents)
         if not agent_text and record.get("site_launch"):
@@ -294,7 +311,7 @@ def render(now: float, home: Path) -> str:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="robots" content="noindex">'
         f"<title>Estado de BigLobster</title><style>{_STYLE}</style></head><body><main>"
-        "<h1>Estado de BigLobster</h1>"
+        f"{nav('/estado')}<h1>Estado de BigLobster</h1>"
         f'<p class="muted">Generado {_e(_time(now))}</p>'
         f"{body}"
         '<footer><small>Esta página solo lee archivos locales; las incidencias vienen del '

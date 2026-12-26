@@ -7,6 +7,7 @@ neither a key nor its OpenRouter label ever reaches a brief.
 
 Hermetic: key records and .env files are injected; OpenRouter is never called.
 """
+import json
 from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
@@ -118,3 +119,17 @@ def test_odd_usage_figures_do_not_crash_the_brief():
     record = dict(_key(5, 0.5), usage_daily="lots", usage_weekly=None)
     out = openrouter_budget_incidents(records=[(["bl-shoroban"], record)], now=NOW)
     assert "used today $0.00, this week $0.00" in out[0].detail
+
+
+def test_the_owner_page_gets_figures_and_holders_but_never_a_key(tmp_path):
+    from incidents.last_sweep import write_last_sweep
+
+    path = tmp_path / "last-sweep.json"
+    data = {**_key(40, 10), "label": "sk-or-v1-abc...123", "hash": "secreto"}
+    write_last_sweep(path, NOW, [], 0, [(["main"], data), (["bl-uno"], 401), (["bl-dos"], None)])
+    text = path.read_text(encoding="utf-8")
+    first, refused, silent = json.loads(text)["openrouter"]
+    assert first["holders"] == ["main"] and first["limit_remaining"] == 10 and first["answered"]
+    assert refused["refused"] == 401 and not refused["answered"]
+    assert not silent["answered"] and "refused" not in silent
+    assert "sk-or" not in text and "secreto" not in text

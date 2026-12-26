@@ -1,0 +1,12 @@
+{
+  "name": "control",
+  "label": "Control",
+  "description": "The owner's single page: what is wrong now, switches, agents, rented sites and spend.",
+  "icon": "Eye",
+  "version": "1.0.0",
+  "tab": {
+    "path": "/panel-control",
+    "position": "before:sessions"
+  },
+  "entry": "dist/index.js"
+}

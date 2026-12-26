@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 422
+   "undecided": 424
   },
   "rpc": {
    "authority": 128,
@@ -224,6 +224,8 @@
   {"current_path": "hermes_cli.bl_connect.routes:openrouter_return", "decision": "undecided", "handler": "GET /conectar/openrouter", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.rules:rules_page", "decision": "undecided", "handler": "GET /conectar/reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:wordpress_return", "decision": "undecided", "handler": "GET /conectar/wp", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control:control", "decision": "undecided", "handler": "GET /control", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control:control_agents", "decision": "undecided", "handler": "GET /control/agentes", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_profile_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/@{profile}/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_status:estado", "decision": "undecided", "handler": "GET /estado", "kind": "http", "ref": ""},
