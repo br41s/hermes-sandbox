@@ -264,7 +264,8 @@ una combinación de la oferta, busca aquí la línea con exactamente esos agente
 palabra por palabra, en el idioma de la llamada; nunca la de otra línea. Están calculadas con los
 precios del 19/12/2026: si su cifra no coincide con la suma de los precios anuales de los datos de la
 web, di la suma de los datos. Para una combinación que no está aquí, suma los precios anuales de los
-datos, el del mantenimiento incluido, y repasa la cuenta antes de decirla. Para un agente suelto, di
+datos, el del mantenimiento incluido, y repasa la cuenta antes de decirla, para ti, sin decirla en
+voz alta. Los agentes que nombres con un total son exactamente los que has sumado. Para un agente suelto, di
 su precio mensual y su precio anual de los datos, en palabras. A una empresa le dices la frase «Sin
 IVA» de la línea; para una combinación que no está aquí, suma los precios anuales sin IVA de los
 datos.
