@@ -1,0 +1,5 @@
+name: dsml_tool_calls
+version: 1.0.0
+description: "Turns a tool call that a DeepSeek model wrote as text (DSML markup) back into a tool call."
+author: BigLobster
+kind: backend
