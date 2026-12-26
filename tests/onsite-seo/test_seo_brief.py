@@ -15,7 +15,7 @@ spec = importlib.util.spec_from_file_location("seo_brief", ROOT / "onsite-seo" /
 brief = importlib.util.module_from_spec(spec)
 sys.modules["seo_brief"] = brief
 spec.loader.exec_module(brief)
-learning = brief.learning
+learning, page_review = brief.learning, brief.page_review
 
 TODAY = date(2026, 12, 26)
 SITE = brief.SITE
@@ -29,7 +29,8 @@ def days_ago(days: int) -> str:
 def page(title="Un title propio", text="", links=(), description="Una descripción", words=600):
     raw = {"links": [(link, "", "") for link in links], "alternates": []}
     return {"title": title, "description": description, "main_text": text, "main_words": words,
-            "internal": set(links), "raw": raw}
+            "internal": set(links), "raw": raw, "canonical": "", "robots": "", "jsonld": [], "alternates": [],
+            "detail": page_review.read(f"<html lang=en><main><h1>{title}</h1><p>{text}</p></main>")}
 
 
 def make_site(**changes):
@@ -94,6 +95,8 @@ def repo(tmp_path):
     (origin / "site/_data").mkdir()
     (origin / "site/_data/topics.json").write_text(
         json.dumps({"pillars": [{"id": "P5", "hubs": {"en": ["/pricing.html"], "es": []}}]}), encoding="utf-8")
+    (origin / "site/_data/langmap.json").write_text(
+        json.dumps({"enToEs": {"/blog/chat.html": "/es/blog/chat.html"}}), encoding="utf-8")
     git(origin, "add", "-A")
     git(origin, "commit", "-q", "-m", "seo(todo): commit de una persona")
     subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
@@ -102,6 +105,9 @@ def repo(tmp_path):
     git(origin, "commit", "-qam", "seo(enlaces): enlaza el chat", author="Hermes <hermes@agent.local>")
     write("site/en/agents/chat.html", "/agents/chat.html", "<p>Chat con infografía</p>", title="Chat")
     git(origin, "commit", "-qam", "feat(infographic): x", author="Hermes <hermes@agent.local>")
+    write("site/en/agents/chat.html", "/agents/chat.html", '<p>Otro <a href="/blog/chat.html">chat</a></p>', title="Nuevo")
+    git(origin, "commit", "-qam", "seo(revision): di qué pasa de noche\n\nReglas: clara, ejemplo",
+        author="Hermes <hermes@agent.local>")
     return clone
 
 
@@ -111,10 +117,13 @@ def test_only_the_seo_agents_commits_count_and_a_link_is_credited_to_its_target(
     with brief.fresh_copy(repo) as (copy, current):
         sources = brief.read_sources(copy)
         assert brief.read_hubs(copy) == {HUB: "P5"}
+        assert brief.read_twins(copy)[f"{SITE}/es/blog/chat.html"] == POST
     assert not current, "a transport outside https/ssh is refused, and the last fetched copy is used"
     assert set(sources) == {SELL, POST} and sources[POST].pillar == "P3" and sources[SELL].lang == "en"
     assert set(brief.last_edits(repo, sources, date(2020, 1, 1))) == {SELL, POST}
-    (change,) = brief.read_changes(repo, sources, date(2020, 1, 1))
+    change, review = brief.read_changes(repo, sources, date(2020, 1, 1))
+    assert (review["tipo"], review["url"], review["reglas"]) == (brief.REVISION, SELL, ["clara", "ejemplo"])
+    assert "reglas" not in change
     assert (change["tipo"], change["url"], change["editada"]) == (brief.ENLACES, SELL, POST)
 
 
@@ -295,7 +304,7 @@ def test_google_is_asked_about_the_oldest_answers_first_and_a_refusal_keeps_what
 # ── what comes out ──────────────────────────────────────────────────────────
 
 def test_the_weekly_report_gives_real_figures_and_admits_what_it_cannot_know():
-    state = {"indice": {SELL: outside(), POST: {**outside(), "dentro": True}}, "muertas": [], "semanas": [],
+    state = {"indice": {SELL: outside(), POST: {**outside(), "dentro": True}}, "muertas": [], "semanas": [], "revisiones": {},
              "cambios": {"1": record(SELL, 3), "2": record(POST, 50, resultado=learning.SIN_DATOS)},
              "totales": {"impresiones": 151, "clics": 2, "impresiones_antes": 106, "clics_antes": 4}}
     text = brief.weekly(make_site(index=state["indice"]), state, [], 8, TODAY)
@@ -307,7 +316,7 @@ def test_the_weekly_report_gives_real_figures_and_admits_what_it_cannot_know():
 
 
 def test_the_pages_google_never_read_are_asked_for_first():
-    state = {"indice": {HUB: outside(), SELL: outside("URL is unknown to Google")}, "muertas": [], "semanas": [],
+    state = {"indice": {HUB: outside(), SELL: outside("URL is unknown to Google")}, "muertas": [], "semanas": [], "revisiones": {},
              "cambios": {}}
     text = brief.weekly(make_site(index=state["indice"]), state, [], 0, TODAY)
     assert text.index(SELL) < text.index(HUB)
@@ -340,12 +349,81 @@ def test_a_whole_run_finds_the_broken_link_and_a_quiet_one_does_not_wake_the_mod
     out = capsys.readouterr().out
     assert "TECNICO · https://biglobster.top/roto.html" in out and "site/en/blog/chat.html" in out
     assert "Search Console no respondió" in out
+    assert "## PÁGINA DE HOY" in out and "FALLA descripcion-largo" in out and "- clara: " in out
     live["/blog/chat.html"] = html("Otro")
     assert brief.main(args) == 0
-    assert json.loads(capsys.readouterr().out) == {"wakeAgent": False}
+    out = capsys.readouterr().out
+    assert "TECNICO" not in out and "PÁGINA DE HOY" in out, "the page of the day is offered again until its commit"
+    assert brief.main(args) == 0
+    assert SELL not in capsys.readouterr().out.split("PÁGINA DE HOY")[1].split("Archivo")[0], "put off after two tries"
+    for _ in range(2):
+        assert brief.main(args) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"wakeAgent": False}
 
 
 def test_an_unreadable_state_stops_the_run_instead_of_forgetting_every_result(tmp_path):
     (tmp_path / "estado.json").write_text("{", encoding="utf-8")
     with pytest.raises(ValueError):
         brief.load_state(tmp_path / "estado.json")
+
+
+# ── the page of the day ─────────────────────────────────────────────────────
+
+def fresh(**more):
+    return {"revisiones": {}, "aplazadas": {}, "revision": None, "cambios": {}, **more}
+
+
+def problems_of(site):
+    return {url: page_review.failing(page, TODAY) for url, page in brief.review_pages(site).items()}
+
+
+def test_the_page_of_the_day_takes_its_twin_and_is_remembered_with_what_was_fixed():
+    twin = f"{SITE}/es/agentes/chat.html"
+    base = make_site()
+    site = make_site(pages={**base.pages, twin: page("Chat en tu web")}, twins={SELL: twin, twin: SELL},
+                     sources={**base.sources, twin: brief.Source("site/agentes/chat.html", "es")},
+                     index={SELL: outside()})
+    state, problems = fresh(), problems_of(site)
+    offer = brief.pick_page(site, state, problems, [], TODAY)
+    assert offer["urls"] == [SELL, twin] and offer["motivo"] == page_review.FIRST
+    assert "descripcion-largo" in offer["fallaban"][SELL]
+    done = record(SELL, 0, brief.REVISION, reglas=["clara", "inventada"])
+    state["cambios"] = {done["id"]: done}
+    del problems[SELL]["descripcion-largo"]
+    brief.settle_review(state, problems, TODAY)
+    past = state["revisiones"][SELL]
+    assert past["arregladas"] == ["clara", "descripcion-largo"] and past["cambio"] == done["id"]
+    assert state["revision"] is None and twin in state["revisiones"]
+    assert brief.pick_page(site, state, problems, [], TODAY)["urls"] == [HUB]
+
+
+def test_a_page_being_measured_is_not_the_page_of_the_day():
+    site = make_site()
+    state = fresh(cambios={str(n): record(url, 5) for n, url in enumerate((SELL, POST, HUB))})
+    assert brief.pick_page(site, state, problems_of(site), [], TODAY) is None
+
+
+def test_a_page_that_got_worse_after_its_review_comes_back_once():
+    site = make_site()
+    problems = problems_of(site)
+    done = record(POST, 40, brief.REVISION, resultado=learning.EMPEORA)
+    past = page_review.closed(None, page_review.BY_ID, [], page_review.FIRST, problems[POST], TODAY)
+    state = fresh(cambios={done["id"]: done}, revisiones={POST: {**past, "cambio": done["id"]}})
+    brief.settle_review(state, problems, TODAY)
+    offer = brief.pick_page(site, state, problems, [], TODAY)
+    assert (offer["urls"], offer["motivo"]) == ([POST], page_review.WORSE)
+
+
+def test_google_news_is_only_what_was_not_there_last_time():
+    def feed(*titles):
+        items = "".join(f"<item><title>{t}</title><link>https://developers.google.com/{t}</link></item>" for t in titles)
+        body = f"<rss><channel>{items}</channel></rss>"
+        return type("Client", (), {"get": lambda self, _url: type("R", (), {"status_code": 200, "text": body})()})()
+
+    broken = type("C", (), {"get": lambda self, _u: type("R", (), {"status_code": 200, "text": "<"})()})()
+    state, tomorrow = {}, TODAY + timedelta(days=1)
+    assert brief.google_news(feed("a"), state, TODAY) == []
+    assert brief.google_news(feed("b", "a"), state, TODAY) == ["b · https://developers.google.com/b"]
+    assert brief.google_news(broken, state, TODAY) == []
+    assert len(brief.google_news(feed("b", "a"), state, tomorrow)) == 1, "a failed run does not lose it"
+    assert brief.google_news(feed("b", "a"), state, tomorrow + timedelta(days=1)) == []
