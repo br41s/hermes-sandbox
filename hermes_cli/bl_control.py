@@ -43,6 +43,7 @@ from hermes_cli.bl_status import (
     nav,
     open_orders,
 )
+from hermes_cli.config import read_user_config_raw
 from hermes_cli.fork_ext.env_pins import is_rented_tenant
 from hermes_cli.profile_env import load_env_file
 from hermes_constants import get_hermes_home
@@ -210,9 +211,11 @@ def _section_models(home: Path) -> str:
     for name, folder in folders:
         path = folder / "config.yaml"
         try:
-            config = yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}  # config-reader: ok — shows each profile's file as it is, from one process
+            config = read_user_config_raw(path)
+            if not config:
+                continue
             main, spare = _model_name(config.get("model")), _model_name(config.get("fallback_model"))
-        except (FileNotFoundError, NotADirectoryError):
+        except NotADirectoryError:
             continue
         except (OSError, ValueError, AttributeError, yaml.YAMLError):
             main, spare = "no se puede leer", "—"
