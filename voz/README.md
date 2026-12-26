@@ -209,7 +209,8 @@ número normal, porque la clave de WhatsApp la pone Meta.
    17 4 * * * /usr/bin/python3 /opt/voz/tls/exportar_cert.py 2>&1 | logger -t voz-cert
    ```
 
-6. **Reconstruir**: `docker compose up -d --build asterisk`. **Corta las llamadas en curso.** Después,
+6. **Reconstruir**: `docker compose up -d --build --no-deps asterisk`. **Corta las llamadas en curso.** Sin
+   `--no-deps` recrearía también `api` si su imagen cambia en el `compose.yml` nuevo. Después,
    `docker exec voz-asterisk-1 asterisk -rx 'pjsip show transports'` debe enseñar `transport-tls`, y
    otra pasada de `exportar_cert.py`, `sin cambios` o `renovado y cargado`.
 7. **Cortafuegos**: 5061/tcp y el RTP, solo desde los rangos de Meta (AS32934):
@@ -228,7 +229,7 @@ número normal, porque la clave de WhatsApp la pone Meta.
    (leída el 25/12/2026) y **cambia: hay que mantenerla al día**. Si las llamadas de WhatsApp dejan de
    entrar o entran mudas de un día para otro, es lo primero que mirar.
 
-**Volver atrás**: vacía `VOZ_TLS_HOST` y `docker compose up -d asterisk`; el puerto se cierra y las
+**Volver atrás**: vacía `VOZ_TLS_HOST` y `docker compose up -d --no-deps asterisk`; el puerto se cierra y las
 otras líneas siguen (los `.wa.conf` pueden quedarse). Después, borra las reglas `voz: Meta …`, la
 línea del cron y `voz-cert.yaml`. Desactiva también las llamadas en Meta, o el botón de llamar
 seguirá en el WhatsApp del cliente sin que nadie conteste.
