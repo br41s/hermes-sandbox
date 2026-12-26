@@ -71,7 +71,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone, UTC
+from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 from typing import Optional
 
@@ -113,11 +113,32 @@ SCAN_WATCH_KEEP_DAYS = 60
 SCAN_DEAD_STATUSES = (404, 410)
 SCAN_REQUEST_TIMEOUT = 20
 
+# A run of 404s reads as a vulnerability scanner to a client's firewall. From 22
+# to 25 Dec 2026 a client's server began refusing every connection from our IP
+# minutes after this scan asked for its withdrawn products in a row (6-7 404s
+# before it stopped answering), and the site's other nightly job failed with it.
+# So both scans together stay under that count, pause between requests, stop at
+# the first refused connection and do not ask again for a URL just confirmed.
+SCAN_DEAD_LIMIT = 3
+LEGACY_DEAD_LIMIT = 2
+SCAN_PAUSE_SECONDS = 1.0
+DEAD_RECHECK_DAYS = 7
+
 # --- scan_legacy: one-time-ish Wayback CDX discovery, same history file ----
 LEGACY_REDISCOVERY_DAYS = 30
 LEGACY_CDX_LIMIT = 2000
 LEGACY_CANDIDATE_BATCH = 5
 CDX_REQUEST_TIMEOUT = 30
+
+
+def _checked_within(stamp: Optional[str], days: int) -> bool:
+    """Whether an ISO timestamp from the history file is less than ``days`` old."""
+    if not stamp:
+        return False
+    try:
+        return datetime.now(UTC) - datetime.fromisoformat(stamp) < timedelta(days=days)
+    except (TypeError, ValueError):
+        return False
 
 
 def _scan_history_path() -> Path:
@@ -231,6 +252,11 @@ def _confirm_missing(current_urls: set[str], fetch) -> dict:
     Shared by both platforms: ``_scan_sitemap`` reads bl-site's ``/sitemap.xml``, and
     ``tools/site_adapters/wordpress_redirects.py`` a WordPress sitemap index. ``fetch`` is
     the GET that answers ``{"status", "body"}`` for one URL.
+
+    A URL is reported in ``confirmed_dead`` on the run that confirms it, then left
+    alone for ``DEAD_RECHECK_DAYS``. What a run does not get to, because it hit
+    ``SCAN_DEAD_LIMIT`` or the site stopped answering, stays in the snapshot so the
+    next run still sees it as missing.
     """
     history = _load_scan_history()
     prior_urls = set(history.get("known_sitemap_urls", []))
@@ -242,7 +268,15 @@ def _confirm_missing(current_urls: set[str], fetch) -> dict:
     # the prior snapshot either) before it ever reached two-run confirmation.
     newly_missing = prior_urls - current_urls
     still_missing = {u for u in watch if u not in current_urls}
-    all_disappeared = sorted(newly_missing | still_missing)
+    resting = {
+        u for u in still_missing
+        if _checked_within(watch[u].get("confirmed_at"), DEAD_RECHECK_DAYS)
+    }
+    # Half-confirmed URLs first, so a long list of new ones cannot starve them.
+    all_disappeared = sorted(
+        (newly_missing | still_missing) - resting,
+        key=lambda u: (u not in watch, bool(watch.get(u, {}).get("confirmed_at")), u),
+    )
     disappeared = all_disappeared[:SCAN_CANDIDATE_CAP]
 
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
@@ -250,9 +284,20 @@ def _confirm_missing(current_urls: set[str], fetch) -> dict:
     pending: list[dict] = []
     now_alive: list[dict] = []
 
+    checked = 0
+    stopped = None
     for url in disappeared:
+        if len(confirmed_dead) + len(pending) >= SCAN_DEAD_LIMIT:
+            stopped = "dead_limit"
+            break
+        if checked:
+            time.sleep(SCAN_PAUSE_SECONDS)
         res = fetch(url)
+        checked += 1
         status = res["status"]
+        if status == 0:
+            stopped = "site_not_answering"
+            break
         prior = watch.get(url)
         if status in SCAN_DEAD_STATUSES:
             record = {"url": url, "status": status, "checked_at": now_iso}
@@ -266,10 +311,12 @@ def _confirm_missing(current_urls: set[str], fetch) -> dict:
                 "last_status": status, "last_checked": now_iso,
                 "first_seen_dead": record["first_seen_dead"],
             }
+            if record in confirmed_dead:
+                watch[url]["confirmed_at"] = now_iso
         elif status == 200:
             now_alive.append({"url": url, "status": status})
             watch.pop(url, None)
-        # Anything else (5xx, transport failure) is an outage, not evidence of
+        # Anything else (5xx, a refused connection) is an outage, not evidence of
         # removal — the watch entry is left exactly as it was.
 
     cutoff = time.time() - SCAN_WATCH_KEEP_DAYS * 86400
@@ -282,11 +329,14 @@ def _confirm_missing(current_urls: set[str], fetch) -> dict:
         if last >= cutoff:
             pruned[url] = rec
     history["redirect_watch"] = pruned
-    history["known_sitemap_urls"] = sorted(current_urls)
+    settled = {rec["url"] for rec in now_alive} | set(watch)
+    history["known_sitemap_urls"] = sorted(current_urls | (newly_missing - settled))
     _save_scan_history(history)
 
     return {
-        "checked": len(disappeared),
+        "checked": checked,
+        "left_for_next_run": len(all_disappeared) - checked + (stopped == "site_not_answering"),
+        "stopped": stopped,
         "cap": SCAN_CANDIDATE_CAP,
         "list_capped": len(all_disappeared) > SCAN_CANDIDATE_CAP,
         "confirmed_dead": confirmed_dead,
@@ -368,12 +418,26 @@ def _discover_legacy_urls(site_url: str) -> dict:
 
     new_urls = sorted(u for u, rec in candidates.items() if rec.get("status") == "new")
     batch: list[str] = []
+    asked = dead = 0
     for url in new_urls[:LEGACY_CANDIDATE_BATCH]:
-        res = _scan_fetch(url)
-        if res["status"] == 200:
+        if _checked_within(candidates[url].get("dead_at"), DEAD_RECHECK_DAYS):
+            batch.append(url)  # known dead: offer it again without asking the site
+            continue
+        if dead >= LEGACY_DEAD_LIMIT:
+            break
+        if asked:
+            time.sleep(SCAN_PAUSE_SECONDS)
+        status = _scan_fetch(url)["status"]
+        asked += 1
+        if status == 0:
+            break
+        if status == 200:
             candidates[url]["status"] = "resolves_now"
-        else:
-            batch.append(url)
+            continue
+        if status in SCAN_DEAD_STATUSES:
+            dead += 1
+            candidates[url]["dead_at"] = now_iso
+        batch.append(url)
 
     _save_scan_history(history)
     return {
@@ -626,7 +690,9 @@ BL_SITE_REDIRECT_SCHEMA = {
         "site's own sitemap on a prior run and are gone now. Returns 'confirmed_dead' (dead on "
         "this run AND the run that first noticed it missing — eligible to act on), "
         "'pending_confirmation' (just went missing this run, needs one more run to confirm — do "
-        "nothing with these yet) and 'now_alive' (came back, nothing to do). Empty on the very "
+        "nothing with these yet) and 'now_alive' (came back, nothing to do). It checks only a few "
+        "dead URLs per run, so the client's firewall does not block us: 'left_for_next_run' counts "
+        "the rest and 'stopped' says why it ended early. Never repeat it to get more. Empty on the very "
         "first run ever, which is not a sign of a clean site — there is nothing to diff against yet. "
         "Use action='scan_legacy' (no other arguments) once per run to find URLs from the "
         "client's platform BEFORE bl-site-package that Google still has indexed — these were "
