@@ -453,8 +453,11 @@ web calls — four `web_extract` in one parallel batch, four `web_search` in the
 every one matching a ledger line. The `[SILENT]` it returned was correct behaviour.
 
 **Langfuse is the source of truth for agent behaviour**: the full tool-call sequence
-with arguments and outputs. Traces are keyed by the cron session id, which is
-`cron_<job_id>_<YYYYMMDD>_<HHMMSS>` and appears in every `agent.log` line for the run.
+with arguments and outputs. Traces are keyed by the cron session id, which appears in every
+`agent.log` line for the run. Since 2026-10-24 it is an opaque `local-…`, not `cron_<job_id>_…`:
+`session_admissions` in the profile's `state.db` ties it to the job (`request_id`
+`cron:<job_id>:<execution>`), and `agent_review/collect.py` does that lookup. Code that still
+matched `cron_*` ids read "no runs" for two months (the runaway signal, 2026-12).
 
 **The env vars are `HERMES_`-prefixed for the keys and NOT for the base URL.** That
 asymmetry is a trap: an unprefixed `$LANGFUSE_PUBLIC_KEY` expands to empty, the request
@@ -856,6 +859,7 @@ never add it to `PUBLIC_API_PATHS`. **A new store of customer data goes in `herm
 - `ops/model-watch.md` — weekly model check (OpenRouter + OpenCode chains); upgrades queue until the next deploy
 - `ops/chat-assistant-wordpress.md` — the Chat Assistant on WordPress: Hermes serves the bot's knowledge from the customer's site (`/api/bl/knowledge`), per-customer setup (automatic from the connect page since Site Launch step 8, by hand as the fallback), the widget snippet
 - `ops/phone.md` — the BigLobster Android phone: Tailscale + adb path, approvals policy, the Landlock sandbox every `phone_exec` runs in (`plugins/phone_sandbox/`), reconnect runbook
+- `ops/agent-review.md` — the monthly review of every agent: the questions, how to collect the facts, where the results go
 - `ops/local-tests.md` — the local test command, why not `.venv` or one process, the one known failure left on this Mac (the Linux-assuming tests are fixed)
 
 ## Before you build

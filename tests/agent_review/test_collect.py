@@ -95,6 +95,15 @@ def test_answers_carry_neither_the_prompt_nor_a_key(root, tmp_path):
     assert "secret prompt" not in json.dumps(report)
 
 
+def test_a_failed_run_shows_its_error_not_its_prompt(root, tmp_path):
+    folder = root / "profiles" / "client" / "cron" / "output" / "bbb"
+    (folder / "2026-12-25_10-00-00.md").write_text(
+        "# Cron Job: bbb (FAILED)\n\n## Prompt\n\nsecret prompt\n\n## Error\n\n```\nBoom\n```\n", encoding="utf-8")
+    jobs, report = _run(root, tmp_path)
+    assert "Boom" in jobs["bbb"]["answers"]["last"][-1]["text"]
+    assert "secret prompt" not in json.dumps(report)
+
+
 def test_prompt_drift_and_a_missing_source(root, tmp_path):
     assert _run(root, tmp_path)[0]["bbb"]["prompt"]["drift"] == "source file missing in the image"
     (tmp_path / "p.prompt").write_text("Do it.\n", encoding="utf-8")

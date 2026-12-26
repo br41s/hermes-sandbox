@@ -139,6 +139,8 @@ def usage(path: Path, job_id: str, since: datetime) -> dict[str, Any]:
         for message in conn.execute(
                 "SELECT tool_name, substr(content, 1, 300) AS head FROM messages "
                 "WHERE session_id = ? AND role = 'tool'", (row["id"],)):
+            # "tool_call" is only a bridge call that never reached a tool: a good one is
+            # stored under the real tool's name. All its rows are errors, by construction.
             name = str(message["tool_name"])
             tools[name] += 1
             if re.search(r'"success":\s*false|^\{"error"|"error":\s*"[^"]', str(message["head"])):
@@ -164,7 +166,9 @@ def answers(home: Path, job_id: str, since: datetime, keep: int, chars: int) -> 
     silent, texts = 0, []
     for path in recent:
         body = path.read_text(encoding="utf-8", errors="replace")
-        text = body.rpartition("## Response\n\n")[2].strip()
+        # A failed run has no answer: its last "## Error" stands in, never the prompt above it.
+        heading = next((h for h in ("## Response\n\n", "## Error\n\n") if h in body), None)
+        text = body.rpartition(heading)[2].strip() if heading else ""
         silent += "[SILENT]" in text[:200]
         texts.append({"file": path.name, "chars": len(text), "text": redact(text)[:chars]})
     return {"archived": len(recent), "silent": silent, "last": texts[-keep:] if keep else []}

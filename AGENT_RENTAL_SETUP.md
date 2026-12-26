@@ -101,6 +101,11 @@ incident (`incidents/site_backups.py`): an older site answers 404 (`unsupported`
 without Website Maintenance has no backup at all. `/estado` lists every site's last copy. Restore
 by hand: bl-site-package `RELEASE.md`, «Copias de seguridad … y cómo restaurar».
 
+**What the daily check finds reaches BigLobster through the incident watcher.** The job delivers
+`local`, so nobody reads its report: `incidents/rental_health.py` reads each profile's
+`bl_site_health_history.json` and raises a customer e-mail that did not go out, and a daily test
+(contact form, order, links) that keeps failing, at most once a week each.
+
 **Content Updater needs the client's site on bl-site-package >= 1.8.0.** It is
 the only agent here that rewrites prose that is already published, and what
 makes that defensible is the version history that release added: every write
