@@ -38,6 +38,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from collections.abc import Callable
@@ -132,10 +133,12 @@ def google_pages(request, prop: str, today: date) -> dict:
 
 
 def _own_file(path: Path) -> dict:
-    """A JSON object from a rental's home; empty when missing, broken or a symlink (a tenant can
-    plant one that points at another client's file)."""
+    """A JSON object from a rental's home; empty when missing, broken or not a plain file. A
+    tenant can plant a symlink to another client's file, or a FIFO that would block this run."""
     try:
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8-sig") as fh:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8-sig") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                return {}
             data = json.load(fh)
     except (OSError, ValueError):
         return {}

@@ -230,3 +230,9 @@ def test_a_planted_ledger_symlink_is_not_read(tmp_path):
     (home / watch.LEDGER_FILE).symlink_to(other)
     _run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
     assert not (home / watch.RESULTS_FILE).exists()
+
+
+def test_a_planted_fifo_does_not_block_the_watch(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://a.example")
+    watch.os.mkfifo(home / watch.LEDGER_FILE)
+    assert watch.seo_changes(home) == []
