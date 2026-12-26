@@ -45,7 +45,7 @@ def health(**overrides):
         "status": "ok",
         "contact": "enabled",
         "payments": "enabled",
-        "bankTransfer": "disabled",
+        "bankTransfer": "off",
         "turnstile": "enforced",
         "voicemail": "on",
         "maintTest": "on",
