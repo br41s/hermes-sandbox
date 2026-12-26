@@ -15,7 +15,7 @@ not estimated.
 WHY A COMMITTED SCRIPT: the cron sandbox denies `execute_code` and
 `python3 -c/-e`, so the agent cannot compute this inline. Invoking a committed
 file by path is a normal execution, clears the approval gate, and is versioned
-and auditable. Same convention as onsite-seo/build_sitestate.py.
+and auditable. Same convention as onsite-seo/tech_check.py.
 
 WHY IT SERVES BOTH STACKS: one agent now draws for biglobster.top (git + PR) and
 for bl-site-package client sites (HTTP + immediate publish). The drawing rules

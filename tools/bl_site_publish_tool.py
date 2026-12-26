@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-from tools import content_mail, stray_script
+from tools import content_mail, seo_onsite, stray_script
 from tools.bl_site_client import _jwt_cache, cached_token, request_json
 from tools.site_adapters import configured_platform, platform_refusal, publish_mode
 from tools.site_adapters import bl_site as bl_site_adapter
@@ -1028,7 +1028,8 @@ BL_SITE_PUBLISH_SCHEMA = {
                 "description": (
                     "Who is making this edit, e.g. 'content-updater'. Recorded against the "
                     "version being replaced and shown to the client in their panel under "
-                    "Blog -> Historial. Always send it when editing an existing post: without "
+                    "Blog -> Historial. Always send it when editing an existing post, and as "
+                    "'onsite-seo' on every write of the SEO agent, page texts included: without "
                     "it the client's history attributes your change to them."
                 ),
             },
@@ -1062,31 +1063,32 @@ BL_SITE_PUBLISH_SCHEMA = {
     },
 }
 
+def profile_notify(subject: str, body: str) -> dict:
+    """``_site_notify`` for this profile's own site; not sent where there is no bl-site panel."""
+    if configured_platform() == "wordpress":
+        return {"sent": False, "error": "no_recipient"}
+    site_url, password, refusal = _profile_site()
+    if refusal or not site_url or not password:
+        return {"sent": False, "error": "no_recipient"}
+    try:
+        return _site_notify(site_url, _get_jwt(site_url, password))(subject, body)
+    except RuntimeError as exc:
+        return {"sent": False, "error": str(exc)[:200]}
+
+
+_PARAMETERS: dict[str, Any] = cast(dict, BL_SITE_PUBLISH_SCHEMA["parameters"])["properties"]
+
+
+def _call(args: dict) -> str:
+    return bl_site_publish(action=args.get("action", ""),
+                           **{name: args.get(name) for name in _PARAMETERS if name != "action"})
+
+
 def register(ctx) -> None:
     """Add this tool to Hermes. Called by the bundled `bl_site` plugin (plugins/bl_site/)."""
     ctx.register_tool(
         name="bl_site_publish",
         toolset="bl_site_publish",
         schema=BL_SITE_PUBLISH_SCHEMA,
-        handler=lambda args, **kw: bl_site_publish(
-            action=args.get("action", ""),
-            title=args.get("title"),
-            content=args.get("content"),
-            excerpt=args.get("excerpt"),
-            field=args.get("field"),
-            value=args.get("value"),
-            cta_url=args.get("cta_url"),
-            cta_label=args.get("cta_label"),
-            image_url=args.get("image_url"),
-            image_alt=args.get("image_alt"),
-            image_base64=args.get("image_base64"),
-            post_id=args.get("post_id"),
-            badges=args.get("badges"),
-            base_hash=args.get("base_hash"),
-            reason=args.get("reason"),
-            evidence=args.get("evidence"),
-            author=args.get("author"),
-            old_url=args.get("old_url"),
-            new_url=args.get("new_url"),
-        ),
+        handler=lambda args, **kw: seo_onsite.tracked(args, lambda: _call(args), bl_site_publish),
     )

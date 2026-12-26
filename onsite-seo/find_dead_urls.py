@@ -1,27 +1,16 @@
 #!/usr/bin/env python3
 """Find indexed 404s: URLs Google has served in search that are now dead.
 
-WHY THIS EXISTS: same reason as build_sitestate.py — the cron sandbox blocks
-`execute_code` and `python3 -c/-e`, so the mechanical parts of detection
-(diffing a historical page list against the current site, checking live HTTP
-status, remembering what was dead last time) have to ship as a committed,
-invokable script rather than inline code.
-
-Division of labor with the agent: Google never shipped a bulk "index coverage"
-export, so there is no single API call that returns "pages Google indexed that
-now 404". The practical proxy is: a URL Search Console's Search Analytics has
-served clicks/impressions for (proof it was indexed and shown) that no longer
-exists on the current site. The agent already has a tool for the GSC half
-(gsc_search_analytics) — it calls that itself and passes the result here as
---gsc-pages. This script does everything after that: diff against the current
-site-state, confirm dead-ness with a live HTTP check, and require the SAME
-URL to look dead on two separate runs before calling it confirmed, so a
-transient outage during one scan can't get permanently redirected away.
+Google never shipped a bulk "index coverage" export, so there is no single API call that
+returns "pages Google indexed that now 404". The practical proxy is: a URL Search Console's
+Search Analytics has served clicks/impressions for (proof it was indexed and shown) that no
+longer exists on the current site. The caller (`seo_brief.py`) passes that list as --gsc-pages.
+This script does everything after that: diff against the current pages, confirm dead-ness with
+a live HTTP check, and require the SAME URL to look dead on two separate runs before calling it
+confirmed, so a transient outage during one scan can't get permanently redirected away.
 
 Deterministic, stdlib-only except for the live HTTP check (urllib, same as
-bl_site_health_tool.py's _fetch). No GSC/OAuth calls happen here — the
-optional, quota-limited URL Inspection corroboration (gsc_inspect_url) is left
-to the agent, on the handful of top candidates this script surfaces.
+bl_site_health_tool.py's _fetch). No GSC/OAuth calls happen here.
 """
 from __future__ import annotations
 
@@ -102,7 +91,7 @@ def main(argv=None):
                     help="Path to the raw JSON response of a gsc_search_analytics call "
                          "with dimensions=['page'].")
     p.add_argument("--site-state", required=True,
-                    help="Path to site-state.json (built by build_sitestate.py) — its "
+                    help="Path to a JSON of the current site (written by seo_brief.py) — its "
                          "internal_link_graph keys are the current, live URL set.")
     p.add_argument("--history", required=True,
                     help="Path to this script's own small history file (created if absent). "

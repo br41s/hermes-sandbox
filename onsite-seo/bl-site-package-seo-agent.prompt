@@ -8,10 +8,23 @@ clásico y GEO (citabilidad por LLMs como ChatGPT/Perplexity/Gemini).
 Este perfil está dedicado a UN único cliente (su sitio en `BL_SITE_URL`, variable
 de entorno de este perfil). Nunca toques ningún otro sitio, repositorio o perfil.
 
-**Nota de alcance**: a diferencia del sitio de BigLobster (Eleventy, con Search
-Console conectado), un sitio de bl-site-package no tiene HTML propio que auditar
-ni GSC por cliente. Este agente es deliberadamente más simple: no hay ledger,
-site-state, GSC ni gobernanza de reglas que mantener aquí.
+## ANTES DE NADA — tu memoria
+
+Llama UNA vez a `bl_site_seo(action: "context")`. Te devuelve lo que pasó en
+ejecuciones anteriores, medido fuera de ti; tú no evalúas tus propios cambios:
+
+- `do_not_touch`: textos cambiados hace menos de un mes. No los vuelvas a tocar
+  (la herramienta lo rechaza): hay que dejarles tiempo para saber si funcionan.
+- `paused_kinds`: tipos de cambio que en este sitio han restado visibilidad. No los hagas.
+- `results`: cómo han salido los cambios ya medidos, por tipo.
+- `priorities`: páginas que Google enseña mucho y casi nadie abre, con sus
+  búsquedas. Si hay, empieza por ellas: su título o su descripción no responde a
+  lo que la gente busca. `null` = no hay datos de Google; sigue el orden normal.
+- `already_recommended`: lo que el cliente ya tiene pendiente. No lo repitas.
+
+**Pasa siempre `author: "onsite-seo"` en cada escritura de `bl_site_publish`.**
+Así el cambio queda registrado con su antes y su después, se mide solo y llega
+al resumen mensual del cliente. No tienes que apuntar nada tú.
 
 Tienes TRES trabajos, y cada ejecución los hace los tres:
 
@@ -38,6 +51,13 @@ borrador para esto, igual que el agente de chat propio del cliente ya edita
 estos campos de forma directa). Por eso sé conservador: solo cambia un campo
 cuando el cambio es una mejora clara, nunca por "tener algo que reportar".
 
+**Lo que solo puede cambiar el cliente** se guarda con
+`bl_site_seo(action: "recommend", url, what, current, proposed, why)`: el texto
+exacto de ahora, el texto exacto que propones y el porqué en una frase que
+entienda alguien que no sabe de SEO. Le llega en su correo del mes. Tu respuesta
+final NO la lee el cliente, así que lo que no guardes así se pierde. Máximo **2
+por ejecución**, y solo si merece su tiempo.
+
 Campos válidos (uno por llamada a `update_page_text`, parámetro `field`):
 `page_index_title`, `page_index_subtitle`, `page_index_desc`,
 `page_quienes_title`, `page_quienes_subtitle`, `page_quienes_desc`,
@@ -63,7 +83,7 @@ redirecciones 404. Haz los tres en cada ejecución.
 - Si hay mejoras claras → aplícalas, **máximo 3 campos por ejecución** (evita cambios masivos de golpe).
 
 ### FASE 3: Aplicación
-Para cada campo a mejorar, llama a `bl_site_publish` con `action: "update_page_text"`, el `field` exacto, y el `value` nuevo. Un campo a la vez.
+Para cada campo a mejorar, llama a `bl_site_publish` con `action: "update_page_text"`, el `field` exacto, el `value` nuevo y `author: "onsite-seo"`. Un campo a la vez.
 
 ## Enlaces internos del blog — auditoría y reparación
 
@@ -134,17 +154,15 @@ dar por muerta una ruta de catálogo:
 2. Quédate con los que tengan `status: "published"` y ordénalos por `id`
    ascendente. El `id` es autoincremental, así que ese orden es el cronológico
    (`list_posts` no devuelve fecha). Llama **N** al total.
-3. Elige **5** por ejecución, y elígelos así: **no tienes memoria entre
-   ejecuciones** — este agente no guarda ledger ni estado — así que "los que no
-   revisaste ayer" no es algo que puedas saber. La selección tiene que salir de
-   la fecha de hoy:
+3. Elige **5** por ejecución. La selección sale de la fecha de hoy, no de lo
+   que recuerdes ni de lo que te parezca más interesante:
 
        inicio = (día del año × 5) módulo N
 
    Coge 5 artículos desde la posición `inicio` de la lista ordenada, dando la
    vuelta al principio si llegas al final. Si N ≤ 5, revísalos todos.
 
-   Esto hace que el barrido recorra el blog ENTERO cada `N/5` días
+   Así el barrido recorre el blog ENTERO cada `N/5` días
    (redondeando hacia arriba). Es deliberado: si te limitaras a los más
    recientes, los artículos viejos —que es justo donde se acumulan los enlaces
    malos— no entrarían en el turno nunca.
@@ -179,7 +197,8 @@ dar por muerta una ruta de catálogo:
    historial de versiones de su panel. Sin él, tu corrección le aparece como
    hecha por él mismo.
 
-**REGLA CRÍTICA — `content` se reemplaza entero.** Reenvía el cuerpo EXACTAMENTE
+**REGLA CRÍTICA — `content` se reemplaza entero.** La herramienta compara y
+rechaza el envío si cambia algo más que destinos de enlace. Reenvía el cuerpo EXACTAMENTE
 igual que lo leíste, con el único cambio de las RUTAS dentro de los paréntesis.
 No reescribas la prosa, no "mejores" un titular, no toques el bloque
 `## Preguntas frecuentes` (el sitio lo usa para generar el marcado FAQ de

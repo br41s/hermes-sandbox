@@ -619,6 +619,11 @@ Two rules hold across all of them, and they are what makes unattended writing de
   mandatory on `propose`. Deleting an article deletes its history with it: a revision row
   holds the full body, so leaving them behind would mean "delete" does not delete.
 
+  **The SEO/GEO agents never grade themselves** (2026-12-26): BigLobster's gets its work from
+  `onsite-seo/seo_brief.py`; a rental's changes are recorded by `tools/seo_onsite.py` when the
+  write names `author="onsite-seo"` and judged on Mondays by `maintenance/search_console_watch.py`,
+  both with `tools/seo_learning.py`. Its monthly customer e-mail is off until `SEO_CUSTOMER_MAIL=on`.
+
   **`content-updater` is the only rented agent that rewrites published prose**, and the only
   one that refuses to run at all on a site too old to keep versions — it checks for
   `content_hash` on its first read. It publishes directly like `gap-hunter`; what makes that
@@ -732,7 +737,7 @@ arithmetic in its head and 16 of 82 published graphics had text outside its box 
 the canvas. The validator measures with real Inter advance widths
 (`inter-metrics.json`, regenerable with `measure_inter_metrics.js`) and exits
 non-zero with a list of fixes. It is a committed script invoked by path because cron
-denies `execute_code` — same convention as `onsite-seo/build_sitestate.py`. It needs
+denies `execute_code` — same convention as `onsite-seo/tech_check.py`. It needs
 `hunspell`+`hunspell-es`, which the Dockerfile now installs, for the spelling check;
 without them it warns and skips rather than failing.
 

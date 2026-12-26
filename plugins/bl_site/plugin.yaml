@@ -1,6 +1,6 @@
 name: bl_site
 version: 1.0.0
-description: "Rented agents' client-site tools — publish blog and page text, product sheets and enrichment, same-site redirects, the maintenance health check, and the rented GEO Scout's ledger and customer e-mail — all through the client site's own HTTP API with the profile's panel password."
+description: "Rented agents' client-site tools — publish blog and page text, product sheets and enrichment, same-site redirects, the maintenance health check, and the rented GEO Scout's ledger and customer e-mail, the on-site SEO agent's memory and monthly e-mail — all through the client site's own HTTP API with the profile's panel password."
 author: BigLobster
 kind: backend
 provides_tools:
@@ -11,3 +11,4 @@ provides_tools:
   - bl_site_redirect
   - site_infographic
   - geo_scout
+  - bl_site_seo

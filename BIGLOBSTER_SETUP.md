@@ -977,12 +977,29 @@ One-time setup:
 2. Deploy.
 3. As `hermes`, run `hermes cron create "0 9 * * 1" --no-agent --script seo_tech_check.sh --deliver "telegram:-1004224848555:2" --name "SEO técnico — biglobster.top"`, then `hermes cron run <id>`. The first run lists every current finding as new.
 
+## SEO/GEO agent — biglobster.top (daily; rebuilt 2026-12-26)
+
+Job `20ec3607f2c6` (`biglobster` store, checkout `/opt/data/checkouts/biglobster-seo`). `onsite-seo/seo_brief.py` runs before the model and decides; the model only writes.
+
+- **Why it was rebuilt:** of 315 changes in its own ledger it called 17 successful, all with a "before" of zero, and nothing it learned changed what it did next. The old crawler reported 522 broken links that were not broken.
+- **The brief** reads the live site, Search Console and Google's index status for 40 pages a day, and lists **at most 2 tasks**, in this order: broken links, dead addresses, pages Google does not index, searches without an answer, titles nobody opens, missing descriptions. With no task the model is not called, so a quiet day costs nothing.
+- **Learning** (`tools/seo_learning.py`): each commit is judged once, 28 days later, against the rest of the site over the same days. Too few impressions is an answer of its own and teaches nothing. A page rests 28 days after a change, and a kind of change that hurts more than it helps is paused. With December 2026 traffic (55 impressions in 28 days) all 128 past changes came out as "not enough visits": it cannot learn from impressions until Google shows the site again.
+- **State:** `/opt/data/profiles/biglobster/seo/estado.json`. The old files beside it (`seo-actions`, `site-state.json`, rules, helper copies) are no longer read.
+- **Reports:** a short message only when something was published, plus a weekly report by script, `seo_weekly.sh`.
+- **After the deploy, once**, as `hermes`:
+  1. `hermes -p biglobster cron sync-prompt 20ec3607f2c6 --prompt-source /opt/hermes/onsite-seo/seo-agent.prompt`
+  2. `hermes -p biglobster cron edit 20ec3607f2c6 --script seo_brief.sh`
+  3. `hermes -p biglobster cron create "30 8 * * 1" --no-agent --script seo_weekly.sh --deliver "telegram:-1004224848555:2" --name "SEO — informe semanal"`
+
+Boot seeds both scripts (`03-biglobster-config` §5l). Do 1 and 2 together: the new prompt has no work without the script.
+
 ## Search Console — aviso semanal (since 2026-12-22)
 
 Every Monday a `no_agent` script, `maintenance/search_console_watch.py`, reads every property it has read-only access to and compares the impressions of the last 7 complete days with the average of the 4 weeks before. **At half or less it warns.** It always prints: one ✅ line in a normal week. It never says why a site dropped.
 
 - **Not judged:** a site under 50 impressions in its usual week, and the last 3 days, which Google has not finished counting.
 - **What it leaves behind:** `google_pages.json` in each rental's home (that site's own pages and searches, never the key), and our record of each site in `/opt/data/search-console/<host>.json`, whose `first` entry is the client's starting point. A host that two profiles claim gets no list.
+- **The rentals' SEO agent:** judges each change it recorded once 28 days have passed, leaves the verdicts and monthly totals in the rental's `seo_results.json`, and adds one line per client to the message.
 - **Clients without access** are named in the message.
 - **Who it reads as** (since 2026-12-23), first match wins: the service account (`GSC_SERVICE_ACCOUNT_B64`, biglobster.top); the owner's own Google accounts (one or more), which see the clients' sites without anyone adding us; each customer who pressed «Dar permiso con Google», for their own site only. The owner's accounts are used by this weekly script and by nothing else: agents keep the service account, for the reason in `optional-mcps/gsc/README.md` (our Google identity was banned once).
 - **Env:** `GSC_SERVICE_ACCOUNT_B64`, plus `GSC_OAUTH_CLIENT_ID` and `GSC_OAUTH_CLIENT_SECRET` for the sign-in, all in the service env only. Permissions are kept in `/opt/data/search-console/access/` (0600); rentals never get any of it.
