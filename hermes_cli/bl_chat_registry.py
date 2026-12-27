@@ -188,6 +188,23 @@ async def without_knowledge() -> list[tuple[str, str, str]]:
             and not item["entry"].get("knowledgeToken")]
 
 
+async def assistants() -> list[dict]:
+    """Who has an assistant here, by name: ``{"account", "profile", "name", "site_url", "platform"}``
+    of every enabled entry. No key. RuntimeError when the registry cannot be read."""
+    async with rental._state_lock:
+        entries = _load_registry()["entries"]
+    found = []
+    for key, item in entries.items():
+        entry = item.get("entry") if isinstance(item, dict) else None
+        if not isinstance(entry, dict) or not item.get("profile") or not entry.get("enabled", True):
+            continue
+        # Hermes serves a WordPress customer's knowledge, and keeps their rules; a bl-site keeps its own.
+        ours = entry.get("knowledgeUrl", "").partition("?")[0].endswith("/api/bl/knowledge")
+        found.append({"account": key, "profile": item["profile"], "name": entry.get("companyName") or item["profile"],
+                      "site_url": entry.get("siteUrl", ""), "platform": "wordpress" if ours else "bl-site"})
+    return sorted(found, key=lambda a: a["name"].lower())
+
+
 async def set_knowledge(account_id: Any, profile: str, token: Optional[str]) -> int:
     """Write ``token`` on ``profile``'s entry, unless it got one meanwhile; ``None`` records a failed
     round instead. How many rounds have failed in a row (kept beside the entry, never served)."""

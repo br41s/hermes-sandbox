@@ -342,6 +342,12 @@ sobre `negocio/biglobster.md`, que queda de texto original y de respaldo: lo usa
 guardado nada en la página o si arranca con Hermes caído. Desde que se guarda allí, un cambio en el
 fichero no llega a nadie hasta copiarlo en la página (ella avisa de que el original ha cambiado), y
 `build_prompt.py --con-reglas`, que usa el simulador, sigue leyendo el fichero.
+
+La misma página tiene una fila plegada por asistente. Las de Shoroban funcionan como las de BigLobster
+(si su web publica reglas, mandan esas y la página lo avisa). Las de los demás clientes son sus siete
+respuestas, leídas y guardadas donde ya viven: el panel de su web, o Hermes si es WordPress. Las comunes
+(este guion y las del chat) solo se leen: cambian con el código, y las de Ali al publicar cada flujo.
+
 Resto de la configuración, hecha en la UI el 11/12/2026:
 
 - Nodo *End Call* con extracción de variables `nombre`, `telefono_contacto`, `motivo`: es lo

@@ -161,6 +161,17 @@ def _folder(parent: str, profile: str) -> Optional[Path]:
     return path if profile and path.is_dir() and not path.is_symlink() else None
 
 
+def _house_rules(profile: str) -> Optional[Path]:
+    """What the owner edited on ``/reglas`` for a customer whose text the lead bot keeps as a file."""
+    from hermes_cli import bl_house_rules
+
+    name = profile.removeprefix("bl-")
+    if name == profile or name == bl_house_rules.NAME or name not in bl_house_rules.NAMES:
+        return None
+    path = rental._hermes_home() / bl_house_rules.filename(name)
+    return path if path.is_file() else None
+
+
 def describe(t: dict) -> list[str]:
     """What ``apply`` would remove right now, one line each."""
     out = [f"remove {name}{' → ' + key if key else ''}[{oid}]" for name, key, oid in _records(t)]
@@ -168,6 +179,8 @@ def describe(t: dict) -> list[str]:
     out += [f"remove lead-bot registry entry, account {a}" for a in t["registry"]]
     if t["profile"] in (rental._load_state("bl_business_rules.json").get("profiles") or {}):
         out.append(f"remove business rules of {t['profile']}")
+    if house := _house_rules(t["profile"]):
+        out.append(f"delete {house}")
     out += [f"delete {path}" for path in _search_console_files(t)]
     if _folder("profiles", t["profile"]):
         out.append(f"delete profile {t['profile']}")
@@ -192,6 +205,8 @@ async def apply(t: dict, reason: str) -> None:
         await bl_chat_registry.remove(account)
     if profile in (rental._load_state(bl_business_rules.FILENAME).get("profiles") or {}):
         await bl_business_rules.save(profile, {})  # empty rules drop the profile's entry
+    if house := _house_rules(profile):
+        house.unlink(missing_ok=True)
     async with sessions.lock:
         gone = _sessions(t)
         if gone:
