@@ -176,7 +176,7 @@ far turned out, and up to 6 recommendations with the exact text to paste, each s
 on the agent's first run from the 5th of the month, or up to the 12th while it waits for Monday's
 Google data.
 
-- **Off until the service env says so:** `SEO_CUSTOMER_MAIL=preview` sends it to `OPERATOR_EMAIL`
+- **Off until the owner says so**, on `/control/ajustes` or in the service env: `SEO_CUSTOMER_MAIL=preview` sends it to `OPERATOR_EMAIL`
   only, `on` sends it to the customer. Unset sends nothing; the record is kept either way.
 - **The record** is `seo_onsite.json` in the profile home, written by `bl_site_publish` (when
   `author` is `onsite-seo`) and `bl_site_redirect`, never by the agent. The same code refuses a
@@ -827,7 +827,7 @@ is not ready 48 h after the order. Shoroban's
 flow 4 and BigLobster's flow 2 are never touched: only orders from the connect page get a record.
 
 **The customer's WhatsApp number: messages to the chat, calls to the receptionist (2026-12-25).**
-Off until `BL_WHATSAPP_CONNECT` is set in Coolify, a list separated by commas: `on` offers messages and
+Off until `BL_WHATSAPP_CONNECT` is set, on `/control/ajustes` (off, messages or everything) or in Coolify, a list separated by commas: `on` offers messages and
 calls to every customer; `messages` offers only the messages, to those with the chat; an order id offers
 both to that order, to try it on one of ours first (`messages, canary-20261215`). Before turning it on: `connect_whatsapp` in the copy of
 the runner on the server (`ops/README.md`) and the voice server's one-time set-up for the calls

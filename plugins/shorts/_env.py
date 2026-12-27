@@ -12,7 +12,7 @@ No scope at all while multiplexing is a spawn-site bug that ``get_secret``
 raises on; here it reads as "not configured", so the studio stays hidden
 and nothing publishes rather than guessing whose key to use.
 
-A limit the owner changed on ``/control/ajustes`` wins over all of that. It is kept in
+A switch or limit the owner changed on ``/control/ajustes`` wins over all of that. It is kept in
 the running profile's own home, so a tenant never reads BigLobster's.
 """
 

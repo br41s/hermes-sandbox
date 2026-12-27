@@ -16,7 +16,7 @@ later has one number, and connecting it again adds the calls to the inbox it alr
 Every customer uses their own Meta app and account (Brais, 2026-12-25): never one of BigLobster's, which
 would reach other businesses' accounts and need Tech Provider status (``WHATSAPP-BOT-PLAN.md``).
 
-Off until ``BL_WHATSAPP_CONNECT`` in the service env, a list: ``on`` offers messages and calls to every
+Off until ``BL_WHATSAPP_CONNECT``, on ``/control/ajustes`` or in the service env, where it is a list: ``on`` offers messages and calls to every
 customer, ``messages`` only the messages, and an order id both to that order (to try it on one of ours).
 The calls need the voice server's set-up first (``voz/README.md``).
 
@@ -29,13 +29,12 @@ failure is shown on the page and mailed, and the customer pastes the token again
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import time
 from typing import Any, Optional
 
+from hermes_cli import bl_owner_settings, bl_site_ops
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli import bl_site_ops
 from hermes_cli.bl_connect import chat, domain, voice
 
 WHATSAPP_FILENAME = "bl_whatsapp_setup.json"
@@ -48,9 +47,9 @@ _CUSTOMER_ERRORS = ("token", "ids", "number_taken")
 
 
 def _offered(order_id: str) -> str:
-    """What this order is offered: ``all``, ``messages`` or nothing. The service env: the connect page
-    runs in no profile's scope."""
-    values = re.findall(r"[^\s,]+", os.environ.get("BL_WHATSAPP_CONNECT", ""))
+    """What this order is offered: ``all``, ``messages`` or nothing. The service's value: the connect
+    page runs in no profile's scope."""
+    values = re.findall(r"[^\s,]+", bl_owner_settings.service_value("BL_WHATSAPP_CONNECT"))
     words = {value.lower() for value in values}
     return "all" if "on" in words or order_id in values else "messages" if "messages" in words else ""
 

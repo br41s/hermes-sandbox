@@ -135,7 +135,8 @@ render: the producer submits and exits, the publisher collects what finished.
   again; footage and music IDs used by recent shorts are passed as avoid-lists.
 - **QA gate.** Only `ready` (QA passed) shorts can be published. See the table in
   `CHECKLIST.md` §9.
-- **Shadow mode.** Nothing is published unless `SHORTS_PUBLISH_MODE=live`.
+- **Shadow mode.** Nothing is published unless `SHORTS_PUBLISH_MODE=live`, nor on Facebook or
+  Instagram unless `META_PUBLISH_MODE=live` too. The owner changes both on `/control/ajustes`.
 - **Avatars.** An avatar beat must use a library clip and speak its stored line,
   so captions always match the mouth.
 - **Generated scenes.** At most 3 per short, only on hook/point/stat/list/quote

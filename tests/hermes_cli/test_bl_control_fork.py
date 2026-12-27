@@ -79,7 +79,7 @@ def test_switches_follow_the_code_that_acts_on_them(home, monkeypatch):
 
 
 @pytest.mark.parametrize("value, words", [
-    ("", "Apagado"), ("on", "Encendido para todos"), ("messages", "Mensajes para todos"),
+    ("", "Apagado"), ("on", "Mensajes y llamadas para todos"), ("messages", "Mensajes para todos"),
     ("cs_1, cs_2", "Solo para 2 pedido(s)"), ("messages cs_1", "mensajes y llamadas para 1 pedido(s)"),
 ])
 def test_whatsapp_reads_as_the_connect_page_does(value, words):

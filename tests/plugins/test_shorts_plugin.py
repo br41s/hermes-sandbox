@@ -471,10 +471,12 @@ def test_enabled_targets_follow_youtube_and_meta_config(monkeypatch):
 
     for k, v in {"META_PAGE_ID": "1", "META_PAGE_ACCESS_TOKEN": "tok",
                  "META_IG_USER_ID": "2", "YOUTUBE_CLIENT_ID": "c", "YOUTUBE_CLIENT_SECRET": "s",
-                 "YOUTUBE_REFRESH_TOKEN": "r"}.items():
+                 "YOUTUBE_REFRESH_TOKEN": "r", "META_PUBLISH_MODE": "live"}.items():
         monkeypatch.setenv(k, v)
     assert st._enabled_targets() == ["youtube", "facebook", "instagram_reel", "instagram_story"]
     monkeypatch.delenv("META_IG_USER_ID")
     assert st._enabled_targets() == ["youtube", "facebook"]
     monkeypatch.delenv("YOUTUBE_REFRESH_TOKEN")
     assert st._enabled_targets() == ["facebook"]
+    monkeypatch.setenv("META_PUBLISH_MODE", "shadow")  # the owner's switch covers the studio too
+    assert st._enabled_targets() == []

@@ -625,7 +625,7 @@ Two rules hold across all of them, and they are what makes unattended writing de
   **The SEO/GEO agents never grade themselves** (2026-12-26): BigLobster's gets its work from
   `onsite-seo/seo_brief.py`; a rental's changes are recorded by `tools/seo_onsite.py` when the
   write names `author="onsite-seo"` and judged on Mondays by `maintenance/search_console_watch.py`,
-  both with `tools/seo_learning.py`. Its monthly customer e-mail is off until `SEO_CUSTOMER_MAIL=on`.
+  both with `tools/seo_learning.py`. Its monthly customer e-mail is off until `SEO_CUSTOMER_MAIL=on` (`/control/ajustes`).
 
   **`content-updater` is the only rented agent that rewrites published prose**, and the only
   one that refuses to run at all on a site too old to keep versions — it checks for
