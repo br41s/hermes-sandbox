@@ -69,7 +69,7 @@ def original(name: str = NAME) -> str:
 
 def common_chat() -> str:
     """The chat's common rules, read from the bot's own source so there is no second copy to keep."""
-    source = CHAT_SOURCE.read_text(encoding="utf-8")
+    source = CHAT_SOURCE.read_text(encoding="utf-8-sig")
     parts = [re.search(rf"^(?:export )?const {name} = `(.*?)`;$", source, re.DOTALL | re.MULTILINE) for name in _CHAT_PARTS]
     if not all(parts):
         raise ValueError(f"{CHAT_SOURCE.name} no longer holds every one of {', '.join(_CHAT_PARTS)}")
@@ -78,7 +78,7 @@ def common_chat() -> str:
 
 def common_voice() -> str:
     """Ali's common script, without the notes for whoever edits the file."""
-    script = VOICE_SOURCE.read_text(encoding="utf-8").partition("\n## Prompt\n")[2]
+    script = VOICE_SOURCE.read_text(encoding="utf-8-sig").partition("\n## Prompt\n")[2]
     return re.sub(r"^<!-- .*? -->\n", "", script, flags=re.MULTILINE).strip()
 
 
