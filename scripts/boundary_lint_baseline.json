@@ -524,6 +524,7 @@
     "plugins/platforms/whatsapp_cloud/gateway_env.py gateway.platform_env.home_step": 1,
     "plugins/shorts/__init__.py tools.path_security.has_traversal_component": 1,
     "plugins/shorts/__init__.py tools.path_security.validate_within_dir": 1,
+    "plugins/shorts/_env.py hermes_cli.bl_owner_settings": 1,
     "plugins/shorts/render.py tools.path_security.has_traversal_component": 1,
     "plugins/shorts/render.py tools.path_security.validate_within_dir": 1,
     "plugins/shorts/studio_tool.py tools.path_security.validate_within_dir": 1,
