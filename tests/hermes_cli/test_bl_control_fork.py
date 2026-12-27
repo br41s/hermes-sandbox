@@ -62,12 +62,16 @@ def test_a_stale_watcher_never_reads_as_all_clear(home):
     assert "no pasa desde" in page and "Todo en orden" not in page
 
 
+def _settings():
+    return _client().get("/control/ajustes").text
+
+
 def test_switches_follow_the_code_that_acts_on_them(home, monkeypatch):
     monkeypatch.setenv("META_PUBLISH_MODE", "live")
     monkeypatch.setenv("SHORTS_PUBLISH_MODE", "live")
     monkeypatch.setenv("SEO_CUSTOMER_MAIL", "preview")
     (home / ".env").write_text("SHORTS_PUBLISH_MODE=shadow\nSEO_CUSTOMER_MAIL=on\n", encoding="utf-8")
-    page = bl_control_pages.render_settings(NOW, home)
+    page = _settings()
     assert "Encendido" in _row(page, "META_PUBLISH_MODE")
     assert "En pruebas" in _row(page, "SHORTS_PUBLISH_MODE")  # a job's scope: .env wins
     assert "solo te llega a ti" in _row(page, "SEO_CUSTOMER_MAIL")  # os.environ only
@@ -211,7 +215,7 @@ def test_the_defaults_shown_are_the_ones_the_code_uses(home):
 
 def test_a_limit_set_by_hand_replaces_the_default(home, monkeypatch):
     monkeypatch.setenv("FLOW_MAX_PER_DAY", "4")
-    page = bl_control_pages.render_settings(NOW, home)
+    page = _settings()
     assert "<td>4</td>" in _row(page, "FLOW_MAX_PER_DAY")
     assert "el de fábrica" in _row(page, "SOCIAL_DMS_MAX_PER_DAY")
 
@@ -244,7 +248,7 @@ def test_agents_are_listed_under_the_customer_they_work_for(home):
     (home / "profiles" / "bl-uno" / ".env").write_text(
         "BL_SITE_URL=https://uno.example\nCUSTOMER_NAME=Tienda Uno\n", encoding="utf-8")
     page = bl_control_pages.render_agents(NOW, home)
-    order = [page.index(text) for text in ("<h2>Tienda Uno", "Escritor", "<h2>Principal", "Copia")]
+    order = [page.index(text) for text in ("<h2>Tienda Uno", "Escritor", "<h2>BigLobster", "Copia")]
     assert order == sorted(order)
     assert "ejecución: 1 ·" in page and "ejecución: 0 ·" in page
 
@@ -378,3 +382,50 @@ def test_a_broken_site_address_does_not_break_the_page(home, url):
     _noted(home, d2026_12_25={"sites": {"FlyWell": {"checked": 24, "down": 0}}})
     assert bl_control_days.watched_as(bl_control_days.load(home, NOW), url) == ""
     assert "Webs" in bl_control_pages.render_sites(NOW, home)
+
+
+# ── whose an agent is, and what it is told ──────────────────────────────────
+
+def test_biglobsters_agents_are_together_whatever_store_they_run_from(home):
+    job = {"enabled": True, "last_status": "ok", "last_run_at": _at(1)}
+    _store(home, [{**job, "id": "s", "name": "Flow Shorts"}, {**job, "id": "b", "name": "Hermes full backup"}],
+           [("s", "completed", _at(1)), ("s", "failed", _at(24)), ("b", "completed", _at(1)), ("gone", "completed", _at(1))])
+    _store(home / "profiles" / "biglobster", [{**job, "id": "g", "name": "SEO / GEO"}],
+           [("g", "completed", _at(1)), ("g", "completed", _at(24)), ("g", "completed", _at(24 * 3))])
+    _store(home / "profiles" / "team", [{**job, "id": "t", "name": "Prospector"}], [("t", "completed", _at(24 * 3))])
+    own = bl_control_pages.render_profile(NOW, home, "biglobster")
+    assert "Prospector" in own and bl_control_pages.render_profile(NOW, home, "team") is None
+    assert "<h1>BigLobster</h1>" in own and "Flow Shorts" in own and "SEO / GEO" in own and "backup" not in own
+    inside = bl_control_pages.render_profile(NOW, home, "principal")
+    assert "<h1>Hermes por dentro</h1>" in inside and "backup" in inside and "Flow Shorts" not in inside
+    f = bl_control_pages.facts(NOW, home)
+    cells = {c.day.isoformat(): c for c in bl_control_days.run_cells(f.by_group, "biglobster")}
+    assert (cells["2026-12-26"].words, cells["2026-12-25"].words) == ("2 bien, 0 mal", "1 bien, 1 mal")
+    # The main store holds nothing that old, so the day is not a whole one.
+    assert cells["2026-12-23"].kind == "part" and "faltan los datos" in cells["2026-12-23"].words
+    assert _kinds(bl_control_days.run_cells(f.history, "principal", "s"))["2026-12-23"] == "none"
+    day = bl_control_pages.render_day(NOW, home, cells["2026-12-26"].day, "biglobster")
+    assert "Flow Shorts" in day and "SEO / GEO" in day and "backup" not in day
+    assert "un agente que ya no existe" in bl_control_pages.render_day(NOW, home, cells["2026-12-26"].day, "principal")
+
+
+def test_the_name_on_an_agents_own_page_opens_its_prompt_and_soul(home):
+    key = "sk-or-v1-" + "a" * 48
+    _store(home, [{"id": "a", "name": "Uno", "enabled": True, "prompt": f"Escribe <b>bien</b> con {key}", "workdir": "/opt/data/checkouts/x"},
+                  {"id": "p", "name": "Copia", "enabled": True, "no_agent": True, "script": "copia.sh"}])
+    (home / "SOUL.md").write_text("Eres Hermes.", encoding="utf-8")
+    href = "/control/instrucciones?perfil=principal&amp;id=a"
+    assert f'<a href="{href}">Uno</a>' in bl_control_pages.render_agent(NOW, home, "principal", "a")
+    page = bl_control_pages.render_instructions(NOW, home, "principal", "a")
+    assert "Escribe &lt;b&gt;bien" in page and "Eres Hermes." in page and "/opt/data/checkouts/x" in page and key not in page
+    program = bl_control_pages.render_instructions(NOW, home, "principal", "p")
+    assert "copia.sh" in program and "Eres Hermes." not in program
+
+
+def test_a_customers_soul_is_never_read_through_a_link(home):
+    tenant = home / "profiles" / "bl-uno"
+    _store(tenant, [{"id": "a", "name": "Uno", "enabled": True, "prompt": "x"}])
+    (home / "secreto").write_text("no es suyo", encoding="utf-8")
+    (tenant / "SOUL.md").symlink_to(home / "secreto")
+    page = bl_control_pages.render_instructions(NOW, home, "bl-uno", "a")
+    assert "no es suyo" not in page and "No he podido leer su SOUL.md" in page

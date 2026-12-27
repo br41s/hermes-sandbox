@@ -1,8 +1,8 @@
 """What each of the last days was like, for the bars of ``/control`` (fork-owned, read-only).
 
 A bar has six looks, and two of them mean «nothing to say»: ``idle`` is a day we know had no run,
-``none`` a day nobody wrote down. Neither is ever painted green. ``part`` is a site that was fine
-when its daily check looked, on a day nobody looked every hour: an outage at another time is not in it.
+``none`` a day nobody wrote down. Neither is ever painted green. ``part`` is a day that
+was fine as far as anyone wrote down: a site with only its daily check, a group with only some of its agents.
 
 Runs come from each store's own ledger, and past what it still holds from the watcher's
 ``incidents/history.json``, which also has the incidents, the hourly look at each site and the
@@ -20,7 +20,7 @@ import stat
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterable, NamedTuple, Optional
+from typing import Any, Callable, Iterable, NamedTuple, Optional
 from urllib.parse import urlparse
 
 from cron.fork_ext.run_days import RunDays, Tally, local_day, run_days, stores
@@ -45,6 +45,7 @@ class History(NamedTuple):
     runs: dict[str, dict[date, Tally]]  # by store; a day missing here was not written down
     unreadable: list[str]  # the stores whose ledger cannot be read
     noted: dict[date, dict]  # the watcher's days
+    partial: dict[str, set[date]] = {}  # by group: the days when only some of its stores wrote theirs down
 
 
 def day_words(day: date) -> str:
@@ -96,6 +97,22 @@ def load(home: Path, now: float) -> History:
     return History(days, runs, unreadable, noted)
 
 
+def grouped(history: History, stores_of: dict[str, tuple[str, ...]], owner: Callable[[str, str], str]) -> History:
+    """The same days with ``runs`` by group; ``owner(store, job)`` says whose a job is."""
+    runs: dict[str, dict[date, Tally]] = {group: {} for group in stores_of}
+    for store, by_day in history.runs.items():
+        for day, tallies in by_day.items():
+            for group, members in stores_of.items():
+                if store in members:
+                    runs[group].setdefault(day, {})
+            for job, tally in tallies.items():
+                runs.setdefault(owner(store, job), {}).setdefault(day, {})[job] = tally
+    partial = {group: {day for day in runs[group] if any(day not in history.runs[m] for m in members if m in history.runs)}
+               for group, members in stores_of.items()}
+    unreadable = [group for group, members in stores_of.items() if any(m in history.unreadable for m in members)]
+    return history._replace(runs=runs, partial=partial, unreadable=unreadable)
+
+
 # ── runs ────────────────────────────────────────────────────────────────────
 
 def _run_cell(day: date, tally: Optional[Counter]) -> Cell:
@@ -111,14 +128,18 @@ def _run_cell(day: date, tally: Optional[Counter]) -> Cell:
 
 
 def run_cells(history: History, store: str, job_id: Optional[str] = None) -> list[Cell]:
-    """A store's days, or one agent's."""
+    """A store's days or a group's, or one agent's."""
     kept = history.runs.get(store, {})
     cells = []
     for day in history.days:
         tallies = kept.get(day)
         if tallies is not None:
             tallies = sum(tallies.values() if job_id is None else [tallies.get(job_id, Counter())], Counter())
-        cells.append(_run_cell(day, tallies))
+        cell = _run_cell(day, tallies)
+        if job_id is None and tallies is not None and day in history.partial.get(store, ()):
+            cell = Cell(day, "part" if cell.kind == "ok" else "none" if cell.kind == "idle" else cell.kind,
+                        f"{cell.words}; faltan los datos de parte de sus agentes")
+        cells.append(cell)
     return cells
 
 

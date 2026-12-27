@@ -11,6 +11,9 @@ the default profile still sees the Zeabur service env (launch scope,
 No scope at all while multiplexing is a spawn-site bug that ``get_secret``
 raises on; here it reads as "not configured", so the studio stays hidden
 and nothing publishes rather than guessing whose key to use.
+
+A limit the owner changed on ``/control/ajustes`` wins over all of that. It is kept in
+the running profile's own home, so a tenant never reads BigLobster's.
 """
 
 from __future__ import annotations
@@ -23,6 +26,10 @@ def env(name: str, default: str = "") -> str:
         from agent.secret_scope import UnscopedSecretError, get_secret
     except ImportError:  # outside the Hermes tree (the Actions renderer)
         return (os.environ.get(name) or default).strip()
+    from hermes_cli import bl_owner_settings
+
+    if (chosen := bl_owner_settings.value(name)) is not None:
+        return chosen
     try:
         value = get_secret(name)
     except UnscopedSecretError:

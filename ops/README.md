@@ -341,10 +341,20 @@ be added to the dashboard-auth public-path allowlist. Code: `hermes_cli/bl_statu
 The panel's **Control** tab (`plugins/control`, a frame around `https://hermes.biglobster.top/control`) is the
 owner's dashboard: what needs looking at, the last 30 days as bars, spend by day, the publishing switches, customers.
 Everything on it is a link: a day opens `/control/dia`, a name `/control/perfil` or `/control/agente`, and the lists are
-`/control/agentes`, `/control/webs`, `/control/gasto` and `/control/ajustes`. Read-only, local files only, no JavaScript,
+`/control/agentes`, `/control/webs`, `/control/gasto` and `/control/ajustes`. Local files only, no JavaScript,
 behind the panel login; never add it to the public-path allowlist. Pages and their order (`SECTIONS`) are in
 `hermes_cli/bl_control_pages.py`, tables in `bl_control.py` (a new switch or limit is a line in `SWITCHES` or `LIMITS`),
 bars in `bl_control_charts.py`.
+
+**Agents are shown by project, not by store** (`bl_control.py` `Agent.group`): BigLobster's are those of `biglobster`,
+`team` and the main store, whose housekeeping (its backup, the watchers, the phone's key: `_HOUSEKEEPING`, by name) goes under
+«Hermes por dentro». It is only how the page shows them; YouTube's and Meta's keys live only in the main store, so its jobs
+stay there. An agent's name opens `/control/instrucciones`: its prompt and its profile's `SOUL.md`.
+
+**Limits are changed on `/control/ajustes`**, in two steps, and count from the agent's next read without a restart.
+`hermes_cli/bl_owner_settings.py` `SETTINGS` lists which and the values allowed; the choice is kept in
+`/opt/data/owner_settings.json` with its history, and wins over Coolify until it is given back on the same page. So when a
+limit does not follow Coolify, look there. `plugins/shorts/_env.py` reads it; a new one needs its reader to do the same.
 
 A hatched bar is a day nobody wrote down, never a good one. Runs come from each store's `executions.db`, which keeps its
 newest 1,000, a few days for a busy store; `incidents/history.py` saves those counts every hour in

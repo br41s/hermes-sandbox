@@ -76,12 +76,13 @@ a:hover>.tip,a:focus-visible>.tip{display:block}
 .key span{display:flex;align-items:center;gap:.35rem}
 .key i{width:.7rem;height:.7rem;border-radius:2px}
 .key span:not([class]) i{background:var(--idle)}
+pre.long{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border-radius:12px;padding:1rem 1.1rem;font:.85rem/1.55 ui-monospace,Menlo,monospace;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .back{margin:0 0 .5rem;font-size:.9rem}
 .pager{display:flex;justify-content:space-between;gap:1rem;margin:.75rem 0}
 @media(max-width:40rem){main{padding:1.25rem .8rem 2rem}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:.3rem .8rem .6rem}.bars>a,.bars>span,.cols>a{padding:0 .5px}}
 """
 
-LEGEND = ('<div class="key"><span class="ok"><i></i>Todo bien</span><span class="part"><i></i>Bien, visto una vez al día</span><span class="warn"><i></i>Algún fallo</span>'
+LEGEND = ('<div class="key"><span class="ok"><i></i>Todo bien</span><span class="part"><i></i>Bien, con datos a medias</span><span class="warn"><i></i>Algún fallo</span>'
           '<span class="bad"><i></i>Mal</span><span><i></i>Sin ejecuciones</span>'
           '<span class="none"><i></i>Sin datos guardados</span></div>')
 
