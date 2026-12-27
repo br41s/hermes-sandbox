@@ -1604,7 +1604,12 @@ distributor never wrote, working from that feed's own specifications, barcode,
 manufacturer reference and documents — not from a web search, which is what
 makes it safe to run unattended on thousands of products nobody has checked.
 Sold to a client with no feed it would go quiet on every run, having nothing to
-read. It needs no extra key. `maintenance` (the Website Maintenance subscription) requires no
+read. It needs no extra key. It starts with the products Google already shows, most
+seen first: the Monday Search Console watch leaves their codes in the profile home
+(`google_products.json`) and `next_product` sends them to the site as its priority list
+(`PUT /api/product-content/priority`, bl-site-package 1.51.0+), so a list saved there by
+hand lasts only until the next run. Without that file the site's own order stands: by
+price. `maintenance` (the Website Maintenance subscription) requires no
 extra flags. It *optionally* uses `--old-site-url`: when the profile carries
 `OLD_SITE_URL`, the daily check also sweeps the old site's published paths and
 reports the ones that now dead-end on the new site. Omit it and that one

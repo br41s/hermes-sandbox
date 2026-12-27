@@ -12,7 +12,8 @@ who pressed «Dar permiso con Google», for their own site only (``tools/search_
 
 It also leaves each rented site the list of its pages Google already shows, with the
 searches they appear for (``google_pages.json`` in the rental's home, read by the agents
-through ``bl_site_publish`` ``site_focus``), and keeps our own weekly record of every
+through ``bl_site_publish`` ``site_focus``), and the codes of the products Google shows
+(``google_products.json``: the Product Sheet Writer starts with those), and keeps our own weekly record of every
 site, first snapshot included, in ``<hermes home>/search-console/<host>.json``.
 
 For a rental with the SEO agent it judges each change that agent recorded
@@ -41,6 +42,7 @@ import re
 import stat
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -66,6 +68,11 @@ MAX_PAGES = 50
 MAX_QUERIES = 5
 QUERY_ROWS = 5000
 GOOGLE_FILE = "google_pages.json"  # tools/site_adapters/writing_pace.py reads it
+PRODUCTS_FILE = "google_products.json"  # tools/bl_site_product_tool.py reads it
+# A bl-site-package product page, /productos/<code>-<name>; not /productos/343/, a listing.
+PRODUCT_PAGE = r"/productos/([0-9]+)-"
+PRODUCT_ROWS = 25000  # Google answers by clicks, so all of them, to order by impressions
+MAX_PRODUCTS = 1000
 HISTORY_WEEKS = 104
 SEO_MONTHS = 3  # whole months, besides the current one, in a rental's monthly totals
 MAX_JUDGED = 25  # changes judged per site and run, one request each; the rest wait a week
@@ -130,6 +137,17 @@ def google_pages(request, prop: str, today: date) -> dict:
         if page and len(page["searches"]) < MAX_QUERIES:
             page["searches"].append(" ".join(str(query).split())[:120])
     return {"from": start.isoformat(), "to": end.isoformat(), "pages": pages}
+
+
+def google_products(request, prop: str, today: date) -> list[str]:
+    """The codes of the products Google shows, most seen first."""
+    end = today - timedelta(days=LAG_DAYS)
+    seen: Counter[str] = Counter()
+    for row in _rows(request, prop, end - timedelta(days=PAGES_DAYS - 1), end, ["page"], PRODUCT_ROWS, PRODUCT_PAGE):
+        found = re.search(PRODUCT_PAGE, row["keys"][0])
+        if found:
+            seen[found[1]] += int(row.get("impressions") or 0)
+    return [sku for sku, _ in seen.most_common(MAX_PRODUCTS)]
 
 
 def _own_file(path: Path) -> dict:
@@ -335,6 +353,9 @@ def run(found: list[tuple[str, Callable, str]], root: Path, today: date) -> str:
                 write_json(homes[host] / GOOGLE_FILE, {"measured_at": today.isoformat(), **pages})
                 if seo_changes(homes[host]):
                     write_json(homes[host] / RESULTS_FILE, seo_results(request, prop, host, homes[host], today))
+                products = google_products(request, prop, today)
+                if products:
+                    write_json(homes[host] / PRODUCTS_FILE, {"measured_at": today.isoformat(), "skus": products})
             if remember(root, host, week, pages):
                 new.append(host)
         except (RuntimeError, OSError, KeyError, ValueError) as error:  # requests' errors are OSError
