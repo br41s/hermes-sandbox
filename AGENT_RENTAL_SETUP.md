@@ -998,6 +998,9 @@ confirmation e-mail), mint one by hand in the container:
         --client-name "Tienda Ejemplo" --agents gap-hunter --runs-per-week 2 --days 14 \
         [--lang en] [--manual product-sheet-writer]
 
+Name a rehearsal `prueba-…` (or `test-…`, `canary-…`): Control and the 7-day alert count every
+other unfinished order as a customer who paid.
+
 `BL_CONNECT_BASE_URL` overrides the origin the page sends WordPress and OpenRouter
 back to (default `https://hermes.biglobster.top`; never taken from the request).
 The three paths are public on purpose (`dashboard_auth/public_paths.py`, held by

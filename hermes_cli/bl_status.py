@@ -259,7 +259,7 @@ def _section_backups(now: float, home: Path) -> str:
 
 
 def open_orders() -> list[tuple[str, dict]]:
-    """Paid orders the customer has not finished connecting, oldest first."""
+    """Paid orders the customer has not finished connecting, oldest first; our rehearsals are not orders."""
     notices_state = rental._load_state(notices.NOTICES_FILENAME)
     records = notices_state.get("orders", {})
     if not isinstance(records, dict):
@@ -267,7 +267,7 @@ def open_orders() -> list[tuple[str, dict]]:
     order_states = rental._load_state(rental.ORDERS_FILENAME)
     found = []
     for order_id, record in records.items():
-        if not isinstance(record, dict):
+        if not isinstance(record, dict) or notices.is_rehearsal(order_id):
             continue
         if notices._settled(order_states.get(order_id) or {}):
             continue

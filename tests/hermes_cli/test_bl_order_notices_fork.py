@@ -211,6 +211,14 @@ def test_an_order_open_for_seven_days_alerts_once_and_is_no_longer_reminded(home
     assert asyncio.run(notices.sweep(NOON + 8 * 86400))["alerts"] == [] and mail == [] and len(ceo) == 1
 
 
+def test_a_rehearsal_is_never_alerted_as_a_paid_order(home, mail, ceo):
+    _seed(home, NOON, exp=int(NOON) + 3600)
+    state = _state(home)
+    state["orders"]["prueba-e2"] = state["orders"].pop("cs_1")
+    rental._save_state(notices.NOTICES_FILENAME, state)
+    assert asyncio.run(notices.sweep(NOON + 8 * 86400))["alerts"] == [] and ceo == [] and mail == []
+
+
 def test_a_quiet_sweep_and_the_digest_send_nothing(home, mail, ceo):
     _orders()
     _seed(home, NOON)

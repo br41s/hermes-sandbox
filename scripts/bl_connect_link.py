@@ -14,6 +14,9 @@ order the page does not set up: they are refunded (the last page says so); ``--l
 the whole flow in English. ``--site-launch`` is the free website (BigLobster's pack offer): no
 site to type, the Site Launch questionnaire instead, then a blank instance from the pool.
 
+A rehearsal's ``--order-id`` starts with ``prueba-`` (or ``test-``, ``canary-``): Control then does
+not count it as a paid order.
+
 The link is valid for ``--days`` and provisions the order once; after that it shows the
 "done" page. Format: hermes_cli/bl_connect/order_link.py.
 """
