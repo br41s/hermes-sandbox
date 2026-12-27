@@ -689,6 +689,10 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   `<root>/tenant_profiles`, outside every home, so a tenant editing its own `.env` stays
   confined. **Without Landlock the terminal refuses to run for a
   tenant** (`TenantSandboxUnavailable`), never unconfined.
+- **The command gets only the tenant's own credentials** (2026-12-27): the launcher drops every variable
+  named like a secret (`*_SECRET`, `*_TOKEN`, `*_KEY`, `*_PASSWORD`…) whose value is not in the profile's `.env`.
+  Until then a rental's terminal held `BL_OPS_RUNNER_SECRET`, `BL_RENTAL_WEBHOOK_SECRET` and
+  `BL_SITES_TURNSTILE_SECRET` from the service env. Give a new service secret a name with one of those words.
 - **File tools: application check** (they run inside the shared gateway): `agent/file_safety.py`
   read/write guards refuse any path whose realpath is outside the profile home.
 - A shared prompt that writes a fixed `/tmp/...` path breaks for tenants: use

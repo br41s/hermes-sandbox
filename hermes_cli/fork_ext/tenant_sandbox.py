@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from agent.secret_scope import current_secret_scope, get_secret, is_multiplex_active, load_env_file
@@ -336,6 +338,27 @@ def _parse_args(argv: list[str]) -> tuple[list[str], str | None, list[str]]:
     return rw_roots, tmp, command
 
 
+# A variable that holds a credential, by a whole word of its name, or by a URL with a login in it.
+_SECRET_NAME = re.compile(
+    r"(?:^|_)(?:SECRET|TOKEN|PASSWORD|PASSWD|PASS|PASSPHRASE|KEY|KEYS|B64|CREDENTIALS?|PAT|DSN)(?:_|$)", re.IGNORECASE)
+_URL_LOGIN = re.compile(r"://[^/\s:@]*:[^/\s@]+@")
+# Hermes sets these per session, for the command itself.
+_SESSION_NAMES = frozenset({"HERMES_SESSION_KEY", "HERMES_RPC_TOKEN"})
+
+
+def inherited_secrets(environ: Mapping[str, str], own: Mapping[str, str]) -> list[str]:
+    """Names of the credentials in *environ* that are not the tenant's *own* (its ``.env``).
+
+    The gateway's process env is the whole service env, and the terminal's scrubbers remove only
+    the names they list: on 2026-12-26 a rental's command held ``BL_OPS_RUNNER_SECRET``,
+    ``BL_RENTAL_WEBHOOK_SECRET`` and ``BL_SITES_TURNSTILE_SECRET``. So this keeps what is the
+    tenant's instead of listing what is ours. Values are compared, not names: a tenant can write
+    any name into its own ``.env``."""
+    return [name for name, value in environ.items()
+            if value and name not in _SESSION_NAMES and own.get(name) != value
+            and (_SECRET_NAME.search(name) or _URL_LOGIN.search(value))]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Apply the ruleset, then exec the command; any failure exits 126 without exec."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -344,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         abi = landlock_abi()
         if abi < 1:
             raise OSError("Landlock is not available")
+        for name in inherited_secrets(os.environ, load_env_file(Path(rw_roots[0]) / ".env") if rw_roots else {}):
+            del os.environ[name]
         _apply_landlock(abi, rw_roots)
     except (OSError, ValueError) as exc:
         print(f"tenant_sandbox: {exc}", file=sys.stderr)
