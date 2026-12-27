@@ -14,8 +14,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from hermes_cli import bl_house_rules as rules
-from hermes_cli.bl_offboarding_page import _FORM_STYLE, _HEADERS
-from hermes_cli.bl_status import _STYLE, _e, _time, nav
+from hermes_cli.bl_offboarding_page import _FORM_STYLE
+from hermes_cli.bl_status import _HEADERS, _STYLE, _e, _time, nav
 
 router = APIRouter()
 

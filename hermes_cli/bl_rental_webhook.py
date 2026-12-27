@@ -48,6 +48,11 @@ from pydantic import BaseModel
 from tools.bl_site_client import USER_AGENT
 from utils import atomic_replace
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+
 _log = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -76,10 +81,49 @@ ORDERS_FILENAME = "bl_rental_orders.json"
 INSTANCES_FILENAME = "bl_site_instances.json"
 _STATE_FILE_MODE = 0o600
 
-# Guards the read-decide-write window on both files. FastAPI serialises these
-# handlers on one event loop, so an asyncio lock is enough within a process;
-# the files themselves are the cross-restart record.
-_state_lock = asyncio.Lock()
+class _StateLock:
+    """An asyncio lock that also holds a file lock, for ``async with``.
+
+    Two processes serve these handlers: the dashboard, and the gateway for the Webapp (the owner's
+    ``/reglas`` and ``/bajas``). The asyncio lock orders one process's handlers; the file lock keeps
+    the other from saving over what this one just read. It polls instead of blocking a thread, so a
+    cancelled request can never leave the file locked. The system drops it if the process dies."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._fd: Optional[int] = None
+
+    async def __aenter__(self) -> None:
+        await self._lock.acquire()
+        fd = None
+        try:
+            if fcntl is not None:
+                home = _hermes_home()
+                home.mkdir(parents=True, exist_ok=True)
+                fd = os.open(home / STATE_LOCK_FILENAME, os.O_RDWR | os.O_CREAT, _STATE_FILE_MODE)
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        await asyncio.sleep(0.05)
+            self._fd = fd
+        except BaseException:
+            if fd is not None:
+                os.close(fd)
+            self._lock.release()
+            raise
+
+    async def __aexit__(self, *_exc: object) -> None:
+        fd, self._fd = self._fd, None
+        if fd is not None:
+            os.close(fd)  # closing it unlocks it
+        self._lock.release()
+
+
+# Guards the read-decide-write window on both files, which are the cross-restart record.
+STATE_LOCK_FILENAME = ".bl_state.lock"
+_state_lock = _StateLock()
 
 
 # ---------------------------------------------------------------------------

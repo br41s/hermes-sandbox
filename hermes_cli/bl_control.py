@@ -1,9 +1,8 @@
 """``/control``: the owner's single page over what is otherwise spread out (fork-owned).
 
 Read-only: what is wrong now, how each publishing switch is set, how every agent is doing, each
-customer's settings and services, the OpenRouter spend against its caps, limits and models. The panel shows it in its own
-tab (``plugins/control``), in a frame, so its headers allow framing by the panel itself and
-nothing else. It reads local files only and never writes: the spend comes from the hourly
+customer's settings and services, the OpenRouter spend against its caps, limits and models. The
+Webapp and the panel show it in a frame, under their own menu entry (``plugins/control``). It reads local files only and never writes: the spend comes from the hourly
 watcher's ``last-sweep.json``.
 
 It stays behind the panel's login: never add it to the dashboard-auth public allowlist. No
@@ -26,12 +25,12 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple, Optional
 
 import hermes_yaml as yaml
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from hermes_cli import bl_offboarding as off
 from hermes_cli.bl_status import (
-    _HEADERS as _STATUS_HEADERS,
+    _HEADERS,
     _MADRID,
     _STYLE,
     STALE_SWEEP_SECONDS,
@@ -46,6 +45,7 @@ from hermes_cli.bl_status import (
 from hermes_cli.config import read_user_config_raw
 from hermes_cli.fork_ext.env_pins import is_rented_tenant
 from hermes_cli.profile_env import load_env_file
+from hermes_cli.web_server_surface import surface
 from hermes_constants import get_hermes_home
 from tools.site_adapters.writing_pace import CAP_ENV, SOFT_START_DAYS, SOFT_START_MAX, START_ENV
 
@@ -57,16 +57,10 @@ PATH = "/control"
 AGENTS_PATH = f"{PATH}/agentes"
 WINDOW_DAYS = 7
 MAX_ERROR_CHARS = 220
-_HEADERS = {
-    **_STATUS_HEADERS,
-    "X-Frame-Options": "SAMEORIGIN",
-    "Content-Security-Policy": _STATUS_HEADERS["Content-Security-Policy"].replace(
-        "frame-ancestors 'none'", "frame-ancestors 'self'"),
-}
 _PAGE_STYLE = """
 main{max-width:60rem}
 .scroll{overflow-x:auto}
-.tag{display:inline-block;padding:.1rem .5rem;border-radius:99px;font-size:.8rem;background:#eeeae4;color:#4d473f}
+.tag{display:inline-block;padding:.1rem .5rem;border-radius:.75rem;font-size:.8rem;background:#eeeae4;color:#4d473f}
 .tag.ok{background:#d9efdd;color:#1f5a2f}
 .tag.warn{background:#fdeeb5;color:#6f4a08}
 .tag.bad{background:#f9d3d3;color:#8f1414}
@@ -364,7 +358,7 @@ def _agent_group(title: str, note: str, found: list[Agent]) -> str:
             + (f"<details><summary>En pausa</summary><ul>{paused}</ul></details>" if paused else ""))
 
 
-def render_agents(now: float, home: Path) -> str:
+def render_agents(now: float, home: Path, cron_href: str = "/cron") -> str:
     """``/control/agentes``: every agent under the customer it works for, then BigLobster's own."""
     found, unreadable = agents(home, now)
     rented = customers(home)
@@ -374,7 +368,8 @@ def render_agents(now: float, home: Path) -> str:
     own = dict.fromkeys(a.profile for a in found if a.profile not in names)
     groups += [_agent_group(f"Perfil {name}", "", [a for a in found if a.profile == name]) for name in own]
     body = (_unreadable(unreadable) + "".join(groups)
-            + '<p class="muted">Para pausarlos o cambiarlos: <a href="/cron">Cron</a>.</p>')
+            # A page of the app around the frame, so it opens in the whole window.
+            + f'<p class="muted">Para pausarlos o cambiarlos: <a href="{cron_href}" target="_top">tareas programadas</a>.</p>')
     return _document(AGENTS_PATH, "Agentes, cliente a cliente", now, body)
 
 
@@ -507,9 +502,9 @@ def _section_spend(sweep: dict) -> str:
 
 _ELSEWHERE = """<h2>Lo que sigue fuera</h2><ul>
 <li>Tope diario de gasto y voces de los shorts:
-<a href="https://github.com/br41s/hermes-sandbox/settings/variables/actions">variables de GitHub</a>.</li>
-<li>Topes de cada clave: <a href="https://openrouter.ai/settings/keys">OpenRouter</a>.</li>
-<li>Gasto de la voz de Ali: <a href="https://aistudio.google.com/">Google AI Studio</a>. Su guion está en Dograh.</li>
+<a href="https://github.com/br41s/hermes-sandbox/settings/variables/actions" target="_blank" rel="noopener">variables de GitHub</a>.</li>
+<li>Topes de cada clave: <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">OpenRouter</a>.</li>
+<li>Gasto de la voz de Ali: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a>. Su guion está en Dograh.</li>
 <li>Claves y contraseñas: Coolify.</li></ul>"""
 
 
@@ -538,8 +533,7 @@ SECTIONS: tuple[Callable[[Facts], str], ...] = (
 def _document(path: str, title: str, now: float, body: str) -> str:
     return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            # Shown inside the panel's tab: its links open in the whole window, not in the frame.
-            f'<base target="_top"><title>{_e(title)}</title><style>{_STYLE}{_PAGE_STYLE}</style></head><body><main>'
+            f'<title>{_e(title)}</title><style>{_STYLE}{_PAGE_STYLE}</style></head><body><main>'
             f'{nav(path)}<h1>{_e(title)}</h1><p class="muted">Generado {_e(_time(now))}, hora de Madrid. Solo para ver.</p>'
             f"{body}</main></body></html>")
 
@@ -557,5 +551,7 @@ def control() -> HTMLResponse:
 
 
 @router.get(AGENTS_PATH)
-def control_agents() -> HTMLResponse:
-    return HTMLResponse(render_agents(time.time(), get_hermes_home()), headers=_HEADERS)
+def control_agents(request: Request) -> HTMLResponse:
+    # The Webapp's routes live after the ``#``; the panel's are plain paths.
+    cron = "/#/cron" if surface(request.app.state) == "webapp" else "/cron"
+    return HTMLResponse(render_agents(time.time(), get_hermes_home(), cron), headers=_HEADERS)

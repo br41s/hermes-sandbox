@@ -440,3 +440,26 @@ def test_plugin_updates_never_auto_apply(home):
     assert _cfg(home / "profiles" / "bl-shoroban" / "config.yaml")["plugins"]["auto_apply"] is False
     from hermes_cli.plugins_cadence import auto_apply_enabled
     assert auto_apply_enabled(lambda section, key: _cfg(home / "config.yaml")[section][key]) is False
+
+
+def test_boot_puts_the_control_page_in_the_webapp_and_only_rewrites_a_change(home, capsys):
+    import re
+
+    placed = home / "desktop-plugins" / br.APP_PAGE_NAME / "plugin.js"
+    br.place_app_page(home)
+    source = placed.read_text(encoding="utf-8")
+    assert source == br.APP_PAGE_SRC.read_text(encoding="utf-8")
+    assert f"id: '{br.APP_PAGE_NAME}'" in source and "src: '/control'" in source
+    # The Webapp's loader refuses any other import.
+    assert set(re.findall(r"from '([^']+)'", source)) <= {"@hermes/plugin-sdk", "react", "react/jsx-runtime"}
+    capsys.readouterr()
+    br.place_app_page(home)
+    assert capsys.readouterr().out == ""
+    placed.write_text("old", encoding="utf-8")
+    br.place_app_page(home)
+    assert placed.read_text(encoding="utf-8") == source
+
+
+def test_a_control_page_that_cannot_be_placed_does_not_stop_the_boot(home, capsys):
+    br.place_app_page(home, home / "missing.js")
+    assert "not placed in the Webapp" in capsys.readouterr().out
