@@ -2,7 +2,7 @@
  * Control — Dashboard Plugin
  *
  * The menu entry for the owner's page. The page itself is plain HTML that Hermes renders at
- * /control (hermes_cli/bl_control.py); this tab shows it in a frame so the panel's menu stays.
+ * /control (hermes_cli/bl_control_pages.py); this tab shows it in a frame so the panel's menu stays.
  *
  * Plain IIFE, no build step, like the cron-tools plugin bundle.
  */

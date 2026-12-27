@@ -1,13 +1,10 @@
-"""``/control``: the owner's single page over what is otherwise spread out (fork-owned).
+"""What the owner's ``/control`` pages say in tables: switches, agents, customers, spend, limits,
+models (fork-owned). ``bl_control_pages.py`` lays the pages out and serves them, ``bl_control_days.py``
+reads the history behind their bars and ``bl_control_charts.py`` draws.
 
-Read-only: what is wrong now, how each publishing switch is set, how every agent is doing, each
-customer's settings and services, the OpenRouter spend against its caps, limits and models. The
-Webapp and the panel show it in a frame, under their own menu entry (``plugins/control``). It reads local files only and never writes: the spend comes from the hourly
-watcher's ``last-sweep.json``.
-
-It stays behind the panel's login: never add it to the dashboard-auth public allowlist. No
-JavaScript, every dynamic value is escaped, and no key is ever shown. A store that cannot be read
-is said to be unreadable, never shown as empty.
+Read-only, local files only: the spend comes from the hourly watcher's ``last-sweep.json``. Every
+dynamic value is escaped, and no key is ever shown. A store that cannot be read is said to be
+unreadable, never shown as empty.
 """
 
 from __future__ import annotations
@@ -17,56 +14,29 @@ import logging
 import os
 import re
 import sqlite3
-import time
 from collections import Counter
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
+from urllib.parse import urlencode
 
 import hermes_yaml as yaml
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
-
-from hermes_cli import bl_offboarding as off
-from hermes_cli.bl_status import (
-    _HEADERS,
-    _MADRID,
-    _STYLE,
-    STALE_SWEEP_SECONDS,
-    _age,
-    _e,
-    _iso_ts,
-    _load_sweep,
-    _time,
-    nav,
-    open_orders,
-)
+from cron.fork_ext.run_days import stores
+from hermes_cli.bl_control_charts import meter
+from hermes_cli.bl_status import _MADRID, _e, _iso_ts, _time
 from hermes_cli.config import read_user_config_raw
 from hermes_cli.fork_ext.env_pins import is_rented_tenant
 from hermes_cli.profile_env import load_env_file
-from hermes_cli.web_server_surface import surface
-from hermes_constants import get_hermes_home
 from tools.site_adapters.writing_pace import CAP_ENV, SOFT_START_DAYS, SOFT_START_MAX, START_ENV
 
 _log = logging.getLogger(__name__)
 
-router = APIRouter()
-
-PATH = "/control"
-AGENTS_PATH = f"{PATH}/agentes"
+AGENTS_PATH = "/control/agentes"
+AGENT_PATH = "/control/agente"
+PROFILE_PATH = "/control/perfil"
 WINDOW_DAYS = 7
 MAX_ERROR_CHARS = 220
-_PAGE_STYLE = """
-main{max-width:60rem}
-.scroll{overflow-x:auto}
-.tag{display:inline-block;padding:.1rem .5rem;border-radius:.75rem;font-size:.8rem;background:#eeeae4;color:#4d473f}
-.tag.ok{background:#d9efdd;color:#1f5a2f}
-.tag.warn{background:#fdeeb5;color:#6f4a08}
-.tag.bad{background:#f9d3d3;color:#8f1414}
-td small{display:block}
-summary{cursor:pointer;margin:.6rem 0}
-"""
 
 
 def _tag(kind: str, text: str) -> str:
@@ -80,36 +50,6 @@ def _muted(text: Any) -> str:
 def _table(head: tuple[str, ...], rows: list[str]) -> str:
     cells = "".join(f"<th>{_e(h)}</th>" for h in head)
     return f'<div class="scroll"><table><thead><tr>{cells}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
-
-
-# ── what is wrong now ───────────────────────────────────────────────────────
-
-def _section_now(now: float, sweep: dict) -> str:
-    parts = ["<h2>Ahora mismo</h2>"]
-    at = _iso_ts(sweep.get("at"))
-    incidents = sweep.get("incidents")
-    count = len(incidents) if isinstance(incidents, list) else 0
-    if at is None or now - at > STALE_SWEEP_SECONDS:
-        seen = f"no pasa desde {_time(at)} ({_age(now - at)})" if at else "todavía no ha pasado"
-        parts.append(f'<p class="box bad">El vigilante {_e(seen)}, así que puede haber fallos sin ver.</p>')
-    if count:
-        noun = "incidencia abierta" if count == 1 else "incidencias abiertas"
-        parts.append(f'<p class="box bad">{count} {noun}. <a href="/estado">Ver el detalle</a></p>')
-    elif at is not None and now - at <= STALE_SWEEP_SECONDS:
-        parts.append(f'<p class="box ok">Sin incidencias (última revisión {_e(_time(at))}).</p>')
-    pending = len(open_orders())
-    if pending:
-        noun = "pedido pagado sin terminar" if pending == 1 else "pedidos pagados sin terminar"
-        parts.append(f'<p class="box warn">{pending} {noun}. <a href="/estado">Verlos</a></p>')
-    try:
-        leaving = len(off.load()["cases"])
-    except RuntimeError:
-        parts.append('<p class="box bad">No he podido leer las bajas de clientes.</p>')
-    else:
-        if leaving:
-            noun = "cliente dándose de baja" if leaving == 1 else "clientes dándose de baja"
-            parts.append(f'<p class="box warn">{leaving} {noun}. <a href="/bajas">Verlos</a></p>')
-    return "".join(parts)
 
 
 # ── switches ────────────────────────────────────────────────────────────────
@@ -169,17 +109,17 @@ def _setting(dotenv: dict, name: str, scoped: bool = True) -> str:
     return str((scoped and dotenv.get(name)) or os.environ.get(name) or "").strip()
 
 
-def _section_switches(home: Path) -> str:
+def section_switches(home: Path) -> str:
     dotenv = load_env_file(home / ".env")
     rows = []
     for name, what, read, scoped in SWITCHES:
         kind, text = read(_setting(dotenv, name, scoped))
-        rows.append(f"<tr><td>{_e(what)}<small><code>{_e(name)}</code></small></td><td>{_tag(kind, text)}</td></tr>")
+        rows.append(f'<tr id="{_e(name)}"><td>{_e(what)}<small><code>{_e(name)}</code></small></td><td>{_tag(kind, text)}</td></tr>')
     return ("<h2>Interruptores</h2>" + _table(("Qué hace", "Cómo está"), rows)
             + '<p class="muted">Por ahora se cambian en Coolify, y hay que parar y arrancar Hermes.</p>')
 
 
-def _section_limits(home: Path) -> str:
+def section_limits(home: Path) -> str:
     dotenv = load_env_file(home / ".env")
     rows = []
     for name, what, default in LIMITS:
@@ -197,7 +137,7 @@ def _model_name(value: Any) -> str:
     return str(value or "—")
 
 
-def _section_models(home: Path) -> str:
+def section_models(home: Path) -> str:
     profiles = home / "profiles"
     folders = [("principal", home)] + (
         [(p.name, p) for p in sorted(profiles.iterdir())] if profiles.is_dir() else [])
@@ -232,14 +172,6 @@ class Agent(NamedTuple):
     readable: bool  # False when the store's run history could not be read
 
 
-def _stores(home: Path) -> list[tuple[str, Path]]:
-    profiles = home / "profiles"
-    found = [("principal", home)]
-    if profiles.is_dir():
-        found += [(p.name, p) for p in sorted(profiles.iterdir())]
-    return [(name, path) for name, path in found if (path / "cron" / "jobs.json").is_file()]
-
-
 def _runs(store: Path, now: float) -> Optional[dict[str, Counter]]:
     """``{job: runs by status}`` of the last days; None when the history cannot be read."""
     db = store / "cron" / "executions.db"
@@ -265,7 +197,7 @@ def agents(home: Path, now: float) -> tuple[list[Agent], list[str]]:
     from cron.jobs import effective_job_state
 
     found, unreadable = [], []
-    for profile, store in _stores(home):
+    for profile, store in stores(home):
         try:
             data = json.loads((store / "cron" / "jobs.json").read_text(encoding="utf-8-sig"), strict=False)
             jobs = data["jobs"] if isinstance(data, dict) else data
@@ -303,6 +235,18 @@ def _when(value: Any) -> str:
     return _time(ts) if ts is not None else "—"
 
 
+def agent_name(agent: Agent) -> str:
+    return str(agent.job.get("name") or agent.job.get("id") or "sin nombre")
+
+
+def agent_href(agent: Agent) -> str:
+    return f"{AGENT_PATH}?{urlencode({'perfil': agent.profile, 'id': agent.job.get('id') or ''})}"
+
+
+def profile_href(profile: str) -> str:
+    return f"{PROFILE_PATH}?{urlencode({'nombre': profile})}"
+
+
 def _agent_row(agent: Agent) -> str:
     from agent.redact import redact_sensitive_text
 
@@ -315,7 +259,7 @@ def _agent_row(agent: Agent) -> str:
     failed = agent.runs["failed"] + agent.runs["unknown"]
     week = f"{done} bien, {failed} mal" if agent.readable else "no se puede leer"
     owner = agent.profile + (f" · {agent.job['model']}" if agent.job.get("model") else "")
-    return (f"<tr><td>{_e(agent.job.get('name') or agent.job.get('id'))}{_muted(owner)}</td>"
+    return (f'<tr><td><a href="{_e(agent_href(agent))}">{_e(agent_name(agent))}</a>{_muted(owner)}</td>'
             f"<td>{_tag(kind, words)}{error}</td><td>{_e(_when(agent.job.get('last_run_at')))}</td>"
             f"<td>{_e(_when(agent.job.get('next_run_at')))}</td><td>{_e(week)}</td></tr>")
 
@@ -343,34 +287,6 @@ def _count(found: list[Agent]) -> str:
 def _agent_table(rows: list[Agent]) -> str:
     return _table(("Agente", "Cómo va", "Última vez", "Próxima", f"Últimos {WINDOW_DAYS} días"),
                   [_agent_row(a) for a in rows]) if rows else ""
-
-
-def _section_agents(found: list[Agent], unreadable: list[str]) -> str:
-    """The summary on the first page: only the ones that need looking at."""
-    return ("<h2>Agentes</h2>" + _unreadable(unreadable) + _count(found) + _agent_table(_failing(found))
-            + f'<p><a href="{AGENTS_PATH}">Ver todos, cliente a cliente</a></p>')
-
-
-def _agent_group(title: str, note: str, found: list[Agent]) -> str:
-    paused = "".join(f"<li>{_e(a.job.get('name') or a.job.get('id'))} {_muted(a.job.get('paused_reason'))}</li>"
-                     for a in found if a.state == "paused")
-    return (f"<h2>{_e(title)}</h2>{_muted(note)}{_count(found)}" + _agent_table(_active(found))
-            + (f"<details><summary>En pausa</summary><ul>{paused}</ul></details>" if paused else ""))
-
-
-def render_agents(now: float, home: Path, cron_href: str = "/cron") -> str:
-    """``/control/agentes``: every agent under the customer it works for, then BigLobster's own."""
-    found, unreadable = agents(home, now)
-    rented = customers(home)
-    groups = [_agent_group(c.env.get("CUSTOMER_NAME") or c.profile, c.env.get("BL_SITE_URL") or "No se puede leer su ficha",
-                           [a for a in found if a.profile == c.profile]) for c in rented]
-    names = {c.profile for c in rented}
-    own = dict.fromkeys(a.profile for a in found if a.profile not in names)
-    groups += [_agent_group(f"Perfil {name}", "", [a for a in found if a.profile == name]) for name in own]
-    body = (_unreadable(unreadable) + "".join(groups)
-            # A page of the app around the frame, so it opens in the whole window.
-            + f'<p class="muted">Para pausarlos o cambiarlos: <a href="{cron_href}" target="_top">tareas programadas</a>.</p>')
-    return _document(AGENTS_PATH, "Agentes, cliente a cliente", now, body)
 
 
 # ── customers ───────────────────────────────────────────────────────────────
@@ -411,18 +327,20 @@ def customers(home: Path) -> list[Customer]:
     return found
 
 
-def _section_customers(home: Path, now: float, found: list[Agent]) -> str:
+def section_customers(home: Path, now: float, found: list[Agent], only: Optional[str] = None) -> str:
     today = datetime.fromtimestamp(now, _MADRID).date()
     rows = []
     for profile, env in customers(home):
+        if only not in (None, profile):
+            continue
         name = env.get("CUSTOMER_NAME") or profile
         if not env.get("BL_SITE_URL"):
-            rows.append(f'<tr class="bad"><td>{_e(name)}</td><td colspan="3">No se puede leer su ficha</td></tr>')
+            rows.append(f'<tr class="bad"><td><a href="{_e(profile_href(profile))}">{_e(name)}</a></td><td colspan="3">No se puede leer su ficha</td></tr>')
             continue
         mine = [a for a in found if a.profile == profile]
         failing = len(_failing(mine))
         draft = str(env.get("SITE_PUBLISH_MODE") or "").strip().lower() == "draft"
-        rows.append(f"<tr><td>{_e(name)}{_muted(env['BL_SITE_URL'])}</td>"
+        rows.append(f'<tr><td><a href="{_e(profile_href(profile))}">{_e(name)}</a>{_muted(env["BL_SITE_URL"])}</td>'
                     f"<td>{'En borrador' if draft else 'Directo'}</td><td>{_e(_pace(env, today))}</td>"
                     f"<td>{len(_active(mine))}{' ' + _tag('bad', f'{failing} con problemas') if failing else ''}</td></tr>")
     if not rows:
@@ -440,8 +358,9 @@ _SERVICE_STATES = {
 }
 
 
-def _section_services(home: Path) -> str:
-    """Each customer's chat, receptionist and WhatsApp, from the records the connect page keeps."""
+def section_services(home: Path, only: Optional[str] = None) -> str:
+    """Each customer's chat, receptionist and WhatsApp, from the records the connect page keeps;
+    ``only`` is one customer's profile."""
     rows, problems = [], []
     for label, filename, key in _SERVICES:
         try:
@@ -453,6 +372,8 @@ def _section_services(home: Path) -> str:
             problems.append(f'<p class="box bad">No he podido leer los datos de {_e(label)}.</p>')
             continue
         for rec in records:
+            if only is not None and rec.get("profile") != only:
+                continue
             kind, words = _SERVICE_STATES.get(str(rec.get("status")), ("", "Preparándose"))
             rows.append(f"<tr><td>{_e(rec.get('company_name') or rec.get('profile') or 'sin nombre')}</td><td>{_e(label)}</td>"
                         f"<td>{_tag(kind, words)}</td><td>{_e(rec.get('number') or '—')}</td></tr>")
@@ -469,7 +390,7 @@ def _money(value: Any) -> str:
     return f"{value:.2f} $" if isinstance(value, (int, float)) else "—"
 
 
-def _section_spend(sweep: dict) -> str:
+def section_spend(sweep: dict) -> str:
     parts = ["<h2>Gasto de OpenRouter</h2>"]
     records = sweep.get("openrouter")
     records = [r for r in records if isinstance(r, dict)] if isinstance(records, list) else []
@@ -492,6 +413,8 @@ def _section_spend(sweep: dict) -> str:
             low = isinstance(left, (int, float)) and left <= limit * 0.2
             kind = "bad" if isinstance(left, (int, float)) and left <= 0 else "warn" if low else "ok"
             state = _tag(kind, f"Quedan {_money(max(left, 0) if isinstance(left, (int, float)) else None)}")
+            if limit > 0 and isinstance(left, (int, float)):
+                state += meter(1 - left / limit, kind if kind != "ok" else "")
         rows.append(f"<tr><td>{_e(who)}</td><td>{state}</td><td>{_e(cap)}</td>"
                     f"<td>{_e(_money(record.get('usage_daily')))}</td><td>{_e(_money(record.get('usage_weekly')))}</td>"
                     f"<td>{_e(_money(record.get('usage_monthly')))}</td></tr>")
@@ -500,58 +423,9 @@ def _section_spend(sweep: dict) -> str:
     return "".join(parts)
 
 
-_ELSEWHERE = """<h2>Lo que sigue fuera</h2><ul>
+ELSEWHERE = """<h2>Lo que sigue fuera</h2><ul>
 <li>Tope diario de gasto y voces de los shorts:
 <a href="https://github.com/br41s/hermes-sandbox/settings/variables/actions" target="_blank" rel="noopener">variables de GitHub</a>.</li>
 <li>Topes de cada clave: <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">OpenRouter</a>.</li>
 <li>Gasto de la voz de Ali: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a>. Su guion está en Dograh.</li>
 <li>Claves y contraseñas: Coolify.</li></ul>"""
-
-
-class Facts(NamedTuple):
-    now: float
-    home: Path
-    sweep: dict
-    agents: list[Agent]
-    unreadable: list[str]
-
-
-# The page, top to bottom. Moving a section is moving its line.
-SECTIONS: tuple[Callable[[Facts], str], ...] = (
-    lambda f: _section_now(f.now, f.sweep),
-    lambda f: _section_switches(f.home),
-    lambda f: _section_agents(f.agents, f.unreadable),
-    lambda f: _section_customers(f.home, f.now, f.agents),
-    lambda f: _section_services(f.home),
-    lambda f: _section_spend(f.sweep),
-    lambda f: _section_limits(f.home),
-    lambda f: _section_models(f.home),
-    lambda f: _ELSEWHERE,
-)
-
-
-def _document(path: str, title: str, now: float, body: str) -> str:
-    return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            f'<title>{_e(title)}</title><style>{_STYLE}{_PAGE_STYLE}</style></head><body><main>'
-            f'{nav(path)}<h1>{_e(title)}</h1><p class="muted">Generado {_e(_time(now))}, hora de Madrid. Solo para ver.</p>'
-            f"{body}</main></body></html>")
-
-
-def render(now: float, home: Path) -> str:
-    found, unreadable = agents(home, now)
-    facts = Facts(now, home, _load_sweep(home), found, unreadable)
-    return _document(PATH, "Control", now, "".join(section(facts) for section in SECTIONS))
-
-
-# Not async: they open every store's database, so FastAPI runs them off the event loop.
-@router.get(PATH)
-def control() -> HTMLResponse:
-    return HTMLResponse(render(time.time(), get_hermes_home()), headers=_HEADERS)
-
-
-@router.get(AGENTS_PATH)
-def control_agents(request: Request) -> HTMLResponse:
-    # The Webapp's routes live after the ``#``; the panel's are plain paths.
-    cron = "/#/cron" if surface(request.app.state) == "webapp" else "/cron"
-    return HTMLResponse(render_agents(time.time(), get_hermes_home(), cron), headers=_HEADERS)
