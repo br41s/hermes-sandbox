@@ -1162,11 +1162,15 @@ DEP_LOCKFILE_TIERS = {
     # uv.lock is split per package by `_dep_uv_tier`; this is only the fallback
     # when the lock cannot be read, and it must not claim image membership.
     "uv.lock": "runtime (uv.lock; image membership not checked)",
-    "package-lock.json": "runtime (web/ui-tui in image; apps/desktop is NOT)",
+    "pnpm-lock.yaml": (
+        "build (the web, TUI and Webapp bundles built from it ship; "
+        "its node_modules and the Electron toolchain do NOT)"),
     "plugins/platforms/photon/sidecar/package-lock.json": (
         "runtime (photon sidecar, npm ci'd into the image; "
         "open-graph-scraper fetches URLs chosen by message senders)"),
-    "website/package-lock.json": "build-only (docs site, never in the image)",
+    "scripts/whatsapp-bridge/package-lock.json": (
+        "on-demand (the image ships the source and never installs it)"),
+    "apps/docs/package-lock.json": "build-only (docs site, never in the image)",
 }
 DEP_UV_IN_IMAGE = "runtime (production image)"
 DEP_UV_ON_DEMAND = "runtime (on-demand install, not in image)"

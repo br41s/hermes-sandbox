@@ -272,6 +272,27 @@ when a fixed release clears the gate; do not suppress and do not waive.
   `npm` field). The `node` and `npm` pins move independently, so the npm bump alone
   closes the 6.27.0 copy.
 
+## 2026-12-27 — the 10 entries on /estado (29 high alerts, 0 critical)
+
+Ten is (package, version, lockfile) groups, for five packages. Checked against the running
+container (`cd03021af`), read-only.
+
+| Package | Tier | Was → now | Decision |
+|---|---|---|---|
+| `pypdf` | **`uv.lock`, in the image** (`documents` extra) | 6.21.4 → 7.4.1 | **Real exposure, patched.** CVE-2026-150312: a crafted PDF makes the character-map parser use a lot of memory. The `pdf` skill opens PDFs that other people write. 7.x refuses `merge_page` on a page no writer owns, so `pdf_stamp.py` (an upstream file) now adds the page to the writer first; that works on 6.x too. |
+| `parse5` | docs, photon sidecar, and `pnpm-lock.yaml` (bundled into the Webapp, where it runs in the owner's browser) | 7.3.0 / 8.0.1 → 8.1.1 | **Patched** with one override per lockfile. CVE-2026-133245: two consecutive low surrogates throw a `RangeError`. In the Webapp that is one message failing to render, never the server. In the sidecar a UTF-16 page reproduces it with 7.3.0 and not with 8.1.1. |
+| `tar` | `pnpm-lock.yaml`, desktop build chain, **absent from the image** | 7.5.24 (fix is 8.x) | **Accepted until 2027-03-31** (21 CVEs). |
+| `domutils` | photon sidecar, baked in, **photon not enabled** | 3.2.2 (no 3.x fix) | **Accepted until 2027-03-31.** Re-open before enabling photon. |
+| `transformers` | opt-in `kittentts` extra, **not installed** | 5.24.1 (fix 5.25.0) | **Accepted until 2027-03-31.** The flaw is in `transformers serve`; the fix needs `huggingface-hub` 2.x and we pin 1.33.0. |
+
+Left open, not suppressed (medium): `domutils` ×4, `minimatch` ×2, `pillow` 13.0.0
+(`ImageMath` division, which our code does not use; no fixed release) and `tar` ×1.
+The npm that the image vendors bundles `tar` 7.5.22, which no lockfile shows; it only runs
+when npm installs something. It goes with the next `pm/lock.json` npm bump that carries tar 8.
+
+The watcher's tier table still named `package-lock.json` and `website/`, so five of the ten read
+"unknown reachability". It now covers every lockfile the scan reads, and a test keeps it so.
+
 ## Part 2 — the standing owner
 
 Nothing told anyone when a new alert appeared. That is why the queue reached
