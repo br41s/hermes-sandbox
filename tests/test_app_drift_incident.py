@@ -121,6 +121,17 @@ class TestWatchPaths:
         assert len(_run(_snapshot([app]), fn)) == 1
 
 
+class TestRepoNotes:
+    def test_a_change_to_repo_notes_only_is_silent(self):
+        fn, _ = _constant(_compare(files=["claude.md", "api/README.md"]))
+        assert _run(_snapshot(), fn) == []
+
+    def test_other_markdown_and_mixed_changes_still_fire(self):
+        for files in (["content/blog/post.md"], ["CLAUDE.md", "api/server.py"]):
+            fn, _ = _constant(_compare(files=files))
+            assert len(_run(_snapshot(), fn)) == 1
+
+
 class TestSettleAndGrace:
     def test_omitted_files_list_is_unknown_not_inert(self):
         fn, _ = _constant(_compare(omit_files=True))
