@@ -28,18 +28,18 @@ from cron.fork_ext.run_days import DAY_ZONE, ledger, stores
 from hermes_cli import bl_control as c
 from hermes_cli import bl_control_charts as charts
 from hermes_cli import bl_control_days as days
+from hermes_cli import bl_control_instructions as instructions
+from hermes_cli import bl_control_settings as settings
 from hermes_cli import bl_offboarding as off
 from hermes_cli import bl_site_ops
 from hermes_cli.bl_status import (
     _HEADERS,
-    _STYLE,
     STALE_SWEEP_SECONDS,
     _age,
     _e,
     _iso_ts,
     _load_sweep,
     _time,
-    nav,
     open_orders,
 )
 from hermes_cli.profile_env import load_env_file
@@ -47,11 +47,11 @@ from hermes_cli.web_server_surface import surface
 from hermes_constants import get_hermes_home
 
 router = APIRouter()
+router.include_router(settings.router)
 
 PATH = "/control"
 SITES_PATH = f"{PATH}/webs"
 SPEND_PATH = f"{PATH}/gasto"
-SETTINGS_PATH = f"{PATH}/ajustes"
 DAY_PATH = f"{PATH}/dia"
 MAX_RUNS_A_DAY = 400
 AGENT_RUNS = 30
@@ -68,29 +68,44 @@ class Facts(NamedTuple):
     sweep: dict
     agents: list[c.Agent]
     unreadable: list[str]
-    history: days.History
+    history: days.History  # by store
+    by_group: days.History
     customers: list[c.Customer]
 
     def name(self, profile: str) -> str:
-        """The customer behind a profile, else the profile's own name."""
+        """The customer behind a group, else the group's own name."""
+        if profile in c.GROUP_NAMES:
+            return c.GROUP_NAMES[profile]
         found = next((x for x in self.customers if x.profile == profile), None)
         return str(found.env.get("CUSTOMER_NAME") or profile) if found else profile.capitalize()
 
     def of(self, profile: str) -> list[c.Agent]:
-        return [a for a in self.agents if a.profile == profile]
+        return [a for a in self.agents if a.group == profile]
+
+    def find(self, store: str, job_id: str) -> Optional[c.Agent]:
+        return next((a for a in self.agents if a.profile == store and str(a.job.get("id") or "") == job_id), None)
+
+    def group_of(self, store: str, job_id: str) -> str:
+        """A job that is gone has no name left to go by, so it stays with its store."""
+        agent = self.find(store, job_id)
+        return agent.group if agent else c.store_group(store)
+
+    def problems(self, profile: str) -> list[str]:
+        """The group's stores that could not be read."""
+        return [s for s in c.group_stores(profile) if s in self.unreadable + self.history.unreadable]
 
 
 def facts(now: float, home: Path) -> Facts:
     found, unreadable = c.agents(home, now)
-    return Facts(now, home, _load_sweep(home), found, unreadable, days.load(home, now), c.customers(home))
-
-
-def _document(path: str, title: str, now: float, body: str, back: str = "") -> str:
-    return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-            f'<title>{_e(title)}</title><style>{_STYLE}{charts.STYLE}</style></head><body><main>'
-            f'{nav(path)}{back}<h1>{_e(title)}</h1><p class="muted">Generado {_e(_time(now))}, hora de Madrid. Solo para ver.</p>'
-            f"{body}</main></body></html>")
+    history = days.load(home, now)
+    names = [name for name, _folder in stores(home)]
+    groups = dict.fromkeys([c.OWN, *(c.store_group(name) for name in names if name != c.MAIN), c.MAIN])
+    f = Facts(now, home, _load_sweep(home), found, unreadable, history, history, c.customers(home))
+    by_group = days.grouped(history, {g: c.group_stores(g) for g in groups}, f.group_of)
+    # The main store's two groups are always there; an empty one only takes room.
+    shown = {g: runs for g, runs in by_group.runs.items()
+             if g not in (c.MAIN, c.OWN) or f.of(g) or any(runs.values()) or f.problems(g)}
+    return f._replace(by_group=by_group._replace(runs=shown))
 
 
 def _back(href: str, words: str) -> str:
@@ -196,7 +211,7 @@ def _tiles(f: Facts, leaving: Optional[int]) -> str:
         charts.tile("/estado", "Webs libres", str(free), f"objetivo {bl_site_ops.POOL_TARGET_FREE}, para clientes nuevos",
                     "bad" if not free else "warn" if free < bl_site_ops.POOL_TARGET_FREE else "ok"),
         charts.tile(SPEND_PATH, "Gasto de hoy", c._money(sum(today)) if today else "Sin datos", "OpenRouter, todas las claves"),
-        charts.tile(SETTINGS_PATH, "Interruptores", _switches_on(f.home), "encendidos"),
+        charts.tile(settings.PATH, "Interruptores", _switches_on(f.home), "encendidos"),
     )) + "</div>"
 
 
@@ -213,8 +228,8 @@ def _share(value: Optional[float]) -> str:
 
 
 def _profile_row(f: Facts, profile: str) -> str:
-    share = "no se puede leer" if profile in f.history.unreadable else _share(days.run_share(f.history, profile))
-    return charts.bar_row(f.name(profile), c.profile_href(profile), share, days.run_cells(f.history, profile),
+    share = "no se puede leer" if profile in f.by_group.unreadable else _share(days.run_share(f.by_group, profile))
+    return charts.bar_row(f.name(profile), c.profile_href(profile), share, days.run_cells(f.by_group, profile),
                           lambda cell: _day_href(cell.day, profile))
 
 
@@ -225,10 +240,10 @@ def _site_note(cells: list[days.Cell]) -> str:
         f"{_plural(wrong, 'día', 'días')} con fallos de {len(seen)}" if wrong else f"{_plural(len(seen), 'día', 'días')} sin fallos")
 
 
-def _site_row(f: Facts, profile: str) -> str:
+def _site_row(f: Facts, profile: str, own_page: bool = False) -> str:
     url = next((str(x.env.get("BL_SITE_URL") or "") for x in f.customers if x.profile == profile), "")
     cells = days.site_cells(f.history, f.home / "profiles" / profile, days.watched_as(f.history, url))
-    return charts.bar_row(f"Web de {f.name(profile)}", c.profile_href(profile), _site_note(cells), cells,
+    return charts.bar_row(f"Web de {f.name(profile)}", "" if own_page else c.profile_href(profile), _site_note(cells), cells,
                           lambda cell: _day_href(cell.day))
 
 
@@ -243,7 +258,7 @@ def _panel(*groups: tuple[str, list[str]]) -> str:
 
 def _section_days(f: Facts) -> str:
     rented = [x.profile for x in f.customers]
-    names = [name for name, _folder in stores(f.home)]
+    names = list(f.by_group.runs)
     return (f"<h2>Los últimos {days.DAYS} días</h2>"
             '<p class="muted">Pulsa un día para ver qué pasó, o un nombre para abrir su página.</p>' + _panel(
                 ("Agentes de clientes", [_profile_row(f, n) for n in names if n in rented]),
@@ -281,7 +296,7 @@ def _section_switches(f: Facts) -> str:
     tiles = []
     for name, what, read, scoped in c.SWITCHES:
         kind, words = read(c._setting(dotenv, name, scoped))
-        tiles.append(charts.tile(f"{SETTINGS_PATH}#{name}", what, words, "", kind))
+        tiles.append(charts.tile(f"{settings.PATH}#{name}", what, words, "", kind))
     return f'<h2>Interruptores</h2><div class="tiles">{"".join(tiles)}</div>'
 
 
@@ -299,7 +314,7 @@ SECTIONS: tuple[Callable[[Facts], str], ...] = (
 def render(now: float, home: Path) -> str:
     f = facts(now, home)
     leaving = _leaving()
-    return _document(PATH, "Control", now, _hero(f, _todo(f, leaving)) + _tiles(f, leaving)
+    return c.document(PATH, "Control", now, _hero(f, _todo(f, leaving)) + _tiles(f, leaving)
                      + "".join(section(f) for section in SECTIONS))
 
 
@@ -316,12 +331,12 @@ def render_agents(now: float, home: Path, cron_href: str = "/cron") -> str:
     f = facts(now, home)
     rented = [x.profile for x in f.customers]
     parts = [c._unreadable(f.unreadable)]
-    for profile in rented + [n for n in dict.fromkeys(a.profile for a in f.agents) if n not in rented]:
+    for profile in rented + [n for n in f.by_group.runs if n not in rented and f.of(n)]:
         found = f.of(profile)
         parts.append(f"<h2>{_e(f.name(profile))}</h2>" + c._count(found) + f'<div class="panel">{_profile_row(f, profile)}</div>'
                      + c._agent_table(c._active(found)) + _paused(found))
     parts.append(_cron_link(cron_href))
-    return _document(c.AGENTS_PATH, "Agentes, cliente a cliente", now, "".join(parts))
+    return c.document(c.AGENTS_PATH, "Agentes, cliente a cliente", now, "".join(parts))
 
 
 def _cron_link(href: str) -> str:
@@ -332,20 +347,20 @@ def _cron_link(href: str) -> str:
 def render_profile(now: float, home: Path, profile: str) -> Optional[str]:
     f = facts(now, home)
     customer = next((x for x in f.customers if x.profile == profile), None)
-    if customer is None and profile not in dict(stores(home)):
+    if customer is None and profile not in f.by_group.runs:
         return None
     found = f.of(profile)
     groups = [("Sus agentes, uno a uno", [
-        charts.bar_row(c.agent_name(a), c.agent_href(a), _share(days.run_share(f.history, profile, str(a.job.get("id")))),
-                       days.run_cells(f.history, profile, str(a.job.get("id"))), lambda cell: _day_href(cell.day, profile))
+        charts.bar_row(c.agent_name(a), c.agent_href(a), _share(days.run_share(f.history, a.profile, str(a.job.get("id")))),
+                       days.run_cells(f.history, a.profile, str(a.job.get("id"))), lambda cell: _day_href(cell.day, profile))
         for a in c._active(found)])]
     if customer:
-        groups.insert(0, ("Su web", [_site_row(f, profile)]))
-    body = (c._unreadable([profile] if profile in f.unreadable + f.history.unreadable else []) + c._count(found) + _panel(*groups)
+        groups.insert(0, ("Su web", [_site_row(f, profile, own_page=True)]))
+    body = (c._unreadable(f.problems(profile)) + c._count(found) + _panel(*groups)
             + c._agent_table(c._active(found)) + _paused(found))
     if customer:
         body += c.section_customers(home, now, f.agents, profile) + c.section_services(home, profile)
-    return _document("", f.name(profile), now, body, _back(PATH, "Control"))
+    return c.document("", f.name(profile), now, body, _back(PATH, "Control"))
 
 
 def _length(seconds: Optional[float]) -> str:
@@ -389,7 +404,7 @@ def _run_state(run: Run) -> str:
 
 def render_agent(now: float, home: Path, profile: str, job_id: str, cron_href: str = "/cron") -> Optional[str]:
     f = facts(now, home)
-    agent = next((a for a in f.of(profile) if str(a.job.get("id") or "") == job_id), None)
+    agent = f.find(profile, job_id)
     if agent is None:
         return None
     runs = _read_runs(dict(stores(home))[profile], "job_id = ?", (job_id,), AGENT_RUNS)
@@ -397,15 +412,15 @@ def render_agent(now: float, home: Path, profile: str, job_id: str, cron_href: s
     if agent.state == "paused":
         parts.append(f'<p class="box muted">En pausa. {_e(agent.job.get("paused_reason"))}</p>')
     share = _share(days.run_share(f.history, profile, job_id))
-    parts.append(c._agent_table([agent]) + _panel((f"Los últimos {days.DAYS} días", [
-        charts.bar_row(f.name(profile), c.profile_href(profile), share, days.run_cells(f.history, profile, job_id),
-                       lambda cell: _day_href(cell.day, profile))])))
+    parts.append(c._agent_table([agent], own_page=True) + _panel((f"Los últimos {days.DAYS} días", [
+        charts.bar_row(f.name(agent.group), c.profile_href(agent.group), share, days.run_cells(f.history, profile, job_id),
+                       lambda cell: _day_href(cell.day, agent.group))])))
     if runs is None:
         parts.append('<p class="box bad">No he podido leer sus ejecuciones.</p>')
     elif runs:
         ended = [r for r in reversed(runs) if r.seconds is not None]
         data = [charts.Column(r.seconds, f"{_time(r.at)}: {_length(r.seconds)}, {_RESULTS.get(r.status, ('', r.status))[1].lower()}",
-                              _day_href(datetime.fromtimestamp(r.at, DAY_ZONE).date(), profile),
+                              _day_href(datetime.fromtimestamp(r.at, DAY_ZONE).date(), agent.group),
                               _RESULTS.get(r.status, ("", ""))[0]) for r in ended]
         if data:
             parts.append(f'<h2>Cuánto tarda</h2><div class="panel">'
@@ -415,30 +430,41 @@ def render_agent(now: float, home: Path, profile: str, job_id: str, cron_href: s
     else:
         parts.append('<p class="box muted">Todavía no ha trabajado.</p>')
     parts.append(_cron_link(cron_href))
-    return _document("", c.agent_name(agent), now, "".join(parts), _back(c.AGENTS_PATH, "Agentes"))
+    return c.document("", c.agent_name(agent), now, "".join(parts), _back(c.AGENTS_PATH, "Agentes"))
+
+
+def render_instructions(now: float, home: Path, profile: str, job_id: str) -> Optional[str]:
+    f = facts(now, home)
+    agent = f.find(profile, job_id)
+    if agent is None:
+        return None
+    sharing = sum(a.profile == profile and not a.job.get("no_agent") for a in f.agents)
+    return c.document("", f"Instrucciones de {c.agent_name(agent)}", now, instructions.body(agent, dict(stores(home))[profile], sharing),
+                     _back(c.agent_href(agent), c.agent_name(agent)))
 
 
 def _day_runs(f: Facts, day: date, profile: str) -> str:
     start = datetime(day.year, day.month, day.day, tzinfo=DAY_ZONE)
     after = day + timedelta(days=1)
     end = datetime(after.year, after.month, after.day, tzinfo=DAY_ZONE)
-    names = {(a.profile, str(a.job.get("id"))): a for a in f.agents}
+    read = {store: _read_runs(folder, "julianday(claimed_at) >= julianday(?, 'unixepoch') AND julianday(claimed_at) < julianday(?, 'unixepoch')",
+                              (start.timestamp(), end.timestamp()), MAX_RUNS_A_DAY) for store, folder in stores(f.home)}
     parts = []
-    for store, folder in stores(f.home):
-        if profile and store != profile:
+    for group in f.by_group.runs:
+        if profile and group != profile:
             continue
-        title = f'<h3><a href="{_e(c.profile_href(store))}">{_e(f.name(store))}</a></h3>'
-        runs = _read_runs(folder, "julianday(claimed_at) >= julianday(?, 'unixepoch') AND julianday(claimed_at) < julianday(?, 'unixepoch')",
-                          (start.timestamp(), end.timestamp()), MAX_RUNS_A_DAY)
-        if runs is None:
+        title = f'<h3><a href="{_e(c.profile_href(group))}">{_e(f.name(group))}</a></h3>'
+        members = [s for s in c.group_stores(group) if s in read]
+        if any(read[s] is None for s in members):
             parts.append(title + '<p class="box bad">No he podido leer sus ejecuciones.</p>')
             continue
+        runs = [r for s in members for r in read[s] or [] if f.group_of(s, r.job_id) == group]
 
-        def who(job_id: str, store: str = store) -> str:
-            agent = names.get((store, job_id))
+        def who(job_id: str, members: list[str] = members) -> str:
+            agent = next((a for s in members if (a := f.find(s, job_id))), None)
             return f'<a href="{_e(c.agent_href(agent))}">{_e(c.agent_name(agent))}</a>' if agent else "un agente que ya no existe"
 
-        kept = f.history.runs.get(store, {}).get(day)
+        kept = f.by_group.runs[group].get(day)
         noted = sum(sum(t.values()) for t in (kept or {}).values())
         if noted > len(runs):
             # The ledger has dropped some of that day's runs: only the counts are left.
@@ -490,7 +516,7 @@ def _plain_cell(f: Facts, name: str, day: date) -> tuple[str, days.Cell]:
 
 def render_day(now: float, home: Path, day: date, profile: str = "") -> Optional[str]:
     f = facts(now, home)
-    if day not in f.history.days or (profile and profile not in dict(stores(home))):
+    if day not in f.history.days or (profile and profile not in f.by_group.runs):
         return None
     before, after = day - timedelta(days=1), day + timedelta(days=1)
     pager = '<div class="pager">' + "".join(
@@ -498,7 +524,7 @@ def render_day(now: float, home: Path, day: date, profile: str = "") -> Optional
         for d, words in ((before, f"← {days.day_words(before)}"), (after, f"{days.day_words(after)} →"))) + "</div>"
     whole = f'<p><a href="{_e(_day_href(day))}">Ver ese día entero, de todos</a></p>' if profile else _day_rest(f, day)
     title = f"{days.day_words(day).capitalize()}" + (f" · {f.name(profile)}" if profile else "")
-    return _document("", title, now, pager + _day_runs(f, day, profile) + whole, _back(PATH, "Control"))
+    return c.document("", title, now, pager + _day_runs(f, day, profile) + whole, _back(PATH, "Control"))
 
 
 def render_sites(now: float, home: Path) -> str:
@@ -508,22 +534,17 @@ def render_sites(now: float, home: Path) -> str:
               ("Todas, cada hora", [_plain_row(name, "", days.watched_cells(f.history, [name])) for name in watched])]
     note = "" if watched else ('<p class="box muted">La revisión de cada hora empieza a guardarse con esta versión: '
                                "sus barras se llenan desde la próxima pasada del vigilante.</p>")
-    return _document(SITES_PATH, "Webs", now, note + _panel(*groups))
+    return c.document(SITES_PATH, "Webs", now, note + _panel(*groups))
 
 
 def render_spend(now: float, home: Path) -> str:
     f = facts(now, home)
     keys = sorted({k for day in f.history.days for k in days.spend_on(f.history, day) or {}})
     each = "".join(f'<h3>{_e("principal" if k == "main" else k)}</h3>{_spend_columns(f, k)}' for k in keys) if len(keys) > 1 else ""
-    return _document(SPEND_PATH, "Gasto", now, (
+    return c.document(SPEND_PATH, "Gasto", now, (
         f'<h2>Por día, todas las claves</h2><div class="panel">{_spend_columns(f)}</div>'
         '<p class="muted">Lo que cuenta OpenRouter, por día UTC. Los días rayados son de antes de empezar a guardarlo.</p>'
         + c.section_spend(f.sweep) + (f'<h2>Clave a clave</h2><div class="panel">{each}</div>' if each else "")))
-
-
-def render_settings(now: float, home: Path) -> str:
-    return _document(SETTINGS_PATH, "Ajustes", now, c.section_switches(home) + c.section_limits(home)
-                     + c.section_models(home) + c.ELSEWHERE)
 
 
 # ── routes ──────────────────────────────────────────────────────────────────
@@ -536,7 +557,7 @@ def _cron(request: Request) -> str:
 
 def _answer(page: Optional[str]) -> HTMLResponse:
     if page is None:
-        page = _document("", "No lo encuentro", time.time(), '<p class="box muted">Eso ya no está, o es de hace demasiado.</p>',
+        page = c.document("", "No lo encuentro", time.time(), '<p class="box muted">Eso ya no está, o es de hace demasiado.</p>',
                          _back(PATH, "Control"))
         return HTMLResponse(page, status_code=404, headers=_HEADERS)
     return HTMLResponse(page, headers=_HEADERS)
@@ -555,6 +576,11 @@ def control_agents(request: Request) -> HTMLResponse:
 @router.get(c.AGENT_PATH)
 def control_agent(request: Request, perfil: str = "", id: str = "") -> HTMLResponse:
     return _answer(render_agent(time.time(), get_hermes_home(), perfil, id, _cron(request)))
+
+
+@router.get(c.INSTRUCTIONS_PATH)
+def control_instructions(perfil: str = "", id: str = "") -> HTMLResponse:
+    return _answer(render_instructions(time.time(), get_hermes_home(), perfil, id))
 
 
 @router.get(c.PROFILE_PATH)
@@ -579,8 +605,3 @@ def control_sites() -> HTMLResponse:
 @router.get(SPEND_PATH)
 def control_spend() -> HTMLResponse:
     return _answer(render_spend(time.time(), get_hermes_home()))
-
-
-@router.get(SETTINGS_PATH)
-def control_settings() -> HTMLResponse:
-    return _answer(render_settings(time.time(), get_hermes_home()))

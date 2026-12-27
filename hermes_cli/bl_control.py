@@ -23,8 +23,8 @@ from urllib.parse import urlencode
 
 import hermes_yaml as yaml
 from cron.fork_ext.run_days import stores
-from hermes_cli.bl_control_charts import meter
-from hermes_cli.bl_status import _MADRID, _e, _iso_ts, _time
+from hermes_cli.bl_control_charts import STYLE, meter
+from hermes_cli.bl_status import _MADRID, _STYLE, _e, _iso_ts, _time, nav
 from hermes_cli.config import read_user_config_raw
 from hermes_cli.fork_ext.env_pins import is_rented_tenant
 from hermes_cli.profile_env import load_env_file
@@ -34,6 +34,7 @@ _log = logging.getLogger(__name__)
 
 AGENTS_PATH = "/control/agentes"
 AGENT_PATH = "/control/agente"
+INSTRUCTIONS_PATH = "/control/instrucciones"
 PROFILE_PATH = "/control/perfil"
 WINDOW_DAYS = 7
 MAX_ERROR_CHARS = 220
@@ -50,6 +51,15 @@ def _muted(text: Any) -> str:
 def _table(head: tuple[str, ...], rows: list[str]) -> str:
     cells = "".join(f"<th>{_e(h)}</th>" for h in head)
     return f'<div class="scroll"><table><thead><tr>{cells}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+
+
+def document(path: str, title: str, now: float, body: str, back: str = "", style: str = "") -> str:
+    """A whole page of the owner's, with its menu; ``body``, ``back`` and ``style`` are ours."""
+    return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
+            f'<title>{_e(title)}</title><style>{_STYLE}{STYLE}{style}</style></head><body><main>'
+            f'{nav(path)}{back}<h1>{_e(title)}</h1><p class="muted">Generado {_e(_time(now))}, hora de Madrid.</p>'
+            f"{body}</main></body></html>")
 
 
 # ── switches ────────────────────────────────────────────────────────────────
@@ -119,16 +129,6 @@ def section_switches(home: Path) -> str:
             + '<p class="muted">Por ahora se cambian en Coolify, y hay que parar y arrancar Hermes.</p>')
 
 
-def section_limits(home: Path) -> str:
-    dotenv = load_env_file(home / ".env")
-    rows = []
-    for name, what, default in LIMITS:
-        value = _setting(dotenv, name)
-        shown = _e(value) if value else f'{_e(default)} <small class="muted">el de fábrica</small>'
-        rows.append(f"<tr><td>{_e(what)}<small><code>{_e(name)}</code></small></td><td>{shown}</td></tr>")
-    return "<h2>Límites y ajustes</h2>" + _table(("Qué es", "Valor"), rows)
-
-
 # ── models ──────────────────────────────────────────────────────────────────
 
 def _model_name(value: Any) -> str:
@@ -164,12 +164,37 @@ def section_models(home: Path) -> str:
 
 # ── agents ──────────────────────────────────────────────────────────────────
 
+# Where Brais looks for an agent. The main store holds two kinds: BigLobster's own, which stay there
+# because YouTube's and Meta's keys live only there, and Hermes's housekeeping, known by its name.
+# Its internal roles have a profile of their own, ``team``. All of BigLobster's make one group, and the
+# housekeeping keeps the main store's name. Nothing moves: this is only where the page puts them.
+MAIN = "principal"
+OWN = "biglobster"
+_OWN_STORES = (OWN, "team")
+_HOUSEKEEPING = re.compile(r"^hermes\b|watch|\badb\b|drift", re.IGNORECASE)
+GROUP_NAMES = {OWN: "BigLobster", MAIN: "Hermes por dentro"}
+
+
 class Agent(NamedTuple):
-    profile: str
+    profile: str  # the store it runs from
     job: dict
     state: str
     runs: Counter
     readable: bool  # False when the store's run history could not be read
+
+    @property
+    def group(self) -> str:
+        if self.profile == MAIN:
+            return MAIN if _HOUSEKEEPING.search(agent_name(self)) else OWN
+        return store_group(self.profile)
+
+
+def store_group(store: str) -> str:
+    return OWN if store in _OWN_STORES else store
+
+
+def group_stores(group: str) -> tuple[str, ...]:
+    return (MAIN, *_OWN_STORES) if group == OWN else (group,)
 
 
 def _runs(store: Path, now: float) -> Optional[dict[str, Counter]]:
@@ -247,7 +272,11 @@ def profile_href(profile: str) -> str:
     return f"{PROFILE_PATH}?{urlencode({'nombre': profile})}"
 
 
-def _agent_row(agent: Agent) -> str:
+def instructions_href(agent: Agent) -> str:
+    return f"{INSTRUCTIONS_PATH}?{urlencode({'perfil': agent.profile, 'id': agent.job.get('id') or ''})}"
+
+
+def _agent_row(agent: Agent, own_page: bool = False) -> str:
     from agent.redact import redact_sensitive_text
 
     _order, kind, words = _health(agent)
@@ -258,15 +287,17 @@ def _agent_row(agent: Agent) -> str:
     done = agent.runs["completed"]
     failed = agent.runs["failed"] + agent.runs["unknown"]
     week = f"{done} bien, {failed} mal" if agent.readable else "no se puede leer"
-    owner = agent.profile + (f" · {agent.job['model']}" if agent.job.get("model") else "")
-    return (f'<tr><td><a href="{_e(agent_href(agent))}">{_e(agent_name(agent))}</a>{_muted(owner)}</td>'
+    owner = GROUP_NAMES.get(agent.group, agent.group) + (f" · {agent.job['model']}" if agent.job.get("model") else "")
+    href = instructions_href(agent) if own_page else agent_href(agent)
+    more = f'<small><a href="{_e(href)}">Ver sus instrucciones</a></small>' if own_page else ""
+    return (f'<tr><td><a href="{_e(href)}">{_e(agent_name(agent))}</a>{more}{_muted(owner)}</td>'
             f"<td>{_tag(kind, words)}{error}</td><td>{_e(_when(agent.job.get('last_run_at')))}</td>"
             f"<td>{_e(_when(agent.job.get('next_run_at')))}</td><td>{_e(week)}</td></tr>")
 
 
 def _active(found: list[Agent]) -> list[Agent]:
     return sorted((a for a in found if a.state not in ("paused", "completed")),
-                  key=lambda a: (_health(a)[0], a.profile, str(a.job.get("name") or "")))
+                  key=lambda a: (_health(a)[0], a.group, str(a.job.get("name") or "")))
 
 
 def _failing(found: list[Agent]) -> list[Agent]:
@@ -284,9 +315,9 @@ def _count(found: list[Agent]) -> str:
             f"Con problemas en su última ejecución: {len(failing)} · En pausa: {paused}</p>")
 
 
-def _agent_table(rows: list[Agent]) -> str:
+def _agent_table(rows: list[Agent], own_page: bool = False) -> str:
     return _table(("Agente", "Cómo va", "Última vez", "Próxima", f"Últimos {WINDOW_DAYS} días"),
-                  [_agent_row(a) for a in rows]) if rows else ""
+                  [_agent_row(a, own_page) for a in rows]) if rows else ""
 
 
 # ── customers ───────────────────────────────────────────────────────────────

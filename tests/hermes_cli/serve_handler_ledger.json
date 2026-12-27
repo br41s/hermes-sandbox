@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 430
+   "undecided": 433
   },
   "rpc": {
    "authority": 128,
@@ -227,9 +227,10 @@
   {"current_path": "hermes_cli.bl_control_pages:control", "decision": "undecided", "handler": "GET /control", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_agent", "decision": "undecided", "handler": "GET /control/agente", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_agents", "decision": "undecided", "handler": "GET /control/agentes", "kind": "http", "ref": ""},
-  {"current_path": "hermes_cli.bl_control_pages:control_settings", "decision": "undecided", "handler": "GET /control/ajustes", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_settings:ajustes", "decision": "undecided", "handler": "GET /control/ajustes", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_day", "decision": "undecided", "handler": "GET /control/dia", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_spend", "decision": "undecided", "handler": "GET /control/gasto", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_pages:control_instructions", "decision": "undecided", "handler": "GET /control/instrucciones", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_profile", "decision": "undecided", "handler": "GET /control/perfil", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_sites", "decision": "undecided", "handler": "GET /control/webs", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.dashboard_ui:serve_profile_plugin_asset", "decision": "undecided", "handler": "GET /dashboard-plugins/@{profile}/{plugin_name}/{file_path:path}", "kind": "http", "ref": ""},
@@ -417,6 +418,8 @@
   {"current_path": "hermes_cli.bl_connect.domain:domain_submit", "decision": "undecided", "handler": "POST /conectar/dominio", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.routes:renew_link", "decision": "undecided", "handler": "POST /conectar/nuevo-enlace", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_connect.rules:rules_submit", "decision": "undecided", "handler": "POST /conectar/reglas", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_settings:confirmar", "decision": "undecided", "handler": "POST /control/ajustes/confirmar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_settings:guardar", "decision": "undecided", "handler": "POST /control/ajustes/guardar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_house_rules_page:guardar", "decision": "undecided", "handler": "POST /reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_house_rules_page:volver", "decision": "undecided", "handler": "POST /reglas/original", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:redeem_window_ticket", "decision": "undecided", "handler": "POST /webapp/window-session", "kind": "http", "ref": ""},
