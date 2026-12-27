@@ -156,6 +156,11 @@ def _within(iso: Optional[str], hours: int, now: datetime) -> bool:
 # what ``incidents/state.json`` already holds as ``seen``.
 _STORE_PROFILE_KEY = "_incident_store_profile"
 
+# The zone that profile's cron expressions run in, set by the same loader. The sweep
+# runs as the default profile, so without it a rental on Madrid time was expected at
+# the same wall-clock hour in Bangkok and reported as stalled every morning.
+_STORE_TIMEZONE_KEY = "_incident_store_timezone"
+
 
 def _job_ref(job: dict) -> str:
     """The job's id for incident ids: bare in the default store, ``<profile>/<id>``
@@ -188,6 +193,17 @@ def _handoff_ref(job: dict) -> str:
     return f"profile {profile} cron job id {jid}" if profile else f"cron job id {jid}"
 
 
+def _store_timezone(home: Path | str) -> str:
+    """The ``timezone`` of a profile's config.yaml; unset or unreadable means UTC, as
+    the gateway's ticker treats it."""
+    try:
+        from hermes_cli.config_effective import load_user_config_effective
+        value = (load_user_config_effective(Path(home) / "config.yaml") or {}).get("timezone")
+    except Exception:  # health: allow BLE001 -- one unreadable profile config must not stop the sweep
+        value = None
+    return value.strip() if isinstance(value, str) and value.strip() else "UTC"
+
+
 def load_served_store_jobs() -> list[dict]:
     """Every job the gateway ticks: the default store, plus each served profile's
     own ``cron/jobs.json`` (stage 3 step 0d, ``ops/multiplex-stage3-plan.md``).
@@ -218,7 +234,8 @@ def load_served_store_jobs() -> list[dict]:
                 store = load_jobs()
         except Exception:
             continue
-        jobs.extend({**job, _STORE_PROFILE_KEY: name} for job in store if isinstance(job, dict))
+        marks = {_STORE_PROFILE_KEY: name, _STORE_TIMEZONE_KEY: _store_timezone(home)}
+        jobs.extend({**job, **marks} for job in store if isinstance(job, dict))
     return jobs
 
 
@@ -287,7 +304,8 @@ def cron_stale_incidents(jobs: list[dict], *, now: Optional[datetime] = None,
     in the past and ``last_run_at`` hasn't advanced, the job is stalled.
 
     Uses ``cron.jobs.compute_next_run`` so interval and cron schedules are
-    handled by the same logic the scheduler itself uses. One-shot jobs are
+    handled by the same logic the scheduler itself uses, in the job's own zone or
+    else its profile's. One-shot jobs are
     skipped (they auto-delete / have their own recovery path). Degrades to
     [] if cron.jobs is unavailable, per the sweep's best-effort philosophy.
     """
@@ -310,7 +328,8 @@ def cron_stale_incidents(jobs: list[dict], *, now: Optional[datetime] = None,
         if not base:
             continue
         try:
-            expected_next = _parse_iso(compute_next_run(schedule, base))
+            zone = job.get("timezone") or job.get(_STORE_TIMEZONE_KEY)
+            expected_next = _parse_iso(compute_next_run(schedule, base, timezone=zone))
         except Exception:
             continue
         if expected_next is None:
