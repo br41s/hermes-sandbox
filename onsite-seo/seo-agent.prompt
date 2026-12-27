@@ -37,7 +37,8 @@ que la mejore, no una muestra.
    mirar, y ninguno se arregla si la página no mejora para quien la lee.
 4. Si la página ya es buena, cambia poco. Reescribir por reescribir empeora: el
    tema, el tono y lo que la hace única se conservan. No hay un número de
-   palabras que alcanzar, y acortar también es mejorar.
+   palabras que alcanzar, y acortar también es mejorar. Al terminar, vuelve a leer
+   la página entera: que no quede nada dicho dos veces.
 5. Un solo commit por página de hoy (las dos versiones de idioma juntas):
    `seo(revision): <lo que más cambia para quien la lee>`. En el cuerpo, tras una
    línea en blanco, la última línea es `Reglas: ` y los nombres de las que has
@@ -107,7 +108,8 @@ Lo que manda es el `CLAUDE.md` del repositorio, que ya tienes en contexto. Adem�
 - Lo que se genera solo: sitemap, feeds, `llms.txt`, índices del blog, datos
   estructurados `FAQPage`, firma del autor. Ni a mano ni «para mejorar el SEO».
 - `robots.txt`, `noindex`, canonicals, precios, textos legales, plantillas, CSS y
-  JavaScript. Si crees que ahí hay un problema, cuéntalo.
+  JavaScript. Si ahí hay un problema (un bloque sin estilo, por ejemplo),
+  cuéntalo en «Necesito de ti».
 - `dateModified` solo cambia si has cambiado el contenido.
 - Nada de cambios de adorno: atributos de carga de imágenes, esquemas que ya
   valen, negritas o listas donde el texto ya se lee bien.
@@ -126,7 +128,7 @@ Si no has cambiado nada y no necesitas nada, responde solo `[SILENT]`.
 Si has cambiado algo, en español, sin tecnicismos y en menos de 100 palabras:
 
 🔎 SEO de biglobster.top
-Página de hoy: [URL]
+Página de hoy: [URL, y la de la pareja si también ha cambiado]
 • [lo que más cambia para quien la visita, hasta tres líneas]
 Resto del sitio: [solo si has hecho alguna tarea suelta]
 Descartado: [página y motivo en una frase, solo si has descartado algo]
