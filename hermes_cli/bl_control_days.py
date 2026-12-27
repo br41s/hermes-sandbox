@@ -1,7 +1,8 @@
 """What each of the last days was like, for the bars of ``/control`` (fork-owned, read-only).
 
-A bar has five looks, and two of them mean «nothing to say»: ``idle`` is a day we know had no run,
-``none`` a day nobody wrote down. Neither is ever painted green.
+A bar has six looks, and two of them mean «nothing to say»: ``idle`` is a day we know had no run,
+``none`` a day nobody wrote down. Neither is ever painted green. ``part`` is a site that was fine
+when its daily check looked, on a day nobody looked every hour: an outage at another time is not in it.
 
 Runs come from each store's own ledger, and past what it still holds from the watcher's
 ``incidents/history.json``, which also has the incidents, the hourly look at each site and the
@@ -20,6 +21,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable, NamedTuple, Optional
+from urllib.parse import urlparse
 
 from cron.fork_ext.run_days import RunDays, Tally, local_day, run_days, stores
 
@@ -34,7 +36,7 @@ _WEEKDAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 
 class Cell(NamedTuple):
     day: date
-    kind: str  # ok, warn, bad, idle, none
+    kind: str  # ok, part, warn, bad, idle, none
     words: str
 
 
@@ -154,6 +156,16 @@ def watched_sites(history: History) -> list[str]:
     return sorted({name for day in history.days for name in _dict(history.noted.get(day, {}).get("sites"))}, key=str.lower)
 
 
+def watched_as(history: History, url: str) -> str:
+    """What the hourly look calls the site at ``url``; empty when it does not look at it."""
+    try:
+        host = (urlparse(url).hostname or "").removeprefix("www.")
+    except ValueError:  # a profile's own .env can hold anything
+        return ""
+    return next((name for day in reversed(history.days) for name, site in _dict(history.noted.get(day, {}).get("sites")).items()
+                 if host and _dict(site).get("host") == host), "")
+
+
 def watched_cells(history: History, names: Iterable[str]) -> list[Cell]:
     """The hourly look at one site, or at several together."""
     names, cells = list(names), []
@@ -197,7 +209,26 @@ def _rows(data: dict, key: str) -> list[dict]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
-def site_cells(history: History, profile: Path) -> list[Cell]:
+_WORSE = ("none", "part", "ok", "warn", "bad")
+
+
+def site_cells(history: History, profile: Path, probed_as: str = "") -> list[Cell]:
+    """The daily check, and with ``probed_as`` the hourly look at the same site too."""
+    daily = _daily_cells(history, profile)
+    if not probed_as:
+        return daily
+    cells = []
+    for check, look in zip(daily, watched_cells(history, [probed_as]), strict=True):
+        if look.kind == "none":
+            cells.append(check)
+        elif check.kind in ("none", "part"):  # the hourly look says more
+            cells.append(look)
+        else:
+            cells.append(Cell(check.day, max(check.kind, look.kind, key=_WORSE.index), f"{check.words}; {look.words}"))
+    return cells
+
+
+def _daily_cells(history: History, profile: Path) -> list[Cell]:
     data = _site_file(profile)
     up: dict[date, bool] = {}
     wrong: dict[date, set[str]] = {}
@@ -226,5 +257,5 @@ def site_cells(history: History, profile: Path) -> list[Cell]:
         elif names := sorted(wrong.get(day, ())):
             cells.append(Cell(day, "warn", "falló " + ", ".join(n.replace("_", " ") for n in names[:4])))
         else:
-            cells.append(Cell(day, "ok", "todo bien"))
+            cells.append(Cell(day, "part", "bien en la revisión diaria; el resto del día no consta"))
     return cells

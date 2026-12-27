@@ -220,13 +220,14 @@ def _profile_row(f: Facts, profile: str) -> str:
 
 def _site_note(cells: list[days.Cell]) -> str:
     seen = [x for x in cells if x.kind != "none"]
-    wrong = sum(x.kind != "ok" for x in seen)
+    wrong = sum(x.kind not in ("ok", "part") for x in seen)
     return "sin datos guardados" if not seen else (
         f"{_plural(wrong, 'día', 'días')} con fallos de {len(seen)}" if wrong else f"{_plural(len(seen), 'día', 'días')} sin fallos")
 
 
 def _site_row(f: Facts, profile: str) -> str:
-    cells = days.site_cells(f.history, f.home / "profiles" / profile)
+    url = next((str(x.env.get("BL_SITE_URL") or "") for x in f.customers if x.profile == profile), "")
+    cells = days.site_cells(f.history, f.home / "profiles" / profile, days.watched_as(f.history, url))
     return charts.bar_row(f"Web de {f.name(profile)}", c.profile_href(profile), _site_note(cells), cells,
                           lambda cell: _day_href(cell.day))
 
@@ -339,7 +340,7 @@ def render_profile(now: float, home: Path, profile: str) -> Optional[str]:
                        days.run_cells(f.history, profile, str(a.job.get("id"))), lambda cell: _day_href(cell.day, profile))
         for a in c._active(found)])]
     if customer:
-        groups.insert(0, ("Su web, en la revisión diaria", [_site_row(f, profile)]))
+        groups.insert(0, ("Su web", [_site_row(f, profile)]))
     body = (c._unreadable([profile] if profile in f.unreadable + f.history.unreadable else []) + c._count(found) + _panel(*groups)
             + c._agent_table(c._active(found)) + _paused(found))
     if customer:
@@ -503,7 +504,7 @@ def render_day(now: float, home: Path, day: date, profile: str = "") -> Optional
 def render_sites(now: float, home: Path) -> str:
     f = facts(now, home)
     watched = days.watched_sites(f.history)
-    groups = [("Webs de clientes, revisión diaria", [_site_row(f, x.profile) for x in f.customers]),
+    groups = [("Webs de clientes", [_site_row(f, x.profile) for x in f.customers]),
               ("Todas, cada hora", [_plain_row(name, "", days.watched_cells(f.history, [name])) for name in watched])]
     note = "" if watched else ('<p class="box muted">La revisión de cada hora empieza a guardarse con esta versión: '
                                "sus barras se llenan desde la próxima pasada del vigilante.</p>")

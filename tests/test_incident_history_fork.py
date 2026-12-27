@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 from incidents import history
 from incidents.common import Incident
-from incidents.site_probes import due_probes
+from incidents import site_probes
+from incidents.site_probes import due_probes, probed_hosts
 from incidents.sweep import sweep
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
@@ -37,12 +38,13 @@ def _down(name="FlyWell"):
 
 def test_sweeps_of_a_day_add_up(tmp_path):
     keys = [(["main", "team"], {"usage_daily": 1.0}), (["auditor"], None), (["bl-uno"], 401)]
-    history.record(_file(tmp_path), NOW, [_down()], keys, ["FlyWell", "FinView"])
+    history.record(_file(tmp_path), NOW, [_down()], keys, {"FlyWell": "flywell.example", "FinView": "finview.example"})
     keys[0] = (["main"], {"usage_daily": 1.5})  # the list of holders changes, the key does not
-    history.record(_file(tmp_path), NOW + timedelta(hours=1), [], keys, ["FlyWell", "FinView"])
+    history.record(_file(tmp_path), NOW + timedelta(hours=1), [], keys, {"FlyWell": "flywell.example", "FinView": "finview.example"})
     day = _days(tmp_path)["2026-12-26"]
     assert day["sweeps"] == 2 and day["spend"] == {"main": 1.5}
-    assert day["sites"] == {"FlyWell": {"checked": 2, "down": 1}, "FinView": {"checked": 2, "down": 0}}
+    assert day["sites"] == {"FlyWell": {"checked": 2, "down": 1, "host": "flywell.example"},
+                            "FinView": {"checked": 2, "down": 0, "host": "finview.example"}}
     assert day["incidents"]["site-down:FlyWell:2026-12-26"]["sweeps"] == 1
 
 
@@ -89,3 +91,10 @@ def test_a_site_is_only_counted_in_the_hours_it_is_probed():
     probes = (("FinView API", "u", "w"), ("FlyWell", "u", "w"))
     assert [p[0] for p in due_probes(NOW.replace(hour=13), probes)] == ["FlyWell"]
     assert len(due_probes(NOW, probes)) == 2
+
+
+def test_the_record_ties_a_site_to_its_host_and_probes_nothing_elsewhere(tmp_path, monkeypatch):
+    assert probed_hosts(NOW) == {}  # outside the deployment
+    monkeypatch.setattr(site_probes, "_BUILD_SHA_FILE", tmp_path / "sha")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    assert probed_hosts(NOW)["Shoroban"] == "shoroban.com"

@@ -350,7 +350,8 @@ A hatched bar is a day nobody wrote down, never a good one. Runs come from each 
 newest 1,000, a few days for a busy store; `incidents/history.py` saves those counts every hour in
 `incidents/history.json` with the incidents, the hourly look at each site and OpenRouter's spend of the day, for 120
 days. Incidents, sites and spend have no days before that file's first sweep. A customer's site has its own daily check
-(`bl_site_health_history.json` in the profile). The spend caps come from `incidents/last-sweep.json`.
+(`bl_site_health_history.json` in the profile); its bar joins that with the hourly look, and a day with only the daily
+check is pale green, because an outage at another hour would not be in it. The spend caps come from `incidents/last-sweep.json`.
 
 It is read in the Webapp: `https://app.biglobster.top/#/control`, entry **Control** in its menu. The gateway
 serves the same routes there, behind the Webapp's own sign-in. Boot copies `plugins/control/webapp/plugin.js` to
