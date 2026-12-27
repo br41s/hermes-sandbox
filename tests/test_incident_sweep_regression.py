@@ -4,7 +4,7 @@ Hermetic: injects synthetic jobs / langfuse incidents / now / state_path, so no
 cron data, network, or clock is touched. Guards the configured behaviour —
 detect failures, dedup, silent-when-clean, and the 24h heartbeat.
 """
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from incidents.sweep import (Incident, checkout_drift_incidents, cron_failure_incidents,
                              cron_stale_incidents, prompt_drift_incidents, sweep)
@@ -292,6 +292,33 @@ class TestProfileStores:
             "last_interrupted_at": now_fn().isoformat()})
         (inc,) = cron_failure_incidents([job])
         assert "hermes -p grow-shop cron runs j9" in inc.detail
+
+    def test_a_profile_job_is_judged_in_its_own_timezone(self, monkeypatch, tmp_path):
+        """A Madrid rental's 05:35 job, seen by a sweep whose own clock is Bangkok."""
+        import cron.jobs as cron_jobs
+        import hermes_time
+        from hermes_cli import profiles
+        from incidents.sweep import load_served_store_jobs
+
+        monkeypatch.setenv("HERMES_TIMEZONE", "Asia/Bangkok")
+        hermes_time.reset_cache()
+        shop = profiles.get_profile_dir("grow-shop")
+        (shop / "cron").mkdir(parents=True, exist_ok=True)
+        (shop / "config.yaml").write_text("timezone: Europe/Madrid\n", encoding="utf-8")
+        with cron_jobs.use_cron_store(shop):
+            cron_jobs.create_job(prompt="s", schedule="35 5 * * *", name="maintenance")
+        monkeypatch.setattr(profiles, "profiles_to_serve", lambda multiplex: [
+            ("default", cron_jobs.get_hermes_home()), ("grow-shop", shop)])
+
+        (job,) = load_served_store_jobs()
+        job["last_run_at"] = "2026-12-26T04:36:00+00:00"  # 05:36 in Madrid
+        before = datetime(2026, 12, 27, 3, 0, tzinfo=UTC)  # 10:00 Bangkok, 04:00 Madrid
+        assert cron_stale_incidents([job], now=before) == []
+        assert len(cron_stale_incidents([job], now=before + timedelta(hours=6))) == 1
+
+        # The job's own zone wins over the profile's.
+        pinned = {**job, "timezone": "Asia/Bangkok"}
+        assert len(cron_stale_incidents([pinned], now=before)) == 1
 
     def test_load_served_store_jobs_reads_every_served_store(self, monkeypatch, tmp_path):
         import cron.jobs as cron_jobs
