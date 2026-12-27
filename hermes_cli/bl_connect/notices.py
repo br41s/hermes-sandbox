@@ -54,7 +54,16 @@ MAX_BODY_BYTES = 8192
 # carries ``pending``.
 _SETTLED = ("provisioned", "existing_profile", "failed", "in_progress")
 
+# A rehearsal's link is minted by hand (``scripts/bl_connect_link.py``) under one of these names;
+# the shop's orders carry their Stripe session (``cs_…``).
+REHEARSAL_PREFIXES = ("prueba-", "test-", "canary-")
+
 router = APIRouter()
+
+
+def is_rehearsal(order_id: str) -> bool:
+    """One of our own tests: nobody paid, so it is never shown or alerted as a paid order."""
+    return order_id.lower().startswith(REHEARSAL_PREFIXES)
 
 
 def _settled(record: dict) -> bool:
@@ -250,6 +259,8 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
             continue
         age = now - notice.get("received_at", now)
         if age >= ALERT_DAYS * 86400 or notice.get("exp", 0) <= now:
+            if is_rehearsal(order_id):
+                continue
             why = "its link expired" if notice.get("exp", 0) <= now else f"still open after {ALERT_DAYS} days"
             seen = "opened, not finished" if notice.get("opened_at") else "never opened"
             alerts.append(f"⚠️ Paid order {_who(order_id, notice)}: {why} ({seen}). Write to "

@@ -80,6 +80,13 @@ def test_open_orders_are_listed_and_settled_ones_are_not(home):
     assert "Cliente Cerrado" not in page
 
 
+def test_our_rehearsals_are_not_paid_orders(home):
+    ids = ("prueba-e2-20261220", "test-1", "Canary-20261215", "cs_live_1", "ord_a_mano")
+    rental._save_state(notices.NOTICES_FILENAME, {"orders": {
+        oid: {"received_at": n, "client_name": oid} for n, oid in enumerate(ids, 1)}})
+    assert [oid for oid, _record in bl_status.open_orders()] == ["cs_live_1", "ord_a_mano"]
+
+
 def test_runner_secret_unset_says_unconfigured(home, monkeypatch):
     monkeypatch.delenv(bl_site_ops.SECRET_ENV_VAR, raising=False)
     page = bl_status.render(NOW, home)
