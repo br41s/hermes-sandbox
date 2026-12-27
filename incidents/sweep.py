@@ -79,8 +79,10 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
@@ -241,6 +243,19 @@ def load_served_store_jobs() -> list[dict]:
     return jobs
 
 
+# What differs between two reports of one error: amounts, request ids, timestamps.
+_ERROR_NOISE = re.compile(r"\d+\.\d+|\b(?=[\w-]*\d)[\w-]{8,}\b")
+
+
+def _repeat_key(ref: str, when: str, error: str) -> str:
+    """One job failing with one error on one Madrid day. The day is the failure's, not the
+    sweep's, or yesterday's last failure would be briefed again after midnight."""
+    ts = _parse_iso(when)
+    day = ts.astimezone(history.DAY_ZONE).date().isoformat() if ts else when
+    digest = hashlib.sha256(_ERROR_NOISE.sub("#", error).encode()).hexdigest()[:12]
+    return f"cron-repeat:{ref}:{day}:{digest}"
+
+
 def cron_failure_incidents(jobs: list[dict], *, now: Optional[datetime] = None,
                            window_hours: int = CRON_FAILURE_WINDOW_HOURS) -> list[Incident]:
     """Flag jobs whose most recent run recorded an error within the window.
@@ -290,6 +305,7 @@ def cron_failure_incidents(jobs: list[dict], *, now: Optional[datetime] = None,
             detail=detail,
             handoff=_handoff_ref(job),
             error=err_text,
+            repeat_key=_repeat_key(ref, str(when), f"{err_kind}: {err_text}"),
         ))
     return out
 
@@ -890,8 +906,10 @@ def _openrouter_keys(home: Optional[Path] = None) -> dict:
         for var in _OPENROUTER_KEY_VARS:
             value = (env.get(var) or "").strip()
             if value:
-                label = who if var == "OPENROUTER_API_KEY" else f"{who} (auditor key)"
-                keys.setdefault(value, []).append(label)
+                holders = keys.setdefault(value, [])
+                # The auditor's profile holds its key under both names: one holder, not two.
+                if who not in holders:
+                    holders.append(who if var == "OPENROUTER_API_KEY" else f"{who} (auditor key)")
     return keys
 
 
@@ -1790,14 +1808,19 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                           incidents + da_blind, len(da_raw) + len(da_blind), key_records)
         history.record(state_path.parent / history.FILENAME, now,
                        incidents + da_blind, key_records, probed_names(now) if site_down is None else ())
-    new = [i for i in incidents if i.id not in seen] + da_new
+    # The same job failing again with the same error today is not news. One with a proposed
+    # fix still is: its brief carries the command for that exact failure.
+    new = [i for i in incidents if i.id not in seen
+           and (i.repeat_key not in seen or _remediation_hint(i))] + da_new
 
     incident_text = ""
     if new:
         incident_text = "\n\n".join(_format_brief(i) for i in new)
         for i in new:
-            seen.add(i.id)
-            seen_list.append(i.id)
+            for key in filter(None, (i.id, i.repeat_key)):
+                if key not in seen:
+                    seen.add(key)
+                    seen_list.append(key)
         # A rollup brief speaks for ids that are not in `new` themselves;
         # retire them too or the next sweep rolls the same batch up again.
         for alert_id in da_covered:
