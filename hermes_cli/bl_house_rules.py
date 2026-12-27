@@ -1,9 +1,11 @@
-"""BigLobster's own rules for its chat and for Ali, as edited by the owner on ``/reglas`` (fork-owned).
+"""The rules the lead bot keeps as a file, as edited by the owner on ``/reglas`` (fork-owned).
 
-A customer edits theirs in their site's panel; biglobster.top has none, so its text lived only in
-``scripts/whatsapp-lead-bot/negocio/biglobster.md`` and every change was a deploy of the lead bot.
+BigLobster's and Shoroban's, for the chat and for Ali. Every other customer writes theirs in the
+connect flow or in their site's panel; these two lived only in
+``scripts/whatsapp-lead-bot/negocio/<name>.md`` and every change was a deploy of the lead bot.
 What is saved here travels in the registry the bot already fetches every minute
-(``bl_chat_registry.py``, key ``rules``) and wins over that file, which stays as the fallback.
+(``bl_chat_registry.py``, key ``rules``) and wins over that file, which stays as the fallback. A
+customer's own rules, once their site publishes them, win over both. One state file per name.
 
 The page is ``bl_house_rules_page.py``. Rule text is never logged.
 """
@@ -22,37 +24,62 @@ from hermes_cli._startup_fast import project_root_str
 
 _log = logging.getLogger(__name__)
 
-FILENAME = "bl_house_rules.json"
-NAME = "biglobster"  # the stem the bot's own registry entry names in ``businessRules``
-SOURCE = Path(project_root_str()) / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{NAME}.md"
+NAME = "biglobster"
+# The stem the bot's own registry entry names in ``businessRules``, and who it is.
+NAMES = {NAME: "BigLobster", "shoroban": "Shoroban"}
+SOURCES = Path(project_root_str()) / "scripts" / "whatsapp-lead-bot" / "negocio"
+# What every assistant shares, BigLobster's included. It lives in the code and is only shown.
+CHAT_SOURCE = SOURCES.parent / "src" / "assistant.js"
+VOICE_SOURCE = Path(project_root_str()) / "voz" / "agents" / "base.md"
+_CHAT_PARTS = ("SYSTEM_PROMPT_PREAMBLE", "SYSTEM_PROMPT_HEADER", "ORDER_RULES", "SYSTEM_PROMPT_CLOSING", "FOLLOWUP_PROMPT")
 # The whole text goes into every chat turn and every call. The lead bot refuses more
 # (MAX_PANEL_RULES in scripts/whatsapp-lead-bot/src/business.js): keep them equal.
 MAX_CHARS = 20_000
 MAX_VERSIONS = 20
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+CHANGED = "El texto ha cambiado desde que abriste la página. Copia lo tuyo, recarga y vuelve a guardar."
 
 
 class Refused(ValueError):
     """Not saved; the message is for the owner."""
 
 
-def load() -> dict:
+def filename(name: str) -> str:
+    return "bl_house_rules.json" if name == NAME else f"bl_house_rules_{name}.json"
+
+
+def load(name: str = NAME) -> dict:
     """``{"text", "updated_at", "source", "history"}`` or ``{}``. RuntimeError when the file is there
     but unreadable, so a corrupt file never sends the bot back to old prices nor is overwritten."""
-    state = rental._load_state(FILENAME)
-    if not state and (rental._hermes_home() / FILENAME).exists():
-        raise RuntimeError(f"{FILENAME} exists but could not be read")
+    state = rental._load_state(filename(name))
+    if not state and (rental._hermes_home() / filename(name)).exists():
+        raise RuntimeError(f"{filename(name)} exists but could not be read")
     return state
 
 
 def served() -> dict[str, str]:
-    """What the lead bot gets: ``{"biglobster": text}``, or nothing while the file rules."""
-    text = load().get("text")
-    return {NAME: text} if isinstance(text, str) and text.strip() else {}
+    """What the lead bot gets: ``{name: text}`` of the edited ones; its own file rules the rest."""
+    texts = {name: load(name).get("text") for name in NAMES}
+    return {name: text for name, text in texts.items() if isinstance(text, str) and text.strip()}
 
 
-def original() -> str:
-    return SOURCE.read_text(encoding="utf-8-sig").strip()
+def original(name: str = NAME) -> str:
+    return (SOURCES / f"{name}.md").read_text(encoding="utf-8-sig").strip()
+
+
+def common_chat() -> str:
+    """The chat's common rules, read from the bot's own source so there is no second copy to keep."""
+    source = CHAT_SOURCE.read_text(encoding="utf-8-sig")
+    parts = [re.search(rf"^(?:export )?const {name} = `(.*?)`;$", source, re.DOTALL | re.MULTILINE) for name in _CHAT_PARTS]
+    if not all(parts):
+        raise ValueError(f"{CHAT_SOURCE.name} no longer holds every one of {', '.join(_CHAT_PARTS)}")
+    return "\n\n".join(part.group(1) for part in parts if part)
+
+
+def common_voice() -> str:
+    """Ali's common script, without the notes for whoever edits the file."""
+    script = VOICE_SOURCE.read_text(encoding="utf-8-sig").partition("\n## Prompt\n")[2]
+    return re.sub(r"^<!-- .*? -->\n", "", script, flags=re.MULTILINE).strip()
 
 
 def digest(text: str) -> str:
@@ -78,21 +105,21 @@ def clean(raw: str) -> str:
     return text
 
 
-def current(state: dict) -> str:
-    return state.get("text") or original()
+def current(state: dict, name: str = NAME) -> str:
+    return state.get("text") or original(name)
 
 
-async def store(text: Optional[str], base: str) -> None:
+async def store(text: Optional[str], base: str, name: str = NAME) -> None:
     """Replace the text (None: back to the original), keeping the old one. ``base`` is the hash of
     the text the owner was looking at: a save over someone else's change is refused."""
     async with rental._state_lock:
-        state = load()
-        now = current(state)
+        state = load(name)
+        now = current(state, name)
         if digest(now) != base:
-            raise Refused("El texto ha cambiado desde que abriste la página. Copia lo tuyo, recarga y vuelve a guardar.")
-        source = original()
+            raise Refused(CHANGED)
+        source = original(name)
         if text is not None and text == now:
             return
         history = [{"text": now, "until": int(time.time())}, *(state.get("history") or [])][:MAX_VERSIONS]
-        rental._save_state(FILENAME, {"text": text, "updated_at": int(time.time()), "source": digest(source), "history": history})
-    _log.info("house rules: %s", "saved" if text is not None else "back to the original")
+        rental._save_state(filename(name), {"text": text, "updated_at": int(time.time()), "source": digest(source), "history": history})
+    _log.info("house rules of %s: %s", name, "saved" if text is not None else "back to the original")

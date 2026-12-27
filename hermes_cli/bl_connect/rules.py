@@ -203,14 +203,9 @@ def done_html(link: Optional[str], lang: str) -> str:
             f'<a class="button" href="{escape(link)}" rel="noreferrer">{escape(button)}</a></div>')
 
 
-def render(token: str, lang: str, platform: str, values: dict, notice: Optional[str] = None,
-           unread: bool = False, back: Optional[str] = None) -> str:
-    """The rules page: the form, prefilled, with the notice of the last save when there is one."""
-    t = _T[lang]
-    notice_html = f'<p class="notice" role="alert">{escape(_NOTICES[lang][notice])}</p>' if notice else ""
-    if unread:
-        notice_html += f'<p class="notice" role="alert">{escape(t["unread"])}</p>'
-    rows = ""
+def fields_html(values: dict, lang: str = "es") -> str:
+    """The seven questions, prefilled; the owner's ``/reglas`` page asks the same ones."""
+    t, rows = _T[lang], ""
     for field in _FIELD_ORDER:
         if field == "takes_orders":
             rows += (f'<label class="choice"><input type="checkbox" name="takes_orders" value="1"'
@@ -222,6 +217,17 @@ def render(token: str, lang: str, platform: str, values: dict, notice: Optional[
         rows += (f'<label for="r_{field}">{escape(t[field])}</label>'
                  f'<textarea id="r_{field}" name="{field}" maxlength="{limit}" rows="{lines}" '
                  f'style="{_TEXTAREA_STYLE}">{escape(values.get(field, ""))}</textarea>{hint}')
+    return rows
+
+
+def render(token: str, lang: str, platform: str, values: dict, notice: Optional[str] = None,
+           unread: bool = False, back: Optional[str] = None) -> str:
+    """The rules page: the form, prefilled, with the notice of the last save when there is one."""
+    t = _T[lang]
+    rows = fields_html(values, lang)
+    notice_html = f'<p class="notice" role="alert">{escape(_NOTICES[lang][notice])}</p>' if notice else ""
+    if unread:
+        notice_html += f'<p class="notice" role="alert">{escape(t["unread"])}</p>'
     platform_note = f'<p class="muted">{escape(t["bl_site"])}</p>' if platform == "bl-site" else ""
     body = (
         f'{notice_html}<div class="card"><p>{escape(t["intro"])}</p>{platform_note}'
