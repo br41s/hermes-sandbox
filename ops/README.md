@@ -345,6 +345,14 @@ panel login; never add it to the public-path allowlist. The spend comes from the
 (`incidents/last-sweep.json`, `openrouter`: figures and holders, never a key). A new switch or limit is a line in
 `SWITCHES` or `LIMITS`, and the order of the page is `SECTIONS`, all in `hermes_cli/bl_control.py`.
 
+It is read in the Webapp: `https://app.biglobster.top/#/control`, entry **Control** in its menu. The gateway
+serves the same routes there, behind the Webapp's own sign-in. Boot copies `plugins/control/webapp/plugin.js` to
+`/opt/data/desktop-plugins/bl-control/` (`boot_reconcile.place_app_page`), the only folder the Webapp loads plugins
+from. If the entry is missing, look for `Control page` in the boot log, then in the app's Hermes Market > Plugins,
+where it can be switched off. `/reglas` and `/bajas` save from there too: `bl_rental_webhook._StateLock` is a file
+lock, because dashboard and gateway now both write the `bl_*.json` files. A deletion confirmed in the Webapp is carried
+out by the dashboard's order sweep, within 10 minutes.
+
 ## Server access
 
 `ssh netcup-nue` (`62.83.91.62`, Debian 13) logs in as root with the key `~/.ssh/netcup-nue`

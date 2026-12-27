@@ -619,11 +619,36 @@ def place_catalog_plugins(home: Path, vendor_root: Path = VENDOR_PLUGINS,
                 print(f"[03-biglobster] {label}: placed the baked {name} plugin at {sha[:12]}")
 
 
+# The Webapp loads its own plugins from ``<home>/desktop-plugins`` only, so the owner's page
+# (plugins/control) puts its menu entry there on every boot.
+APP_PAGE_SRC = CATALOG_DIR.parent / "plugins" / "control" / "webapp" / "plugin.js"
+APP_PAGE_NAME = "bl-control"  # the folder and the plugin's ``id``
+
+
+def place_app_page(home: Path, source: Path = APP_PAGE_SRC) -> None:
+    """§2d: the Webapp's «Control» entry, rewritten only when the image brings another version."""
+    from utils import atomic_replace
+
+    target = home / "desktop-plugins" / APP_PAGE_NAME / "plugin.js"
+    try:
+        wanted = source.read_bytes()
+        if target.is_file() and target.read_bytes() == wanted:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staging = target.with_name(".plugin.js.tmp")
+        staging.write_bytes(wanted)
+        atomic_replace(staging, target)
+        print("[03-biglobster] main: placed the Control page in the Webapp")
+    except OSError as e:
+        print(f"[03-biglobster] Warning: Control page not placed in the Webapp: {e}")
+
+
 def main(argv: Optional[list] = None) -> int:
     home = Path(os.environ.get("HERMES_HOME", "/opt/data"))
     sync_envs(home, os.environ)
     reconcile_configs(home, os.environ)
     place_catalog_plugins(home)
+    place_app_page(home)
     return 0
 
 

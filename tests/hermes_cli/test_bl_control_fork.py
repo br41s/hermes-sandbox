@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hermes_cli import bl_control, bl_status, web_server_dashboard
+from hermes_cli import bl_control, bl_house_rules_page, bl_offboarding_page, bl_status, web_server_dashboard
 from hermes_cli.dashboard_auth import public_paths
 from hermes_cli.plugins import get_bundled_plugins_dir
 
@@ -151,16 +151,32 @@ def test_spend_tells_low_refused_and_silent_keys_apart(home):
     assert "Sin tope" in _row(page, "bl-tres")
 
 
-def test_only_the_panel_may_frame_it_and_it_is_not_public(home):
+OWNER_PAGES = ("/control", "/control/agentes", "/estado", "/reglas", "/bajas")
+
+
+def _client(surface=None):
     app = FastAPI()
-    app.include_router(bl_control.router)
-    assert TestClient(app).get("/control/agentes").status_code == 200
-    answer = TestClient(app).get("/control")
+    for module in (bl_control, bl_status, bl_house_rules_page, bl_offboarding_page):
+        app.include_router(module.router)
+    app.state.ui_surface = surface
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("path", OWNER_PAGES)
+def test_only_our_own_menus_may_frame_the_owner_pages_and_none_is_public(home, path):
+    answer = _client().get(path)
     assert answer.status_code == 200
     assert answer.headers["x-frame-options"] == "SAMEORIGIN"
     assert "frame-ancestors 'self'" in answer.headers["content-security-policy"]
-    assert "frame-ancestors 'none'" in bl_status._HEADERS["Content-Security-Policy"]
-    assert "/control" not in public_paths.PUBLIC_API_PATHS
+    assert answer.headers["referrer-policy"] == "same-origin"  # else a form arrives with Origin: null
+    assert path not in public_paths.PUBLIC_API_PATHS
+
+
+@pytest.mark.parametrize("surface, href", [("webapp", "/#/cron"), ("dashboard", "/cron")])
+def test_the_scheduled_tasks_link_opens_the_app_around_the_frame(home, surface, href):
+    page = _client(surface).get("/control/agentes").text
+    assert f'<a href="{href}" target="_top">' in page
+    assert "<base" not in page  # the other links stay in the frame
 
 
 def test_the_menu_has_its_tab_and_the_pages_link_each_other(home, monkeypatch):
@@ -170,7 +186,8 @@ def test_the_menu_has_its_tab_and_the_pages_link_each_other(home, monkeypatch):
     bundle = (get_bundled_plugins_dir() / "control" / "dashboard" / "dist" / "index.js").read_text(encoding="utf-8")
     assert 'src: "/control"' in bundle
     links = bl_status.nav("/estado")
-    assert 'href="/panel-control"' in links and 'href="/bajas"' in links and "<b>Estado</b>" in links
+    assert "<b>Estado</b>" in links
+    assert all(f'href="{path}"' in links for path in OWNER_PAGES if path != "/estado")
 
 
 def test_the_defaults_shown_are_the_ones_the_code_uses(home):

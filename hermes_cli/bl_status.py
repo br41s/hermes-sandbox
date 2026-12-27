@@ -31,7 +31,16 @@ from tools.bl_site_backup import STALE_HOURS
 
 router = APIRouter()
 
-_HEADERS = _SECURITY_HEADERS
+# The owner's pages may be framed by the panel and the Webapp themselves (plugins/control), nothing else.
+# Never the connect page's ``no-referrer``: a browser then sends a form with ``Origin: null``, which
+# the login gate refuses for a signed-in owner before the request gets here (2026-12-23).
+_HEADERS = {
+    **_SECURITY_HEADERS,
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": _SECURITY_HEADERS["Content-Security-Policy"].replace(
+        "frame-ancestors 'none'", "frame-ancestors 'self'"),
+}
 STALE_SWEEP_SECONDS = 7200
 _MADRID = ZoneInfo("Europe/Madrid")
 
@@ -58,16 +67,16 @@ nav{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin:0 0 1.25rem;font-size:.95
 nav b{color:#1d1b19}
 """
 
-# The owner's pages. Control opens in the panel's own tab (plugins/control), which keeps the menu.
-_PAGES = (("/control", "/panel-control", "Control"),
-          ("/control/agentes", "/control/agentes", "Agentes"), ("/estado", "/estado", "Estado"), ("/reglas", "/reglas", "Reglas"), ("/bajas", "/bajas", "Bajas"))
+# The owner's pages. They are read in a frame (plugins/control), so moving between them keeps the menu.
+_PAGES = (("/control", "Control"), ("/control/agentes", "Agentes"), ("/estado", "Estado"),
+          ("/reglas", "Reglas"), ("/bajas", "Bajas"))
 
 
 def nav(current: str) -> str:
     """The links between the owner's pages, on top of each one."""
     return "<nav>" + "".join(
-        f"<b>{label}</b>" if path == current else f'<a href="{href}">{label}</a>'
-        for path, href, label in _PAGES) + "</nav>"
+        f"<b>{label}</b>" if path == current else f'<a href="{path}">{label}</a>'
+        for path, label in _PAGES) + "</nav>"
 
 
 def _e(value: Any) -> str:

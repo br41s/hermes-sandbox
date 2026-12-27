@@ -22,17 +22,14 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from hermes_cli import bl_offboarding as off
 from hermes_cli import bl_purge
 from hermes_cli import bl_rental_webhook as rental
-from hermes_cli.bl_connect.routes import _SECURITY_HEADERS
-from hermes_cli.bl_status import _STYLE, _e, nav
+from hermes_cli.bl_status import _HEADERS, _STYLE, _e, nav
+from hermes_cli.web_server_surface import surface
 from tools.bl_site_backup import archives
 
 router = APIRouter()
 
 PATH = "/bajas"
 _MAX_FORM_BYTES = 4096
-# Never the connect page's ``no-referrer``: a browser then sends a form with ``Origin: null``, which
-# the dashboard refuses for a signed-in owner before the request gets here (2026-12-23).
-_HEADERS = {**_SECURITY_HEADERS, "Referrer-Policy": "same-origin"}
 _FORM_STYLE = """
 form{margin:.6rem 0}
 label{display:block;margin:.4rem 0}
@@ -250,6 +247,10 @@ async def borrar(request: Request, background: BackgroundTasks) -> Response:
     except (off.NotNow, bl_purge.Refused) as exc:
         return _page(str(exc), status=409)
     answer = _back("borrando")
-    background.add_task(_delete, key)
+    # The deletion itself always runs in the dashboard, which also runs the sweep: one process, so the
+    # two never delete the same customer at once. Asked from the Webapp (the gateway), the sweep starts
+    # it within 10 minutes.
+    if surface(request.app.state) != "webapp":
+        background.add_task(_delete, key)
     answer.background = background
     return answer

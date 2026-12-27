@@ -326,6 +326,16 @@ def test_the_whole_way_from_the_page(client, home):
     assert client.post("/bajas/deshacer", data={"baja": "bl-ana"}, headers=SAME).status_code == 409
 
 
+def test_a_deletion_confirmed_in_the_webapp_is_left_to_the_dashboards_sweep(client, home):
+    client.app.state.ui_surface = "webapp"  # served by the gateway: another process than the sweep's
+    _go(off.start("bl-ana", by="owner", now=int(time.time()) - off.SETTLE_SECONDS))
+    assert client.post("/bajas/borrar", data={"baja": "bl-ana", "confirmo": "bl-ana"}, headers=SAME).status_code == 303
+    assert (home / "profiles" / "bl-ana").is_dir()
+    assert off.load()["cases"]["bl-ana"]["status"] == "deleting"
+    _go(off.sweep(int(time.time())))
+    assert not (home / "profiles" / "bl-ana").exists()
+
+
 def test_the_copy_offered_is_that_customers_newest(client, home):
     assert client.get("/bajas/copia", params={"baja": "bl-leo"}).status_code == 404  # not leaving
     for day in ("20261201", "20261222"):
