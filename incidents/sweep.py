@@ -907,33 +907,40 @@ def _limit_period(reset: Optional[str], now: datetime) -> str:
     return "cap"
 
 
+def openrouter_key_records(in_deployment: Optional[bool] = None) -> list[tuple]:
+    """``[(holders, answer)]`` for every key Hermes holds: the key's ``data`` dict, the HTTP status
+    OpenRouter refused it with, or None when it did not answer. Empty outside the deployment."""
+    if in_deployment is None:
+        in_deployment = _BUILD_SHA_FILE.parent.is_dir()
+    if not in_deployment:
+        return []
+    records = []
+    for key, holders in _openrouter_keys().items():
+        try:
+            data = _fetch_openrouter_key(key)
+        except DependencyAlertBlind as exc:
+            data = exc.status
+        records.append((holders, data))
+    return records
+
+
 def openrouter_budget_incidents(*, records: Optional[list[tuple]] = None,
                                 in_deployment: Optional[bool] = None,
                                 now: Optional[datetime] = None) -> list[Incident]:
     """Raise when an OpenRouter key Hermes holds is refused, exhausted or nearly so.
 
-    ``records`` is ``[(holders, data_or_status)]``: the key's ``data`` dict, or the HTTP
-    status OpenRouter refused it with. Tests inject it; in the deployment it is built
-    from the .env files. A key with no cap (``limit`` null) is never low. Neither the key
+    ``records`` is what ``openrouter_key_records`` returns, read here when not given. A key
+    that did not answer raises nothing: the next sweep asks again. A key with no cap (``limit`` null) is never low. Neither the key
     nor its OpenRouter label appears in a brief — only who holds it.
     """
     now = now or _now()
     if records is None:
-        if in_deployment is None:
-            in_deployment = _BUILD_SHA_FILE.parent.is_dir()
-        if not in_deployment:
-            return []
-        records = []
-        for key, holders in _openrouter_keys().items():
-            try:
-                data = _fetch_openrouter_key(key)
-            except DependencyAlertBlind as exc:
-                data = exc.status
-            if data is not None:
-                records.append((holders, data))
+        records = openrouter_key_records(in_deployment)
 
     out: list[Incident] = []
     for holders, data in records:
+        if data is None:
+            continue
         who = ", ".join(holders[:3]) + (f" and {len(holders) - 3} more" if len(holders) > 3 else "")
         ref = "+".join(sorted(holders))
         handoff = ("compare the profile .env with main's (rotations do not reach profile "
@@ -1707,8 +1714,9 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
     sd = site_down if site_down is not None else site_down_incidents(now=now)
     vb = volume_backup if volume_backup is not None else volume_backup_incidents(now=now)
     hb = hermes_backup if hermes_backup is not None else hermes_backup_incidents(now=now)
+    key_records = openrouter_key_records() if openrouter_budget is None else []
     ob = (openrouter_budget if openrouter_budget is not None
-          else openrouter_budget_incidents(now=now))
+          else openrouter_budget_incidents(records=key_records, now=now))
     ds = disk_space if disk_space is not None else disk_space_incidents(now=now)
     ph = phone_health if phone_health is not None else phone_health_incidents(now=now)
     sb = site_backup if site_backup is not None else site_backup_incidents(now=now)
@@ -1751,7 +1759,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
                  + list(ds) + list(ph) + list(sb) + list(rh))
     if not dry_run:
         write_last_sweep(state_path.parent / "last-sweep.json", now,
-                          incidents + da_blind, len(da_raw) + len(da_blind))
+                          incidents + da_blind, len(da_raw) + len(da_blind), key_records)
     new = [i for i in incidents if i.id not in seen] + da_new
 
     incident_text = ""

@@ -23,7 +23,7 @@ from hermes_cli import bl_offboarding as off
 from hermes_cli import bl_purge
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli.bl_connect.routes import _SECURITY_HEADERS
-from hermes_cli.bl_status import _STYLE, _e
+from hermes_cli.bl_status import _STYLE, _e, nav
 from tools.bl_site_backup import archives
 
 router = APIRouter()
@@ -161,7 +161,7 @@ def render(now: float, message: str = "", problem: str = "") -> str:
     return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
             f"<title>Bajas de clientes</title><style>{_STYLE}{_FORM_STYLE}</style></head><body><main>"
-            "<h1>Bajas de clientes</h1>"
+            f"{nav(PATH)}<h1>Bajas de clientes</h1>"
             + (f'<p class="box ok">{_e(message)}</p>' if message else "")
             + (f'<p class="box bad">{_e(problem)}</p>' if problem else "")
             + "<h2>En curso</h2>"

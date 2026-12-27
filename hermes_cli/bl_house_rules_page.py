@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from hermes_cli import bl_house_rules as rules
 from hermes_cli.bl_offboarding_page import _FORM_STYLE, _HEADERS
-from hermes_cli.bl_status import _STYLE, _e, _time
+from hermes_cli.bl_status import _STYLE, _e, _time, nav
 
 router = APIRouter()
 
@@ -46,7 +46,7 @@ def render(message: str = "", problem: str = "", draft: Optional[str] = None, ba
     return ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
             f"<title>Reglas de BigLobster</title><style>{_STYLE}{_FORM_STYLE}{_PAGE_STYLE}</style></head><body><main>"
-            "<h1>Reglas de BigLobster</h1>"
+            f"{nav(PATH)}<h1>Reglas de BigLobster</h1>"
             '<p class="muted">Lo que el chat de biglobster.top, el WhatsApp y Ali saben de cómo vendemos. Los productos y '
             "los precios de la web les llegan aparte. Esto no cambia nada de los clientes.</p>"
             + (f'<p class="box ok">{_e(message)}</p>' if message else "")

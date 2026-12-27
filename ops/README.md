@@ -336,6 +336,15 @@ pool and its host runner (`hermes_cli/bl_site_ops.py`), each site's last backup 
 customer (`hermes_cli/bl_connect/notices.py`). It sits behind the panel's Nous login and must never
 be added to the dashboard-auth public-path allowlist. Code: `hermes_cli/bl_status.py`.
 
+## Owner control page (`/control`)
+
+The panel's **Control** tab (`plugins/control`, a frame around `https://hermes.biglobster.top/control`) is the
+owner's single page: incidents, publishing switches, every agent, each customer's settings and services, OpenRouter
+spend, limits and models, with links to `/estado`, `/reglas` and `/bajas`. `/control/agentes` lists every agent under the customer it works for. Read-only, local files only, behind the
+panel login; never add it to the public-path allowlist. The spend comes from the hourly watcher
+(`incidents/last-sweep.json`, `openrouter`: figures and holders, never a key). A new switch or limit is a line in
+`SWITCHES` or `LIMITS`, and the order of the page is `SECTIONS`, all in `hermes_cli/bl_control.py`.
+
 ## Server access
 
 `ssh netcup-nue` (`62.83.91.62`, Debian 13) logs in as root with the key `~/.ssh/netcup-nue`
