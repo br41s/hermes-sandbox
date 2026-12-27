@@ -206,6 +206,34 @@ def test_launcher_exports_tmpdir_and_refuses_bad_arguments(monkeypatch, tmp_path
     assert "args" not in seen
 
 
+def test_only_the_tenants_own_credentials_reach_its_command(monkeypatch, tmp_path):
+    # 2026-12-26: a rental's terminal held three of our service secrets.
+    (tmp_path / ".env").write_text(
+        "BL_SITE_URL=https://client.example\nBL_SITE_PANEL_PASSWORD='own pass'\nBL_OPS_RUNNER_SECRET=guess\n")
+    ours = {
+        "BL_OPS_RUNNER_SECRET": "ours", "BL_RENTAL_WEBHOOK_SECRET": "ours", "BL_SITES_TURNSTILE_SECRET": "ours",
+        "SHORTS_OPENROUTER_API_KEY": "ours", "FLOW_ASSET_KEY": "ours", "GSC_SERVICE_ACCOUNT_B64": "ours",
+        "SOME_DATABASE_URL": "postgres://user:pw@db/x"}
+    kept = {
+        "BL_SITE_PANEL_PASSWORD": "own pass", "BL_SITE_URL": "https://client.example", "HERMES_RPC_TOKEN": "t",
+        "HERMES_SESSION_KEY": "k", "HERMES_REDACT_SECRETS": "true", "MONKEY_COUNT": "3", "PATH": os.environ["PATH"]}
+    seen = {}
+
+    def fake_exec(file, args):
+        seen.update(os.environ)
+        raise OSError("stop")
+
+    monkeypatch.setattr(tenant_sandbox, "landlock_abi", lambda: 6)
+    monkeypatch.setattr(tenant_sandbox, "_apply_landlock", lambda abi, roots: None)
+    monkeypatch.setattr(tenant_sandbox.os, "execvp", fake_exec)
+    for name, value in {**ours, **kept}.items():
+        monkeypatch.setenv(name, value)
+
+    tenant_sandbox.main(["--rw", str(tmp_path), "--", "env"])
+    assert not ours.keys() & seen.keys()
+    assert kept.items() <= seen.items()
+
+
 def test_launcher_never_execs_unconfined_when_landlock_fails(monkeypatch, tmp_path):
     def boom(abi, roots):
         raise OSError("landlock_restrict_self")
