@@ -63,10 +63,11 @@ def _save(path: Path, days: dict) -> None:
 def _add_incidents(day: dict, incidents: list) -> None:
     seen = day.setdefault("incidents", {})
     for incident in incidents:
-        if incident.id in seen:
-            seen[incident.id]["sweeps"] += 1
+        key = incident.repeat_key or incident.id  # a job failing ten times the same way is one row
+        if key in seen:
+            seen[key]["sweeps"] += 1
         elif len(seen) < MAX_INCIDENTS_A_DAY:
-            seen[incident.id] = {"kind": incident.kind, "title": str(incident.title)[:200], "sweeps": 1}
+            seen[key] = {"kind": incident.kind, "title": str(incident.title)[:200], "sweeps": 1}
 
 
 def _add_sites(day: dict, incidents: list, probed: Iterable[str]) -> None:

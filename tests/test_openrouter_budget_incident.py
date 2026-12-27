@@ -79,6 +79,15 @@ def test_keys_come_from_main_and_real_profiles_deduplicated(tmp_path):
                     "own": ["bl-shoroban"]}
 
 
+def test_a_profile_holding_one_key_under_both_names_is_one_holder(tmp_path):
+    prof = tmp_path / "profiles" / "auditor"
+    prof.mkdir(parents=True)
+    (prof / "SOUL.md").write_text("x")
+    (prof / ".env").write_text("OPENROUTER_API_KEY=audit\nHERMES_AUDITOR_OPENROUTER_API_KEY=audit\n")
+    (tmp_path / ".env").write_text("HERMES_AUDITOR_OPENROUTER_API_KEY=audit\n")
+    assert sw._openrouter_keys(home=tmp_path) == {"audit": ["main (auditor key)", "auditor"]}
+
+
 def test_outside_the_deployment_openrouter_is_never_asked(monkeypatch):
     def _boom(*a, **k):
         raise AssertionError("network touched outside the deployment")

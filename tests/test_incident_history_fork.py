@@ -46,6 +46,15 @@ def test_sweeps_of_a_day_add_up(tmp_path):
     assert day["incidents"]["site-down:FlyWell:2026-12-26"]["sweeps"] == 1
 
 
+def test_a_job_failing_the_same_way_all_day_is_one_row(tmp_path):
+    for hour in range(3):
+        failed = Incident(id=f"cron:a:{hour}", kind="cron", title="a failed", detail="", handoff="",
+                          repeat_key="cron-repeat:a:2026-12-26:x")
+        history.record(_file(tmp_path), NOW + timedelta(hours=hour), [failed])
+    (row,) = _days(tmp_path)["2026-12-26"]["incidents"].values()
+    assert row["title"] == "a failed" and row["sweeps"] == 3
+
+
 def test_the_first_sweep_fills_in_the_runs_the_ledgers_hold_and_later_ones_keep_them(tmp_path):
     _ledger(tmp_path, [("a", "completed", "2026-12-20T10:00:00+00:00"), ("a", "failed", "2026-12-26T10:00:00+00:00")])
     history.record(_file(tmp_path), NOW, [])

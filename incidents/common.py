@@ -26,6 +26,9 @@ class Incident:
     # so producers with no distinct error text need no change; matchers fall
     # back to ``detail`` when it is empty.
     error: str = ""
+    # Shared by occurrences that say the same thing (one job, one error, one day), so
+    # only the first is briefed. Empty means every ``id`` is news of its own.
+    repeat_key: str = ""
 
 
 def _now() -> datetime:
