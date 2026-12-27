@@ -56,6 +56,11 @@ def _app_drift_blind(reason: str, detail: str, *,
     )
 
 
+# Files no app serves or runs: notes for whoever works on the repo. Only these names,
+# at any depth. Other ``*.md`` can be site content, and skipping it would hide a deploy.
+_APP_INERT_NAMES = frozenset({"claude.md", "readme.md"})
+
+
 def _app_relevant_files(files: Optional[list],
                         base_directory: Optional[str],
                         watch_paths: Optional[str]) -> Optional[list[str]]:
@@ -66,12 +71,13 @@ def _app_relevant_files(files: Optional[list],
     subtree. ``files`` is the aggregate compare diff; GitHub omits it past ~300
     files, so a missing list is returned as None and the caller counts it as
     "unknown" rather than assuming the drift is inert — silence is the
-    dangerous direction here.
+    dangerous direction here. ``_APP_INERT_NAMES`` never count.
     """
     if files is None:
         return None
     names = [str(f.get("filename")) for f in files
-             if isinstance(f, dict) and f.get("filename")]
+             if isinstance(f, dict) and f.get("filename")
+             and str(f["filename"]).rsplit("/", 1)[-1].lower() not in _APP_INERT_NAMES]
     patterns = [line.strip() for line in str(watch_paths or "").splitlines()
                 if line.strip() and not line.strip().startswith("#")]
     if patterns:

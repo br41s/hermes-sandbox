@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -133,7 +134,7 @@ class TestWatcherSource:
         sig.write_text(
             '{"ts":"2026-06-22T10:00:00Z","repo":"r","cwd":"/c","reason":"mass-deletion guard blocked a commit"}\n'
         )
-        incs = blocked_commit_incidents(sig)
+        incs = blocked_commit_incidents(sig, now=datetime(2026, 6, 23, tzinfo=UTC))
         assert len(incs) == 1 and incs[0].kind == "blocked_commit"
 
         state = tmp_path / "state.json"
@@ -141,6 +142,15 @@ class TestWatcherSource:
         assert "Blocked agent commit" in out1
         out2 = sweep(jobs=[], langfuse=[], blocked=incs, state_path=state)
         assert out2 == ""  # deduped -> silent
+
+    def test_an_old_block_expires_and_an_undated_one_does_not(self, tmp_path):
+        sig = tmp_path / "blocked-commits.jsonl"
+        sig.write_text(
+            '{"ts":"2026-06-22T10:00:00Z","repo":"old","cwd":"/c","reason":"x"}\n'
+            '{"ts":"unknown","repo":"undated","cwd":"/c","reason":"x"}\n'
+        )
+        (inc,) = blocked_commit_incidents(sig, now=datetime(2026, 12, 27, tzinfo=UTC))
+        assert "undated" in inc.detail
 
     def test_malformed_lines_ignored(self, tmp_path):
         sig = tmp_path / "blocked-commits.jsonl"

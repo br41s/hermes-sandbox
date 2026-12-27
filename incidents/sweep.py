@@ -109,6 +109,7 @@ LANGFUSE_WINDOW_HOURS = 2
 RUNAWAY_WINDOW_HOURS = 26  # one daily cycle + slack, matching CRON_FAILURE_WINDOW_HOURS
 RUNAWAY_DEFAULT_MAX_TURNS = 90  # run_agent's hard stop; see AIAgent(max_iterations=...)
 RUNAWAY_FRACTION = 0.95  # near-cap fallback when the session shows no chosen stop; a cap hit pages at any count
+BLOCKED_COMMIT_WINDOW_HOURS = 72  # three days to see it; nothing ever prunes the signal file
 UNCLEAN_EXIT_WINDOW_HOURS = 26  # older records are history, not news (the log is never pruned)
 _SEEN_CAP = 2000
 _BLOCKED_CAP = 500  # cap on retained blocked-commit signal lines
@@ -627,7 +628,8 @@ def runaway_incidents(*, now: Optional[datetime] = None,
     return out
 
 
-def blocked_commit_incidents(path: Optional[Path] = None) -> list[Incident]:
+def blocked_commit_incidents(path: Optional[Path] = None, *, now: Optional[datetime] = None,
+                             window_hours: int = BLOCKED_COMMIT_WINDOW_HOURS) -> list[Incident]:
     """Read the git-guard signal file and surface each blocked agent commit.
 
     The managed pre-commit hook (scripts/git-guard/pre-commit) appends one JSON
@@ -636,9 +638,13 @@ def blocked_commit_incidents(path: Optional[Path] = None) -> list[Incident]:
     blocked locally AND reported here so the failure is visible, not silent.
 
     Best-effort: a malformed or missing file yields []. Dedup is by the existing
-    seen-state (stable id per signal), so a block is reported once.
+    seen-state (stable id per signal), so a block is reported once. A block older
+    than ``window_hours`` is history: the panel lists what each sweep finds, and
+    three from June were still "open" there in December. One with no readable
+    date is kept, since its age is unknown.
     """
     path = path or _blocked_path()
+    now = now or _now()
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except Exception:
@@ -654,6 +660,8 @@ def blocked_commit_incidents(path: Optional[Path] = None) -> list[Incident]:
         except Exception:
             continue
         ts = str(rec.get("ts") or "unknown")
+        if _parse_iso(ts) is not None and not _within(ts, window_hours, now):
+            continue
         repo = str(rec.get("repo") or rec.get("cwd") or "unknown")
         reason = str(rec.get("reason") or "agent commit blocked by git guard")
         cwd = str(rec.get("cwd") or "")
