@@ -290,13 +290,20 @@ def _after_failure(site_url: str, ours: bool) -> str:
     return "keep" if ours else "retire"
 
 
-def _retire_instance(site_url: str, order_id: str, reason: str) -> None:
-    """Take a claimed instance out of the pool: neither free nor any order's (restock replaces it)."""
+def _retire_instance(site_url: str, order_id: str, reason: str, *, status: str = "broken",
+                     delete: bool = False) -> None:
+    """Take a claimed instance out of the pool: neither free nor any order's (restock replaces it).
+
+    ``broken`` is a real fault, for a person to look at. ``retired`` is one that worked and whose order
+    was deleted; with ``delete``, ``bl_site_ops.cleanup_sweep`` has its app deleted and drops the entry.
+    """
     state = _load_state(INSTANCES_FILENAME)
     for entry in state.get("instances", []) or []:
         if isinstance(entry, dict) and entry.get("site_url") == site_url:
-            entry.update(status="broken", broken_at=int(time.time()), broken_reason=reason,
-                         broken_order_id=entry.pop("order_id", order_id))
+            entry.update({"status": status, f"{status}_at": int(time.time()), f"{status}_reason": reason,
+                          f"{status}_order_id": entry.pop("order_id", order_id)})
+            if delete:
+                entry["delete_app"] = True
             entry.pop("claimed_at", None)
     _save_state(INSTANCES_FILENAME, state)
 

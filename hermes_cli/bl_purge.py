@@ -10,7 +10,9 @@ entries, the business rules, the Search Console history and the permission the c
 Google, the profile (jobs, memory, sessions, ``.env``), its line in ``tenant_profiles`` and the
 site's backups. The pool instance is retired, never set free: it holds this customer's data.
 
-What lives outside Hermes (the hosted site, Chatwoot, Dograh) is the host runner's to delete.
+What lives outside Hermes (the hosted site, Chatwoot, Dograh) is the host runner's to delete. ``/bajas``
+queues that itself; for a rehearsal, ``apply(..., delete_sites=True)`` leaves the hosted site to
+``bl_site_ops.cleanup_sweep``.
 """
 
 from __future__ import annotations
@@ -179,8 +181,10 @@ def describe(t: dict) -> list[str]:
     return out
 
 
-async def apply(t: dict, reason: str) -> None:
-    """Remove it all. Raises when something could not go; running it again finishes the rest."""
+async def apply(t: dict, reason: str, *, delete_sites: bool = False) -> None:
+    """Remove it all. Raises when something could not go; running it again finishes the rest.
+
+    ``delete_sites`` marks the retired instances for ``bl_site_ops.cleanup_sweep`` to delete."""
     from hermes_cli import bl_business_rules, bl_chat_registry
     from hermes_cli.bl_connect import sessions
 
@@ -216,4 +220,5 @@ async def apply(t: dict, reason: str) -> None:
             (state[key] if key else state).pop(order_id, None)
             rental._save_state(filename, state)
         for instance in t["instances"]:
-            rental._retire_instance(instance["site_url"], ",".join(t["orders"]), reason)
+            rental._retire_instance(instance["site_url"], ",".join(t["orders"]), reason,
+                                    status="retired", delete=delete_sites)

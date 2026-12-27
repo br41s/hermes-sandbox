@@ -1471,8 +1471,13 @@ The inventory lives in `~/.hermes/bl_site_instances.json`:
 ]}
 ```
 
-`status` is `free`, `claimed` (an order's), `broken` (out of the pool, with `broken_reason`) or
-`updating` (a free instance waiting on its release redeploy, below).
+`status` is `free`, `claimed` (an order's), `updating` (a free instance waiting on its release
+redeploy, below), `broken` (a real fault, out of the pool, with `broken_reason`, for a person to look
+at) or `retired` (it worked, and its order was deleted). `bl_site_ops.cleanup_sweep` (same
+"Pedidos — barrido" job) has the runner delete a purged rehearsal's app, and drops any `broken` or
+`retired` entry once Coolify's snapshot no longer lists its app, so deleting the app by hand is
+enough. Neither is probed as a live site. Until 2026-12-27 rehearsals were marked `broken` and
+their entries stayed for good, counting towards the cap of 10 and reported down every day.
 
 The webhook, and the connect page's Site Launch through the same function
 (`provision_order`), claims the first `free` entry, marks it `claimed` with the order
@@ -1751,7 +1756,7 @@ confirmation to the closed case, nothing of other customers touched. It left the
 `/root/backups/` and the app's Docker images, which the runner has deleted since.
 
 Do not delete a client with `hermes profile delete` alone: everything outside the profile would stay.
-A rehearsal order goes with `scripts/bl_purge_order.py`.
+A rehearsal order goes with `scripts/bl_purge_order.py`; its hosted site is deleted by the runner after it.
 
 ## Payment-confirmed provisioning webhook
 

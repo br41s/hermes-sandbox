@@ -9,9 +9,9 @@ The removing itself is ``hermes_cli/bl_purge.py``, shared with ``/bajas``; its d
 
 The pool instance it claimed is retired, never set free: a claimed instance is already set up and
 ``POST /api/setup/complete`` refuses it, and bl-site's reset leaves translations, uploads and history
-behind for the next customer to inherit. The sites runner restocks the pool on its own. What lives
-outside Hermes is listed for deleting by hand: the instance's Coolify app, the Chatwoot accounts and
-the Dograh flow.
+behind for the next customer to inherit. The order sweep then has the sites runner delete its Coolify
+app and drops it from the pool's list (``bl_site_ops.cleanup_sweep``), and the pool restocks on its own.
+The rest that lives outside Hermes is listed for deleting by hand: the Chatwoot accounts and the Dograh flow.
 
 Run in the pod as ``hermes``, never as root, while nobody is using ``/conectar``:
 
@@ -53,8 +53,8 @@ def plan(order_id: str) -> dict[str, Any]:
 def describe(p: dict[str, Any]) -> list[str]:
     out = [f"Order {', '.join(p['orders'])} · profile {p['profile']} · site {', '.join(p['sites']) or '(none)'}"]
     out += [f"  {line}" for line in bl_purge.describe(p)]
+    out += [f"  delete the Coolify app of {i['site_url']} (the sites runner, within the hour)" for i in p["instances"]]
     out.append("By hand afterwards (outside Hermes):")
-    out += [f"  Coolify: delete app {i['coolify_uuid'] or i['site_url']}" for i in p["instances"]]
     out += [f"  Chatwoot: delete account {a}" for a in sorted({*p["chat_accounts"], *p["registry"]})]
     out += [f"  Dograh: delete workflow {v['workflow_id']}" for v in p["voice_flows"]]
     return out
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply:
         print("\nDry run: nothing changed. Add --apply to do it.")
         return 0
-    asyncio.run(bl_purge.apply(p, "test order purged"))
+    asyncio.run(bl_purge.apply(p, "test order purged", delete_sites=True))
     print("\nDone.")
     return 0
 

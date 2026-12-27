@@ -85,7 +85,9 @@ def _host(url: str) -> str:
 
 def registry_probes(home=None) -> tuple:
     """The bl-site sites ``SITE_PROBES`` does not name, which change as customers come: every
-    Site Launch pool instance (free or claimed) and every bl-site profile. Probed on
+    Site Launch pool instance in use (not ``broken`` or ``retired``: out of the pool, already
+    alerted, and often deleted; two retired ones were a daily false "is down" from 2026-12-20) and
+    every bl-site profile. Probed on
     ``/api/setup/status``, which a bl-site answers without a login; WordPress profiles are left to
     Website Maintenance. Whether one runs behind its branch is ``app_drift``'s question."""
     import json
@@ -107,7 +109,7 @@ def registry_probes(home=None) -> tuple:
     except (OSError, ValueError, AttributeError):
         pool = []
     for entry in pool:
-        if isinstance(entry, dict) and entry.get("site_url"):
+        if isinstance(entry, dict) and entry.get("site_url") and entry.get("status") not in ("broken", "retired"):
             add(entry["site_url"], f"Coolify project sites, pool instance ({entry.get('status')})")
     for env in sorted(home.glob("profiles/*/.env")):
         try:

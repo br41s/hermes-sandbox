@@ -269,7 +269,8 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
             ("knowledge", "The assistants' reading keys", knowledge.sweep),  # after both write their entries
             ("whatsapp", "The WhatsApp set-up", lambda: whatsapp.sweep(now)),
             ("offboarding", "The customer offboarding step", lambda: bl_offboarding.sweep(now)),
-            ("redeploy", "The pool redeploy step", lambda: bl_site_ops.redeploy_sweep(now))):
+            ("redeploy", "The pool redeploy step", lambda: bl_site_ops.redeploy_sweep(now)),
+            ("pool_cleanup", "The pool cleanup step", lambda: bl_site_ops.cleanup_sweep(now))):
         try:
             alerts += await run()
         except Exception as exc:  # health: allow BLE001 -- the rest of the order sweep must run; logged with its traceback

@@ -49,7 +49,7 @@ def test_dry_run_changes_nothing_and_lists_the_manual_steps(home, capsys):
     before = {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()}
     assert purge.main(["--order-id", "t-1"]) == 0
     out = capsys.readouterr().out
-    assert "Coolify: delete app uuid1" in out and "Chatwoot: delete account 7" in out
+    assert f"delete the Coolify app of {SITE}" in out and "Chatwoot: delete account 7" in out
     assert "Chatwoot: delete account 9" in out and "Dograh: delete workflow 3" in out
     assert {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()} == before
 
@@ -63,7 +63,7 @@ def test_apply_removes_only_the_test_order(home):
     assert list(_read(home, "bl_connect_sessions.json")) == ["s2"]
     assert list(_read(home, "bl_chat_registry.json")["entries"]) == ["8"]
     test, real = _read(home, "bl_site_instances.json")["instances"]
-    assert test["status"] == "broken" and "order_id" not in test and real["status"] == "claimed"
+    assert test["status"] == "retired" and test["delete_app"] is True and "order_id" not in test and real["status"] == "claimed"
     assert (home / "tenant_profiles").read_text(encoding="utf-8") == "bl-real\n"
     assert not (home / "bl-site-backups" / "bl-test").exists()
 
