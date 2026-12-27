@@ -339,3 +339,60 @@ def test_bl_site_product_works_when_dispatched_as_a_tool(monkeypatch):
     entry = registry.get_entry("bl_site_product")
     entry.handler({"action": "verify"})
     assert seen.get("ran") is True
+
+
+# --- next_product: what Google already shows goes first ---------------------
+
+
+@pytest.fixture
+def google_first(tmp_path, monkeypatch):
+    """A profile home with a list, and a site whose priority endpoint ``answer`` plays."""
+    monkeypatch.setattr(mod, "get_hermes_home", lambda: tmp_path)
+    monkeypatch.setattr(mod, "_no_priority", {})
+    wire_routes(monkeypatch, {"/queue": {"pending": [{"sku": "78276"}]}, "/78276": FEED_SHEET})
+
+    def start(skus, answer):
+        (tmp_path / mod.PRODUCTS_FILE).write_text(json.dumps({"skus": skus}), encoding="utf-8")
+        sent = []
+
+        def request_json(method, url, *, body, **_kw):
+            assert (method, url) == ("PUT", f"{SITE}/api/product-content/priority")
+            sent.append(body["skus"])
+            return answer(body["skus"])
+
+        monkeypatch.setattr(mod, "request_json", request_json)
+        return sent
+
+    return start
+
+
+def next_sku():
+    return json.loads(mod.bl_site_product(action="next_product"))["sku"]
+
+
+def test_the_first_batch_with_work_left_is_the_priority_list(google_first):
+    skus = [str(n) for n in range(450)]
+    sent = google_first(skus, lambda batch: {"waiting": 0 if "0" in batch else 3})
+    assert next_sku() == "78276"
+    assert sent == [skus[:200], skus[200:400]]
+
+
+def test_a_product_the_shop_dropped_is_left_out_not_fatal(google_first):
+    def answer(batch):
+        if "2" in batch:
+            raise RuntimeError(f"HTTP 400 from {SITE}/x: " + json.dumps({"error": "no existe", "unknown": ["2"]}))
+        return {"waiting": 2}
+
+    sent = google_first(["1", "2", "3"], answer)
+    assert next_sku() == "78276"
+    assert sent == [["1", "2", "3"], ["1", "3"]]
+
+
+@pytest.mark.parametrize("error", [RuntimeError("HTTP 404 from x: {}"), urllib.error.URLError("refused")])
+def test_a_site_that_refuses_the_list_still_hands_out_work_and_is_asked_once(google_first, error):
+    def answer(_batch):
+        raise error
+
+    sent = google_first(["1"], answer)
+    assert [next_sku(), next_sku()] == ["78276", "78276"]
+    assert len(sent) == 1

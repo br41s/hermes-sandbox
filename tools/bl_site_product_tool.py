@@ -33,16 +33,30 @@ from __future__ import annotations
 
 import contextvars
 import json
+import logging
+from pathlib import Path
 from typing import Optional
 
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from hermes_constants import get_hermes_home
+from hermes_time import now as hermes_now
 from tools import stray_script
 from tools.bl_site_client import request_json
 from tools.site_adapters import platform_refusal
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials
+
+logger = logging.getLogger(__name__)
+
+# The products Google already shows, most seen first: left in the profile home every Monday
+# by ``maintenance/search_console_watch.py``, which holds the key this rental must not see.
+PRODUCTS_FILE = "google_products.json"
+PRIORITY_BATCH = 200  # the site's own limit for its priority list
+# site -> the day it refused the list. Not asked again until tomorrow: an older site answers
+# 404, and a run of those is what makes a client's firewall block our IP.
+_no_priority: dict[str, str] = {}
 
 # True only while the registry is dispatching a real tool call.
 #
@@ -93,6 +107,54 @@ def _request(method: str, url: str, token: str, body: Optional[dict] = None) -> 
     )
 
 
+def _google_products() -> list[str]:
+    try:
+        data = json.loads((Path(get_hermes_home()) / PRODUCTS_FILE).read_text(encoding="utf-8-sig"))
+        return [sku for sku in data["skus"] if isinstance(sku, str)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def _put_priority(base: str, token: str, skus: list[str]) -> int:
+    """Save the site's priority list; returns how many of its products still wait for a sheet.
+
+    The site refuses the whole list over one product it does not know, and names it. Google
+    remembers products the catalogue has dropped, so those are left out and it is sent again.
+    """
+    def put(batch: list[str]) -> int:
+        answer = request_json("PUT", f"{base}/priority", token=token, body={"skus": batch},
+                              timeout=REQUEST_TIMEOUT, raw_errors=True)
+        return int(answer.get("waiting") or 0)
+
+    try:
+        return put(skus)
+    except RuntimeError as error:
+        try:
+            unknown = set(json.loads(str(error).split(": ", 1)[1])["unknown"])
+        except (IndexError, ValueError, KeyError, TypeError):
+            raise error from None
+        return put([sku for sku in skus if sku not in unknown])
+
+
+def _google_first(site_url: str, base: str, token: str) -> None:
+    """Put the products Google shows at the head of the site's queue.
+
+    The first batch with a sheet still to write is the one that stays; when none is left
+    the queue goes back to its own order by itself. Never the reason a sheet is not written.
+    """
+    skus = _google_products()
+    today = hermes_now().date().isoformat()
+    if not skus or _no_priority.get(site_url) == today:
+        return
+    try:
+        for start in range(0, len(skus), PRIORITY_BATCH):
+            if _put_priority(base, token, skus[start:start + PRIORITY_BATCH]):
+                return
+    except (RuntimeError, OSError, ValueError) as error:  # URLError is an OSError
+        _no_priority[site_url] = today
+        logger.warning("bl_site_product: priority list not saved: %s", str(error)[:200])
+
+
 def bl_site_product(
     action: str,
     sku: Optional[str] = None,
@@ -127,6 +189,7 @@ def bl_site_product(
             # attached. Handing back a list invited the agent to treat the run
             # as a loop to automate; handing back a single product with no
             # count of what follows leaves nothing to iterate over.
+            _google_first(site_url, base, token)
             queue = _request("GET", f"{base}/queue?limit=1", token)
             pending = queue.get("pending") or []
             review = queue.get("review") or []
@@ -241,7 +304,8 @@ BL_SITE_PRODUCT_SCHEMA = {
         "Use action='next_product' to be handed the single product to work on now, with "
         "everything known about it already attached: the distributor's specifications, barcode, "
         "manufacturer reference, documents and images. That is the material the sheet is written "
-        "from. It returns the most valuable in-stock product whose sheet nobody has written yet, "
+        "from. It returns an in-stock product whose sheet nobody has written yet, those Google "
+        "already shows first and then the most valuable, "
         "or failing that a published sheet whose feed data has since changed. Finish that one "
         "product, then call next_product again for the following one — the tool hands out work "
         "one product at a time, on purpose, because each sheet needs its own research and its "

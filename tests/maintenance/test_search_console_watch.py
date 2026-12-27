@@ -198,7 +198,7 @@ class Raised(FakeGoogle):
 
     def __call__(self, method, path, body=None):
         answer = super().__call__(method, path, body)
-        if body and body.get("dimensionFilterGroups"):
+        if body and body.get("dimensionFilterGroups") and body["dimensions"] == ["date"]:
             self.filters.append(body["dimensionFilterGroups"][0]["filters"][0]["expression"])
             for row in answer["rows"]:
                 row["impressions"] = 40 if date.fromisoformat(row["keys"][0]) >= self.changed else 10
@@ -236,3 +236,24 @@ def test_a_planted_fifo_does_not_block_the_watch(tmp_path):
     home = rental(tmp_path, "bl-a", "https://a.example")
     watch.os.mkfifo(home / watch.LEDGER_FILE)
     assert watch.seo_changes(home) == []
+
+
+def test_a_catalogue_rental_gets_the_products_google_shows_by_impressions(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://a.example")
+
+    class Shop(FakeGoogle):
+        def __call__(self, method, path, body=None):
+            if body and body.get("dimensionFilterGroups"):
+                pages = [("7-boli", 5), ("9-mapa", 40), ("7-boli.html", 50), ("343/", 900)]
+                return {"rows": [{"keys": [f"https://a.example/productos/{p}"], "impressions": n} for p, n in pages]}
+            return super().__call__(method, path, body)
+
+    _run(Shop({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    assert json.loads((home / watch.PRODUCTS_FILE).read_text(encoding="utf-8"))["skus"] == ["7", "9"]
+    assert "skus" not in json.loads((home / watch.GOOGLE_FILE).read_text(encoding="utf-8"))
+
+
+def test_a_site_without_a_catalogue_gets_no_product_list(tmp_path):
+    home = rental(tmp_path, "bl-a", "https://a.example")
+    _run(FakeGoogle({"sc-domain:a.example": (100, 100)}), tmp_path, TODAY)
+    assert (home / watch.GOOGLE_FILE).exists() and not (home / watch.PRODUCTS_FILE).exists()
