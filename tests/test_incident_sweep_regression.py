@@ -179,6 +179,39 @@ class TestSweepBehaviour:
         second = sweep(jobs=[job], langfuse=[], judge_liveness=[], state_path=sp)  # same failure, same run
         assert second == ""  # deduped, and not yet heartbeat-due
 
+    def test_the_same_error_is_briefed_once_a_day_per_job(self, tmp_path):
+        noon = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+        def run(hours, error, jid="j1"):
+            at = noon + timedelta(hours=hours)
+            job = {**_failed_job(jid=jid, agent_err=error), "last_run_at": at.isoformat()}
+            return sweep(jobs=[job], langfuse=[], judge_liveness=[], site_down=[],
+                         state_path=tmp_path / "s.json", now=at + timedelta(minutes=5))
+
+        limit = "Key limit exceeded, ${} used (request gen-17667{}abc)"
+        assert "Incident" in run(0, limit.format("4.00", 1))
+        assert run(1, limit.format("4.01", 2)) == ""       # same error, another run
+        assert "Incident" in run(2, "Connection refused")  # another error is news
+        assert "Incident" in run(3, limit.format("4.01", 3), jid="j2")  # so is another job
+        assert "Incident" in run(24, limit.format("4.02", 4))  # and it is said again the next day
+
+    def test_a_repeat_seen_only_yesterday_is_not_briefed_after_midnight(self, tmp_path):
+        late = datetime(2026, 12, 20, 22, 0, tzinfo=UTC)  # 23:00 in Madrid
+
+        def run(failed, looked):
+            job = {**_failed_job(agent_err="no credit"), "last_run_at": failed.isoformat()}
+            return sweep(jobs=[job], langfuse=[], judge_liveness=[], site_down=[],
+                         state_path=tmp_path / "s.json", now=looked)
+
+        assert "Incident" in run(late - timedelta(hours=2), late - timedelta(hours=1))
+        assert run(late, late + timedelta(hours=2)) == ""
+
+    def test_a_repeat_with_a_proposed_fix_is_still_briefed(self, tmp_path):
+        for hour in (3, 2):  # each brief carries the approve command of its own failure
+            job = _failed_job(agent_err="429 Too Many Requests", ago_hours=hour)
+            out = sweep(jobs=[job], langfuse=[], judge_liveness=[], state_path=tmp_path / "s.json")
+            assert f"remediation.cli apply cron:j1:{job['last_run_at']}" in out
+
     def test_langfuse_incident_is_included(self, tmp_path):
         lf = [Incident(id="trace:abc", kind="langfuse", title="Langfuse error trace abc…",
                        detail="signal: boom", handoff="trace-id abc")]
