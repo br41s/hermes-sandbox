@@ -339,11 +339,18 @@ be added to the dashboard-auth public-path allowlist. Code: `hermes_cli/bl_statu
 ## Owner control page (`/control`)
 
 The panel's **Control** tab (`plugins/control`, a frame around `https://hermes.biglobster.top/control`) is the
-owner's single page: incidents, publishing switches, every agent, each customer's settings and services, OpenRouter
-spend, limits and models, with links to `/estado`, `/reglas` and `/bajas`. `/control/agentes` lists every agent under the customer it works for. Read-only, local files only, behind the
-panel login; never add it to the public-path allowlist. The spend comes from the hourly watcher
-(`incidents/last-sweep.json`, `openrouter`: figures and holders, never a key). A new switch or limit is a line in
-`SWITCHES` or `LIMITS`, and the order of the page is `SECTIONS`, all in `hermes_cli/bl_control.py`.
+owner's dashboard: what needs looking at, the last 30 days as bars, spend by day, the publishing switches, customers.
+Everything on it is a link: a day opens `/control/dia`, a name `/control/perfil` or `/control/agente`, and the lists are
+`/control/agentes`, `/control/webs`, `/control/gasto` and `/control/ajustes`. Read-only, local files only, no JavaScript,
+behind the panel login; never add it to the public-path allowlist. Pages and their order (`SECTIONS`) are in
+`hermes_cli/bl_control_pages.py`, tables in `bl_control.py` (a new switch or limit is a line in `SWITCHES` or `LIMITS`),
+bars in `bl_control_charts.py`.
+
+A hatched bar is a day nobody wrote down, never a good one. Runs come from each store's `executions.db`, which keeps its
+newest 1,000, a few days for a busy store; `incidents/history.py` saves those counts every hour in
+`incidents/history.json` with the incidents, the hourly look at each site and OpenRouter's spend of the day, for 120
+days. Incidents, sites and spend have no days before that file's first sweep. A customer's site has its own daily check
+(`bl_site_health_history.json` in the profile). The spend caps come from `incidents/last-sweep.json`.
 
 It is read in the Webapp: `https://app.biglobster.top/#/control`, entry **Control** in its menu. The gateway
 serves the same routes there, behind the Webapp's own sign-in. Boot copies `plugins/control/webapp/plugin.js` to

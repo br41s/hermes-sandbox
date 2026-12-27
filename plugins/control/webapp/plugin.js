@@ -1,7 +1,7 @@
 /**
  * Control in the Webapp (app.biglobster.top): the owner's page, with its own entry in the menu.
  *
- * The page is plain HTML that Hermes renders at /control (hermes_cli/bl_control.py), served by the
+ * The page is plain HTML that Hermes renders at /control (hermes_cli/bl_control_pages.py), served by the
  * same listener as the Webapp and behind the same sign-in; this shows it in a frame so the menu
  * stays. Boot copies this file to <home>/desktop-plugins/bl-control/ (boot_reconcile.place_app_page).
  *

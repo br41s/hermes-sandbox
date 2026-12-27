@@ -122,6 +122,18 @@ def registry_probes(home=None) -> tuple:
     return tuple(out)
 
 
+def due_probes(now: datetime, probes=None) -> list:
+    """The sites a sweep at ``now`` looks at."""
+    if probes is None:
+        probes = SITE_PROBES + registry_probes()
+    return [s for s in probes if now.hour % SITE_EVERY_HOURS.get(s[0], 1) == 0]
+
+
+def probed_names(now: datetime) -> list[str]:
+    """Their names, for the day's record; none outside the deployment, where nothing is probed."""
+    return [name for name, _url, _where in due_probes(now)] if _BUILD_SHA_FILE.parent.is_dir() else []
+
+
 def site_down_incidents(*, probes=None, probe=None,
                         in_deployment: Optional[bool] = None,
                         now: Optional[datetime] = None,
@@ -170,9 +182,7 @@ def site_down_incidents(*, probes=None, probe=None,
             error=again,
         )
 
-    if probes is None:
-        probes = SITE_PROBES + registry_probes()
-    due = [s for s in probes if now.hour % SITE_EVERY_HOURS.get(s[0], 1) == 0]
+    due = due_probes(now, probes)
     if not due:
         return []
     with ThreadPoolExecutor(max_workers=len(due)) as pool:
