@@ -26,6 +26,11 @@ instance on an older version gets one ``redeploy_app`` task, once per version. V
 host's Coolify snapshot (``ops/coolify-apps-snapshot.sh``: each app's last finished commit) and that
 commit's ``package.json`` on GitHub; a blank site shows its version to nobody. Claimed and broken
 instances are never touched: a customer's site follows bl-site-package's release by hand.
+
+Cleanup (``cleanup_sweep``, same order sweep): the instance of a purged rehearsal is deleted by the
+runner, and an instance out of the pool leaves the list once its Coolify app is gone. Until 2026-12-27
+nothing did either: two rehearsals' apps were deleted by hand and their entries stayed as ``broken``,
+counting towards ``POOL_CAP`` and reported down every day.
 """
 
 from __future__ import annotations
@@ -91,6 +96,7 @@ REFERENCE_APP = "s-he6wun"  # its Coolify app (a claimed pool instance that auto
 SNAPSHOT_FILENAME = "incidents/coolify-apps.json"  # written by the host every 10 minutes
 SNAPSHOT_MAX_AGE_SECONDS = 3600
 PACKAGE_JSON_URL = "https://raw.githubusercontent.com/br41s/bl-site-package/{ref}/package.json"
+DELETE_RETRY_SECONDS = 6 * 3600  # a failed deletion is told once and tried again this often
 _COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 _VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 _version_at_commit: dict[str, str] = {}  # a commit's package.json never changes
@@ -335,9 +341,8 @@ def _package_version(ref: str) -> Optional[str]:
     return version
 
 
-def _snapshot_apps(now: int) -> Optional[dict[str, dict]]:
-    """Coolify's apps by name from the host's snapshot; None when missing or over an hour old.
-    A name two apps share is left out: neither can be told from the other."""
+def _snapshot(now: int) -> Optional[tuple[float, list[dict]]]:
+    """When the host took its Coolify snapshot, and the apps in it; None when missing or over an hour old."""
     snapshot = rental._load_state(SNAPSHOT_FILENAME)
     try:
         generated = datetime.fromisoformat(str(snapshot.get("generated_at"))).timestamp()
@@ -345,10 +350,19 @@ def _snapshot_apps(now: int) -> Optional[dict[str, dict]]:
         return None
     if abs(now - generated) > SNAPSHOT_MAX_AGE_SECONDS:  # a stamp from the future is no fresher
         return None
+    apps = snapshot.get("apps")
+    return generated, [a for a in apps if isinstance(a, dict)] if isinstance(apps, list) else []
+
+
+def _snapshot_apps(now: int) -> Optional[dict[str, dict]]:
+    """Coolify's apps by name from the host's snapshot; None when it cannot be trusted.
+    A name two apps share is left out: neither can be told from the other."""
+    snapshot = _snapshot(now)
+    if snapshot is None:
+        return None
     by_name: dict[str, list] = {}
-    apps_list = snapshot.get("apps")
-    for app in apps_list if isinstance(apps_list, list) else []:
-        if isinstance(app, dict) and app.get("name"):
+    for app in snapshot[1]:
+        if app.get("name"):
             by_name.setdefault(str(app["name"]), []).append(app)
     return {name: apps[0] for name, apps in by_name.items() if len(apps) == 1}
 
@@ -453,6 +467,83 @@ async def redeploy_sweep(now: int) -> list[str]:
         if entry is not None:
             task_id = queue_task(ops, "redeploy_app", {"site_url": entry["site_url"], "version": latest}, now)
             entry.update(status="updating", redeploy_version=latest, redeploy_task=task_id)
+            rental._save_state(OPS_FILENAME, ops)
+            rental._save_state(rental.INSTANCES_FILENAME, state)
+    return out
+
+
+# ── instances out of the pool leave the list ──────────────────────────────
+
+
+def _app_name(entry: dict) -> str:
+    return str(entry.get("site_url") or "").removeprefix("https://").split(".")[0]
+
+
+def _left_coolify(entry: dict, generated: float, apps: list[dict]) -> bool:
+    """Whether an instance already out of the pool when the snapshot was taken has no app in it. The
+    reference must be there: a snapshot without it is not a list of our apps."""
+    out_at = entry.get(f"{entry.get('status')}_at")
+    if not isinstance(out_at, (int, float)) or out_at >= generated:
+        return False
+    names, uuids = {a.get("name") for a in apps}, {a.get("uuid") for a in apps}
+    return REFERENCE_APP in names and _app_name(entry) not in names \
+        and (not entry.get("coolify_uuid") or entry["coolify_uuid"] not in uuids)
+
+
+async def cleanup_sweep(now: int) -> list[str]:
+    """Delete the retired instances marked ``delete_app`` and forget those whose app is gone; what
+    the CEO must hear.
+
+    Only a purged rehearsal carries the mark. A ``broken`` instance is a fault to look at, and its
+    app is never deleted here; a customer's goes through ``/bajas``, which queues its own deletion.
+    """
+    if not configured():
+        return []
+    out: list[str] = []
+    snapshot = _snapshot(now)
+    async with rental._state_lock:
+        ops = rental._load_state(OPS_FILENAME)
+        state = rental._load_state(rental.INSTANCES_FILENAME)
+        _expire(ops, now)
+        kept, changed = [], False
+        for entry in state.get("instances") or []:
+            if not isinstance(entry, dict) or entry.get("status") not in ("broken", "retired"):
+                kept.append(entry)
+                continue
+            outcome = task_outcome(ops, str(entry.get("delete_task") or "")) or {}
+            if outcome.get("status") in ("queued", "running"):
+                kept.append(entry)
+                continue
+            if outcome.get("status") == "done" or (snapshot and _left_coolify(entry, *snapshot)):
+                changed = True  # its app is gone: so is the entry
+                continue
+            kept.append(entry)
+            if not entry.get("delete_app") or entry["status"] != "retired":
+                continue
+            error = ""
+            if entry.pop("delete_task", None):
+                changed = True
+                entry["delete_failed_at"] = now
+                error = str(outcome.get("error") or "the runner's task was lost")
+            elif now - entry.get("delete_failed_at", 0) >= DELETE_RETRY_SECONDS:
+                uuids = {str(a.get("uuid") or "") for a in (snapshot[1] if snapshot else [])
+                         if a.get("name") == _app_name(entry)} - {""}
+                uuid = entry.get("coolify_uuid") or (uuids.pop() if len(uuids) == 1 else "")
+                if uuid:  # an instance registered by hand has none of its own
+                    changed = True
+                    entry["delete_task"] = queue_task(
+                        ops, "delete_site", {"site_url": entry["site_url"], "coolify_uuid": uuid}, now)
+                elif snapshot:
+                    changed = True
+                    entry["delete_failed_at"] = now
+                    error = "its Coolify app cannot be told from the snapshot"
+            if error and not entry.get("delete_alerted"):
+                entry["delete_alerted"] = now
+                out.append(f"⚠️ Pool instance {entry['site_url']}, of a purged test order, was not deleted: "
+                           f"{error}. It is tried again every {DELETE_RETRY_SECONDS // 3600} hours; or delete its "
+                           "app in Coolify and its entry goes by itself.")
+        if changed:
+            state["instances"] = kept
             rental._save_state(OPS_FILENAME, ops)
             rental._save_state(rental.INSTANCES_FILENAME, state)
     return out

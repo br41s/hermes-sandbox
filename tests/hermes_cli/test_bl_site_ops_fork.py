@@ -406,3 +406,94 @@ def test_a_snapshot_stamped_in_the_future_is_not_trusted(release):
     _pool("free")
     snapshot(OLD, generated=time.time() + 7200)
     assert _sweep() == [] and _queued() == []
+
+
+# ── instances out of the pool leave the list ──────────────────────────────
+
+GONE, UUID = "https://s-000000.sites.biglobster.top", "app0uuid"
+
+
+def _cleanup(now=None):
+    return asyncio.run(ops.cleanup_sweep(now or int(time.time())))
+
+
+def _out_of_pool(status="retired", age=3600, **fields):
+    rental._save_state(rental.INSTANCES_FILENAME, {"instances": [
+        {"site_url": GONE, "status": status, f"{status}_at": int(time.time()) - age, **fields},
+        {"site_url": SITE, "status": "free"}]})
+
+
+def _apps(*apps, reference=True, generated=None):
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(generated or time.time()))
+    listed = [{"name": ops.REFERENCE_APP, "uuid": "ref"}] if reference else []
+    rental._save_state(ops.SNAPSHOT_FILENAME, {"generated_at": stamp, "apps": [*listed, *apps]})
+
+
+def _deletions():
+    return [t for t in rental._load_state(ops.OPS_FILENAME).get("queue") or [] if t["type"] == "delete_site"]
+
+
+@pytest.mark.parametrize("own_uuid", [UUID, ""])
+def test_a_purged_rehearsals_app_is_deleted_and_its_entry_goes(client, home, own_uuid):
+    _out_of_pool(delete_app=True, coolify_uuid=own_uuid)
+    _apps({"name": "s-000000", "uuid": UUID})  # an entry without a uuid takes it from here
+    assert _cleanup() == []
+    [task] = _deletions()
+    assert task["params"] == {"site_url": GONE, "coolify_uuid": UUID}
+    _cleanup()
+    assert len(_deletions()) == 1  # not queued twice
+    [handed] = _pending(client).json()["tasks"]
+    client.post("/api/bl/ops/result", **_signed({"id": handed["id"], "ok": True, "coolify_uuid": UUID}))
+    assert _cleanup() == []
+    assert [e["site_url"] for e in _instances()] == [SITE]
+
+
+def test_a_failed_deletion_is_told_once_and_tried_again_later(client, home):
+    _out_of_pool(delete_app=True, coolify_uuid=UUID)
+    _apps({"name": "s-000000", "uuid": UUID})
+    now = int(time.time())
+    for round_ in range(2):
+        _cleanup(now)
+        [handed] = _pending(client).json()["tasks"]
+        client.post("/api/bl/ops/result", **_signed({"id": handed["id"], "ok": False, "error": "Coolify said no"}))
+        alerts = _cleanup(now)
+        assert len(alerts) == (1 if round_ == 0 else 0)
+        assert _cleanup(now) == [] and _deletions() == []  # waits
+        now += ops.DELETE_RETRY_SECONDS
+        _apps({"name": "s-000000", "uuid": UUID}, generated=now)
+    assert _instances()[0]["status"] == "retired"
+
+
+@pytest.mark.parametrize("status", ["broken", "retired"])
+def test_an_entry_whose_app_was_deleted_by_hand_goes(home, status):
+    _out_of_pool(status, coolify_uuid=UUID)
+    _apps()
+    assert _cleanup() == []
+    assert [e["site_url"] for e in _instances()] == [SITE]
+
+
+def test_an_entry_stays_while_its_app_may_still_exist(home):
+    def kept():
+        assert _cleanup() == [] and _deletions() == []
+        return len(_instances()) == 2
+
+    _out_of_pool("broken", coolify_uuid=UUID)
+    assert kept()  # no snapshot
+    _apps({"name": "s-000000", "uuid": UUID})
+    assert kept()  # still there: a fault for a person, never deleted here
+    _apps({"name": "renamed", "uuid": UUID})
+    assert kept()
+    _apps(reference=False)
+    assert kept()  # a snapshot without the reference proves nothing
+    _apps(generated=time.time() - ops.SNAPSHOT_MAX_AGE_SECONDS - 60)
+    assert kept()
+    _out_of_pool("broken", age=0)
+    _apps(generated=time.time() - 300)
+    assert kept()  # broken after the snapshot
+
+
+def test_free_and_claimed_instances_are_never_cleaned_up(home):
+    _pool("free", "claimed", "updating")
+    _apps()  # none of their apps is listed
+    assert _cleanup() == [] and _deletions() == []
+    assert [e["status"] for e in _instances()] == ["free", "claimed", "updating"]
