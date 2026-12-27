@@ -7,7 +7,7 @@ never as fine. ``hermes_cli/bl_control_days.py`` reads it.
 
     {"days": {"2026-12-27": {"sweeps": 24,
                              "incidents": {"<id>": {"kind", "title", "sweeps"}},
-                             "sites": {"<name>": {"checked": 24, "down": 1}},
+                             "sites": {"<name>": {"checked": 24, "down": 1, "host": "x.com"}},
                              "spend": {"main": 1.12},
                              "runs": {"principal": {"<job id>": {"completed": 24}}}}}}
 
@@ -22,7 +22,8 @@ import sqlite3
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Iterable, Sequence
+from types import MappingProxyType
+from typing import Mapping, Sequence
 
 from cron.fork_ext.run_days import DAY_ZONE, run_days, stores
 
@@ -69,12 +70,14 @@ def _add_incidents(day: dict, incidents: list) -> None:
             seen[incident.id] = {"kind": incident.kind, "title": str(incident.title)[:200], "sweeps": 1}
 
 
-def _add_sites(day: dict, incidents: list, probed: Iterable[str]) -> None:
+def _add_sites(day: dict, incidents: list, probed: Mapping[str, str]) -> None:
     down = {i.id.removeprefix(_SITE_ID).rpartition(":")[0] for i in incidents if i.id.startswith(_SITE_ID)}
     for name in {*probed, *down}:
         site = day.setdefault("sites", {}).setdefault(name, {"checked": 0, "down": 0})
         site["checked"] += 1
         site["down"] += name in down
+        if probed.get(name):
+            site["host"] = probed[name]  # ties the site to the customer whose it is
 
 
 def _add_spend(day: dict, openrouter: Sequence[tuple]) -> None:
@@ -99,7 +102,7 @@ def _add_runs(days: dict, home: Path) -> None:
 
 
 def record(path: Path, now: datetime, incidents: list, openrouter: Sequence[tuple] = (),
-           probed: Iterable[str] = ()) -> None:
+           probed: Mapping[str, str] = MappingProxyType({})) -> None:
     """Add one sweep to its day. A failure is logged and never breaks the sweep."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

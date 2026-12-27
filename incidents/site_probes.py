@@ -129,9 +129,9 @@ def due_probes(now: datetime, probes=None) -> list:
     return [s for s in probes if now.hour % SITE_EVERY_HOURS.get(s[0], 1) == 0]
 
 
-def probed_names(now: datetime) -> list[str]:
-    """Their names, for the day's record; none outside the deployment, where nothing is probed."""
-    return [name for name, _url, _where in due_probes(now)] if _BUILD_SHA_FILE.parent.is_dir() else []
+def probed_hosts(now: datetime) -> dict[str, str]:
+    """``{name: host}``, for the day's record; none outside the deployment, where nothing is probed."""
+    return {name: _host(url) for name, url, _where in due_probes(now)} if _BUILD_SHA_FILE.parent.is_dir() else {}
 
 
 def site_down_incidents(*, probes=None, probe=None,

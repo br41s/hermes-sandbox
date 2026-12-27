@@ -310,7 +310,7 @@ def test_a_customers_own_file_cannot_write_on_the_page(home):
         "runs": [{"at": _at(24), "all_up": True}, {"at": _at(48), "all_up": False}, {"at": "<script>"}, 7],
         "daily_tests": [{"date": "2026-12-26", "status": "done", "failed": ["contact_form", "<script>alert(1)"]}]}), encoding="utf-8")
     cells = {c.day.isoformat(): c for c in bl_control_days.site_cells(bl_control_days.load(home, NOW), tenant)}
-    assert (cells["2026-12-24"].kind, cells["2026-12-25"].kind, cells["2026-12-23"].kind) == ("bad", "ok", "none")
+    assert (cells["2026-12-24"].kind, cells["2026-12-25"].kind, cells["2026-12-23"].kind) == ("bad", "part", "none")
     assert cells["2026-12-26"].words == "falló contact form"
     assert "<script>" not in bl_control_pages.render_profile(NOW, home, "bl-uno")
     file.unlink()
@@ -352,3 +352,29 @@ def test_a_page_that_is_not_there_says_so(home, monkeypatch, path):
 
 def test_a_month_with_one_failure_is_never_a_hundred_per_cent():
     assert (bl_control_pages._share(299 / 300), bl_control_pages._share(1.0)) == ("99 % bien", "100 % bien")
+
+
+def test_a_customers_bar_shows_an_outage_the_daily_check_missed(home):
+    tenant = home / "profiles" / "bl-shoroban"
+    _store(tenant, [])
+    (tenant / ".env").write_text("BL_SITE_URL=https://www.shoroban.com\n", encoding="utf-8")
+    (tenant / bl_control_days.SITE_FILE).write_text(json.dumps({
+        "runs": [{"at": _at(24), "all_up": True}, {"at": _at(48), "all_up": True}, {"at": _at(72), "all_up": False}]}), encoding="utf-8")
+    _noted(home, d2026_12_25={"sites": {"Shoroban": {"checked": 24, "down": 1, "host": "shoroban.com"}}},
+           d2026_12_23={"sites": {"Shoroban": {"checked": 24, "down": 0}}},
+           d2026_12_22={"sites": {"Shoroban": {"checked": 24, "down": 0}}})
+    history = bl_control_days.load(home, NOW)
+    name = bl_control_days.watched_as(history, "https://www.shoroban.com")
+    cells = _kinds(bl_control_days.site_cells(history, tenant, name))
+    assert [cells[f"2026-12-{day}"] for day in (25, 24, 23, 22, 21)] == ["warn", "part", "bad", "ok", "none"]
+    assert "1 de 24 revisiones sin respuesta" in bl_control_pages.render_sites(NOW, home)
+
+
+@pytest.mark.parametrize("url", ["http://[", "", "no es una web"])
+def test_a_broken_site_address_does_not_break_the_page(home, url):
+    tenant = home / "profiles" / "bl-uno"
+    _store(tenant, [])
+    (tenant / ".env").write_text(f"BL_SITE_URL={url}\nCUSTOMER_NAME=Uno\n", encoding="utf-8")
+    _noted(home, d2026_12_25={"sites": {"FlyWell": {"checked": 24, "down": 0}}})
+    assert bl_control_days.watched_as(bl_control_days.load(home, NOW), url) == ""
+    assert "Webs" in bl_control_pages.render_sites(NOW, home)

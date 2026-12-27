@@ -13,12 +13,12 @@ from hermes_cli.bl_control_days import Cell, day_words
 from hermes_cli.bl_status import _e
 
 STYLE = """
-:root{--ok:#2f8f4e;--warn:#e3a008;--bad:#b3261e;--idle:#d8d1c6;--ink:#1d1b19;--soft:#6b645c;--line:#e4ded5;--data:#257de0}
+:root{--ok:#2f8f4e;--part:#a9d3b3;--warn:#e3a008;--bad:#b3261e;--idle:#d8d1c6;--ink:#1d1b19;--soft:#6b645c;--line:#e4ded5;--data:#257de0}
 main{max-width:70rem}
 a{color:#1f5fae}
 .scroll{overflow-x:auto}
 .tag{display:inline-block;padding:.1rem .5rem;border-radius:.75rem;font-size:.8rem;background:#eeeae4;color:#4d473f}
-.tag.ok{background:#d9efdd;color:#1f5a2f}
+.tag.ok,.tag.part{background:#d9efdd;color:#1f5a2f}
 .tag.warn{background:#fdeeb5;color:#6f4a08}
 .tag.bad{background:#f9d3d3;color:#8f1414}
 td small{display:block}
@@ -55,7 +55,7 @@ h3+.row,.row:first-child{border-top:0}
 .bars,.cols{position:relative;display:flex;padding-bottom:1.35rem}
 .bars>a,.bars>span,.cols>a{flex:1;min-width:0;padding:0 1px;outline-offset:0}
 .bars i{display:block;height:2.1rem;border-radius:3px;background:var(--idle);position:relative}
-.ok>i{background:var(--ok)}.warn>i{background:var(--warn)}.bad>i{background:var(--bad)}
+.ok>i{background:var(--ok)}.part>i{background:var(--part)}.warn>i{background:var(--warn)}.bad>i{background:var(--bad)}
 .bars .bad>i::after{content:"";position:absolute;left:50%;top:50%;width:.3rem;height:.3rem;margin:-.15rem;border-radius:50%;background:#fff}
 .bars .idle>i{height:.6rem;margin-top:1.5rem}
 .none>i{background:repeating-linear-gradient(45deg,#f1ede6 0 3px,#cfc7bb 3px 4px)}
@@ -81,7 +81,7 @@ a:hover>.tip,a:focus-visible>.tip{display:block}
 @media(max-width:40rem){main{padding:1.25rem .8rem 2rem}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:.3rem .8rem .6rem}.bars>a,.bars>span,.cols>a{padding:0 .5px}}
 """
 
-LEGEND = ('<div class="key"><span class="ok"><i></i>Todo bien</span><span class="warn"><i></i>Algún fallo</span>'
+LEGEND = ('<div class="key"><span class="ok"><i></i>Todo bien</span><span class="part"><i></i>Bien, visto una vez al día</span><span class="warn"><i></i>Algún fallo</span>'
           '<span class="bad"><i></i>Mal</span><span><i></i>Sin ejecuciones</span>'
           '<span class="none"><i></i>Sin datos guardados</span></div>')
 

@@ -100,7 +100,7 @@ from incidents.last_sweep import write_last_sweep
 from incidents.phone_health import phone_health_incidents
 from incidents.rental_health import rental_health_incidents
 from incidents.site_backups import site_backup_incidents
-from incidents.site_probes import probed_names, site_down_incidents
+from incidents.site_probes import probed_hosts, site_down_incidents
 
 HEARTBEAT_HOURS = 24
 CRON_FAILURE_WINDOW_HOURS = 26  # a failure stays "current" until the job runs again
@@ -1789,7 +1789,7 @@ def sweep(*, now: Optional[datetime] = None, jobs: Optional[list[dict]] = None,
         write_last_sweep(state_path.parent / "last-sweep.json", now,
                           incidents + da_blind, len(da_raw) + len(da_blind), key_records)
         history.record(state_path.parent / history.FILENAME, now,
-                       incidents + da_blind, key_records, probed_names(now) if site_down is None else ())
+                       incidents + da_blind, key_records, probed_hosts(now) if site_down is None else {})
     new = [i for i in incidents if i.id not in seen] + da_new
 
     incident_text = ""
