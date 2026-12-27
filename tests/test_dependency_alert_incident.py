@@ -12,13 +12,15 @@ useful or gets muted:
   * medium/low never reach Telegram at all.
 """
 import json
+import re
 
 from datetime import datetime, timedelta, timezone, UTC
+from pathlib import Path
 
 import pytest
 
-from incidents.sweep import (DEP_ROLLUP_THRESHOLD, DependencyAlertBlind,
-                             _blind_incident, _fetch_dependency_alerts,
+from incidents.sweep import (DEP_LOCKFILE_TIERS, DEP_ROLLUP_THRESHOLD,
+                             DependencyAlertBlind, _blind_incident, _fetch_dependency_alerts,
                              dependency_alert_incidents, sweep)
 
 
@@ -174,8 +176,16 @@ def test_build_only_lockfile_is_labelled_as_such(tmp_path):
     """The docs site never enters the production image; the brief says so."""
     inc = dependency_alert_incidents(alerts=[
         _alert(1, "CVE-1", "critical", "websocket-driver", "0.7.4",
-               "website/package-lock.json")])
+               "apps/docs/package-lock.json")])
     assert "build-only" in inc[0].detail
+
+
+def test_every_scanned_lockfile_has_a_reachability_tier():
+    """The npm-to-pnpm and website-to-apps/docs moves left /estado saying "unknown reachability"."""
+    root = Path(__file__).resolve().parent.parent
+    workflow = (root / ".github/workflows/osv-scanner.yml").read_text(encoding="utf-8")
+    scanned = set(re.findall(r"--lockfile=(\S+)", workflow))
+    assert scanned == set(DEP_LOCKFILE_TIERS)
 
 
 def test_photon_sidecar_lock_is_runtime_not_unknown():

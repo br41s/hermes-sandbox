@@ -18,6 +18,7 @@
   "overrides": {
     "css-what": "8.1.0",
     "undici": "7.30.3",
+    "parse5": "8.1.1",
     "protobufjs": "8.8.1",
     "@opentelemetry/otlp-transformer": "0.223.2",
     "@opentelemetry/otlp-exporter-base": "0.223.2",

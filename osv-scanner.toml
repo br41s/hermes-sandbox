@@ -189,3 +189,116 @@ reason = "shell-quote — apps/desktop chain, verified absent from /opt/hermes/n
 id = "CVE-2026-93687"
 ignoreUntil = 2026-12-31
 reason = "braces 3.0.3 (GHSA-vfj7-8cjw-p6xm), docs site only via chokidar/micromatch. Never ships; no fixed version exists. Re-check by 2026-12-31."
+
+# --- 2026-12-27: node-tar 7.x, fixed only in 8.x --------------------------------
+# Reached only through electron-builder, @electron/rebuild and get-windows, all in
+# apps/desktop. Checked in the running container on 2026-12-27: tar 7.5.24 is absent
+# (only the web, TUI and Webapp bundles leave the build stages). Upstream holds 7.5.24
+# too ("the other tar advisories need 8.x", pnpm-workspace.yaml).
+[[IgnoredVulns]]
+id = "CVE-2026-140252"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140118"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140250"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140249"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140119"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140248"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140241"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140240"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140229"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140251"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140231"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140239"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140247"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140246"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140245"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140244"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140238"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140236"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140235"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140234"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+[[IgnoredVulns]]
+id = "CVE-2026-140230"
+ignoreUntil = 2027-03-31
+reason = "node-tar 7.5.24, apps/desktop build chain only, absent from the image; the fix needs tar 8 across that chain."
+
+# --- 2026-12-27: domutils 3.x in the photon sidecar -----------------------------
+# spectrum-ts -> open-graph-scraper -> cheerio 1.2.0 needs domutils 3; the fix is
+# 4.1.0 and no cheerio release takes it. Baked into the image but photon is not enabled
+# in any profile and no sidecar runs (checked 2026-12-27). RE-OPEN THIS BEFORE ENABLING
+# PHOTON: message senders choose the URLs it parses.
+[[IgnoredVulns]]
+id = "CVE-2026-145164"
+ignoreUntil = 2027-03-31
+reason = "domutils 3.2.2, photon sidecar only; photon is not enabled and cheerio has no release on domutils 4.1."
+[[IgnoredVulns]]
+id = "CVE-2026-145165"
+ignoreUntil = 2027-03-31
+reason = "domutils 3.2.2, photon sidecar only; photon is not enabled and cheerio has no release on domutils 4.1."
+
+# --- 2026-12-27: transformers, `transformers serve` only ------------------------
+# Arrives only through the opt-in kittentts extra (misaki), which is not in the image and
+# not installed. We never run the server. The fix, 5.25.0, needs huggingface-hub 2.x,
+# which our huggingface-hub==1.33.0 pin (trace-upload) excludes.
+[[IgnoredVulns]]
+id = "CVE-2026-145808"
+ignoreUntil = 2027-03-31
+reason = "Flaw in the `transformers serve` HTTP server, which we never run; package not installed. Fix conflicts with huggingface-hub==1.33.0."
