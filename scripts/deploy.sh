@@ -134,6 +134,13 @@ coolify_reply() {  # METHOD PATH
         "http://localhost:8000/api/v1/applications/$APP_UUID$2")"
 }
 
+# The deployments Coolify has running or queued, any app's; "[]" when there are none.
+coolify_queue() {
+  printf 'Authorization: Bearer %s\n' "$(cat "$COOLIFY_TOKEN_FILE")" \
+    | ssh "$SSH_HOST" "curl -fsS --max-time 30 -H @- http://localhost:8000/api/v1/deployments" \
+    | python3 -c 'import json, sys; print(json.dumps([d.get("status") for d in json.load(sys.stdin)]))'
+}
+
 # Once Hermes is stopped, any exit before Coolify has queued the start leaves production
 # down. On 2026-12-16 the run died between moving the tag (06:23:44) and the start: Coolify
 # never received it, and Hermes stayed down 18 minutes with nothing on screen saying so.
@@ -510,6 +517,24 @@ fi
 # Pulled first, so the gateway is down for the boot and not for the download too.
 echo "→ Pulling $TAG on $SSH_HOST"
 run ssh -n "$SSH_HOST" docker pull -q "$IMAGE:$TAG"
+
+# ── Shorten the time without Telegram ────────────────────────────────────────
+# Read what the boot reads first (every file's owner, the whole state.db), so it finds them in
+# memory. And never stop behind Coolify's queue: it runs one deployment at a time, and on
+# 2026-12-27 Hermes sat stopped for 157 s while another site built. ops/hermes-deploy.py does the same.
+echo "→ Preparing the start"
+run ssh -n "$SSH_HOST" 'cd /data/hermes/opt-data && { find profiles cron installs cache/uv pairing ! -user 10000 -print -quit; cat state.db; } >/dev/null 2>&1 || true'
+if [ "$DRY_RUN" -eq 0 ]; then
+  DEADLINE=$(( $(date +%s) + 1200 ))
+  until QUEUE="$(coolify_queue)" && [ "$QUEUE" = "[]" ]; do
+    if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+      echo "✗ Coolify has been busy (or silent) for 20 min. Hermes was not stopped." >&2
+      exit 1
+    fi
+    echo "  waiting for Coolify to finish another deployment"
+    sleep 15
+  done
+fi
 
 # ── Stop, move the tag, start ────────────────────────────────────────────────
 # In this order, and the old container has to be gone before anything else moves:

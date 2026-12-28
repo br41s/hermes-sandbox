@@ -25,6 +25,20 @@ def test_stop_then_gone_then_tag_then_start() -> None:
     assert pull < stop < gone < move < start
 
 
+def test_hermes_is_not_stopped_behind_another_deployment() -> None:
+    block = TEXT[TEXT.index("  DEADLINE=$(( $(date +%s) + 1200 ))"):TEXT.index("# ── Stop, move the tag, start ──")]
+    block = block[:block.rindex("fi")]
+    assert TEXT.index(block) < TEXT.index("run coolify POST /stop")
+    script = ("set -euo pipefail\nn=0\nsleep() { n=$((n+1)); }\ndate() { echo $((n*600)); }\n"
+              "coolify_queue() { BODY; }\n" + block + "\necho STOPPING after $n\n")
+    run = lambda body: subprocess.run(["bash", "-c", script.replace("BODY", body)], check=False, capture_output=True, text=True, timeout=20)
+    assert "STOPPING after 0" in run("echo '[]'").stdout
+    assert "STOPPING after 1" in run("""[ $n -gt 0 ] && echo '[]' || echo '["queued"]'""").stdout
+    for busy in ("""echo '["in_progress"]'""", "return 7"):
+        out = run(busy)
+        assert out.returncode == 1 and "STOPPING" not in out.stdout and "was not stopped" in out.stderr
+
+
 def test_a_container_that_will_not_stop_never_moves_the_tag() -> None:
     block = TEXT[TEXT.index("run coolify POST /stop"):TEXT.index("run coolify PATCH")]
     assert "exit 1" in block
@@ -64,7 +78,7 @@ def test_the_script_never_uses_coolifys_redeploy() -> None:
     for line in TEXT.splitlines():
         if line.lstrip().startswith("#"):
             continue
-        assert "/deploy" not in line.replace("scripts/deploy.sh", "")
+        assert "/deploy" not in line.replace("scripts/deploy.sh", "").replace("v1/deployments", "")
         assert "/restart" not in line
 
 
