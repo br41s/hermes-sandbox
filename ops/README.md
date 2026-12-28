@@ -341,7 +341,7 @@ be added to the dashboard-auth public-path allowlist. Code: `hermes_cli/bl_statu
 The panel's **Control** tab (`plugins/control`, a frame around `https://hermes.biglobster.top/control`) is the
 owner's dashboard: what needs looking at, the last 30 days as bars, spend by day, the publishing switches, customers.
 Everything on it is a link: a day opens `/control/dia`, a name `/control/perfil` or `/control/agente`, and the lists are
-`/control/agentes`, `/control/webs`, `/control/gasto` and `/control/ajustes`. Local files only, no JavaScript,
+`/control/agentes`, `/control/metricas`, `/control/webs`, `/control/gasto` and `/control/ajustes`. Local files only, no JavaScript,
 behind the panel login; never add it to the public-path allowlist. Pages and their order (`SECTIONS`) are in
 `hermes_cli/bl_control_pages.py`, tables in `bl_control.py` (a new switch or limit is a line in `SWITCHES` or `LIMITS`),
 bars in `bl_control_charts.py`.
@@ -374,6 +374,26 @@ from. If the entry is missing, look for `Control page` in the boot log, then in 
 where it can be switched off. `/reglas` and `/bajas` save from there too: `bl_rental_webhook._StateLock` is a file
 lock, because dashboard and gateway now both write the `bl_*.json` files. A deletion confirmed in the Webapp is carried
 out by the dashboard's order sweep, within 10 minutes.
+
+## Each project's metrics (`/control/metricas`)
+
+Visits, Google clicks, orders, contact forms, chats and networks of biglobster.top and of each customer: the last 30 days
+against the 30 before, and one chart per figure. Page: `hermes_cli/bl_control_metrics.py`. Figures: `hermes_cli/bl_metrics/`,
+one file per site in `/opt/data/project-metrics/<host>.json` (daily counts and money only, 400 days, never a person's data;
+`bl_purge.py` deletes a customer's). A figure nobody counts says why; it is never shown as 0.
+
+| Figure | Where it comes from | Needs |
+|---|---|---|
+| Visits of biglobster.top | its own cookie-free counter (`src/visits.js` in that repo), sent every 10 min to `POST /api/bl/visits`, signed with `BL_RENTAL_WEBHOOK_SECRET` | nothing new |
+| Visits of a customer | the same counter in their site (bl-site-package 1.56.0), read with the panel's password | their site updated, and the counter on (panel, first screen; new sites come with it on) |
+| Google clicks | Search Console, with the accounts the weekly watch uses | nothing new |
+| Orders and forms of a customer | their site's panel API, with the profile's own password | a bl-site-package site; not WordPress |
+| Orders and forms of BigLobster | the subjects of the notices its web e-mails to `hola@`, counted over IMAP by the script, headers only | Prospector's Gmail to receive that mail. The daily `TEST:` mail proves it; without one in 3 days the page says so |
+| Chats | the lead bot counts them in Chatwoot (`scripts/whatsapp-lead-bot/src/stats.js`) and sends them every 3 h to `POST /api/bl/chat/stats`, signed with `BL_CHAT_REGISTRY_SECRET` | nothing new |
+| Networks | Meta and YouTube, BigLobster's own accounts | the keys the shorts already use |
+
+The collector runs inside `incident_sweep.sh`, after the sweep, at most every 6 hours. By hand, as the hermes user:
+`.venv/bin/python -m hermes_cli.bl_metrics.collect`. What failed is on the page and in `project-metrics/last-run.log`.
 
 ## Deploy button (`/control/desplegar`)
 

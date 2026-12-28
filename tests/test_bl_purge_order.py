@@ -74,3 +74,13 @@ def test_refuses_what_is_not_a_rental_test(home, record):
     _write(home, "bl_rental_orders.json", {"t-2": record})
     with pytest.raises(SystemExit):
         purge.main(["--order-id", "t-2"])
+
+
+def test_a_customers_daily_figures_go_and_everyone_elses_stay(home):
+    for folder in ("project-metrics", "project-metrics/chats"):
+        (home / folder).mkdir()
+        for url in (SITE, OTHER, "https://biglobster.top"):
+            (home / folder / f"{url.removeprefix('https://')}.json").write_text("{}", encoding="utf-8")
+    assert purge.main(["--order-id", "t-1", "--apply"]) == 0
+    left = {p.name for p in (home / "project-metrics").rglob("*.json")}
+    assert left == {f"{OTHER.removeprefix('https://')}.json", "biglobster.top.json"}

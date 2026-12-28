@@ -287,9 +287,13 @@ export function getRegistryEntry(chatwootAccountId) {
   return entry;
 }
 
-export function registrySize() {
+export function enabledEntries() {
   if (registry === null) loadRegistry();
-  return Object.values(registry).filter((e) => e.enabled !== false).length;
+  return Object.values(registry).filter((e) => e && e.enabled !== false);
+}
+
+export function registrySize() {
+  return enabledEntries().length;
 }
 
 // False while the receptionist has no number: the customer is not told about it yet.

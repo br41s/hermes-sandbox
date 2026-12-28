@@ -6,7 +6,7 @@ confirms it on ``/bajas``; and ``scripts/bl_purge_order.py``, for a rehearsal or
 which can run again on the same target: what is already gone is skipped.
 
 What goes: the order's records in every state file, its connect sessions, the lead bot's registry
-entries, the business rules, the Search Console history and the permission the customer gave with
+entries, the business rules, the Search Console history, the daily figures of ``/control/metricas`` and the permission the customer gave with
 Google, the profile (jobs, memory, sessions, ``.env``), its line in ``tenant_profiles`` and the
 site's backups. The pool instance is retired, never set free: it holds this customer's data.
 
@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli import bl_site_ops
+from hermes_cli.bl_metrics import store as metrics
 
 BACKUPS_DIRNAME = "bl-site-backups"
 # Files whose records are keyed by order id, and the key holding those records ("" = the top level).
@@ -134,13 +135,14 @@ def _tenant_lines(home: Path) -> list[str]:
 
 
 def _search_console_files(t: dict) -> list[Path]:
-    """This customer's own Search Console files; a host another profile also works on is kept."""
+    """This customer's own Search Console files and daily figures; a host another profile also works on is kept."""
     root = rental._hermes_home()
     folder, profiles = root / "search-console", root / "profiles"
     others = {host_of(profile_site(p.name)) for p in (profiles.iterdir() if profiles.is_dir() else [])
               if p.name != t["profile"]}
     hosts = {host_of(site) for site in t["sites"]} - others - {""}
-    paths = [p for host in sorted(hosts) for p in (folder / f"{host}.json", folder / "access" / f"{host}.json")]
+    paths = [p for host in sorted(hosts)
+             for p in (folder / f"{host}.json", folder / "access" / f"{host}.json", *metrics.files(root, host))]
     return [p for p in paths if p.is_file()]
 
 

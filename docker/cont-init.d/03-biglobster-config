@@ -534,7 +534,12 @@ cat > "$HERMES_HOME/scripts/incident_sweep.sh" <<'SWEEP'
 #!/bin/bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
-exec .venv/bin/python -m incidents.sweep
+.venv/bin/python -m incidents.sweep
+status=$?
+# Each project's daily figures for /control/metricas, at most every 6 h. Its output and result are
+# never the watcher's, which are a message to Telegram: it writes project-metrics/last-run.log.
+timeout 240 .venv/bin/python -m hermes_cli.bl_metrics.collect --if-due >/dev/null 2>&1 || true
+exit $status
 SWEEP
 chmod +x "$HERMES_HOME/scripts/incident_sweep.sh"
 chown hermes:hermes "$HERMES_HOME/scripts/incident_sweep.sh" 2>/dev/null || true

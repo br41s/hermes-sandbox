@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional
 from plugins.shorts.social import youtube
 
 REPORTS_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
+CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 METRICS = ("views", "averageViewDuration", "averageViewPercentage", "likes", "shares")
 TRAITS = ("hook_pattern", "lang", "palette")
 MIN_N = 5
@@ -162,3 +163,20 @@ def performance(entries: list[dict[str, Any]], *, now: Optional[float] = None) -
     result["traits"] = {t: _trait_table(shorts, t, median) for t in TRAITS}
     result["shorts"] = shorts
     return result
+
+
+def channel_days(start: str, end: str) -> tuple[dict[str, int], Optional[int]]:
+    """``({day: views of the whole channel}, subscribers)``; None when the channel hides them."""
+    with _client() as client:
+        auth = {"Authorization": f"Bearer {youtube.access_token(client)}"}
+        resp = client.get(REPORTS_URL, headers=auth, params={
+            "ids": "channel==MINE", "startDate": start, "endDate": end, "metrics": "views", "dimensions": "day", "sort": "day"})
+        if resp.status_code != 200:
+            raise youtube._error(resp, "analytics reports.query")
+        views = {str(day): int(count) for day, count in resp.json().get("rows") or []}
+        resp = client.get(CHANNELS_URL, headers=auth, params={"part": "statistics", "mine": "true"})
+        if resp.status_code != 200:
+            raise youtube._error(resp, "channels.list")
+        stats = next((item.get("statistics") or {} for item in resp.json().get("items") or []), {})
+    count = stats.get("subscriberCount")
+    return views, None if stats.get("hiddenSubscriberCount") or count is None else int(count)

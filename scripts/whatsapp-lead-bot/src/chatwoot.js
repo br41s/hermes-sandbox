@@ -107,9 +107,9 @@ export async function sendPrivateNote(accountId, conversationId, content) {
 // endpoints (same "not authorized for bots" as the transcript), so this
 // reads with the integration user's token. Chatwoot nests the page under
 // `data.data`; older versions expose `data.payload`, hence the fallback.
-export async function listConversations(accountId, { status = "pending", page = 1 } = {}) {
+export async function listConversations(accountId, { status = "pending", page = 1, sortBy } = {}) {
   const data = await chatwootRequest(
-    `/api/v1/accounts/${accountId}/conversations?status=${encodeURIComponent(status)}&page=${page}`,
+    `/api/v1/accounts/${accountId}/conversations?status=${encodeURIComponent(status)}&page=${page}${sortBy ? `&sort_by=${encodeURIComponent(sortBy)}` : ""}`,
     { auth: "user" },
   );
   return data?.data?.payload || data?.payload || [];

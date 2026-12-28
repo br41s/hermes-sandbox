@@ -30,6 +30,7 @@ from hermes_cli import bl_control_charts as charts
 from hermes_cli import bl_control_days as days
 from hermes_cli import bl_control_deploy as deploy
 from hermes_cli import bl_control_instructions as instructions
+from hermes_cli import bl_control_metrics as metrics
 from hermes_cli import bl_control_settings as settings
 from hermes_cli import bl_offboarding as off
 from hermes_cli import bl_site_ops
@@ -50,6 +51,7 @@ from hermes_constants import get_hermes_home
 router = APIRouter()
 router.include_router(settings.router)
 router.include_router(deploy.router)
+router.include_router(metrics.router)
 
 PATH = "/control"
 SITES_PATH = f"{PATH}/webs"
@@ -207,6 +209,7 @@ def _tiles(f: Facts, leaving: Optional[int]) -> str:
                     "del vigilante, cada hora" if fresh else "el vigilante no pasa",
                     "bad" if count or not fresh else "ok"),
         charts.tile("#clientes", "Clientes con agentes", str(len(f.customers)), "ver la lista"),
+        charts.tile(metrics.PATH, "Métricas", "Ver", "visitas, pedidos, mensajes y redes"),
         charts.tile("/estado", "Pedidos sin terminar", str(orders), "pagados, falta el cliente", "warn" if orders else "ok"),
         charts.tile("/bajas", "Bajas en marcha", "No se lee" if leaving is None else str(leaving), "clientes que se van",
                     "bad" if leaving is None else "warn" if leaving else "ok"),
@@ -363,6 +366,7 @@ def render_profile(now: float, home: Path, profile: str) -> Optional[str]:
     body = (c._unreadable(f.problems(profile)) + c._count(found) + _panel(*groups)
             + c._agent_table(c._active(found)) + _paused(found))
     if customer:
+        body = metrics.link(str(customer.env.get("BL_SITE_URL") or "")) + body
         body += c.section_customers(home, now, f.agents, profile) + c.section_services(home, profile)
     return c.document("", f.name(profile), now, body, _back(PATH, "Control"))
 

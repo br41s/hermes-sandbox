@@ -619,3 +619,66 @@ def post_metrics(days: int = 14) -> list[dict[str, Any]]:
                 rows.append((created, _instagram_row(client, media, created)))
     rows.sort(key=lambda row: row[0], reverse=True)
     return [row for _created, row in rows]
+
+
+# ---------------------------------------------------------------------------
+# The accounts, day by day
+# ---------------------------------------------------------------------------
+
+ACCOUNT_DAYS = 28  # Meta refuses a daily series longer than 30
+
+
+def _daily(client, node: str, metric: str, **extra: str) -> dict[str, int]:
+    """One account metric as ``{day: value}``; Meta stamps each value with the end of its day."""
+    until = datetime.now(UTC)
+    body = _json(client.get(f"{graph()}/{node}/insights", params={
+        "metric": metric, "period": "day", "since": int((until - timedelta(days=ACCOUNT_DAYS)).timestamp()),
+        "until": int(until.timestamp()), "access_token": _token(), **extra}), f"read daily {metric}")
+    found = {}
+    for item in body.get("data") or []:
+        for value in item.get("values") or [] if item.get("name") == metric else []:
+            ended = _when(value.get("end_time"))
+            if ended and isinstance(value.get("value"), int):
+                found[(ended - timedelta(hours=12)).date().isoformat()] = value["value"]
+    return found
+
+
+def _followers(client, node: str) -> Optional[int]:
+    body = _json(client.get(f"{graph()}/{node}", params={"fields": "followers_count", "access_token": _token()}), "read followers")
+    count = body.get("followers_count")
+    return count if isinstance(count, int) else None
+
+
+def account_metrics() -> tuple[dict[str, dict[str, int]], dict[str, int]]:
+    """``({series: {day: value}}, {network: followers})`` of the Page and of Instagram.
+
+    Best effort, as ``post_metrics``: a metric Meta refuses is left out. All refused raises."""
+    if not configured():
+        raise MetaError("Meta is not configured (META_PAGE_ID / META_PAGE_ACCESS_TOKEN)")
+    page = env("META_PAGE_ID")
+    wanted = [("facebook_views", page, "page_media_view", {})]
+    nodes = {"facebook": page}
+    if configured(instagram=True):
+        nodes["instagram"] = env("META_IG_USER_ID")
+        wanted.append(("instagram_reach", nodes["instagram"], "reach", {"metric_type": "time_series"}))
+    series: dict[str, dict[str, int]] = {}
+    followers: dict[str, int] = {}
+    failures = []
+    with _client() as client:
+        for name, node, metric, extra in wanted:
+            try:
+                if found := _daily(client, node, metric, **extra):
+                    series[name] = found
+            except MetaError as exc:
+                failures.append(exc)
+        for network, node in nodes.items():
+            try:
+                if (count := _followers(client, node)) is not None:
+                    followers[network] = count
+            except MetaError as exc:
+                failures.append(exc)
+    for exc in failures:
+        logger.warning("account_metrics: %s", exc)
+    if failures and not series and not followers:
+        raise failures[0]
+    return series, followers
