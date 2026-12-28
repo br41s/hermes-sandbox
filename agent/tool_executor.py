@@ -67,7 +67,7 @@ from tools.results import (
     extract_persisted_path,
 )
 from tools.results import BudgetConfig, DEFAULT_BUDGET, budget_for_context_window
-from hermes_cli.fork_ext.duplicate_calls import duplicate_call_notice as _duplicate_call_notice  # fork (#236)
+from hermes_cli.fork_ext.duplicate_calls import raw_result_notice as _duplicate_notice  # fork (#236)
 from hermes_cli.observability.shared_metrics_efficiency import note_tool_result, record_tool_batch
 
 
@@ -1145,12 +1145,7 @@ def _commit_tool_result(
     _status_suffix = " (error)" if is_error else ""
     agent._touch_activity(f"tool completed: {function_name} ({tool_duration:.1f}s){_status_suffix}")
 
-    # fork (#236): sign the RAW result, before persistence swaps an oversized one for a pointer built
-    # from the unique tool_use_id (hiding the costliest repeats). Both executors share this path.
-    _dup_notice = (
-        "" if _is_multimodal_tool_result(function_result)
-        else _duplicate_call_notice(agent, None, function_args, function_result, name=function_name)
-    )
+    _dup_notice = _duplicate_notice(agent, function_name, function_args, function_result)  # fork (#236): before the spill
     persisted_result = _spill_tool_result(ref, function_result, budget)
     _record_persisted_path_for_stub(agent, tool_call_id, persisted_result)
     note_tool_result(agent, function_name, tool_call_id, function_result, persisted_result)
@@ -1159,8 +1154,6 @@ def _commit_tool_result(
     release_replaced_skill_view(effective_task_id, tool_call_id, persisted_result)
 
     subdir_hints = agent._subdirectory_hints.check_tool_call(function_name, function_args) or ""
-    if _dup_notice:  # fork (#236): 14-44% of tool calls in long runs are exact repeats (auditor: 172 of 387).
-        logger.info("Duplicate tool call: %s repeated with an identical result", function_name)
     persisted_result, tool_message = _tool_result_row(agent, ref, persisted_result, subdir_hints + _dup_notice, facts, effect_disposition)
     # A plugin that went live during this turn, and late LSP verdicts on this session's earlier edits,
     # are told on this new row (outside any untrusted-data wrapper).

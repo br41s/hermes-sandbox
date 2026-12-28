@@ -74,7 +74,8 @@
   "hermes_cli.plugins_cmd_git._update_install_record"
  ],
  "hermes_cli/fork_ext/duplicate_calls.py": [
-  "agent._cross_turn_tool_calls"
+  "agent._cross_turn_tool_calls",
+  "session_rules.turns._is_multimodal_tool_result"
  ],
  "hermes_cli/fork_ext/process_env_scope.py": [
   "agent.secret_scope._is_global_env",

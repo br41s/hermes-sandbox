@@ -76,14 +76,10 @@ from ._schema import (
     _meta_row, _try_incremental_merge_fts, declared_schema_drift,
 )
 from ._schema_ddl import FTS_STALE_KEY
+from hermes_cli.fork_ext import state_db_exit as _fork_exit  # fork: exit-time close (see the module)
 
 # Pre-split logger identity so log filtering/capture is unchanged.
 logger = logging.getLogger("hermes_state")
-
-# Every StoreHolder that finished opening, so the exit hook can close the private ones before finalization.
-# Weak: tracking never keeps an abandoned handle alive. The lock guards add() against the hook's snapshot.
-_open_holders: "weakref.WeakSet[StoreHolder]" = weakref.WeakSet()
-_open_holders_lock = threading.Lock()
 
 T = TypeVar("T")
 
@@ -481,8 +477,7 @@ class StoreHolder:
                 # Test-isolation runs only (gated inside the helper): register
                 # for the suite-level leak sweep in tests/conftest.py.
                 _register_test_instance(self)
-                with _open_holders_lock:
-                    _open_holders.add(self)
+                _fork_exit.track(self)  # fork
 
     def _open_writer(self) -> None:
         """Writable open: preflight, zero-byte quarantine, connect + schema (one in-place repair of a
@@ -1096,11 +1091,8 @@ class StoreHolder:
                         if on_rolled_back is not None and still_open:
                             on_rolled_back()
                         raise
-                    if self._wal_active and not self._db_sidecar_identity:
-                        # A generation this handle started (first write after a reopen) is recorded now,
-                        # under the lock close() clears it with, not at the next write's check: a loss
-                        # after this last write stays detectable, at close() and at exit.
-                        self._db_sidecar_identity = _stat_sqlite_sidecar_identity(self.db_path)
+                    if self._wal_active and not self._db_sidecar_identity:  # fork: record a generation this write started
+                        self._db_sidecar_identity = _stat_sqlite_sidecar_identity(self.db_path)  # under close()'s lock
                 # Success — periodic best-effort checkpoint + FTS merge.
                 self._write_count += 1
                 if self._write_count % self._CHECKPOINT_EVERY_N_WRITES == 0:
@@ -1596,28 +1588,9 @@ class StoreHolder:
         the final release (#90837). This prevents one caller's close from tearing down the writer connection
         that other callers in the same process are still using — while still letting legacy ``close()`` call
         sites return their reference instead of leaking it.
-        During interpreter finalization it takes no lock and does no import: the exit hooks close handles first,
-        and a handle opened after them only has a lost WAL generation detected (by stat) and warned about.
         """
-        if sys.is_finalizing():
-            # Every lock below may be held forever by a daemon thread frozen mid-write, and the shared
-            # branch's import by one frozen mid-import. Handles still open here are closed by the exit
-            # hooks first; one opened after them is left to process exit (see ExitSafeMixin.__del__).
-            # A lost WAL generation is detected by stat only and reported, never captured (an import,
-            # a log or a lock here could hang); its frames die with this process.
-            conn = self.__dict__.get("_conn")
-            if conn is not None and not self.read_only:
-                recorded = self.__dict__.get("_db_sidecar_identity") or {}
-                if not self._db_wal_generation_lost and recorded:
-                    base = os.fspath(self.db_path)
-                    if any(_stat_db_file_identity(Path(base + s)) != ident for s, ident in recorded.items()):
-                        self._db_wal_generation_lost = True
-                if self._db_wal_generation_lost:
-                    if self._retire_connection is not None:
-                        self._pin_connection(conn)
-                    if self.__dict__.get("_retired_generation_capture") is None:
-                        _warn_uncaptured_generation_at_exit(self.db_path, recorded)
-            return
+        if sys.is_finalizing():  # fork: no lock, no import (hermes_cli/fork_ext/state_db_exit.py)
+            return _fork_exit.close_while_finalizing(self)
         if self._shared_registry_owned:
             from persistence.sqlite._registry import release
             release(self)
@@ -2023,50 +1996,3 @@ class StoreHolder:
     def _drain_token_queue_at_exit(self) -> None:
         with contextlib.suppress(Exception):  # never fatal at interpreter shutdown
             self._stop_token_writer()
-
-
-_UNCAPTURED_GENERATION_AT_EXIT_MSG = (
-    "hermes: the WAL generation of {db} was lost after its last write check and is NOT captured at "
-    "exit; {size} bytes of committed frames in the unlinked WAL die with this process. Run "
-    "`hermes sessions recover --source {db} --inspect-only` before restarting.\n")
-
-
-def _warn_uncaptured_generation_at_exit(db_path, recorded) -> None:
-    """One lock-free stderr line for a WAL generation lost after the exit hooks ran.
-
-    Runs during interpreter finalization, where an import, a log or a lock can hang: the WAL size is
-    read from this process's own descriptors (``own_descriptors``) and the line goes straight to
-    fd 2. It reports only; capturing the frames there is unsafe."""
-    try:
-        wal_ident = tuple(recorded.get("-wal") or ())
-        size = "unknown"
-        if wal_ident:
-            for fd, ident in _lockguard.own_descriptors() or ():
-                if ident == wal_ident:
-                    try:
-                        size = os.fstat(fd).st_size
-                    except OSError:
-                        pass
-                    break
-        os.write(2, _UNCAPTURED_GENERATION_AT_EXIT_MSG.format(db=db_path, size=size).encode())
-    except Exception:  # health: allow BLE001 S110 -- finalization must never raise and nothing can log here
-        pass
-
-
-def _close_private_holders_at_exit() -> None:
-    """``atexit`` hook: close every private holder still open, before finalization.
-
-    Registry-shared holders are the registry's (its own exit hook runs ``close_all()``). ``close()`` runs in
-    full here, so the quarantine, lost-WAL-generation and checkpoint rules apply as on any explicit close."""
-    with _open_holders_lock:
-        holders = list(_open_holders)
-    for holder in holders:
-        if holder._shared_registry_owned or holder.__dict__.get("_conn") is None:
-            continue
-        try:
-            holder.close()
-        except Exception:  # health: allow BLE001 -- an exit hook must never raise; the failure is logged
-            logger.warning("Closing a state.db holder at exit failed (%s)", holder.db_path, exc_info=True)
-
-
-atexit.register(_close_private_holders_at_exit)
