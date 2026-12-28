@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 
 import hermes_yaml as yaml
 from cron.fork_ext.run_days import stores
+from hermes_cli import bl_owner_settings as own
 from hermes_cli.bl_control_charts import STYLE, meter
 from hermes_cli.bl_status import _MADRID, _STYLE, _e, _iso_ts, _time, nav
 from hermes_cli.config import read_user_config_raw
@@ -82,8 +83,8 @@ def _whatsapp(value: str) -> tuple[str, str]:
     values = re.findall(r"[^\s,]+", value)
     words = {v.lower() for v in values}
     if "on" in words:
-        return "ok", "Encendido para todos"
-    orders = sum(v.lower() != "messages" for v in values)
+        return "ok", "Mensajes y llamadas para todos"
+    orders = sum(v.lower() not in ("messages", "off") for v in values)
     also = f"; mensajes y llamadas para {orders} pedido(s)" if orders else ""
     if "messages" in words:
         return "ok", f"Mensajes para todos{also}"
@@ -93,7 +94,7 @@ def _whatsapp(value: str) -> tuple[str, str]:
 # (name, what it does, how the value reads, whether the main .env wins over the service env).
 # The last one follows the code that acts on it: a job reads its scope, the other two os.environ.
 SWITCHES = (
-    ("SHORTS_PUBLISH_MODE", "Publicar los shorts en YouTube", _live, True),
+    ("SHORTS_PUBLISH_MODE", "Publicar los shorts", _live, True),
     ("META_PUBLISH_MODE", "Publicar en Facebook e Instagram", _live, True),
     ("SOCIAL_REPLY_MODE", "Responder comentarios", _live, True),
     ("SOCIAL_DM_MODE", "Enviar el mensaje privado a quien comenta la palabra clave", _live, True),
@@ -119,14 +120,10 @@ def _setting(dotenv: dict, name: str, scoped: bool = True) -> str:
     return str((scoped and dotenv.get(name)) or os.environ.get(name) or "").strip()
 
 
-def section_switches(home: Path) -> str:
+def switches(home: Path) -> list[tuple[str, str, str, str]]:
+    """``(name, what it does, tag kind, how it is)`` of every switch, as the code that acts on it reads it."""
     dotenv = load_env_file(home / ".env")
-    rows = []
-    for name, what, read, scoped in SWITCHES:
-        kind, text = read(_setting(dotenv, name, scoped))
-        rows.append(f'<tr id="{_e(name)}"><td>{_e(what)}<small><code>{_e(name)}</code></small></td><td>{_tag(kind, text)}</td></tr>')
-    return ("<h2>Interruptores</h2>" + _table(("Qué hace", "Cómo está"), rows)
-            + '<p class="muted">Por ahora se cambian en Coolify, y hay que parar y arrancar Hermes.</p>')
+    return [(name, what, *read(own.value(name, home) or _setting(dotenv, name, scoped))) for name, what, read, scoped in SWITCHES]
 
 
 # ── models ──────────────────────────────────────────────────────────────────

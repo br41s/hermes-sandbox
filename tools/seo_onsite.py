@@ -18,7 +18,7 @@ customer never sees (a rental's jobs deliver ``local`` only). Now the tools keep
   and what is left for them. It leaves during the first ``context`` of the month from day
   ``MAIL_FROM_DAY``, when Google has finished counting the month before.
 
-``SEO_CUSTOMER_MAIL`` in the **service** environment turns the mail on: ``on`` sends it to the
+``SEO_CUSTOMER_MAIL``, on ``/control/ajustes`` or in the **service** environment, turns the mail on: ``on`` sends it to the
 customer, ``preview`` only to ``OPERATOR_EMAIL``, anything else sends nothing.
 
 The record lives in the profile home (``LEDGER_FILE``), so removing a customer removes it too.
@@ -38,6 +38,7 @@ from typing import Any, Optional
 from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 
+from hermes_cli import bl_owner_settings
 from hermes_cli import config as hermes_config
 from hermes_constants import get_hermes_home
 from tools import maintenance_mail, maintenance_report, seo_learning, stray_script
@@ -472,7 +473,7 @@ def _due(data: dict, kind: str, today: date) -> Optional[str]:
 
 def _monthly_mail(data: dict, site_notify: Optional[Notify]) -> Optional[dict]:
     """Send last month's e-mail when it is due and the service switch allows it. Never raises."""
-    mode = os.environ.get("SEO_CUSTOMER_MAIL", "").strip().lower()
+    mode = bl_owner_settings.service_value("SEO_CUSTOMER_MAIL").lower()
     if mode not in ("on", "preview"):
         return None
     kind = "seo_month" if mode == "on" else "seo_month_preview"

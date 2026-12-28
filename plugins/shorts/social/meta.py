@@ -81,6 +81,14 @@ def publish_mode() -> str:
     return "live" if env("META_PUBLISH_MODE").strip().lower() == "live" else "shadow"
 
 
+def targets() -> list[str]:
+    """Where a studio short goes on Meta. None in shadow mode: it is the owner's switch for both networks."""
+    if publish_mode() != "live":
+        return []
+    return (["facebook"] if configured() else []) + (
+        ["instagram_reel", "instagram_story"] if configured(instagram=True) else [])
+
+
 def _token() -> str:
     return env("META_PAGE_ACCESS_TOKEN")
 

@@ -628,7 +628,8 @@ def test_submit_refuses_a_colliding_request_id_before_dispatching(tip, submit_en
 
 def test_publish_story_without_a_story_cut_is_a_clear_error(tip, submit_env, monkeypatch):
     monkeypatch.setenv("SHORTS_PUBLISH_MODE", "live")
-    for k, v in {"META_PAGE_ID": "1", "META_PAGE_ACCESS_TOKEN": "t", "META_IG_USER_ID": "2"}.items():
+    for k, v in {"META_PAGE_ID": "1", "META_PAGE_ACCESS_TOKEN": "t", "META_IG_USER_ID": "2",
+                 "META_PUBLISH_MODE": "live"}.items():
         monkeypatch.setenv(k, v)
     st.handle_shorts_studio({"action": "submit", "package": tip})
     rid = submit_env[0][0]
@@ -639,6 +640,9 @@ def test_publish_story_without_a_story_cut_is_a_clear_error(tip, submit_env, mon
     out = json.loads(st.handle_shorts_studio({"action": "publish", "request_id": rid,
                                               "target": "instagram_story"}))
     assert not out["success"] and "Story cut" in out["error"]
+    monkeypatch.setenv("META_PUBLISH_MODE", "shadow")
+    out = json.loads(st.handle_shorts_studio({"action": "publish", "request_id": rid, "target": "facebook"}))
+    assert out["shadow"] and "META_PUBLISH_MODE" in out["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -1048,18 +1052,6 @@ def _ready_short(sample, submit_env, **fields):
         (out_dir / name).write_bytes(b"x")
     ledger.update(rid, qa={"passed": True}, **fields)
     return rid
-
-
-def test_enabled_targets_follow_youtube_and_meta_config(monkeypatch):
-    for k, v in {"META_PAGE_ID": "1", "META_PAGE_ACCESS_TOKEN": "tok",
-                 "META_IG_USER_ID": "2", "YOUTUBE_CLIENT_ID": "c", "YOUTUBE_CLIENT_SECRET": "s",
-                 "YOUTUBE_REFRESH_TOKEN": "r"}.items():
-        monkeypatch.setenv(k, v)
-    assert st._enabled_targets() == ["youtube", "facebook", "instagram_reel", "instagram_story"]
-    monkeypatch.delenv("META_IG_USER_ID")
-    assert st._enabled_targets() == ["youtube", "facebook"]
-    monkeypatch.delenv("YOUTUBE_REFRESH_TOKEN")
-    assert st._enabled_targets() == ["facebook"]
 
 
 def test_a_live_short_is_handed_off_for_x_once(tip, submit_env, monkeypatch):

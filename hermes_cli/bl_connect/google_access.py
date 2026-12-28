@@ -9,7 +9,7 @@ owner cannot do it on sites they only have access to. Signing in needs neither:
 * **A customer** presses the button on their done page (``search_console.card``); only the
   property of their own order's site is ever read, whatever else their account holds.
 
-The button needs ``GSC_CUSTOMER_SIGNIN=on``. Leave it off until Google has verified the
+The button needs ``GSC_CUSTOMER_SIGNIN=on``, on ``/control/ajustes`` or in the service env. Leave it off until Google has verified the
 OAuth client: before that a customer meets the «unverified app» screen.
 
 What protects these two public addresses (``dashboard_auth/public_paths.py``):
@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import os
 import time
 from html import escape
 from typing import Optional
@@ -37,6 +36,7 @@ import requests
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 
+from hermes_cli import bl_owner_settings
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli.bl_connect import chat, order_link, pages
 from hermes_cli.bl_connect.domain import _HEADERS, _html
@@ -84,7 +84,7 @@ _T = {
 
 
 def customers_enabled() -> bool:
-    return access.configured() and os.environ.get("GSC_CUSTOMER_SIGNIN", "").strip().lower() == "on"
+    return access.configured() and bl_owner_settings.service_value("GSC_CUSTOMER_SIGNIN").lower() == "on"
 
 
 def link_for(order_id: str, lang: str = "es") -> Optional[str]:

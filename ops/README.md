@@ -351,10 +351,14 @@ bars in `bl_control_charts.py`.
 «Hermes por dentro». It is only how the page shows them; YouTube's and Meta's keys live only in the main store, so its jobs
 stay there. An agent's name opens `/control/instrucciones`: its prompt and its profile's `SOUL.md`.
 
-**Limits are changed on `/control/ajustes`**, in two steps, and count from the agent's next read without a restart.
+**Switches and limits are changed on `/control/ajustes`**, in two steps (the second says what will happen: `EFFECTS` in
+`bl_control_settings.py`), and count from the agent's next read without a restart.
 `hermes_cli/bl_owner_settings.py` `SETTINGS` lists which and the values allowed; the choice is kept in
 `/opt/data/owner_settings.json` with its history, and wins over Coolify until it is given back on the same page. So when a
-limit does not follow Coolify, look there. `plugins/shorts/_env.py` reads it; a new one needs its reader to do the same.
+switch or limit does not follow Coolify, look there. `plugins/shorts/_env.py` reads it for the shorts and the networks, and
+`bl_owner_settings.service_value` for what acts for the whole service (the SEO mail, WhatsApp, Google's button); a new one
+needs its reader to do the same. If the file cannot be read the switches stay quiet (`QUIET`), whatever Coolify says.
+Keys stay in Coolify.
 
 A hatched bar is a day nobody wrote down, never a good one. Runs come from each store's `executions.db`, which keeps its
 newest 1,000, a few days for a busy store; `incidents/history.py` saves those counts every hour in

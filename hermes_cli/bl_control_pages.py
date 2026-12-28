@@ -216,7 +216,7 @@ def _tiles(f: Facts, leaving: Optional[int]) -> str:
 
 
 def _switches_on(home: Path) -> str:
-    states = [read(c._setting(load_env_file(home / ".env"), name, scoped))[0] for name, _what, read, scoped in c.SWITCHES]
+    states = [kind for _name, _what, kind, _words in c.switches(home)]
     return f"{states.count('ok')} de {len(states)}"
 
 
@@ -292,11 +292,7 @@ def _section_spend(f: Facts) -> str:
 
 
 def _section_switches(f: Facts) -> str:
-    dotenv = load_env_file(f.home / ".env")
-    tiles = []
-    for name, what, read, scoped in c.SWITCHES:
-        kind, words = read(c._setting(dotenv, name, scoped))
-        tiles.append(charts.tile(f"{settings.PATH}#{name}", what, words, "", kind))
+    tiles = [charts.tile(f"{settings.PATH}#{name}", what, words, "", kind) for name, what, kind, words in c.switches(f.home)]
     return f'<h2>Interruptores</h2><div class="tiles">{"".join(tiles)}</div>'
 
 

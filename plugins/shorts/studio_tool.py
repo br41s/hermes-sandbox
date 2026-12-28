@@ -524,14 +524,7 @@ def _action_status(args: dict[str, Any]) -> str:
 def _enabled_targets() -> list[str]:
     from plugins.shorts.social import meta, youtube
 
-    targets = []
-    if youtube.configured():
-        targets.append("youtube")
-    if meta.configured():
-        targets.append("facebook")
-    if meta.configured(instagram=True):
-        targets += ["instagram_reel", "instagram_story"]
-    return targets
+    return (["youtube"] if youtube.configured() else []) + meta.targets()
 
 
 def _action_publish(args: dict[str, Any]) -> str:
@@ -554,6 +547,9 @@ def _action_publish(args: dict[str, Any]) -> str:
     done = (entry.get("published") or {}).get(target) or {}
     if done.get("id"):
         return _ok(already=True, target=target, **{k: done.get(k) for k in ("id", "url")})
+    if target != "youtube" and meta.publish_mode() != "live":
+        return _fail(f"{target} is off: META_PUBLISH_MODE is not 'live'. Nothing was posted there; go on with the "
+                     "other targets.", shadow=True)
     if target not in _enabled_targets():
         return _fail(f"{target} is not configured on this profile (see shorts/STUDIO.md)")
 
