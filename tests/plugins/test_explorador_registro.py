@@ -99,17 +99,21 @@ def test_a_broken_file_is_reported_not_overwritten(home):
     assert out["success"] is False and path.read_text(encoding="utf-8-sig") == "[]"
 
 
-def test_plugin_registers_only_this_tool_in_its_toolset():
+def test_plugin_registers_only_its_tools_and_hooks():
     import plugins.explorador as plugin
 
     seen = []
 
     class Ctx:
         def register_tool(self, **kwargs):
-            seen.append(kwargs)
+            seen.append((kwargs["name"], kwargs["toolset"]))
+
+        def register_hook(self, name, _callback):
+            seen.append(name)
 
     plugin.register(Ctx())
-    assert [(t["name"], t["toolset"]) for t in seen] == [("explorador_registro", "explorador")]
+    assert seen == [("explorador_registro", "explorador"), ("explorador_propuesta", "explorador"),
+                    "post_gateway_admission", "pre_tool_call"]
     assert set(reg.REGISTRO_SCHEMA["parameters"]["properties"]).isdisjoint({"path", "file", "code"})
 
 

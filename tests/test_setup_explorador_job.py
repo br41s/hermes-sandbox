@@ -53,3 +53,17 @@ def test_a_second_run_updates_instead_of_duplicating(home):
 def test_the_board_exists_after_the_run(home):
     assert setup.main([]) == 0
     assert kb.board_exists(setup.BOARD_SLUG)
+
+
+def test_a_run_switches_on_the_decisions_and_their_daily_job_once(home):
+    from plugins.explorador import propuestas
+
+    assert setup.main(["--dry-run"]) == 0
+    assert not propuestas.active()
+    assert setup.main([]) == 0
+    propuestas.ledger_path().write_text('{"propuestas": [{"id": "D1"}]}')
+    assert setup.main([]) == 0
+    assert "D1" in propuestas.ledger_path().read_text()
+    [ask] = [j for j in list_jobs(include_disabled=True) if j["name"] == setup.ASK_JOB_NAME]
+    assert ask["no_agent"] and ask["script"] == setup.ASK_SCRIPT and ask["deliver"] == "telegram"
+    assert (home / "scripts" / setup.ASK_SCRIPT).stat().st_mode & 0o100

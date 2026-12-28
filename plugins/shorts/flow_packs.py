@@ -513,11 +513,15 @@ def next_pack() -> dict[str, Any]:
         return {"blocked": f"every {lang} article already has a pack or a short"}
     from plugins.shorts.studio.article import fetch_html, html_to_text
 
+    from plugins.explorador.propuestas import recent_trends
+
     _, text = html_to_text(fetch_html(item["url"]))
+    trends = recent_trends()
     return {"lang": lang, "carpeta": _carpeta(lang, item["slug"]),
             "article": {"url": item["url"], "title": item["title"]},
             "text": text[:studio_tool.ARTICLE_CHARS],
-            "voice_line": VOICE_LINE[lang], "prompt_end": PROMPT_END, "lessons": _lessons()}
+            "voice_line": VOICE_LINE[lang], "prompt_end": PROMPT_END, "lessons": _lessons(),
+            **({"tendencias": trends} if trends else {})}
 
 
 def write(carpeta: str, markdown: str) -> dict[str, Any]:

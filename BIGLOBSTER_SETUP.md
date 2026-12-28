@@ -472,8 +472,27 @@ BigLobster's clients are, and register or join as BigLobster), success cases
 worth copying here), and trends (viral videos, shorts and posts in the niche,
 each with a concrete action for a BigLobster agent). Everything it finds lives
 on the kanban board `explorador` at https://hermes.biglobster.top/kanban:
-findings are cards, Brais's comments and moves are the approvals, and the run
-report goes to Telegram.
+cards are its pending work, and the run report goes to Telegram.
+
+**Who approves what** (`plugins/explorador/propuestas.py`, 2026-12-28; before, 109 cards waited for
+Brais and about 100 asked for nothing). The code routes each proposal, not the prompt. Success cases go
+to their registry and trends to `workspace/explorador/tendencias.json`, which the Flow Guionista reads;
+neither asks for approval. An action that pays, signs, writes to a person, uses Brais's data or cannot be
+undone waits for him: the agent's flags and a read of the text both count, and neither the agent nor the
+reviewer can lower it. The rest goes to a second model (`revisor.py`, `EXPLORADOR_REVIEW_MODEL`), which
+approves, discards or passes it to him; if it does not answer, nothing is approved.
+
+Brais gets at most 3 questions a day (job "Explorador — decisiones", no agent, 09:45) and answers
+«sí D7» or «no D7 motivo» in Telegram. A hook reads it with no model turn, only from a user in
+`TELEGRAM_ALLOWED_USERS`. A «sí» with a condition is not taken. 7 days without an answer discards it.
+A yes queues one extra Explorador run (one a day at most) once no question is open. Limit: this
+decides what counts as approved; it does not technically stop the agent from acting on the phone.
+
+The record is `workspace/explorador/propuestas.json`; moving a card on the board is not an answer.
+Brais's own rules are in `workspace/explorador/normas.md`, on the server only: this repo is public.
+**It is off until `scripts/setup_explorador_job.py` runs after the deploy**; that also changes the prompt.
+Then sync the Guionista's prompt, and clean the old cards with
+`scripts/explorador_decisiones.py limpiar <plan.json>` (dry run without `--apply`; `deshacer` undoes it).
 
 Approval tiers (prompt § LÍMITES, since 2026-12-05): LOW (register, join,
 fill our own listing, free sign-up forms, follow, drafts) and MEDIUM (a
@@ -484,7 +503,7 @@ address, with one reminder after a week at most) run without asking and are repo
 HECHO, MEDIUM marked «auto-aprobado (media)». HIGH (payments, DMs or emails to
 people for anything but a listing request, posting on BigLobster's own pages, changing existing accounts, Brais's
 personal data, offer/product changes, anything irreversible or uncertain) goes
-to `review`. Columns: `ready` is the agent's own to-do, `review` waits for
+through `explorador_propuesta`. Columns: `ready` is the agent's own to-do, `review` waits for
 Brais, `blocked` needs him. `triage` no longer splits cards: boot forces
 `kanban.auto_decompose: false` on main and every profile, because on
 2026-12-04 the auto-decomposer turned an Explorador card into tasks for the
