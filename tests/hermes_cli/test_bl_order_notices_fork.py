@@ -11,6 +11,7 @@ link) once, and the 09:00 Madrid digest only on a day with something in it.
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 import time
 from datetime import datetime
@@ -109,7 +110,7 @@ def test_an_order_first_seen_on_its_link_is_announced_once_too(home, ceo):
     assert len(ceo) == 1 and "web" in ceo[0] and "no llegó" in ceo[0]
 
 
-def test_the_sweep_script_never_prints_so_the_job_never_posts(monkeypatch, capsys):
+def _sweep_script():
     import importlib.util
     from pathlib import Path
 
@@ -117,6 +118,35 @@ def test_the_sweep_script_never_prints_so_the_job_never_posts(monkeypatch, capsy
     spec = importlib.util.spec_from_file_location("bl_order_sweep", path)
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
+    return script
+
+
+@pytest.mark.parametrize("moved, failure, asked", [
+    (False, None, ["9119"]),  # the dashboard serves the customers: it sweeps
+    (True, None, ["9120"]),  # ops/panel-switch.sh moved them to the gateway
+    (True, ConnectionRefusedError(), ["9120", "9119"]),
+    (False, ConnectionRefusedError(), ["9119", "9120"]),
+    (True, TimeoutError(), ["9120"]),  # it may be sweeping: a second sweep would mail twice
+])
+def test_the_sweep_asks_whoever_serves_the_customers(home, monkeypatch, moved, failure, asked):
+    script = _sweep_script()
+    monkeypatch.setenv("BL_RENTAL_WEBHOOK_SECRET", SECRET)
+    monkeypatch.delenv("HERMES_DASHBOARD_PORT", raising=False)
+    if moved:
+        (home / script.MARKER).touch()
+    calls = []
+
+    def urlopen(request, timeout):
+        calls.append(request.full_url.split(":")[2].split("/")[0])
+        if failure and len(calls) == 1:
+            raise script.urllib.error.URLError(failure)
+        return io.BytesIO(b"{}")
+    monkeypatch.setattr(script.urllib.request, "urlopen", urlopen)
+    assert script.main() == 0 and calls == asked
+
+
+def test_the_sweep_script_never_prints_so_the_job_never_posts(monkeypatch, capsys):
+    script = _sweep_script()
 
     class Answer:
         def __init__(self, body):

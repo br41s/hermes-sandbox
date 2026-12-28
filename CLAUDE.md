@@ -437,7 +437,9 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   the dashboard (9119: the fork's routes, "Run now", the customers' connect page). The new
   Desktop UI in the browser is served by the gateway on 9120 at `HERMES_WEBAPP_PUBLIC_URL`
   (since 2026-12-17; setup in `ops/README.md`). It runs the default profile's gateway, so its
-  terminal and file panes act on production as `hermes`.
+  terminal and file panes act on production as `hermes`. `ops/panel-switch.sh` moves the
+  first address to the gateway too, and back, without a deploy (`ops/README.md`); a new public
+  route of ours goes under `/conectar/` or `/api/bl/`, or it is lost there.
 - **`group_topics` belongs at top-level `telegram.extra`**, not `display.telegram.extra`,
   which is dead config the adapter never loads.
 - **rclone: always via PATH (the shim), never as root by full path

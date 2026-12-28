@@ -429,5 +429,23 @@ on Brais's Mac: Coolify needs root SSH, so `/etc/ssh/sshd_config.d/00-hardening.
   registers the Webapp's own Nous portal client (the panel's `HERMES_DASHBOARD_OAUTH_CLIENT_ID`
   is untouched) and needs the pod's Nous login. The gateway reads that client when it starts.
   Sign-in admits only the owner's Nous account, and whoever signs in gets the server's terminal.
+- **Moving `hermes.biglobster.top` off the old dashboard: `ops/panel-switch.sh`** (prepared 2026-12-28, not run yet).
+  Upstream is removing `hermes dashboard` (9119). The gateway mounts the same app on 9120, so the move is a route, not
+  a port of our code. From the Mac, with this repo at the commit that is live:
+  `ssh netcup-nue bash -s check < ops/panel-switch.sh`, then `on`; `off` goes back in seconds. No deploy, no restart.
+  - `on` writes `hermes-panel.yaml` in the Traefik folder above: `/conectar`, `/api/bl/` and `/api/status` stay on the
+    address, served by the gateway; every other path redirects to the same one on `app.biglobster.top`, because the
+    Webapp's sign-in only works on its own host. It checks the answers through Traefik and undoes itself if one is wrong.
+  - It also touches `/opt/data/panel-on-gateway`, which makes `scripts/bl_order_sweep.py` ask the gateway: the locks
+    between the sweep and an open customer page are per process. **Run `on` only once the deployed image has that
+    script** (`grep -c panel-on-gateway /opt/hermes/scripts/bl_order_sweep.py` in the pod says 1), or the sweep stays on 9119.
+  - `/kanban`, the link the Explorador puts in Telegram, opens the app's own Kanban, on the same boards: comment, move to
+    Ready to approve, archive to refuse. The app ships it switched off, once per browser, and lets no plugin switch it on;
+    until then `plugins/control/webapp/plugin.js` shows how at that address. Its first visit opens the Default board: choose
+    Explorador. The link is `/?abrir=kanban` because the app loses `#/kanban` when signing in or opening cold.
+  - While it is on, the CRM (an address book; empty and enabled nowhere on 2026-12-28) and Cron tools tabs, which only
+    the old dashboard has, are not reachable; `off` brings them back. The customers' pages are down whenever the gateway is, where before they had their own process.
+  - Afterwards, once it has run some weeks: `HERMES_DASHBOARD=0` in Coolify stops the old process. Not before: `off`
+    needs it. `hermes:9119` inside the Docker network (`/api/delegate`, unused since 2026-12-16) goes with it.
 - **Env values:** Coolify app env, never in a transcript. Secrets are runtime-only where
   possible, because build-time env becomes a Docker ARG.

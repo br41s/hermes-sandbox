@@ -8,4 +8,3 @@ provides_tools:
   - explorador_propuesta
 provides_hooks:
   - post_gateway_admission
-  - pre_tool_call

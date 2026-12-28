@@ -27,7 +27,7 @@ SITE_PROBES = (
     ("grow-shop", "https://grow-shop.com/", "Coolify grow-shop"),
     ("experiencianatural", "https://experiencianatural.com/", "Coolify experiencianatural"),
     ("Shambhala Bangkok", "https://shambhalabangkok.vercel.app/", "Vercel project shambhalabangkok"),
-    ("Hermes panel", "https://hermes.biglobster.top/api/status", "Coolify hermes-eu (Traefik, dashboard)"),
+    ("Hermes panel", "https://hermes.biglobster.top/api/status", "Coolify hermes-eu (Traefik, dashboard or gateway: ops/panel-switch.sh check)"),
     ("bl-site reference", "https://cliente.biglobster.top/api/setup/status",
      "Coolify biglobster, app bl-site-package"),
     ("Shoroban", "https://shoroban.com/", "customer's Plesk host; profile bl-shoroban"),

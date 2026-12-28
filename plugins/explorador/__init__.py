@@ -1,8 +1,8 @@
 """The Explorador's registries and proposals — bundled, auto-loaded.
 
 ``explorador_propuesta`` (``propuestas.py``) decides which of its proposals need the owner, and two
-hooks go with it (``decisiones.py``): his «sí D7» in Telegram, and a stop on the board's own review
-step. All three do nothing until ``scripts/setup_explorador_job.py`` switches them on.
+pieces go with it (``decisiones.py``): a hook for his «sí D7» in Telegram, and a middleware that stops the
+board's own review step. All three do nothing until ``scripts/setup_explorador_job.py`` switches them on.
 
 Registers one tool, ``explorador_registro``, into the ``explorador`` toolset. Until
 2026-12-19 the Explorador kept these files by running free-form Python through
@@ -45,4 +45,4 @@ def register(ctx) -> None:
         default_platforms=("explicit-only",),
     )
     ctx.register_hook("post_gateway_admission", decisiones.on_message)
-    ctx.register_hook("pre_tool_call", decisiones.on_tool_call)
+    ctx.register_middleware("tool_execution", decisiones.review_step_middleware)
