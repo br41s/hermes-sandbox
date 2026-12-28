@@ -324,7 +324,8 @@ RULES: tuple[Rule, ...] = (
     Rule("cierta", "Lo que afirma sigue siendo verdad hoy: precios, plazos, nombres de producto, leyes."),
     Rule("fuentes", "Cada cifra o estudio de fuera enlaza a su fuente primaria.", _sources),
     Rule("sin-exagerar", "No promete resultados ni usa superlativos que no se pueden comprobar."),
-    Rule("coherente", "No contradice al resto del sitio en precio, condiciones ni forma de contratar."),
+    Rule("coherente", "Ni la página se contradice (texto, vídeo, preguntas) ni contradice al resto del sitio en precio, "
+         "condiciones o forma de contratar.", version=2),
     Rule("anio", "El título y el titular no nombran un año pasado.", _old_year),
     # Is it easy to understand? The rewrite with the largest measured effect on being cited.
     Rule("clara", "Se entiende a la primera: frases cortas, orden lógico, sin siglas ni jerga sin explicar."),

@@ -58,7 +58,7 @@ router.include_router(_bl_site_ops_router)
 # The owner status page (/estado): read-only, behind the dashboard login. See hermes_cli/bl_status.py.
 router.include_router(_bl_status_router)
 
-# The owner's control pages (/control): only a limit can be changed there; behind the dashboard login. See hermes_cli/bl_control_pages.py.
+# The owner's control pages (/control): a limit can be changed and a deploy asked for there; behind the dashboard login. See hermes_cli/bl_control_pages.py.
 router.include_router(_bl_control_router)
 
 # A customer who cancels: the shop's signed notice (public, HMAC; hermes_cli/bl_offboarding.py) and the

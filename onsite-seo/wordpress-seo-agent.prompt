@@ -181,6 +181,9 @@ muerto: anótalo en el informe y sáltate esa parte.
 
        inicio = (día del año × 5) módulo N
 
+   El día del año es siempre el de UTC. No lo calcules de memoria ni con otra
+   hora: con `terminal`, `date -u +%j` (el 007 es el día 7). Con la hora local
+   dos ejecuciones seguidas pueden caer en el mismo día y repetir artículos.
    Coge 5 artículos desde la posición `inicio` de la lista ordenada, dando la
    vuelta al principio si llegas al final. Si N ≤ 5, revísalos todos.
 

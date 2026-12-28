@@ -28,6 +28,7 @@ from cron.fork_ext.run_days import DAY_ZONE, ledger, stores
 from hermes_cli import bl_control as c
 from hermes_cli import bl_control_charts as charts
 from hermes_cli import bl_control_days as days
+from hermes_cli import bl_control_deploy as deploy
 from hermes_cli import bl_control_instructions as instructions
 from hermes_cli import bl_control_settings as settings
 from hermes_cli import bl_offboarding as off
@@ -48,6 +49,7 @@ from hermes_constants import get_hermes_home
 
 router = APIRouter()
 router.include_router(settings.router)
+router.include_router(deploy.router)
 
 PATH = "/control"
 SITES_PATH = f"{PATH}/webs"
@@ -212,7 +214,13 @@ def _tiles(f: Facts, leaving: Optional[int]) -> str:
                     "bad" if not free else "warn" if free < bl_site_ops.POOL_TARGET_FREE else "ok"),
         charts.tile(SPEND_PATH, "Gasto de hoy", c._money(sum(today)) if today else "Sin datos", "OpenRouter, todas las claves"),
         charts.tile(settings.PATH, "Interruptores", _switches_on(f.home), "encendidos"),
+        _deploy_tile(f),
     )) + "</div>"
+
+
+def _deploy_tile(f: Facts) -> str:
+    value, note, kind = deploy.pending(f.home, f.now)
+    return charts.tile(deploy.PATH, "Versión de Hermes", value, note, kind)
 
 
 def _switches_on(home: Path) -> str:
