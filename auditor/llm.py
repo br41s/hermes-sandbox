@@ -48,6 +48,7 @@ import signal
 import threading
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -651,6 +652,22 @@ def record_judge_success(now: Optional[str] = None) -> None:
         pass
 
 
+# The two words the rubric asks for: in capitals anywhere, or in any case where a verdict goes (after
+# "verdict", or opening a line). Lowercase in running text is not one: "try block", "no blockers".
+_VERDICT = re.compile(
+    r"\b(?:BLOCK(?:ED)?|APPROVED?)\b"
+    r"|(?i:\bverdict[\W_]*(?:is\W+)?(?:block(?:ed)?|approved?)(?![a-z0-9]))"
+    r"|(?im:^[\W_]*(?:block(?:ed)?|approved?)(?![a-z0-9]))"
+)
+# The rubric's own wording, repeated back, decides nothing.
+_RUBRIC_ECHO = re.compile(r"(?i)\b(?:block\W+or\W+approve|approve\W+or\W+block)\b")
+
+
+def has_verdict(text: str) -> bool:
+    """Whether the judge's answer says BLOCK or APPROVE at all."""
+    return bool(_VERDICT.search(_RUBRIC_ECHO.sub("", text)))
+
+
 def review(tier: str, user_content: str, *, system_msg: Optional[str] = None,
            timeout: int = 120) -> str:
     """Run a one-shot review at the tier's model. Returns the assistant text.
@@ -703,6 +720,12 @@ def review(tier: str, user_content: str, *, system_msg: Optional[str] = None,
         raise RuntimeError(
             f"auditor.llm: {model} returned an empty verdict "
             f"(finish_reason={finish_reason!r}). The review did NOT run."
+        )
+    if not has_verdict(text):
+        raise RuntimeError(
+            f"auditor.llm: {model} answered without a verdict, neither BLOCK nor APPROVE "
+            f"(finish_reason={finish_reason!r}, {split}). The review did NOT finish. "
+            f"Its text ends: {text.strip()[-200:]!r}"
         )
     record_judge_success()
     return text
