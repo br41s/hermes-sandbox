@@ -443,7 +443,7 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   `hermes.biglobster.top` keeps only `/conectar`, `/api/bl/` and `/api/status`, on the gateway too; any other
   path redirects to the app. A new public route of ours goes under `/conectar/` or `/api/bl/`, or it is lost
   there. `ops/panel-switch.sh off` goes back to the old dashboard (9119), which upstream is removing and
-  off since 2026-12-28 (`HERMES_DASHBOARD=0`): start it first (`ops/README.md`).
+  is off since 2026-12-28 (`HERMES_DASHBOARD=0`): start it first (`ops/README.md`).
 - **`group_topics` belongs at top-level `telegram.extra`**, not `display.telegram.extra`,
   which is dead config the adapter never loads.
 - **rclone: always via PATH (the shim), never as root by full path
