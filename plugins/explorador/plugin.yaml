@@ -1,7 +1,11 @@
 name: explorador
 version: 1.0.0
-description: "The Explorador's two registries (directory sign-ups and success cases) as one narrow tool, so the job needs no Python escape to keep them."
+description: "The Explorador's two registries (directory sign-ups and success cases) and its proposals, which the code, a reviewer model or the owner decide."
 author: BigLobster
 kind: backend
 provides_tools:
   - explorador_registro
+  - explorador_propuesta
+provides_hooks:
+  - post_gateway_admission
+  - pre_tool_call

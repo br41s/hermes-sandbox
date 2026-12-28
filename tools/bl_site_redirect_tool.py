@@ -112,6 +112,10 @@ SCAN_CANDIDATE_CAP = 40
 SCAN_WATCH_KEEP_DAYS = 60
 SCAN_DEAD_STATUSES = (404, 410)
 SCAN_REQUEST_TIMEOUT = 20
+# The sitemap protocol's own limit for one file. A lower cap cuts a big
+# catalogue's sitemap silently: at 2 MB, a 2.7 MB one left ~5,100 of its 19,739
+# products unwatched (found 2026-12-28).
+SCAN_MAX_BYTES = 50 * 1024 * 1024
 
 # A run of 404s reads as a vulnerability scanner to a client's firewall. From 22
 # to 25 Dec 2026 a client's server began refusing every connection from our IP
@@ -210,7 +214,7 @@ def _scan_fetch(url: str) -> dict:
         open_url = urllib.request.urlopen
     try:
         with open_url(req, timeout=SCAN_REQUEST_TIMEOUT) as resp:
-            return {"status": resp.status, "body": resp.read(2_000_000).decode("utf-8", errors="replace")}
+            return {"status": resp.status, "body": resp.read(SCAN_MAX_BYTES).decode("utf-8", errors="replace")}
     except urllib.error.HTTPError as e:
         return {"status": e.code, "body": ""}
     except urllib.error.URLError:
@@ -242,6 +246,12 @@ def _scan_sitemap(site_url: str) -> dict:
                 "BL_SITE_ACCESS_USER y BL_SITE_ACCESS_PASSWORD al perfil"
             )
         return {"error": error, "status": sitemap["status"]}
+    if not sitemap["body"].rstrip().endswith("</urlset>"):
+        # Half a sitemap would read as every URL after the cut going missing.
+        return {
+            "error": "sitemap.xml llegó incompleto; no se toca el historial del escaneo",
+            "status": sitemap["status"],
+        }
     current_urls = {loc.strip() for loc in _LOC_VALUE_RE.findall(sitemap["body"]) if loc.strip()}
     return _confirm_missing(current_urls, _scan_fetch)
 

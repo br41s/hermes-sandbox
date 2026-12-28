@@ -1,4 +1,8 @@
-"""The Explorador's registries — bundled, auto-loaded.
+"""The Explorador's registries and proposals — bundled, auto-loaded.
+
+``explorador_propuesta`` (``propuestas.py``) decides which of its proposals need the owner, and two
+hooks go with it (``decisiones.py``): his «sí D7» in Telegram, and a stop on the board's own review
+step. All three do nothing until ``scripts/setup_explorador_job.py`` switches them on.
 
 Registers one tool, ``explorador_registro``, into the ``explorador`` toolset. Until
 2026-12-19 the Explorador kept these files by running free-form Python through
@@ -16,11 +20,12 @@ itself, so only a job that names ``explorador`` in its own ``enabled_toolsets`` 
 
 from __future__ import annotations
 
+from plugins.explorador import decisiones, propuestas
 from plugins.explorador.registry import REGISTRO_SCHEMA, handle_registro
 
 
 def register(ctx) -> None:
-    """Register the registry tool. Called once by the plugin loader."""
+    """Register the tools and hooks. Called once by the plugin loader."""
     ctx.register_tool(
         name="explorador_registro",
         toolset="explorador",
@@ -30,3 +35,14 @@ def register(ctx) -> None:
         emoji="🗂️",
         default_platforms=("explicit-only",),
     )
+    ctx.register_tool(
+        name="explorador_propuesta",
+        toolset="explorador",
+        schema=propuestas.SCHEMA,
+        handler=propuestas.handle,
+        check_fn=propuestas.active,
+        emoji="🙋",
+        default_platforms=("explicit-only",),
+    )
+    ctx.register_hook("post_gateway_admission", decisiones.on_message)
+    ctx.register_hook("pre_tool_call", decisiones.on_tool_call)
