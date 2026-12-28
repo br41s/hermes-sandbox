@@ -216,12 +216,22 @@ def test_reminders_go_at_24_and_72_hours_once_each(home, mail):
 def test_a_settled_order_or_one_without_an_email_is_never_reminded(home, mail):
     for status in ("provisioned", "existing_profile", "failed", "in_progress"):
         _seed(home, NOON)
-        _orders(cs_1={"status": status, "started_at": int(NOON)})
+        _orders(cs_1={"status": status, "started_at": int(NOON) + 25 * 3600 - 60})  # a claim still running
         assert asyncio.run(notices.sweep(NOON + 25 * 3600)) == {"alerts": [], "digest": None, "reminders_sent": 0}
     _orders()
     _seed(home, NOON, email="")
     assert asyncio.run(notices.sweep(NOON + 25 * 3600))["reminders_sent"] == 0
     assert mail == []
+
+
+def test_an_order_cut_short_on_the_page_is_followed_again(home, mail):
+    """Hermes stopped while the page was setting it up: only the customer can press the button again."""
+    _seed(home, NOON - 25 * 3600)
+    _orders(cs_1={"status": "in_progress", "started_at": int(NOON) - 60, "via": "connect"})
+    asyncio.run(notices.sweep(NOON))
+    assert mail == []  # still being set up
+    asyncio.run(notices.sweep(NOON + rental.STALE_IN_PROGRESS_SECONDS))
+    assert len(mail) == 1
 
 
 def test_a_reminder_that_does_not_leave_alerts_once(home, monkeypatch):

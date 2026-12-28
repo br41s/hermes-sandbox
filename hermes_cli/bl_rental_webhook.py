@@ -467,6 +467,17 @@ async def post_bl_rental_provision(request: Request):
     return JSONResponse(status_code=200, content=outcome["payload"])
 
 
+# What an automatic retry needs (``bl_connect/pending.py``): kept through the claim, or a restart in
+# the middle of it would leave a paid order with nothing to retry from and nobody told.
+_PENDING_KEYS = ("pending", "connect_order", "connect_inputs")
+
+
+def stale_claim(record: dict, now: float) -> bool:
+    """Whether the run that claimed this order is taken for dead (Hermes stopped in the middle)."""
+    return (record.get("status") == "in_progress"
+            and now - (record.get("started_at") or 0) >= STALE_IN_PROGRESS_SECONDS)
+
+
 async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
                           payload_extra: Optional[dict] = None,
                           label: str = "BigLobster rental order",
@@ -496,10 +507,10 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
                 # than the stale window is treated as retryable — provision()
                 # re-checks the slug and the template application is
                 # idempotent, so a genuine straggler still can't double up.
-                started = prior.get("started_at", 0)
-                if time.time() - started < STALE_IN_PROGRESS_SECONDS:
+                if not stale_claim(prior, time.time()):
                     return {"status": "in_progress"}
-                _log.warning("Order %s was stuck in_progress since %s; retrying", order.order_id, started)
+                _log.warning("Order %s was stuck in_progress since %s; retrying", order.order_id,
+                             prior.get("started_at"))
             if prior.get("status") == "provisioned":
                 return {"status": "provisioned", "payload": dict(prior["result"]), "replay": True}
             # A previously failed order is allowed to retry from scratch.
@@ -524,7 +535,7 @@ async def provision_order(order: RentalOrder, *, record: Optional[dict] = None,
         # a crash past the site's setup must still leave a retry that can sign in.
         orders[order.order_id] = {"status": "in_progress", "started_at": int(time.time()),
                                   "slug": order.slug, "site_url": site_url, "panel_password": panel_password,
-                                  **record}
+                                  **{key: prior[key] for key in _PENDING_KEYS if prior and key in prior}, **record}
         _save_state(ORDERS_FILENAME, orders)
 
     # A fresh claim must be blank: one set up before (a lost password, a hand edit) would refuse

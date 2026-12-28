@@ -591,8 +591,7 @@ async def _claim_order(order_id: str) -> Optional[str]:
 
 def _claimed_now(record: dict) -> bool:
     """Whether a provisioning run holds this order (the claim ``_claim_order`` makes), not stale."""
-    return (record.get("status") == "in_progress"
-            and time.time() - record.get("started_at", 0) < rental.STALE_IN_PROGRESS_SECONDS)
+    return record.get("status") == "in_progress" and not rental.stale_claim(record, time.time())
 
 
 

@@ -15,6 +15,9 @@ a payment.
 ``attempts`` counts them; they survive ``provision_order`` rewriting the record on each try
 (``site_launch.provision`` carries them).
 
+A retry cut short by a restart leaves its claim (``in_progress``) behind; once that is older than
+``rental.STALE_IN_PROGRESS_SECONDS`` the order counts as waiting again (``_waiting``).
+
 The CEO hears of a pending order twice: when it first fails (``first_failure``) and when it is
 given up. A retry that fails again is quiet; one that succeeds says so in the sweep's alerts.
 
@@ -188,12 +191,19 @@ def _mail(order: dict, which: dict, **fields: str) -> dict:
                                  body.format(name=order.get("client_name", ""), **fields))
 
 
+def _waiting(entry: dict, now: float) -> bool:
+    """A pending order no run holds: failed, or claimed by a retry that Hermes stopped in the middle of."""
+    if not entry.get("pending"):
+        return False
+    return entry.get("status") == "failed" or rental.stale_claim(entry, now)
+
+
 async def _claim(order_id: str, now: int) -> bool:
     """Claim a pending order for one retry, keeping its record; False when it is not to be run."""
     async with rental._state_lock:
         orders = rental._load_state(rental.ORDERS_FILENAME)
         entry = orders.get(order_id) or {}
-        if not entry.get("pending") or entry.get("status") != "failed":
+        if not _waiting(entry, now):
             return False
         orders[order_id] = {**entry, "status": "in_progress", "started_at": now}
         rental._save_state(rental.ORDERS_FILENAME, orders)
@@ -233,9 +243,9 @@ async def _give_up(order_id: str, entry: dict, now: int) -> Optional[str]:
     async with rental._state_lock:
         orders = rental._load_state(rental.ORDERS_FILENAME)
         current = orders.get(order_id) or {}
-        if current.get("status") != "failed" or not current.get("pending"):
+        if not _waiting(current, now):
             return None
-        current.update(pending=False, refund_due=True, refund_due_at=now)
+        current.update(status="failed", pending=False, refund_due=True, refund_due_at=now)
         current.pop("connect_inputs", None)  # the customer's secrets go with the order's last chance
         orders[order_id] = current
         rental._save_state(rental.ORDERS_FILENAME, orders)
@@ -252,7 +262,7 @@ async def sweep(now: Optional[float] = None) -> list[str]:
     async with rental._state_lock:
         orders = rental._load_state(rental.ORDERS_FILENAME)
     due = [(order_id, entry) for order_id, entry in orders.items()
-           if isinstance(entry, dict) and entry.get("pending") and entry.get("status") == "failed"
+           if isinstance(entry, dict) and _waiting(entry, now)
            and entry.get("connect_order") and entry.get("connect_inputs")]
     alerts = []
     for order_id, entry in due:  # one at a time: a retry provisions a profile
