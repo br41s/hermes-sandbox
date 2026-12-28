@@ -377,6 +377,10 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   write_package` after it was set. The fix is on the package: *Manage Actions
   access* → add the repo with role **Write**.
 
+  **The image ships its own bytecode** (`docker/bake_bytecode.py`, 2026-12-28). Nothing in the container
+  writes `.pyc`, so before this every gateway, cron script and MCP server start compiled all of Hermes again.
+  The bake also removes the launchers' `PYTHONPYCACHEPREFIX`, which hides bytecode; never set that variable here.
+
   The rest of this section is what the script automates — read it before
   overriding anything.
 
