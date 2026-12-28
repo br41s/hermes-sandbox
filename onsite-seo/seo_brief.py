@@ -923,15 +923,25 @@ def fall(state: dict) -> str | None:
 
 
 def done_lines(records: list[dict]) -> list[str]:
-    """What was changed, each thing once, with the page it was done on."""
+    """What was changed, each thing once, with the page it was done on: full reviews first, then the newest."""
     done: dict[str, set[str]] = {}
-    for record in records:
+    for record in sorted(records, key=lambda one: (one["tipo"] == REVISION, one["fecha"]), reverse=True):
         done.setdefault(record["texto"].split(":", 1)[-1].strip(), set()).add(urlsplit(record["editada"]).path)
     lines = [f"• {text} ({min(paths) if len(paths) == 1 else f'{len(paths)} páginas'})" for text, paths in done.items()]
     return lines[:6] + ([f"• y {_count(len(lines) - 6, 'cambio', 'cambios')} más"] if len(lines) > 6 else [])
 
 
-def weekly(site: Site, state: dict, notes: list[str], technical: int, today: date,
+def to_request(state: dict, out: list[str], today: date) -> list[str]:
+    """Up to five pages to request indexing for. One already asked for rests four weeks: Google takes its
+    time, and nothing tells us whether the owner has requested it."""
+    asked = {url: day for url, day in state.get("pedidas", {}).items()
+             if day > (today - timedelta(days=28)).isoformat()}
+    chosen = [url for url in out if asked.get(url, today.isoformat()) == today.isoformat()][:5]
+    state["pedidas"] = asked | dict.fromkeys(chosen, today.isoformat())
+    return chosen
+
+
+def weekly(site: Site, state: dict, notes: list[str], technical: list[str], today: date,
            problems: dict[str, dict[str, str]] | None = None) -> str:
     """The week for Telegram: where we stand, what was done, what worked, what is needed."""
     index, since = state["indice"], (today - timedelta(days=7)).isoformat()
@@ -965,9 +975,10 @@ def weekly(site: Site, state: dict, notes: list[str], technical: int, today: dat
     if results:
         lines += ["", "Resultado de los cambios, 28 días después:", *(f"• {line}" for line in results)]
     needs = []
-    if out:
+    request = to_request(state, out, today)
+    if request:
         needs.append(f"Pedir a Google que indexe estas páginas (Search Console, «Inspeccionar URL», «Solicitar "
-                     f"indexación»). Faltan {len(out)} de las importantes; empieza por estas:\n" + "\n".join(f"   {url}" for url in out[:5]))
+                     f"indexación»). Faltan {len(out)} de las importantes; empieza por estas:\n" + "\n".join(f"   {url}" for url in request))
     if state["muertas"]:
         needs.append("Decidir a dónde llevan estas direcciones que ya no existen:\n" + "\n".join(
             f"   {page['url']}" for page in state["muertas"][:5]))
@@ -978,7 +989,8 @@ def weekly(site: Site, state: dict, notes: list[str], technical: int, today: dat
     if needs:
         lines += ["", "Necesito de ti:", *(f"{number}. {need}" for number, need in enumerate(needs, 1))]
     if technical:
-        lines += ["", f"Avisos técnicos sin resolver: {technical}. El detalle está en el último informe de SEO técnico."]
+        more = [f"• y {_count(len(technical) - 5, 'aviso', 'avisos')} más"] if len(technical) > 5 else []
+        lines += ["", f"Avisos técnicos sin resolver: {len(technical)}", *(f"• {line}" for line in technical[:5]), *more]
     if notes:
         lines += ["", *(f"⚠️ {note}" for note in notes)]
     row = {"fecha": today.isoformat(), "dentro": inside, "revisadas": len(asked), **(totals or {})}
@@ -986,10 +998,11 @@ def weekly(site: Site, state: dict, notes: list[str], technical: int, today: dat
     return "\n".join(lines)
 
 
-def open_findings() -> int:
-    """How many problems the weekly technical check has open: it only announces new ones."""
+def open_findings() -> list[str]:
+    """The problems the weekly technical check has open: its own report only announces new ones."""
     path = Path(os.environ.get("SEO_TECH_STATE") or "/opt/data/workspace/seo-tech/estado.json")
-    return len(tech_check.load_state(path)["hallazgos"]) if path.is_file() else 0
+    found = tech_check.load_state(path)["hallazgos"] if path.is_file() else {}
+    return [clean(str((entry.get("texto") if isinstance(entry, dict) else "") or name), 200) for name, entry in found.items()]
 
 
 def main(argv=None) -> int:

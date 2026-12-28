@@ -337,7 +337,8 @@ endpoints.
 
 Which 5 it reads is **derived from the run date**, not from what it did last
 time: posts sorted by `id` (autoincrement, so chronological — `list_posts` does
-not project `created_at`), starting at `(day-of-year × 5) mod N` and wrapping.
+not project `created_at`), starting at `(day-of-year × 5) mod N` and wrapping
+(the UTC day, `date -u +%j`: mixing it with Bangkok time repeated 5 posts on 2026-12-27).
 This agent keeps no ledger, so anything phrased as "the ones you haven't
 reviewed yet" is unknowable to it and collapses into re-reading the newest few
 forever — which would never reach the back catalogue where the bad links
