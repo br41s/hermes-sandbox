@@ -108,6 +108,20 @@ def on_message(platform: str = "", source: Optional[dict] = None, text: str = ""
     return {"action": "handled", "reply": decide(answers) if answers else f"No he apuntado nada. {HOW.format('D7')}"}
 
 
+def own_board_middleware(tool_name: str = "", args: Optional[dict] = None,
+                         next_call: Optional[Callable] = None, **_: Any) -> Any:
+    """A card for the Explorador goes to its board even when the call forgets ``board``.
+
+    Without it the card falls on the ``default`` board, where nothing here sees it. The prompt asks for
+    it in every call and the model still left it out in 9 of 191 creations (2026-12)."""
+    if next_call is None:
+        return None
+    if tool_name == "kanban_create" and isinstance(args, dict) and not args.get("board") \
+            and str(args.get("assignee") or "").strip().lower() == tablero.AUTHOR and active():
+        return next_call({**args, "board": tablero.BOARD})
+    return next_call()
+
+
 def review_step_middleware(tool_name: str = "", args: Optional[dict] = None,
                            next_call: Optional[Callable] = None, **_: Any) -> Any:
     """The board's own «ask for review» would put a card in front of nobody, so it is answered here.

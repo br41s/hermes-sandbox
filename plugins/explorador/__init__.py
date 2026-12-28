@@ -45,4 +45,5 @@ def register(ctx) -> None:
         default_platforms=("explicit-only",),
     )
     ctx.register_hook("post_gateway_admission", decisiones.on_message)
+    ctx.register_middleware("tool_execution", decisiones.own_board_middleware)
     ctx.register_middleware("tool_execution", decisiones.review_step_middleware)
