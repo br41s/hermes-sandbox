@@ -25,6 +25,7 @@ def test_recovery_payload_memory_does_not_scale_with_backlog(
     class Sink:
         messages = Messages()
 
+    import gateway.session_transcript  # fork: recovery's first import is ~18 MB of modules, not payloads
     tracemalloc.start()
     try:
         assert shutdown_flush.recover_pending_to_db(Sink()) == 24

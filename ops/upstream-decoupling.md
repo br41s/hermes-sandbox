@@ -98,6 +98,14 @@ porting it, and reproduce it there first.
     a loaded small runner. Return the trace only for _add_to_session_totals, session_totals_lock and
     reset_session_state; the same call/line/return events arrive, and the test still fails without
     the shared lock."*
+14. `tests/gateway/test_shutdown_spool_limits.py`
+    `test_recovery_payload_memory_does_not_scale_with_backlog`: fails alone on upstream's own v1.1.2
+    tree (18.5 MB against 4 MB). `recover_pending_to_db` imports `gateway.session_transcript` on first
+    use, and `tracemalloc` counts those ~630 modules as payload memory. Fork patch since the v1.1.2
+    merge: import it before tracing starts; the 4 MB limit is unchanged. Draft PR text: *"test(gateway):
+    import the transcript module before measuring spool recovery. Run on its own, the test measures the
+    first import of gateway.session_transcript (~18 MB), not the payloads. Import it before
+    tracemalloc.start(); the limit stays at 4 MiB."*
 
 **Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
