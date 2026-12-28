@@ -79,7 +79,7 @@ def test_a_trickling_provider_is_aborted_at_the_deadline(agent, monkeypatch):
     """The production failure: a call that never completes must not hang forever."""
     started = threading.Event()
 
-    def never_returns(_agent, _kwargs, make_client):
+    def never_returns(_agent, _kwargs, make_client, check_retired=None):
         client = make_client("test")
         started.set()
         # Stand in for httpx blocked in Response.read() on a trickled body:
@@ -106,7 +106,7 @@ def test_a_trickling_provider_is_aborted_at_the_deadline(agent, monkeypatch):
 
 def test_a_normal_call_is_never_aborted(agent, monkeypatch):
     """No spurious aborts, and the timer must not outlive the call."""
-    def quick(_agent, _kwargs, make_client):
+    def quick(_agent, _kwargs, make_client, check_retired=None):
         make_client("test")
         return {"ok": True}
 
@@ -124,7 +124,7 @@ def test_a_normal_call_is_never_aborted(agent, monkeypatch):
 
 def test_a_real_transport_error_keeps_its_own_identity(agent, monkeypatch):
     """Only a deadline abort becomes TimeoutError; other failures pass through."""
-    def boom(_agent, _kwargs, make_client):
+    def boom(_agent, _kwargs, make_client, check_retired=None):
         make_client("test")
         raise ConnectionError("DNS exploded")
 
@@ -138,7 +138,7 @@ def test_no_deadline_configured_leaves_behaviour_unchanged(agent, monkeypatch):
     """A provider with no request_timeout_seconds must not gain a 0s deadline."""
     monkeypatch.setattr(helpers, "get_provider_request_timeout", lambda *_a, **_k: None)
 
-    def quick(_agent, _kwargs, make_client):
+    def quick(_agent, _kwargs, make_client, check_retired=None):
         make_client("test")
         return {"ok": True}
 
@@ -149,7 +149,7 @@ def test_no_deadline_configured_leaves_behaviour_unchanged(agent, monkeypatch):
 
 def test_an_interrupt_still_wins_over_the_deadline(agent, monkeypatch):
     """Interactive interrupt semantics must not be swallowed by the new path."""
-    def interrupted(_agent, _kwargs, make_client):
+    def interrupted(_agent, _kwargs, make_client, check_retired=None):
         make_client("test")
         agent._interrupt_requested = True
         raise ConnectionError("closed by interrupt")

@@ -102,3 +102,19 @@ def duplicate_call_notice(agent, tool_call, args, result, *, name: str = "") -> 
     if prior_res != res_sig or same_batch:
         return ""
     return _DUP_NOTICE.format(count=count)
+
+
+def raw_result_notice(agent, function_name: str, function_args, function_result) -> str:
+    """The notice for ``agent/tool_executor.py`` ``_commit_tool_result``, from the RAW result.
+
+    Called before persistence swaps an oversized result for a pointer built from the unique tool_use_id,
+    which would hide the costliest repeats. Both executors share that path. Multimodal results are never
+    compared. 14-44% of tool calls in long runs are exact repeats (auditor: 172 of 387)."""
+    from session_rules.turns import _is_multimodal_tool_result
+
+    if _is_multimodal_tool_result(function_result):
+        return ""
+    notice = duplicate_call_notice(agent, None, function_args, function_result, name=function_name)
+    if notice:
+        logger.info("Duplicate tool call: %s repeated with an identical result", function_name)
+    return notice

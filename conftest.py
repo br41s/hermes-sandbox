@@ -277,6 +277,28 @@ def _doctor_ipv6_probe_offline(request, monkeypatch):
     yield
 
 
+# ── The bundled dsml_tool_calls plugin's middleware ─────────────────────────
+#
+# Upstream modules that need a request path with no plugin between the builder and the wire.
+# The fork bundles ``dsml_tool_calls``, an ``llm_execution`` middleware, so that path is never bare.
+_FORK_LLM_MIDDLEWARE_OFF = frozenset({"test_miss"})
+
+
+@pytest.fixture(autouse=True)
+def _fork_hide_bundled_llm_middleware(request, monkeypatch):
+    if request.module is None or request.module.__name__.rsplit(".", 1)[-1] not in _FORK_LLM_MIDDLEWARE_OFF:
+        yield
+        return
+    from hermes_cli.middleware import LLM_EXECUTION_MIDDLEWARE as kind
+    from hermes_cli.plugins import _delivery_manager
+
+    # Drops only the bundled plugin's callback: a middleware the test registers itself still counts.
+    manager = _delivery_manager()
+    kept = [cb for cb in manager._middleware.get(kind, ()) if "dsml_tool_calls" not in getattr(cb, "__module__", "")]
+    monkeypatch.setitem(manager._middleware, kind, kept)
+    yield
+
+
 # ── The bundled shorts plugin's toolset ────────────────────────────────────
 #
 # Upstream modules that assert a session's exact default toolsets. The fork bundles the
@@ -424,6 +446,15 @@ _UPSTREAM_CI_LAYOUT_TESTS = frozenset({
     "::test_a_not_applicable_windows_arm_reads_as_skipped_never_as_a_pass",
     # upstream v1.0.8: reads the buildx cache-key steps of upstream's docker.yml (the fork's has none).
     "tests/ci/test_cache_write_scopes.py::test_image_builds_share_one_layer_disk_per_image_across_events",
+    # upstream v1.1.x: the PR deflake lane and the advisory perf jobs of upstream's ci.yaml, and the release
+    # failure report's reading of that job graph; the fork runs ci.yml (owner's OK, 2026-12-28).
+    "tests/ci/test_stable_release_graph.py::test_an_advisory_ci_job_can_never_fail_a_release",
+    "tests/ci/test_update_ci_routing.py::test_pr_deflake_requires_a_known_file_list",
+    "tests/ci/test_update_ci_routing.py"
+    "::test_pr_desktop_core_deflake_runs_only_for_pr_touched_core_specs_and_never_on_push_or_release",
+    "tests/scripts/test_release_failure_report.py"
+    "::test_only_network_errors_in_the_failed_build_step_can_trigger_a_rerun",
+    "tests/scripts/test_release_failure_report.py::test_shared_start_error_blocks_shared_end_rerun",
 })
 
 

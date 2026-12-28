@@ -21,7 +21,7 @@ import threading
 
 import pytest
 
-from agent.tool_executor import _duplicate_call_notice
+from hermes_cli.fork_ext.duplicate_calls import duplicate_call_notice as _duplicate_call_notice
 
 
 class _Fn:
