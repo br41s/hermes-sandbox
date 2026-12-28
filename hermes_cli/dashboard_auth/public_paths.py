@@ -111,4 +111,9 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # "<t>.GET.<path>" keyed on BL_CHAT_REGISTRY_SECRET with a 300 s window (hmac.compare_digest);
     # unset or shorter than 32, every request is refused. That, not this allowlist, is the boundary.
     "/api/bl/chat/registry",
+    # fork: how many conversations each chat had a day, reported by the same bot
+    # (hermes_cli/bl_metrics/chats.py). NOT cookie-gated: same HMAC and window, over the body's
+    # SHA-256 too. It only stores counts; the page that shows them is /control/metricas, which must
+    # NEVER be listed here.
+    "/api/bl/chat/stats",
 })

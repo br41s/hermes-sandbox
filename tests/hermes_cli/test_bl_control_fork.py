@@ -160,7 +160,7 @@ def test_spend_tells_low_refused_and_silent_keys_apart(home):
     assert "Sin tope" in _row(page, "bl-tres")
 
 
-OWNER_PAGES = ("/control", "/control/agentes", "/control/webs", "/control/gasto", "/control/ajustes", "/estado", "/reglas", "/bajas")
+OWNER_PAGES = ("/control", "/control/agentes", "/control/metricas", "/control/webs", "/control/gasto", "/control/ajustes", "/estado", "/reglas", "/bajas")
 
 
 def _client(surface=None):

@@ -68,7 +68,7 @@ nav b{color:#1d1b19}
 """
 
 # The owner's pages. They are read in a frame (plugins/control), so moving between them keeps the menu.
-_PAGES = (("/control", "Control"), ("/control/agentes", "Agentes"), ("/control/webs", "Webs"),
+_PAGES = (("/control", "Control"), ("/control/agentes", "Agentes"), ("/control/metricas", "Métricas"), ("/control/webs", "Webs"),
           ("/control/gasto", "Gasto"), ("/control/ajustes", "Ajustes"), ("/control/desplegar", "Despliegues"), ("/estado", "Estado"),
           ("/reglas", "Reglas"), ("/bajas", "Bajas"))
 

@@ -120,6 +120,10 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # |now - t| <= 300 s, compared with hmac.compare_digest. It returns customer keys, so the HMAC,
     # not this list, is the boundary; if it ever accepts a write, remove its entry with it.
     "/api/bl/chat/registry",
+    # How many conversations each chat had a day, reported by the same bot: the same HMAC over
+    # "<t>.POST.<path>.<sha256 of the body>" (hermes_cli/bl_metrics/chats.py). It stores counts only
+    # and answers nothing of them. Signature, body and size checks in test_bl_metrics_fork.py.
+    "/api/bl/chat/stats",
 })
 
 # Substrings that must NEVER appear in any public path. These mark write /

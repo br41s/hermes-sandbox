@@ -7,6 +7,7 @@ import { sweepExpired } from "./memory.js";
 import { knowledgeCacheState } from "./knowledge.js";
 import { loadSnapshotsFromDisk, snapshotState, startFactsRefresher } from "./snapshot.js";
 import { openRouterState } from "./health.js";
+import { startStatsReporter } from "./stats.js";
 import { followUpState, startFollowUpSweeper } from "./followup.js";
 import { digestState, startDigestScheduler } from "./digest.js";
 
@@ -46,6 +47,7 @@ app.listen(port, () => {
   startFollowUpSweeper();
   startFactsRefresher(voiceEntries);
   startDigestScheduler(voiceEntries);
+  startStatsReporter();
   // Voice memory: notes past 12 months go once a day (first run 10 min in).
   const sweep = () => sweepExpired(voiceEntries()).catch((err) => console.error(`voice memory sweep: ${err.message}`));
   setTimeout(sweep, 10 * 60 * 1000).unref();

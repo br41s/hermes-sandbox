@@ -260,7 +260,7 @@ def _secret() -> Optional[str]:
     return secret if len(secret) >= MIN_SECRET_LENGTH else None
 
 
-def _signature_ok(header: str, secret: Optional[str], now: float) -> bool:
+def _signature_ok(header: str, secret: Optional[str], now: float, signed: str = f"GET.{REGISTRY_PATH}") -> bool:
     if not secret:
         return False
     match = _SIGNATURE_RE.match(header or "")
@@ -269,7 +269,7 @@ def _signature_ok(header: str, secret: Optional[str], now: float) -> bool:
     stamp, provided = match.group(1), match.group(2).lower()
     if abs(now - int(stamp)) > MAX_SKEW_SECONDS:
         return False
-    message = f"{stamp}.GET.{REGISTRY_PATH}".encode()
+    message = f"{stamp}.{signed}".encode()
     expected = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
     return hmac.compare_digest(provided.encode(), expected.encode())
 

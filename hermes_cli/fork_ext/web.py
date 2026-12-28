@@ -35,6 +35,7 @@ from hermes_cli.bl_connect import router as _bl_connect_router
 from hermes_cli.bl_control_pages import router as _bl_control_router
 from hermes_cli.bl_house_rules_page import router as _bl_house_rules_router
 from hermes_cli.bl_knowledge import router as _bl_knowledge_router
+from hermes_cli.bl_metrics.chats import router as _bl_chat_stats_router
 from hermes_cli.bl_offboarding import router as _bl_offboarding_router
 from hermes_cli.bl_offboarding_page import router as _bl_offboarding_page_router
 from hermes_cli.bl_rental_webhook import router as _bl_rental_router
@@ -81,6 +82,10 @@ router.include_router(_bl_knowledge_router)
 # The lead bot's per-customer registry (Chat Assistant). Public, behind an HMAC keyed on
 # BL_CHAT_REGISTRY_SECRET; see hermes_cli/bl_chat_registry.py.
 router.include_router(_bl_chat_registry_router)
+
+# The same bot's daily count of conversations, for /control/metricas. Public, same HMAC; see
+# hermes_cli/bl_metrics/chats.py.
+router.include_router(_bl_chat_stats_router)
 
 
 # ---------------------------------------------------------------------------
