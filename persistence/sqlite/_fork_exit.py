@@ -18,14 +18,14 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-from persistence.sqlite._state import lockguard as _lockguard
-from persistence.sqlite._state.common import stat_db_file_identity as _stat_db_file_identity
+from ._state import lockguard as _lockguard
+from ._state.common import stat_db_file_identity as _stat_db_file_identity
 
 logger = logging.getLogger("hermes_state")
 
 # Every StoreHolder that finished opening, so the exit hook can close the private ones before finalization.
 # Weak: tracking never keeps an abandoned handle alive. The lock guards add() against the hook's snapshot.
-_open_holders: "weakref.WeakSet[Any]" = weakref.WeakSet()
+_open_holders: weakref.WeakSet[Any] = weakref.WeakSet()
 _open_holders_lock = threading.Lock()
 
 _UNCAPTURED_GENERATION_AT_EXIT_MSG = (

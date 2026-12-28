@@ -71,12 +71,12 @@ from sqlite_support import _on_disk_journal_mode, apply_database_pragmas, apply_
 from storage_errors import is_malformed_db_error, is_sqlite_lock_error
 from storage_user_copy import set_last_init_error
 
+from . import _fork_exit  # fork: exit-time close (see the module)
 from ._schema import (
     _enter_fts_fail_open, _fts_table_probe, _init_schema, _is_fts_write_corruption_error,
     _meta_row, _try_incremental_merge_fts, declared_schema_drift,
 )
 from ._schema_ddl import FTS_STALE_KEY
-from hermes_cli.fork_ext import state_db_exit as _fork_exit  # fork: exit-time close (see the module)
 
 # Pre-split logger identity so log filtering/capture is unchanged.
 logger = logging.getLogger("hermes_state")
@@ -1589,7 +1589,7 @@ class StoreHolder:
         that other callers in the same process are still using — while still letting legacy ``close()`` call
         sites return their reference instead of leaking it.
         """
-        if sys.is_finalizing():  # fork: no lock, no import (hermes_cli/fork_ext/state_db_exit.py)
+        if sys.is_finalizing():  # fork: no lock, no import (_fork_exit.py)
             return _fork_exit.close_while_finalizing(self)
         if self._shared_registry_owned:
             from persistence.sqlite._registry import release
