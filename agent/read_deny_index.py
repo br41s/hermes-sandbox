@@ -90,6 +90,9 @@ def read_block_error(path: str, index: Optional[ReadDenyIndex] = None, *,
     # normal path normalization, defeating prefix-comparison denylists.
     if nt_error := file_safety.get_nt_namespace_error(path, verb="Read"):
         return nt_error
+    from hermes_cli.fork_ext.tenant_sandbox import file_path_error  # fork: tenant sandbox, every read path
+    if tenant_error := file_path_error(path):  # fork
+        return tenant_error
     from terminal_backends.hosted_scope import sandbox_lexical_path
     local = file_safety.local_drive_spelling(path)
     if (lexical := sandbox_lexical_path(local)) is not None:

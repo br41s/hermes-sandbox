@@ -105,6 +105,28 @@ def test_read_and_write_guards_enforce_tenant_home(tmp_path, monkeypatch):
     assert get_write_denied_error(str(allowed)) == write_before
 
 
+
+def test_search_results_outside_the_tenant_home_are_filtered(tmp_path, monkeypatch):
+    """Upstream v1.1.2 filters search results through ``read_deny_index.read_block_error``, not
+    ``get_read_block_error``: a symlink in the tenant's home must not surface a sibling's file names."""
+    from agent.read_deny_index import read_block_error
+    from tools.builtin.files.result_paths import ResultPaths
+
+    home, sibling, _prefix = _profiles(tmp_path)
+    (sibling / "secret").write_text("other tenant")
+    (home / "mine").write_text("own")
+    (home / "link").symlink_to(sibling)
+    monkeypatch.setattr("tools.builtin.files.result_paths._resolve_path_for_task", lambda p, task_id: Path(p))
+
+    _make_non_tenant(monkeypatch, home)  # first: tenant status is sticky once seen
+    assert not ResultPaths("task").blocked(str(home / "link" / "secret"))
+
+    _make_tenant(monkeypatch, home)
+    assert read_block_error(str(sibling / "secret")) is not None
+    paths = ResultPaths("task")
+    assert paths.blocked(str(home / "link" / "secret"))
+    assert not paths.blocked(str(home / "mine"))
+
 def test_wrap_argv_identity_outside_tenant(tmp_path, monkeypatch):
     home, _sibling, _prefix = _profiles(tmp_path)
     _make_non_tenant(monkeypatch, home)

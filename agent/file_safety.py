@@ -646,10 +646,6 @@ def get_read_block_error(path: str) -> Optional[str]:
     The denylist is resolved for this call. To check a list of paths, resolve it once with
     ``agent.read_deny_index``.
     """
-    # fork: tenant sandbox (hermes_cli/fork_ext/tenant_sandbox.py)
-    tenant_error = file_path_error(path)
-    if tenant_error:
-        return tenant_error
     from agent.read_deny_index import read_block_error
     return read_block_error(path)
 
