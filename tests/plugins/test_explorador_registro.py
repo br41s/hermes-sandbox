@@ -111,9 +111,12 @@ def test_plugin_registers_only_its_tools_and_hooks():
         def register_hook(self, name, _callback):
             seen.append(name)
 
+        def register_middleware(self, kind, _callback):
+            seen.append(kind)
+
     plugin.register(Ctx())
     assert seen == [("explorador_registro", "explorador"), ("explorador_propuesta", "explorador"),
-                    "post_gateway_admission", "pre_tool_call"]
+                    "post_gateway_admission", "tool_execution"]
     assert set(reg.REGISTRO_SCHEMA["parameters"]["properties"]).isdisjoint({"path", "file", "code"})
 
 

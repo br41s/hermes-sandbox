@@ -12,12 +12,13 @@ import logging
 import re
 import time
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from plugins.explorador import tablero
 from plugins.explorador.propuestas import (
     ANSWER_DAYS, DAY, MAX_ASKS, REMIND_DAYS, active, find, ledger, move)
 from plugins.explorador.registry import TZ
+from tools.registry import tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -107,13 +108,17 @@ def on_message(platform: str = "", source: Optional[dict] = None, text: str = ""
     return {"action": "handled", "reply": decide(answers) if answers else f"No he apuntado nada. {HOW.format('D7')}"}
 
 
-def on_tool_call(tool_name: str = "", args: Optional[dict] = None, **_: Any) -> Optional[dict]:
-    """The board's own «ask for review» would put a card in front of nobody."""
+def review_step_middleware(tool_name: str = "", args: Optional[dict] = None,
+                           next_call: Optional[Callable] = None, **_: Any) -> Any:
+    """The board's own «ask for review» would put a card in front of nobody, so it is answered here.
+
+    A middleware and not a ``pre_tool_call`` hook: this plugin loads on every profile, and upstream's
+    tests hold that Hermes itself brings no such hook."""
     if (tool_name == "kanban_request_review" and isinstance(args, dict)
             and args.get("board") == tablero.BOARD and active()):
-        return {"action": "block", "message": "On this board use explorador_propuesta (action='enviar', with "
-                                              "`tarjeta` if the card exists): it decides or asks the owner."}
-    return None
+        return tool_error("On this board use explorador_propuesta (action='enviar', with `tarjeta` if the "
+                          "card exists): it decides or asks the owner.")
+    return next_call() if next_call is not None else None
 
 
 # ---------------------------------------------------------------------------

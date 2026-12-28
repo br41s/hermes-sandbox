@@ -124,11 +124,15 @@ def test_a_board_that_fails_does_not_stop_the_decision(home, reviewer, monkeypat
     assert send()["estado"] == "aprobada"
 
 
+def review_step(tool, board):
+    return decisiones.review_step_middleware(tool, {"board": board}, lambda: "ran")
+
+
 def test_off_until_the_setup_script_creates_the_record(home, reviewer):
     propuestas.ledger_path().unlink()
     assert send()["success"] is False
     assert not propuestas.active() and decisiones.daily() == "" and say("sí D1") is None
-    assert decisiones.on_tool_call("kanban_request_review", {"board": "explorador"}) is None
+    assert review_step("kanban_request_review", "explorador") == "ran"
 
 
 # --- the owner's answer ----------------------------------------------------
@@ -236,9 +240,9 @@ def test_a_trend_is_stored_once_for_the_scriptwriter(home):
 
 
 def test_the_boards_own_review_is_refused_only_on_this_board(home):
-    assert decisiones.on_tool_call("kanban_request_review", {"board": "explorador"})["action"] == "block"
-    assert decisiones.on_tool_call("kanban_request_review", {"board": "default"}) is None
-    assert decisiones.on_tool_call("kanban_complete", {"board": "explorador"}) is None
+    assert "explorador_propuesta" in json.loads(review_step("kanban_request_review", "explorador"))["error"]
+    assert review_step("kanban_request_review", "default") == "ran"
+    assert review_step("kanban_complete", "explorador") == "ran"
 
 
 def test_cleaning_archives_and_can_be_undone(home, reviewer, capsys, tmp_path):
