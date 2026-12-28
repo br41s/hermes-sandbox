@@ -2,7 +2,7 @@
  "counts": {
   "http": {
    "keep-host-wide": 1,
-   "undecided": 433
+   "undecided": 436
   },
   "rpc": {
    "authority": 128,
@@ -228,6 +228,7 @@
   {"current_path": "hermes_cli.bl_control_pages:control_agent", "decision": "undecided", "handler": "GET /control/agente", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_agents", "decision": "undecided", "handler": "GET /control/agentes", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_settings:ajustes", "decision": "undecided", "handler": "GET /control/ajustes", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_deploy:desplegar", "decision": "undecided", "handler": "GET /control/desplegar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_day", "decision": "undecided", "handler": "GET /control/dia", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_spend", "decision": "undecided", "handler": "GET /control/gasto", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_pages:control_instructions", "decision": "undecided", "handler": "GET /control/instrucciones", "kind": "http", "ref": ""},
@@ -420,6 +421,8 @@
   {"current_path": "hermes_cli.bl_connect.rules:rules_submit", "decision": "undecided", "handler": "POST /conectar/reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_settings:confirmar", "decision": "undecided", "handler": "POST /control/ajustes/confirmar", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_control_settings:guardar", "decision": "undecided", "handler": "POST /control/ajustes/guardar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_deploy:confirmar", "decision": "undecided", "handler": "POST /control/desplegar/confirmar", "kind": "http", "ref": ""},
+  {"current_path": "hermes_cli.bl_control_deploy:pedir", "decision": "undecided", "handler": "POST /control/desplegar/pedir", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_house_rules_page:guardar", "decision": "undecided", "handler": "POST /reglas", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.bl_house_rules_page:volver", "decision": "undecided", "handler": "POST /reglas/original", "kind": "http", "ref": ""},
   {"current_path": "hermes_cli.web_routers.webapp:redeem_window_ticket", "decision": "undecided", "handler": "POST /webapp/window-session", "kind": "http", "ref": ""},
