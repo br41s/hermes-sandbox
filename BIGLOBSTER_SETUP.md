@@ -241,7 +241,9 @@ timed out the auditor's isolated checkouts (2026-12-03/04).
 Section 6b clones on first boot, then on every
 boot normalizes the remote to tokenless HTTPS, fetches, `checkout main`, and
 `pull --ff-only` — never a hard reset, so untracked artifacts (e.g. a cover image
-mid-run) survive. This replaces the old single shared working tree that collided
+mid-run) survive. Any clone from section 6 or 6b still behind `origin/main` after
+its pull is written to `incidents/checkout-drift.jsonl`, and the hourly incident
+watcher reports it. This replaces the old single shared working tree that collided
 on branch + git identity between the two jobs.
 
 > **Operational steps — DONE (2026-07-09).** Cron jobs live on the volume at
