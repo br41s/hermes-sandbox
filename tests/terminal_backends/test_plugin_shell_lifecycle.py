@@ -248,7 +248,10 @@ def test_a_timed_out_command_dies_inside_the_prefixed_sandbox(tmp_path: Path) ->
 def test_kill_and_stream_clients_get_the_sessions_environment_outside_its_scope(tmp_path: Path) -> None:
     pidfile, client_dir = tmp_path / "child.pid", tmp_path / "session-bin"
     client_dir.mkdir()
-    (client_dir / "session-only-client").symlink_to(shutil.which("env"))
+    # fork: a wrapper, not a symlink: Ubuntu 26.04's coreutils is one multi-call binary that picks its applet by name.
+    client = client_dir / "session-only-client"
+    client.write_text('#!/bin/sh\nexec env "$@"\n')
+    client.chmod(0o755)
     backend = Prefixed()
     backend.exec_prefix = lambda **_: ("session-only-client",)
     with client_env_scope({"PATH": f"{client_dir}:/usr/bin:/bin"}):

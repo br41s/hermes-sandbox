@@ -86,7 +86,7 @@ def server(tmp_path, monkeypatch):
     for name, value in {"DATA": str(tmp_path / "data"), "STATE": str(tmp_path / "root" / "state.json"), "LOCK": str(tmp_path / "lock"),
                         "SITES_LOCK": str(tmp_path / "sites"), "HERMES_UID": os.getuid(), "coolify": fake.coolify, "inside": fake.inside,
                         "containers": lambda: ["hermes"] if fake.up else [], "compare": fake.compare, "main_commit": lambda: NEW,
-                        "published": lambda short: True, "tell": lambda target, text: fake.told.append(text)}.items():
+                        "published": lambda short: True, "tell": lambda token, text: fake.told.append(text)}.items():
         monkeypatch.setattr(deploy, name, value)
     monkeypatch.setattr(deploy.os, "chown", lambda *a, **k: None)
     monkeypatch.setattr(deploy.os, "fchown", lambda *a, **k: None)
@@ -269,3 +269,14 @@ def test_both_ways_to_deploy_agree_on_app_image_and_models():
     script = (Path(__file__).parents[2] / "scripts" / "deploy.sh").read_text(encoding="utf-8")
     assert f'APP_UUID="{deploy.APP}"' in script and f'IMAGE="{deploy.IMAGE}"' in script
     assert deploy.MODEL_RE.pattern.split(")=")[0] in script.replace("\n", "")
+
+
+def test_the_notice_reaches_the_owners_group_whatever_hermes_says(monkeypatch):
+    """The container's env has no chat, and an agent can edit the .env that does."""
+    sent = []
+    monkeypatch.setattr(deploy, "inside", lambda *command, **_: "123:abc\n" if command[-1] == "TELEGRAM_BOT_TOKEN" else None)
+    monkeypatch.setattr(deploy.urllib.request, "urlopen",
+                        lambda url, data, timeout: sent.append((url, deploy.urllib.parse.parse_qs(data.decode()))) or SimpleNamespace(close=lambda: None))
+    deploy.tell(deploy.telegram_token(), "Hola")
+    assert sent == [("https://api.telegram.org/bot123:abc/sendMessage",
+                     {"chat_id": [deploy.CHAT], "text": ["Hola"]})]

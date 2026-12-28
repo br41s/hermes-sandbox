@@ -395,8 +395,9 @@ Install by hand on the host:
 3. `/etc/cron.d/hermes-deploy` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes` plus
    `* * * * * root /usr/bin/python3 /root/hermes-deploy.py >> /var/log/hermes-deploy.log 2>&1`.
 
-A change to that file reaches the server only by copying it again. Without it, or if it stops, the page says so and
-`scripts/deploy.sh` from the Mac still works; never run both at once.
+A change to that file reaches the server only by copying it again. The Telegram group it writes to is `CHAT`
+in it, out of the agents' reach: if the group moves, change it there too. Without the program, or if it stops,
+the page says so and `scripts/deploy.sh` from the Mac still works; never run both at once.
 
 ## Server access
 
@@ -429,7 +430,7 @@ on Brais's Mac: Coolify needs root SSH, so `/etc/ssh/sshd_config.d/00-hardening.
   registers the Webapp's own Nous portal client (the panel's `HERMES_DASHBOARD_OAUTH_CLIENT_ID`
   is untouched) and needs the pod's Nous login. The gateway reads that client when it starts.
   Sign-in admits only the owner's Nous account, and whoever signs in gets the server's terminal.
-- **Moving `hermes.biglobster.top` off the old dashboard: `ops/panel-switch.sh`** (prepared 2026-12-28, not run yet).
+- **`hermes.biglobster.top` is off the old dashboard since 2026-12-28: `ops/panel-switch.sh`** (`on` run that day; public checks right).
   Upstream is removing `hermes dashboard` (9119). The gateway mounts the same app on 9120, so the move is a route, not
   a port of our code. From the Mac, with this repo at the commit that is live:
   `ssh netcup-nue bash -s check < ops/panel-switch.sh`, then `on`; `off` goes back in seconds. No deploy, no restart.

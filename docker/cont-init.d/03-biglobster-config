@@ -760,6 +760,26 @@ PROSPECTOR
     echo "[03-biglobster] Seeded profiles/team/scripts/prospector_inbox.sh"
 fi
 
+# Report a clone that is still behind origin/main after its boot pull, so the
+# hourly incident watcher (incidents/sweep.py) raises it. A clean tree with one
+# unpushed commit on main refuses every fast-forward, and the only trace used to
+# be a boot warning: profiles/biglobster/workspace/biglobster sat frozen from
+# 2026-08-28 to 2026-12-22 that way. A pull that failed on the network leaves
+# origin/main unmoved, so it does not report. Read-only on the clone, never fatal.
+#   report_checkout_drift <clone path> <name shown in the alert>
+report_checkout_drift() {
+    local path="$1" name="$2" behind ahead head
+    behind=$(HOME="$HERMES_HOME" as_hermes git -C "$path" rev-list --count HEAD..origin/main 2>/dev/null) || return 0
+    [ "${behind:-0}" -gt 0 ] 2>/dev/null || return 0
+    ahead=$(HOME="$HERMES_HOME" as_hermes git -C "$path" rev-list --count origin/main..HEAD 2>/dev/null) || ahead=0
+    head=$(HOME="$HERMES_HOME" as_hermes git -C "$path" rev-parse --short=12 HEAD 2>/dev/null) || head=unknown
+    echo "[03-biglobster] Warning: $name is still $behind commit(s) behind origin/main after its pull — logging to incident watcher"
+    as_hermes mkdir -p "$HERMES_HOME/incidents" 2>/dev/null || return 0
+    printf '{"ts":"%s","checkout":"%s","path":"%s","ahead":%s,"behind":%s,"head":"%s","reason":"still behind origin/main after the boot pull"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$name" "$path" "$ahead" "$behind" "$head" \
+        | as_hermes tee -a "$HERMES_HOME/incidents/checkout-drift.jsonl" > /dev/null || return 0
+}
+
 # --- 6: per-profile repo sync (clone on first boot, pull on subsequent boots) ---
 # Any profile with a repos.txt gets its listed GitHub repos cloned into
 # <profile>/workspace/<repo-name>/. Format: one "owner/repo" per line;
@@ -769,7 +789,7 @@ fi
 
 # One repo, clone or pull. Runs in the background: every repo is its own tree and most of
 # the time is waiting for GitHub, with the gateway (and Telegram) waiting behind it.
-sync_profile_repo() {  # $1 = owner/repo, $2 = workspace dir
+sync_profile_repo() {  # $1 = owner/repo, $2 = workspace dir, $3 = profile name
     repo="$1"
     workspace="$2"
     repo_name="${repo##*/}"
@@ -799,6 +819,7 @@ sync_profile_repo() {  # $1 = owner/repo, $2 = workspace dir
             || echo "[03-biglobster] Warning: checkout main failed for $repo (non-fatal)"
         HOME="$HERMES_HOME" as_hermes timeout 120 git -C "$target" pull --ff-only --quiet 2>&1 \
             || echo "[03-biglobster] Warning: git pull failed/timed out for $repo (non-fatal)"
+        report_checkout_drift "$target" "$3/$repo_name"
     else
         # Why full clones, not shallow ones: a shallow source makes git
         # ignore `clone --local` in cron/fork_ext/isolated_checkout.py,
@@ -820,7 +841,7 @@ if [ -d "$HERMES_HOME/profiles" ]; then
         as_hermes mkdir -p "$workspace"
         while IFS= read -r repo || [ -n "$repo" ]; do
             case "$repo" in ''|'#'*) continue ;; esac
-            sync_profile_repo "$repo" "$workspace" &
+            sync_profile_repo "$repo" "$workspace" "$(basename "$prof_dir")" &
         done < "$repos_file"
         # One-time: append a workspace note to the profile's MEMORY.md so the
         # agent knows to look in workspace/ for project source code.
@@ -914,6 +935,10 @@ refresh_site_checkout() {  # $1 = directory under checkouts/
             || echo "[03-biglobster] Warning: checkout main failed for $ckdir (non-fatal)"
         HOME="$HERMES_HOME" as_hermes timeout 120 git -C "$target" pull --ff-only --quiet 2>&1 \
             || echo "[03-biglobster] Warning: git pull failed/timed out for $ckdir (non-fatal)"
+        # Dirty AND ahead was already reported above; do not alert twice.
+        if [ -z "$_ck_dirty" ] || [ "${_ck_ahead:-0}" = "0" ]; then
+            report_checkout_drift "$target" "$ckdir"
+        fi
     else
         # Same reason as section 6: never shallow (see the comment above its clone).
         echo "[03-biglobster] Cloning $BIGLOBSTER_SITE_REPO → $ckdir"

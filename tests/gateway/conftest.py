@@ -98,6 +98,8 @@ _TURN_START_ACK_OFF = frozenset({
     "test_relay_connector_profile_admission",
     # upstream v1.0.x
     "test_voice_consult_native_admission",
+    # upstream v1.1
+    "test_slack_private_reply_lanes",
 })
 
 
