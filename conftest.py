@@ -277,6 +277,28 @@ def _doctor_ipv6_probe_offline(request, monkeypatch):
     yield
 
 
+# ── The bundled dsml_tool_calls plugin's middleware ─────────────────────────
+#
+# Upstream modules that need a request path with no plugin between the builder and the wire.
+# The fork bundles ``dsml_tool_calls``, an ``llm_execution`` middleware, so that path is never bare.
+_FORK_LLM_MIDDLEWARE_OFF = frozenset({"test_miss"})
+
+
+@pytest.fixture(autouse=True)
+def _fork_hide_bundled_llm_middleware(request, monkeypatch):
+    if request.module is None or request.module.__name__.rsplit(".", 1)[-1] not in _FORK_LLM_MIDDLEWARE_OFF:
+        yield
+        return
+    from hermes_cli.middleware import LLM_EXECUTION_MIDDLEWARE as kind
+    from hermes_cli.plugins import _delivery_manager
+
+    # Drops only the bundled plugin's callback: a middleware the test registers itself still counts.
+    manager = _delivery_manager()
+    kept = [cb for cb in manager._middleware.get(kind, ()) if "dsml_tool_calls" not in getattr(cb, "__module__", "")]
+    monkeypatch.setitem(manager._middleware, kind, kept)
+    yield
+
+
 # ── The bundled shorts plugin's toolset ────────────────────────────────────
 #
 # Upstream modules that assert a session's exact default toolsets. The fork bundles the
