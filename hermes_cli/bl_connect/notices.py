@@ -50,7 +50,7 @@ DIGEST_HOUR = 9
 DIGEST_TZ = ZoneInfo("Europe/Madrid")
 MAX_BODY_BYTES = 8192
 # An order record in one of these states needs no reminder: done, handed to us, failed (its own
-# alert already went out) or being provisioned right now. A Site Launch we finish by hand
+# alert already went out) or being provisioned right now (``_settled``: not by a run that died). A Site Launch we finish by hand
 # carries ``pending``.
 _SETTLED = ("provisioned", "existing_profile", "failed", "in_progress")
 
@@ -66,7 +66,9 @@ def is_rehearsal(order_id: str) -> bool:
     return order_id.lower().startswith(REHEARSAL_PREFIXES)
 
 
-def _settled(record: dict) -> bool:
+def _settled(record: dict, now: Optional[float] = None) -> bool:
+    if not record.get("pending") and rental.stale_claim(record, time.time() if now is None else now):
+        return False  # Hermes stopped while setting it up on the page: the customer has to press again
     return record.get("status") in _SETTLED or bool(record.get("pending"))
 
 
@@ -197,7 +199,7 @@ def _digest(notices: dict, orders: dict, now: int) -> Optional[str]:
     failed = [(oid, r) for oid, r in orders.items() if r.get("status") == "failed" and stamped(r, "failed_at")]
     if not (received or done or handed or failed):
         return None
-    still = [(oid, n) for oid, n in notices.items() if not _settled(orders.get(oid) or {})]
+    still = [(oid, n) for oid, n in notices.items() if not _settled(orders.get(oid) or {}, now)]
     lines = [f"📋 Orders, last 24 h: {len(received)} paid, {len(done)} live, {len(handed)} handed to us, "
              f"{len(failed)} failed, {len(still)} waiting for the customer"]
     for oid, r in done:
@@ -255,7 +257,7 @@ async def sweep(now: Optional[float] = None) -> dict[str, Any]:
     notices = state.get("orders", {})
     alerts, changes, due = [], {}, []
     for order_id, notice in notices.items():
-        if _settled(orders.get(order_id) or {}) or notice.get("alerted_at"):
+        if _settled(orders.get(order_id) or {}, now) or notice.get("alerted_at"):
             continue
         age = now - notice.get("received_at", now)
         if age >= ALERT_DAYS * 86400 or notice.get("exp", 0) <= now:

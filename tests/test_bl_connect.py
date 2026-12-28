@@ -398,6 +398,62 @@ def test_a_pending_order_finishes_on_a_retry_and_the_page_follows(client, monkey
     assert asyncio.run(pending.sweep(start + 2 * pending.RETRY_EVERY)) == [] and len(calls) == 2
 
 
+def _cut_short(tmp_path, monkeypatch, run):
+    """Run ``run`` with Hermes stopping in the middle of provisioning: its claim stays behind."""
+    import asyncio
+
+    class Stopped(BaseException):
+        """The process ends: no handler gets to write the order's record."""
+
+    def stop(*args, **kwargs):
+        raise Stopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr("hermes_cli.bl_connect.flow.provision_site", stop)
+        patch.setattr(rental, "_run_provision", stop)
+        with pytest.raises(Stopped):
+            asyncio.run(run())
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["status"] == "in_progress"
+    return record
+
+
+def test_a_retry_cut_short_by_a_restart_is_tried_again(client, monkeypatch, tmp_path, notes):
+    import asyncio
+
+    from hermes_cli.bl_connect import pending
+
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: {"sent": True, "to": to, "error": None})
+    calls = []
+    _stub_provision(monkeypatch, calls, outcome=("internal", "boom", None))
+    _to_choices(client, {"email": "dueno@tienda.example"})
+    _finish(client)
+    start = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["failed_at"]
+    due = start + pending.RETRY_EVERY
+    _cut_short(tmp_path, monkeypatch, lambda: pending.sweep(due))
+    _stub_provision(monkeypatch, calls)
+    assert asyncio.run(pending.sweep(due + 600)) == [] and len(calls) == 1  # may still be running
+    alerts = asyncio.run(pending.sweep(due + rental.STALE_IN_PROGRESS_SECONDS))
+    assert any("automatic retry" in a for a in alerts) and len(calls) == 2
+
+
+def test_an_order_cut_short_on_its_last_retry_is_still_refunded(client, monkeypatch, tmp_path, notes):
+    import asyncio
+
+    from hermes_cli.bl_connect import pending
+
+    monkeypatch.setattr(maintenance_mail, "send", lambda to, subject, body, **kw: {"sent": True, "to": to, "error": None})
+    _stub_provision(monkeypatch, [], outcome=("internal", "boom", None))
+    _to_choices(client, {"email": "dueno@tienda.example"})
+    _finish(client)
+    start = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]["failed_at"]
+    _cut_short(tmp_path, monkeypatch, lambda: pending.sweep(start + pending.RETRY_EVERY))
+    assert any("💸" in a for a in asyncio.run(pending.sweep(start + pending.GIVE_UP_AFTER)))
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["status"] == "failed" and record["refund_due"] and "connect_inputs" not in record
+    assert _session(client) and "Te devolvemos el pago" in client.get("/conectar").text
+
+
 # ── 4. Public on purpose ────────────────────────────────────────────────────
 
 def test_the_connect_paths_are_public_and_the_eval_agrees():
@@ -1321,6 +1377,28 @@ def test_an_empty_pool_is_never_silent_and_the_retry_finishes_it(client, launch,
     final = TestClient(client.app, follow_redirects=False)
     _open(final, site_launch=True)
     assert "¡Tu web está lista!" in final.get("/conectar").text
+
+
+def test_a_site_launch_retry_cut_short_keeps_what_the_customer_gave(client, launch, monkeypatch, tmp_path, notes):
+    import asyncio
+    import time
+
+    from hermes_cli.bl_connect import pending
+
+    launch["outcome"] = ("site_setup_failed", "the instance answered 500", None)
+    _launch_to_choices(client)
+    _finish(client)
+    record = _cut_short(tmp_path, monkeypatch, lambda: site_launch.retry("ord_1"))
+    assert record["pending"] and record["connect_inputs"]["questionnaire"] == ANSWERS
+
+    launch["outcome"] = None
+    orders = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())
+    long_ago = int(time.time()) - rental.STALE_IN_PROGRESS_SECONDS
+    orders["ord_1"].update(started_at=long_ago, last_try_at=long_ago)
+    (tmp_path / rental.ORDERS_FILENAME).write_text(json.dumps(orders))
+    assert any("automatic retry" in a for a in asyncio.run(pending.sweep()))
+    record = json.loads((tmp_path / rental.ORDERS_FILENAME).read_text())["ord_1"]
+    assert record["status"] == "provisioned" and not {"pending", "connect_inputs"} & set(record)
 
 
 def test_a_failed_site_launch_releases_its_instance_and_comes_to_us(client, launch, tmp_path, notes):

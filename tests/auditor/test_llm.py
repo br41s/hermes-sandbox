@@ -7,6 +7,8 @@ here (no network); request construction is checked separately.
 """
 import json
 
+import pytest
+
 from auditor import llm
 
 
@@ -321,6 +323,32 @@ def test_empty_verdict_fails_closed(monkeypatch):
         assert "empty verdict" in str(e)
     else:
         raise AssertionError("an empty verdict must not be returned")
+
+
+@pytest.mark.parametrize("text", [
+    "The change adds a helper and a test. Let me look at the error path of",
+    "No blockers found. The try block in x.py:12 catches everything.",
+    "I need to return a verdict of BLOCK or APPROVE. First, the diff.",
+])
+def test_an_answer_without_a_verdict_fails_closed(monkeypatch, text):
+    """2026-12-28: a model rambled to its end with neither word and the review counted as done."""
+    stamped = []
+    monkeypatch.setattr(llm, "_env_value", lambda name: "sk-test")
+    monkeypatch.setattr(llm.urllib.request, "urlopen",
+                        lambda req, timeout=None: _FakeResp(_sse(_chunk(text, finish="stop"))))
+    monkeypatch.setattr(llm, "record_judge_success", lambda: stamped.append(1))
+    monkeypatch.setattr(llm, "fetch_pr_content", lambda repo, number: ("diff", None))
+    assert llm.main(["--tier", "system", "--repo", "o/r", "--number", "1"]) == 4
+    assert stamped == []
+
+
+@pytest.mark.parametrize("text", [
+    "APPROVE", "**BLOCK**\n\nx.py:3 leaks a token.", "Verdict: approve", "## Verdict\n\n**Blocked**",
+    "The verdict is APPROVED.", "- Approve: the change is sound.", "__APPROVE__",
+    "Between BLOCK or APPROVE, this one is BLOCK.", "x.py:3 is wrong.\n\nFinal verdict — BLOCK",
+])
+def test_every_way_of_giving_a_verdict_counts(text):
+    assert llm.has_verdict(text)
 
 
 def test_whole_verdict_is_returned(monkeypatch):
