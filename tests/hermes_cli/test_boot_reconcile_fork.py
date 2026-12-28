@@ -442,6 +442,16 @@ def test_plugin_updates_never_auto_apply(home):
     assert auto_apply_enabled(lambda section, key: _cfg(home / "config.yaml")[section][key]) is False
 
 
+def test_agents_never_propose_jobs_on_their_own(home):
+    """Owner, 2026-12-28: upstream v1.1 defaults cron.proactive on; production keeps it off."""
+    (home / "config.yaml").write_text(yaml.safe_dump({"cron": {"proactive": True}}), encoding="utf-8")
+    _profile(home, "bl-shoroban", cfg={})
+    br.reconcile_configs(home, {}, profiles_src=home / "none")
+    from cron.suggestions import _PROACTIVE_OFF
+    for path in (home / "config.yaml", home / "profiles" / "bl-shoroban" / "config.yaml"):
+        assert str(_cfg(path)["cron"]["proactive"]).lower() in _PROACTIVE_OFF
+
+
 def test_boot_puts_the_control_page_in_the_webapp_and_only_rewrites_a_change(home, capsys):
     import re
 

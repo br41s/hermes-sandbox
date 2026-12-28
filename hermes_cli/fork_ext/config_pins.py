@@ -61,6 +61,11 @@ OVERRIDES = {
     # plugin updates in production between deploys, untested and unreviewed. Forced off on
     # main and every profile; the hourly check still logs when updates exist.
     ("plugins", "auto_apply"): False,
+    # Agents never propose scheduled jobs on their own (owner, 2026-12-28). Upstream v1.1 turned
+    # cron.proactive on by default (unset means on): every profile's system prompt, rentals
+    # included, would tell the model to create jobs nobody asked for and show "run this on a
+    # schedule?" cards. Jobs the user asks for, and `/suggestions catalog`, still work.
+    ("cron", "proactive"): False,
 }
 
 # Forced on every NAMED profile, never on main (stage 3 step 5, ops/multiplex-stage3-plan.md).
