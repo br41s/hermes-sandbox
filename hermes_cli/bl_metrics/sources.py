@@ -17,8 +17,6 @@ from email import message_from_bytes, policy
 from email.utils import parseaddr
 from typing import Any
 
-import requests
-
 from cron.fork_ext.run_days import DAY_ZONE
 
 BACK_DAYS = 120
@@ -27,6 +25,10 @@ Series = dict[str, dict[str, float]]
 
 class SourceError(RuntimeError):
     """What went wrong, in words the owner can read."""
+
+
+class NotCounted(Exception):
+    """The place answers, but does not count this: no figure, and nothing broken either."""
 
 
 def _span(first: date, last: date) -> list[str]:
@@ -81,6 +83,20 @@ def site(get: Callable[[str], Any], today: date) -> Series:
         sales[day] += cents if isinstance(cents, int) else 0
     return {"forms": _filled(forms, first, today), "orders": _filled(orders, first, today),
             "sales_eur": _filled({day: cents / 100 for day, cents in sales.items()}, first, today)}
+
+
+def visits(get: Callable[[str], Any]) -> Series:
+    """What the site's own cookie-free counter has. A day it was off has no row, so it stays unknown."""
+    try:
+        answer = get("/api/visits")
+    except RuntimeError as error:
+        if str(error).startswith("HTTP 404 "):  # a site older than 1.56.0
+            raise NotCounted from None
+        raise
+    days = _rows(answer, "days")
+    if not answer.get("enabled") and not days:
+        raise NotCounted
+    return {name: {date.fromisoformat(row["day"]).isoformat(): int(row[name]) for row in days} for name in ("visits", "pageviews")}
 
 
 # ── BigLobster's own notices, by e-mail ─────────────────────────────────────
@@ -147,34 +163,6 @@ def own_notices(user: str, password: str, today: date, connect: Callable[..., An
             of_day[day] = of_day.get(day, 0) + float(amount[1])
     return {"forms": _filled(forms, start, today), "orders": _filled(orders, start, today),
             "sales_eur": _filled(sales["EUR"], start, today), "sales_usd": _filled(sales["USD"], start, today)}
-
-
-# ── visits, from Umami ──────────────────────────────────────────────────────
-
-UMAMI = "https://api.umami.is/v1"
-
-
-def umami(key: str, website: str, today: date, get: Callable[..., Any] = requests.get) -> Series:
-    """Visits and pages seen a day. ``sessions`` is what Umami calls a visit."""
-    start = datetime.combine(today - timedelta(days=BACK_DAYS), datetime.min.time(), DAY_ZONE)
-    end = datetime.combine(today + timedelta(days=1), datetime.min.time(), DAY_ZONE)
-    answer = get(f"{UMAMI}/websites/{website}/pageviews", timeout=60, headers={"Authorization": f"Bearer {key}"}, params={
-        "startAt": int(start.timestamp() * 1000), "endAt": int(end.timestamp() * 1000) - 1, "unit": "day", "timezone": str(DAY_ZONE)})
-    if answer.status_code in (401, 403):
-        raise SourceError("Umami rechaza la clave")
-    if answer.status_code != 200:
-        raise SourceError(f"Umami contestó con un error {answer.status_code}")
-    body = answer.json()
-    found: Series = {}
-    for name, key_in in (("visits", "sessions"), ("pageviews", "pageviews")):
-        rows = body.get(key_in)
-        if not isinstance(rows, list):
-            raise SourceError("Umami contestó algo que no entiendo")
-        found[name] = {str(row["x"])[:10]: int(row["y"]) for row in rows}
-    counted = [day for by_day in found.values() for day, value in by_day.items() if value]
-    if not counted:
-        return {}
-    return {name: _filled(by_day, date.fromisoformat(min(counted)), today) for name, by_day in found.items()}
 
 
 # ── BigLobster's networks ───────────────────────────────────────────────────

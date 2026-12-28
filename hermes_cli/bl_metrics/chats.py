@@ -61,7 +61,7 @@ def _parsed(body: Any) -> dict[str, dict[str, dict[str, int]]]:
 def _store(found: dict[str, dict[str, dict[str, int]]], now: datetime) -> None:
     home, today = get_hermes_home(), now.astimezone(DAY_ZONE).date()
     for host, series in found.items():
-        file = store.path(home, host, chats=True)
+        file = store.path(home, host, store.CHATS)
         data = store.read(file)
         store.add(data, "series", series, today)
         data["sources"] = {"chats": {"at": now.isoformat(), "error": ""}}

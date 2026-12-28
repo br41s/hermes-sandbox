@@ -116,4 +116,8 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     # SHA-256 too. It only stores counts; the page that shows them is /control/metricas, which must
     # NEVER be listed here.
     "/api/bl/chat/stats",
+    # fork: the visits biglobster.top counts (hermes_cli/bl_metrics/visits.py), reported by its web.
+    # NOT cookie-gated: HMAC-SHA256 over "<timestamp>.<raw body>" keyed on BL_RENTAL_WEBHOOK_SECRET,
+    # 300 s window; unset, every request is refused. It only stores counts and answers nothing of them.
+    "/api/bl/visits",
 })

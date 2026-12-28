@@ -9,8 +9,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hermes_cli import bl_chat_registry, bl_control_metrics as page
-from hermes_cli.bl_metrics import chats, collect, sources, store
+from cron.fork_ext.run_days import DAY_ZONE
+from hermes_cli import bl_chat_registry, bl_control_metrics as page, bl_rental_webhook
+from hermes_cli.bl_metrics import chats, collect, sources, store, visits
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 TODAY = date(2026, 12, 28)
@@ -21,7 +22,8 @@ SECRET = "s" * 40
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(bl_chat_registry.SECRET_ENV_VAR, SECRET)
-    for name in ("UMAMI_API_KEY", "UMAMI_WEBSITE_ID", "META_PAGE_ID", "META_PAGE_ACCESS_TOKEN", "META_IG_USER_ID",
+    monkeypatch.setenv(bl_rental_webhook.SECRET_ENV_VAR, SECRET)
+    for name in ("META_PAGE_ID", "META_PAGE_ACCESS_TOKEN", "META_IG_USER_ID",
                  "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN",
                  "GSC_SERVICE_ACCOUNT_B64", "GSC_SERVICE_ACCOUNT_JSON"):
         monkeypatch.delenv(name, raising=False)
@@ -156,27 +158,35 @@ def test_a_mailbox_our_web_does_not_write_to_never_reads_as_no_orders():
         sources.own_notices("u", "p", TODAY, box)
 
 
-class Answer:
-    def __init__(self, status, body=None):
-        self.status_code, self.body = status, body
-
-    def json(self):
-        return self.body
+def test_a_sites_own_counter_keeps_the_days_it_was_off_unknown():
+    answer = {"enabled": True, "days": [{"day": "2026-12-20", "visits": 4, "pageviews": 9}, {"day": "2026-12-28", "visits": 0, "pageviews": 0}]}
+    assert sources.visits({"/api/visits": answer}.get) == {
+        "visits": {"2026-12-20": 4, "2026-12-28": 0}, "pageviews": {"2026-12-20": 9, "2026-12-28": 0}}
 
 
-def test_umami_gives_visits_and_pages_from_its_first_day():
-    asked = {}
+def test_a_site_without_the_counter_is_not_a_broken_one(home, monkeypatch):
+    def older(_path):
+        raise RuntimeError("HTTP 404 from https://uno.example/api/visits: <html>")
 
-    def get(url, **kwargs):
-        asked.update(kwargs, url=url)
-        return Answer(200, {"pageviews": [{"x": "2026-12-26 00:00:00", "y": 9}], "sessions": [{"x": "2026-12-26 00:00:00", "y": 4}]})
+    for get in (older, lambda _path: {"enabled": False, "days": []}):
+        with pytest.raises(sources.NotCounted):
+            sources.visits(get)
 
-    found = sources.umami("k", "web", TODAY, get)
-    assert found == {"visits": {"2026-12-26": 4, "2026-12-27": 0, "2026-12-28": 0},
-                     "pageviews": {"2026-12-26": 9, "2026-12-27": 0, "2026-12-28": 0}}
-    assert asked["headers"] == {"Authorization": "Bearer k"} and asked["params"]["timezone"] == "Europe/Madrid"
-    with pytest.raises(sources.SourceError, match="clave"):
-        sources.umami("k", "web", TODAY, lambda *a, **k: Answer(401))
+    def down(_path):
+        raise RuntimeError("HTTP 502 from https://uno.example/api/visits: ")
+
+    with pytest.raises(RuntimeError, match="502"):
+        sources.visits(down)
+
+    _customer(home, BL_SITE_PANEL_PASSWORD="x")
+    monkeypatch.setattr(collect, "_google", lambda _home: {})
+    lists = {"/api/contact": {"messages": []}, "/api/reservations": {"reservations": []}}
+    monkeypatch.setattr(collect, "_site_reader", lambda *_a: lambda path: lists[path] if path in lists else older(path))
+    collect.collect(home, NOW)
+    data = store.load(home, "uno.example")
+    assert data["sources"] == {"site": {"at": NOW.isoformat(), "error": ""}}  # orders and forms go on
+    customer = page.render(NOW.timestamp(), home).split("Uno S.L.")[1]
+    assert "no tiene encendido el contador" in _tile(customer, "Visitas a la web")
 
 
 # ── the collection ──────────────────────────────────────────────────────────
@@ -262,6 +272,58 @@ def test_a_report_that_makes_no_sense_stores_nothing(home, body):
     assert not (home / store.FOLDER).exists()
 
 
+# ── the visits of our own web ───────────────────────────────────────────────
+
+ONE, TWO = "a" * 16, "b" * 16
+
+
+def _report(instance, days, secret=SECRET, signed=None):
+    app = FastAPI()
+    app.include_router(visits.router)
+    raw = json.dumps({"instance": instance, "days": days}).encode()
+    stamp = str(int(time.time()))
+    digest = hmac.new(secret.encode(), f"{stamp}.".encode() + (signed or raw), hashlib.sha256).hexdigest()
+    return TestClient(app).post(visits.VISITS_PATH, content=raw, headers={"X-BL-Timestamp": stamp, "X-BL-Signature": f"sha256={digest}"}).status_code
+
+
+def _seen(count, pages=9):
+    return {"visits": count, "pageviews": pages}
+
+
+def test_a_repeated_report_never_counts_twice_and_a_restart_adds_up(home):
+    today = datetime.now(UTC).astimezone(DAY_ZONE).date().isoformat()
+    for instance, count in ((ONE, 3), (ONE, 5), (ONE, 5), (TWO, 0), (TWO, 2)):
+        assert _report(instance, {today: _seen(count)}) == 200
+    data = store.load(home, "biglobster.top")
+    assert data["series"] == {"visits": {today: 7}, "pageviews": {today: 18}}
+    assert data["sources"]["visits"]["error"] == ""
+
+
+def test_a_closed_day_keeps_its_sum(home):
+    first, later = datetime(2026, 12, 1, 12, tzinfo=UTC), datetime(2026, 12, 20, 12, tzinfo=UTC)
+    visits._store(ONE, {"2026-12-01": _seen(4)}, first)
+    visits._store(TWO, {"2026-12-01": _seen(1), "2026-12-20": _seen(2), "2027-01-01": _seen(8)}, later)
+    assert store.load(home, "biglobster.top")["series"]["visits"] == {"2026-12-01": 4, "2026-12-20": 2}
+    assert set(store.read(store.path(home, "biglobster.top", store.VISITS))["instances"]) == {"2026-12-20"}
+
+
+def test_only_our_web_may_report_visits(home, monkeypatch):
+    assert _report(ONE, {}, secret="x" * 40) == 401
+    assert _report(ONE, {}, signed=b"another body") == 401
+    monkeypatch.delenv(bl_rental_webhook.SECRET_ENV_VAR)
+    assert _report(ONE, {}, secret="") == 401
+    assert not (home / store.FOLDER).exists()
+
+
+@pytest.mark.parametrize(("instance", "days"), [
+    ("../x", {}), (None, {}), (ONE, []), (ONE, {"hoy": _seen(1)}), (ONE, {"2026-12-28": _seen(-1)}), (ONE, {"2026-12-28": _seen(True)}),
+    (ONE, {"2026-12-28": {"visits": 1}}), (ONE, {f"2026-12-{n:02}": _seen(1) for n in range(1, 12)}),
+])
+def test_a_visits_report_that_makes_no_sense_stores_nothing(home, instance, days):
+    assert _report(instance, days) == 400
+    assert not (home / store.FOLDER).exists()
+
+
 # ── the page ────────────────────────────────────────────────────────────────
 
 FRESH = {"at": NOW.isoformat(), "error": ""}
@@ -290,8 +352,8 @@ def test_what_nobody_counts_says_why_and_is_never_a_zero(home):
     assert "Aún no se ha recogido ninguna cifra" in html
     assert "<b>0</b>" not in html
     ours, theirs = html.split("Uno S.L.")
-    assert "falta la clave de Umami" in _tile(ours, "Visitas a la web")
-    assert "todavía no cuenta visitas" in _tile(theirs, "Visitas a la web")
+    assert "aún no ha enviado cifras" in _tile(ours, "Visitas a la web")
+    assert "no tiene encendido el contador" in _tile(theirs, "Visitas a la web")
     assert "no están conectadas" in _tile(theirs, "Redes sociales")
 
 
@@ -313,7 +375,7 @@ def test_figures_that_come_late_are_counted_up_to_their_last_day(home):
 
 def test_the_page_of_a_project_draws_each_day_and_its_networks(home):
     _write(home, "biglobster.top", {"visits": _days(10, 7), "instagram_reach": _days(28, 100)},
-           {"instagram": {"2026-12-27": 1200, "2026-12-28": 1234}, "youtube": {"2026-12-28": 50}}, umami=FRESH, meta=FRESH, youtube=FRESH)
+           {"instagram": {"2026-12-27": 1200, "2026-12-28": 1234}, "youtube": {"2026-12-28": 50}}, visits=FRESH, meta=FRESH, youtube=FRESH)
     html = page.render_project(NOW.timestamp(), home, "biglobster.top")
     visits = html.split('id="visits"')[1].split("<h2")[0]
     assert visits.count('class="none"') == 20 and visits.count("/control/dia?fecha=") == 30

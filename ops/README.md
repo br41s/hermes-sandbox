@@ -384,7 +384,8 @@ one file per site in `/opt/data/project-metrics/<host>.json` (daily counts and m
 
 | Figure | Where it comes from | Needs |
 |---|---|---|
-| Visits | Umami, biglobster.top only. The customers' sites count none yet | `UMAMI_API_KEY`, `UMAMI_WEBSITE_ID` in Coolify |
+| Visits of biglobster.top | its own cookie-free counter (`src/visits.js` in that repo), sent every 10 min to `POST /api/bl/visits`, signed with `BL_RENTAL_WEBHOOK_SECRET` | nothing new |
+| Visits of a customer | the same counter in their site (bl-site-package 1.56.0), read with the panel's password | their site updated, and the counter on (panel, first screen; new sites come with it on) |
 | Google clicks | Search Console, with the accounts the weekly watch uses | nothing new |
 | Orders and forms of a customer | their site's panel API, with the profile's own password | a bl-site-package site; not WordPress |
 | Orders and forms of BigLobster | the subjects of the notices its web e-mails to `hola@`, counted over IMAP by the script, headers only | Prospector's Gmail to receive that mail. The daily `TEST:` mail proves it; without one in 3 days the page says so |

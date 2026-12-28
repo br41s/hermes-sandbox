@@ -40,8 +40,9 @@ class Metric(NamedTuple):
     missing: str  # why a customer has none
 
 
-VISITS = Metric("Visitas a la web", ("visits",), ("umami",), "Las que cuenta Umami.",
-                "falta la clave de Umami", "su web todavía no cuenta visitas")
+VISITS = Metric("Visitas a la web", ("visits",), ("visits",),
+                "Cada vez que alguien llega a la web desde fuera. Las cuenta la propia web, sin cookies.",
+                "la web aún no ha enviado cifras", "su web no tiene encendido el contador de visitas")
 GOOGLE = Metric("Clics desde Google", ("google_clicks",), ("google",),
                 "Quien llegó desde una búsqueda de Google. No son todas las visitas, y Google las da con unos 3 días de retraso.",
                 "sin acceso a Search Console", "sin acceso a su Search Console")

@@ -9,15 +9,15 @@ page says so.
 Where each figure comes from: Google clicks, from the accounts the weekly Search Console watch
 reads with; forms and orders of a customer, from their site's panel with that profile's own
 password; BigLobster's, from the notices its web e-mails (counted by a script, never read by an
-agent); BigLobster's visits, from Umami (``UMAMI_API_KEY`` + ``UMAMI_WEBSITE_ID``); its networks,
-with the keys of the main store. Chats come on their own, from the lead bot (``chats.py``).
+agent); its networks, with the keys of the main store; a customer's visits, from the counter of
+their own site. Two come on their own: chats, from the lead bot (``chats.py``), and the visits of
+biglobster.top, from its web (``visits.py``).
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 import time
 from collections.abc import Callable
@@ -55,6 +55,9 @@ class Project:
             series, followers = found if isinstance(found, tuple) else (found, {})
             store.add(self.data, "series", series, self.today, keep_highest)
             store.add(self.data, "followers", followers, self.today)
+        except sources.NotCounted:
+            del self.data["sources"][source]
+            return
         except Exception as error:  # health: allow BLE001 -- one source down must not cost the others
             _log.warning("metrics: %s of %s failed: %s", source, self.file.stem, _reason(error))
             note["error"] = _reason(error)
@@ -98,9 +101,6 @@ def _own_sources(project: Project, home: Path) -> None:
     user, password = team.get("PROSPECTOR_GMAIL_USER"), team.get("PROSPECTOR_GMAIL_APP_PASSWORD")
     if user and password:
         project.take("notices", lambda: sources.own_notices(user, password, project.today), keep_highest=True)
-    key, website = (os.environ.get(name, "").strip() for name in ("UMAMI_API_KEY", "UMAMI_WEBSITE_ID"))
-    if key and website:
-        project.take("umami", lambda: sources.umami(key, website, project.today))
     from plugins.shorts.social import meta, youtube
 
     if meta.configured():
@@ -140,6 +140,7 @@ def collect(home: Path, now: datetime) -> None:
             if password:
                 project.take("site", lambda u=url.rstrip("/"), p=password, k=key: sources.site(_site_reader(u, p, k), today),
                              keep_highest=True)
+                project.take("visits", lambda u=url.rstrip("/"), p=password, k=key: sources.visits(_site_reader(u, p, k)))
         project.save()
 
 

@@ -124,6 +124,9 @@ EXPECTED_PUBLIC: frozenset[str] = frozenset({
     # "<t>.POST.<path>.<sha256 of the body>" (hermes_cli/bl_metrics/chats.py). It stores counts only
     # and answers nothing of them. Signature, body and size checks in test_bl_metrics_fork.py.
     "/api/bl/chat/stats",
+    # The visits biglobster.top counts, reported by its web: the HMAC of the rental webhook
+    # (hermes_cli/bl_metrics/visits.py). Stores counts only; checks in test_bl_metrics_fork.py.
+    "/api/bl/visits",
 })
 
 # Substrings that must NEVER appear in any public path. These mark write /

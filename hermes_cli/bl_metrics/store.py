@@ -1,7 +1,8 @@
 """Where the daily figures of each project are kept: one file per site host (fork-owned).
 
-``<home>/project-metrics/<host>.json``, written by ``collect.py``, and ``chats/<host>.json``, written
-when the lead bot reports (``chats.py``). Two files because two processes write them.
+``<home>/project-metrics/<host>.json``, written by ``collect.py``; ``chats/<host>.json``, written when
+the lead bot reports (``chats.py``); and ``visits/<host>.json``, when our own web does (``visits.py``).
+Separate files because different processes write them.
 
     {"series": {"orders": {"2026-12-27": 2, "2026-12-28": 0}},
      "followers": {"instagram": {"2026-12-28": 120}},
@@ -24,19 +25,20 @@ from typing import Any, Mapping
 
 FOLDER = "project-metrics"
 CHATS = "chats"
+VISITS = "visits"
+PARTS = ("", CHATS, VISITS)
 KEEP_DAYS = 400
 _HOST = re.compile(r"[a-z0-9.-]{1,253}")
 
 
-def path(home: Path, host: str, chats: bool = False) -> Path:
+def path(home: Path, host: str, part: str = "") -> Path:
     if not _HOST.fullmatch(host):
         raise ValueError(f"not a host: {host!r}")
-    folder = home / FOLDER
-    return (folder / CHATS if chats else folder) / f"{host}.json"
+    return home / FOLDER / part / f"{host}.json"
 
 
 def files(home: Path, host: str) -> list[Path]:
-    return [path(home, host), path(home, host, chats=True)]
+    return [path(home, host, part) for part in PARTS]
 
 
 def _dict(value: Any) -> dict:
@@ -55,7 +57,7 @@ def read(file: Path) -> dict:
 
 
 def load(home: Path, host: str) -> dict:
-    """Both files of a project as one."""
+    """The files of a project as one."""
     merged: dict[str, dict] = {"series": {}, "followers": {}, "sources": {}}
     for file in files(home, host):
         data = read(file)
@@ -66,7 +68,7 @@ def load(home: Path, host: str) -> dict:
 
 def hosts(home: Path) -> list[str]:
     folder = home / FOLDER
-    return sorted({f.stem for where in (folder, folder / CHATS) if where.is_dir() for f in where.glob("*.json")
+    return sorted({f.stem for where in (folder / part for part in PARTS) if where.is_dir() for f in where.glob("*.json")
                    if _HOST.fullmatch(f.stem)})
 
 
