@@ -247,7 +247,8 @@ sitemap run-to-run (its own history file, `bl_site_redirect_history.json` —
 kept separate from Website Maintenance's history so the two products' state
 never entangles, and so a client who buys only one of the two still gets the
 capability), confirming a URL dead only after it's missing on two separate
-runs. Each scan asks for only a few dead URLs, with a pause between requests,
+runs. It reads the whole sitemap (up to 50 MB) and skips the run when the file
+arrives cut short. Each scan asks for only a few dead URLs, with a pause between requests,
 and stops at the first refused connection (`SCAN_DEAD_LIMIT` and its
 neighbours): from 22 to 25 Dec 2026 a client's server stopped accepting our IP
 right after a scan that got 6-7 404s in a row. A confirmed URL is not asked for
