@@ -52,7 +52,8 @@ def probe(tmp_path, monkeypatch):
     manager = plugins.PluginManager()
     monkeypatch.setattr(plugins, "get_plugin_manager", lambda: manager)
     manager.discover_and_load()
-    yield manager._hooks["pre_tool_call"][0].__globals__["events"]
+    # Not the first hook: bundled plugins register pre_tool_call too, and load before this one.
+    yield next(cb.__globals__["events"] for cb in manager._hooks["pre_tool_call"] if "events" in cb.__globals__)
     registry.deregister("conv_probe")
 
 
