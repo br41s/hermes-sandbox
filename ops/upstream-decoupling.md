@@ -107,6 +107,14 @@ porting it, and reproduce it there first.
     first import of gateway.session_transcript (~18 MB), not the payloads. Import it before
     tracemalloc.start(); the limit stays at 4 MiB."*
 
+15. `tests/terminal_backends/test_plugin_shell_lifecycle.py`
+    `test_kill_and_stream_clients_get_the_sessions_environment_outside_its_scope`: failed on both full
+    CI runs of the v1.1.2 merge, passes on Ubuntu 24.04. It symlinks `env` under another name, and our
+    `ubuntu-latest` is 26.04, whose coreutils is one multi-call binary that picks its applet by name
+    (upstream runs on 24.04). Fork patch since that merge: a two-line `exec env "$@"` wrapper. Draft PR
+    text: *"test(terminal): wrap env instead of symlinking it. On Ubuntu 26.04 coreutils is a multi-call
+    binary, so env under another name exits 1 and the session never starts."*
+
 **Check before writing anything:** `_ALWAYS_STRIP_KEYS` vs passthrough (run upstream's
 `_sanitize_subprocess_env` with `GITHUB_TOKEN` first); Slack word-boundary continuation (upstream PR
 #124241 may still be open: support it, do not duplicate).
