@@ -269,6 +269,16 @@ needs one of these gets the key on its own profile only, never `cron_mode: appro
 refusal reads `BLOCKED: … cron jobs run without a user present to approve it`. No-agent
 script jobs (merge-on-green) are not gated.
 
+### Skill drafts are checked when they are saved
+
+`skills.write_approval` is on for every profile, so `skill_manage` only stages a draft and upstream
+validates it on approval. `plugins/skill_drafts/` (2026-12-28) runs that validation at save time and
+refuses a draft that could not install or that repeats a waiting one, with the reason, so the agent
+fixes it in the same run. The background reviewer also sees the waiting drafts in `skills_list` and
+`skill_view`; a working agent never does, because that text is not approved. The weekly human review
+of what is left stays. A refusal logs `skill draft refused:`; if the checker itself fails, the draft
+is saved as before.
+
 ## Deployment — Coolify on Netcup, Nuremberg
 
 One server, `ssh netcup-nue` (`62.83.91.62`, Netcup VPS Lite 2, 4 vCore/8 GB/160 GB), running
