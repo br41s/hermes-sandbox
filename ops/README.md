@@ -395,8 +395,9 @@ Install by hand on the host:
 3. `/etc/cron.d/hermes-deploy` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes` plus
    `* * * * * root /usr/bin/python3 /root/hermes-deploy.py >> /var/log/hermes-deploy.log 2>&1`.
 
-A change to that file reaches the server only by copying it again. Without it, or if it stops, the page says so and
-`scripts/deploy.sh` from the Mac still works; never run both at once.
+A change to that file reaches the server only by copying it again. The Telegram group it writes to is `CHAT`
+in it, out of the agents' reach: if the group moves, change it there too. Without the program, or if it stops,
+the page says so and `scripts/deploy.sh` from the Mac still works; never run both at once.
 
 ## Server access
 

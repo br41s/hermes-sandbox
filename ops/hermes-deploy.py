@@ -56,6 +56,9 @@ COOLIFY_API = "http://localhost:8000/api/v1"
 APP = "nqonduf6dnveg889xjvoubbw"
 REPO = "br41s/hermes-sandbox"
 IMAGE = f"ghcr.io/{REPO}"
+# The owner's Telegram group; with no topic, Telegram posts in General. Written here and not read from Hermes:
+# its .env holds the same chat, but an agent can edit that file and so silence the notice of a deploy.
+CHAT = "-1004224848555"
 MAX_A_DAY = 8
 REQUEST_TTL = 600
 REFRESH = 300
@@ -252,20 +255,17 @@ def published(short: str) -> bool:
     return True
 
 
-def telegram_target() -> tuple[str, str, str]:
+def telegram_token() -> str:
     """Read while Hermes is up; it is used while Hermes is down. Never logged."""
-    token, chat, thread = ((inside("printenv", name) or "").strip() for name in (
-        "TELEGRAM_BOT_TOKEN", "TELEGRAM_HOME_CHANNEL", "TELEGRAM_HOME_CHANNEL_THREAD_ID"))
-    return token, chat, thread
+    return (inside("printenv", "TELEGRAM_BOT_TOKEN") or "").strip()
 
 
-def tell(target: tuple[str, str, str], text: str) -> None:
+def tell(token: str, text: str) -> None:
     log(text)
-    token, chat, thread = target
-    if not (token and chat):
-        log("no Telegram token or chat: the owner was not told")
+    if not token:
+        log("no Telegram token: the owner was not told")
         return
-    fields = {"chat_id": chat, "text": text, **({"message_thread_id": thread} if thread else {})}
+    fields = {"chat_id": CHAT, "text": text}
     try:
         urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",
                                data=urllib.parse.urlencode(fields).encode(), timeout=20).close()
@@ -510,18 +510,18 @@ def rescue(state: dict) -> None:
         state["last"] = {"ok": False, "at": int(time.time()),
                          "words": f"El último despliegue no terminó bien. Hermes está en marcha con la versión {running_version()}."}
         save_state(state)
-        tell(telegram_target(), state["last"]["words"])
+        tell(telegram_token(), state["last"]["words"])
 
 
 def handle(request: dict, state: dict) -> None:
     state["last_request"] = request["id"]  # used once, whatever comes of it
     save_state(state)
     show(state, "waiting", "Compruebo la versión.")
-    target = telegram_target()
+    token = telegram_token()
     try:
         version, before = target_of(request, state), running_version()
         verb = "Vuelvo a la versión anterior de Hermes" if request["action"] == "back" else "Despliego Hermes"
-        tell(target, f"{verb} ({version}), como has pedido en Control. Te aviso al terminar.")
+        tell(token, f"{verb} ({version}), como has pedido en Control. Te aviso al terminar.")
         with open(SITES_LOCK, "a", encoding="utf-8") as sites:
             pull = subprocess.run(["docker", "pull", "-q", f"{IMAGE}:sha-{version}"], capture_output=True, text=True, timeout=900, check=False)
             if pull.returncode:
@@ -540,7 +540,7 @@ def handle(request: dict, state: dict) -> None:
         state.pop("stopped_for", None)
     state["last"] = {**result, "at": int(time.time())}
     save_state(state)
-    tell(target, str(result["words"]))
+    tell(token, str(result["words"]))
     refresh(state)
     show(state)
 
