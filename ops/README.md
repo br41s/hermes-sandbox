@@ -439,8 +439,12 @@ on Brais's Mac: Coolify needs root SSH, so `/etc/ssh/sshd_config.d/00-hardening.
   - It also touches `/opt/data/panel-on-gateway`, which makes `scripts/bl_order_sweep.py` ask the gateway: the locks
     between the sweep and an open customer page are per process. **Run `on` only once the deployed image has that
     script** (`grep -c panel-on-gateway /opt/hermes/scripts/bl_order_sweep.py` in the pod says 1), or the sweep stays on 9119.
-  - While it is on, the CRM and Cron tools tabs, which only the old dashboard has, are not reachable; `off` brings them
-    back. The customers' pages are down whenever the gateway is, where before they had their own process.
+  - `/kanban`, the link the Explorador puts in Telegram, opens the app's own Kanban, on the same boards: comment, move to
+    Ready to approve, archive to refuse. The app ships it switched off, once per browser, and lets no plugin switch it on;
+    until then `plugins/control/webapp/plugin.js` shows how at that address. Its first visit opens the Default board: choose
+    Explorador. The link is `/?abrir=kanban` because the app loses `#/kanban` when signing in or opening cold.
+  - While it is on, the CRM (an address book; empty and enabled nowhere on 2026-12-28) and Cron tools tabs, which only
+    the old dashboard has, are not reachable; `off` brings them back. The customers' pages are down whenever the gateway is, where before they had their own process.
   - Afterwards, once it has run some weeks: `HERMES_DASHBOARD=0` in Coolify stops the old process. Not before: `off`
     needs it. `hermes:9119` inside the Docker network (`/api/delegate`, unused since 2026-12-16) goes with it.
 - **Env values:** Coolify app env, never in a transcript. Secrets are runtime-only where

@@ -460,6 +460,13 @@ def test_boot_puts_the_control_page_in_the_webapp_and_only_rewrites_a_change(hom
     assert placed.read_text(encoding="utf-8") == source
 
 
+def test_the_kanban_link_of_the_panel_switch_is_the_one_the_webapp_page_opens():
+    repo = br.APP_PAGE_SRC.parents[3]
+    link = "app.biglobster.top/?abrir=kanban\""
+    assert link in (repo / "ops" / "panel-switch.sh").read_text(encoding="utf-8")
+    assert "searchParams.get('abrir') === 'kanban'" in br.APP_PAGE_SRC.read_text(encoding="utf-8")
+
+
 def test_a_control_page_that_cannot_be_placed_does_not_stop_the_boot(home, capsys):
     br.place_app_page(home, home / "missing.js")
     assert "not placed in the Webapp" in capsys.readouterr().out

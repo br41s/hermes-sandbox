@@ -17,7 +17,7 @@ GOOD = {
     "hermes.biglobster.top/conectar": "403 ",
     "hermes.biglobster.top/api/bl/chat/registry": "401 ",
     "hermes.biglobster.top/control": "302 https://app.biglobster.top/control",
-    "hermes.biglobster.top/kanban": "302 https://app.biglobster.top/#/kanban",
+    "hermes.biglobster.top/kanban": "302 https://app.biglobster.top/?abrir=kanban",
 }
 
 

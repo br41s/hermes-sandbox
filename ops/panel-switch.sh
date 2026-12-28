@@ -45,7 +45,7 @@ http:
     hermes-panel-kanban:
       redirectRegex:
         regex: "^https?://[^/]+/kanban/?([?].*)?$"
-        replacement: "https://app.biglobster.top/#/kanban"
+        replacement: "https://app.biglobster.top/?abrir=kanban"
     hermes-panel-to-app:
       redirectRegex:
         regex: "^https?://[^/]+/(.*)$"
@@ -76,7 +76,7 @@ moved() {
     expect "machine calls reach Hermes (an unsigned one is refused)" /api/bl/chat/registry 401 || bad=1
     expect "status probe" /api/status 200 || bad=1
     expect "Control goes to the app" /control "302 https://$APP/control" || bad=1
-    expect "Kanban goes to the app" /kanban "302 https://$APP/#/kanban" || bad=1
+    expect "Kanban goes to the app" /kanban "302 https://$APP/?abrir=kanban" || bad=1
     return $bad
 }
 
