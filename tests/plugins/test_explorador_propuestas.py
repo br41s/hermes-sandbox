@@ -252,6 +252,19 @@ def test_the_boards_own_review_is_refused_only_on_this_board(home):
     assert review_step("kanban_complete", "explorador") == "ran"
 
 
+@pytest.mark.parametrize("tool, args, board", [
+    ("kanban_create", {"assignee": "explorador"}, "explorador"),
+    ("kanban_create", {"assignee": "explorador", "board": None}, "explorador"),
+    ("kanban_create", {"assignee": "explorador", "board": "default"}, "default"),
+    ("kanban_create", {"assignee": "team"}, None),
+    ("kanban_list", {"assignee": "explorador"}, None),
+])
+def test_its_card_without_a_board_goes_to_its_own(home, tool, args, board):
+    given = dict(args)
+    assert decisiones.own_board_middleware(tool, args, lambda new=None: new or args).get("board") == board
+    assert args == given
+
+
 def test_cleaning_archives_and_can_be_undone(home, reviewer, capsys, tmp_path):
     with connect_closing(board=tablero.BOARD) as conn:
         trend, case = (kb.create_task(conn, title=t, body="Mira https://v.example/9.", assignee="explorador",
