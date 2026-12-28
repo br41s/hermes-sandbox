@@ -5,7 +5,10 @@ import os
 import shutil
 from unittest.mock import patch
 
+import pytest
+
 from hermes_cli import config as config_mod
+from hermes_constants import mark_named_profile_deleted, reset_hermes_home_override, set_hermes_home_override
 
 
 def _replace_pinning_mtime(path, content: str) -> None:
