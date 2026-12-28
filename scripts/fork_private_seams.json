@@ -81,6 +81,11 @@
   "terminal_backends.local._make_run_env",
   "tui_gateway.launch_profile_policy._launch_env"
  ],
+ "hermes_cli/fork_ext/truncated_tool_args.py": [
+  "agent._buffer_vprint",
+  "agent._invalid_json_retries",
+  "agent._truncated_tool_args_retries"
+ ],
  "hermes_cli/fork_ext/web.py": [
   "hermes_cli.web_routers.cron._job_profile",
   "hermes_cli.web_routers.cron._trigger_cron_job_sync",
@@ -90,6 +95,18 @@
   "utils.url_safety._iter_resolved_ips",
   "utils.url_safety._resolved_ip_block_reason",
   "utils.url_safety._url_hostname"
+ ],
+ "plugins/skill_drafts/draft_check.py": [
+  "tools.skill_manager_batch._op_shape_error",
+  "tools.skill_manager_tool._ACTION_HANDLERS",
+  "tools.skill_manager_tool._description_budget_error",
+  "tools.skill_manager_tool._find_skill",
+  "tools.skill_manager_tool._skill_not_found_error",
+  "tools.skill_manager_tool._validate_category",
+  "tools.skill_manager_tool._validate_content_size",
+  "tools.skill_manager_tool._validate_file_path",
+  "tools.skill_manager_tool._validate_frontmatter",
+  "tools.skill_manager_tool._validate_name"
  ],
  "scripts/sync_prompt_drift.py": [
   "tools.cronjob_tools._scan_cron_prompt"
