@@ -1,0 +1,168 @@
+"""The owner's side: the daily question in Telegram, and his «sí D7» / «no D7».
+
+``daily`` is a no-agent cron script (``scripts/explorador_decisiones.py``): what it prints is sent, and
+nothing printed is nothing sent. ``on_message`` is the ``post_gateway_admission`` hook: the message has
+already passed the gateway's allowlist, and the sender must be in ``TELEGRAM_ALLOWED_USERS`` too, since
+a group's allowlist admits everyone in it. It answers by itself, with no model turn.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from datetime import datetime
+from typing import Any, Optional
+
+from plugins.explorador import tablero
+from plugins.explorador.propuestas import (
+    ANSWER_DAYS, DAY, MAX_ASKS, REMIND_DAYS, active, find, ledger, move)
+from plugins.explorador.registry import TZ
+
+logger = logging.getLogger(__name__)
+
+JOB_NAME = "Explorador — BigLobster"
+CAPTCHA_DAYS = 14
+
+_REFS = r"D\s?\d{1,5}(?:(?:\s*,\s*|\s+y\s+|\s+)D\s?\d{1,5})*"
+_ANSWER = re.compile(rf"(s[ií]|ok|vale|no)[\s,:]+({_REFS})", re.IGNORECASE)
+_JOIN = re.compile(r"[\s,.;]*(?:y\s+(?=(?:s[ií]|ok|vale|no)\b))?", re.IGNORECASE)
+_LOOKS_LIKE_ONE = re.compile(r"\s*(?:s[ií]|ok|vale|no)[\s,:]+D\s?\d", re.IGNORECASE)
+HOW = "Contesta «sí {0}» o «no {0}», con el número de cada una. Para un «no» puedes añadir el motivo."
+
+
+def parse(text: str) -> Optional[list[tuple[str, bool, str]]]:
+    """``[(id, yes, reason)]``; None when it is not an answer, ``[]`` when it is one we cannot be sure of.
+
+    A «sí» with anything else after it is not taken as a yes: «sí D7 pero sin pagar» is a condition."""
+    text = " ".join((text or "").split())
+    if not _LOOKS_LIKE_ONE.match(text):
+        return None
+    found, position = [], 0
+    while match := _ANSWER.match(text, position):
+        yes = match.group(1).lower() != "no"
+        found += [[f"D{int(n)}", yes, ""] for n in re.findall(r"\d+", match.group(2))]
+        joined = _JOIN.match(text, match.end())
+        position = joined.end() if joined else match.end()
+    rest = text[position:].strip(" :-")
+    refs = [ref for ref, _, _ in found]
+    if len(set(refs)) != len(refs):
+        return []
+    if rest:
+        if len(found) != 1 or found[0][1] or re.search(r"\bD\s?\d", rest, re.IGNORECASE):
+            return []
+        found[0][2] = rest
+    return [tuple(row) for row in found]
+
+
+def decide(answers: list[tuple[str, bool, str]]) -> str:
+    """Apply the owner's answers and say what happened."""
+    lines, approved = [], False
+    with ledger() as data:
+        for ref, yes, reason in answers:
+            proposal = find(data, ref)
+            if proposal is None:
+                lines.append(f"{ref}: no existe.")
+            elif proposal["estado"] not in ("espera", "preguntada"):
+                lines.append(f"{ref}: ya estaba {proposal['estado'].replace('_', ' ')}; no cambio nada.")
+            else:
+                move(proposal, "aprobada" if yes else "descartada", "brais", reason)
+                approved |= yes
+                lines.append(f"{ref}: {'aprobada' if yes else 'descartada'} · {proposal['titulo']}")
+        waiting = any(p["estado"] == "preguntada" for p in data["propuestas"])
+        today = datetime.now(TZ).date().isoformat()
+        run = approved and not waiting and data.get("ultima_extra") != today
+        if run:
+            data["ultima_extra"] = today
+    if run and _run_now():
+        lines.append("El Explorador se pone ahora con ello.")
+    elif approved:
+        lines.append("El Explorador lo hará en su próxima ejecución, a las 9:00 como tarde.")
+    return "\n".join(lines)
+
+
+def _run_now() -> bool:
+    """One extra run a day at most, once nothing is left to answer. A paused job stays paused."""
+    try:
+        from cron.jobs import list_jobs, trigger_job
+
+        job = next((j for j in list_jobs() if j.get("name") == JOB_NAME), None)
+        return bool(job and trigger_job(job["id"]))
+    except Exception:
+        logger.warning("explorador: the extra run could not be queued", exc_info=True)
+        return False
+
+
+def on_message(platform: str = "", source: Optional[dict] = None, text: str = "", **_: Any) -> Optional[dict]:
+    if platform != "telegram":
+        return None
+    answers = parse(text)
+    if answers is None or not active():
+        return None
+    from plugins.shorts._env import env
+
+    owners = {u.strip() for u in env("TELEGRAM_ALLOWED_USERS").split(",") if u.strip()}
+    if str((source or {}).get("user_id") or "") not in owners:
+        return None
+    return {"action": "handled", "reply": decide(answers) if answers else f"No he apuntado nada. {HOW.format('D7')}"}
+
+
+def on_tool_call(tool_name: str = "", args: Optional[dict] = None, **_: Any) -> Optional[dict]:
+    """The board's own «ask for review» would put a card in front of nobody."""
+    if (tool_name == "kanban_request_review" and isinstance(args, dict)
+            and args.get("board") == tablero.BOARD and active()):
+        return {"action": "block", "message": "On this board use explorador_propuesta (action='enviar', with "
+                                              "`tarjeta` if the card exists): it decides or asks the owner."}
+    return None
+
+
+# ---------------------------------------------------------------------------
+# The daily message
+# ---------------------------------------------------------------------------
+
+def _question(proposal: dict) -> str:
+    lines = [f"{proposal['id']} · {proposal['titulo']}", proposal["que"]]
+    if proposal["porque"]:
+        lines.append(f"Para qué: {proposal['porque']}")
+    lines.append(f"Coste: {proposal['coste']}. Te lo pregunto porque {'; '.join(proposal.get('delicado') or ['hay dudas'])}.")
+    return "\n".join(lines + ([proposal["url"]] if proposal["url"] else []))
+
+
+def daily(now: Optional[float] = None) -> str:
+    """Expire, ask and remind; the text to send, or "" for nothing."""
+    if not active():
+        return ""
+    now = now or time.time()
+    parts = []
+    with ledger() as data:
+        rows = data["propuestas"]
+        asked = [p for p in rows if p["estado"] == "preguntada"]
+        expired = [p for p in asked if now - p["preguntada_el"] >= ANSWER_DAYS * DAY]
+        for proposal in expired:
+            move(proposal, "caducada", "norma", f"{ANSWER_DAYS} días sin respuesta")
+        today = datetime.fromtimestamp(now, TZ).date()
+        room = MAX_ASKS - sum(datetime.fromtimestamp(p["preguntada_el"], TZ).date() == today
+                              for p in rows if p.get("preguntada_el"))
+        new = [p for p in rows if p["estado"] == "espera"][:max(0, room)]
+        for proposal in new:
+            proposal.update(estado="preguntada", preguntada_el=int(now))
+        remind = [p for p in asked if p not in expired and not p.get("recordada")
+                  and now - p["preguntada_el"] >= REMIND_DAYS * DAY]
+        for proposal in remind:
+            proposal["recordada"] = int(now)
+    if new:
+        parts.append(f"Necesito tu decisión en {len(new)}:" if len(new) > 1 else "Necesito una decisión tuya:")
+        parts += [_question(p) for p in new]
+        parts.append(f"{HOW.format(new[0]['id'])} Sin respuesta en {ANSWER_DAYS} días, se descartan.")
+    if remind:
+        parts.append("Siguen sin respuesta y se descartan en 2 días: "
+                     + "; ".join(f"{p['id']} · {p['titulo']}" for p in remind))
+    if expired:
+        parts.append("Descartadas por falta de respuesta: " + "; ".join(f"{p['id']} · {p['titulo']}" for p in expired))
+    try:
+        gone = tablero.archive_old_captchas(int(now - CAPTCHA_DAYS * DAY))
+        if gone:
+            logger.info("explorador: archived %d cards waiting for a captcha", len(gone))
+    except Exception:
+        logger.warning("explorador: old captcha cards could not be archived", exc_info=True)
+    return "\n\n".join(parts)

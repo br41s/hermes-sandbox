@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create (or re-point) the BigLobster Explorador cron job. Idempotent.
+"""Create (or re-point) the BigLobster Explorador cron jobs. Idempotent.
 
     .venv/bin/python3 scripts/setup_explorador_job.py --dry-run
     .venv/bin/python3 scripts/setup_explorador_job.py
@@ -16,6 +16,11 @@ The job is deliberately created in the default store (no `-p`) and WITHOUT
 * the default store's pool is unbounded, while a named profile's runs one job
   at a time (CLAUDE.md, "One cron job at a time per profile; profiles run side
   by side"), so the Explorador does not queue behind another one.
+
+It also switches on the Explorador's decisions (``plugins/explorador/propuestas.py``): it creates the
+record that makes ``explorador_propuesta`` visible, and a second, no-agent job that asks the owner
+once a day (``scripts/explorador_decisiones.py diario``). The prompt depends on that tool, so the two
+go together. The owner's own rules go by hand in ``workspace/explorador/normas.md``.
 
 The schedule is in the configured Hermes timezone, which this script prints.
 
@@ -41,6 +46,9 @@ PROMPT_SOURCE = "explorador/explorador.prompt"
 DEFAULT_SCHEDULE = "0 9 * * *"  # once a day since 2026-12-19 (Brais)
 BOARD_SLUG = "explorador"
 BOARD_NAME = "Explorador"
+ASK_JOB_NAME = "Explorador — decisiones"
+ASK_SCHEDULE = "45 9 * * *"  # after the 09:00 run
+ASK_SCRIPT = "explorador_decisiones.sh"
 TOOLSETS = ["web", "browser", "vision", "memory", "kanban", "skills", "todo",
             "phone-harness", "explorador", "no_mcp"]
 
@@ -60,6 +68,36 @@ def ensure_board(dry_run: bool) -> None:
         print(f"+ board {BOARD_SLUG!r}")
         if not dry_run:
             kb.create_board(BOARD_SLUG, name=BOARD_NAME)
+
+
+def switch_on_decisions(dry_run: bool, deliver: str, existing: dict) -> None:
+    from cron.jobs import create_job
+    from hermes_constants import get_hermes_home
+    from plugins.explorador import propuestas
+
+    if propuestas.active():
+        print("= decisions are on")
+    else:
+        print(f"+ decisions: {propuestas.ledger_path()}")
+        if not dry_run:
+            propuestas.ledger_path().parent.mkdir(parents=True, exist_ok=True)
+            propuestas.ledger_path().write_text('{"propuestas": []}', encoding="utf-8")
+    if not propuestas.rules():
+        print(f"! no owner's rules in {propuestas.rules_path()}: the reviewer only has the general ones")
+    if not dry_run:
+        script = get_hermes_home() / "scripts" / ASK_SCRIPT
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(f"#!/usr/bin/env bash\n# Written by scripts/setup_explorador_job.py.\ncd {REPO_ROOT} || exit 0\n"
+                          "exec .venv/bin/python scripts/explorador_decisiones.py diario\n", encoding="utf-8")
+        script.chmod(0o755)
+    if ASK_JOB_NAME in existing:
+        print(f"= {ASK_JOB_NAME} exists ({existing[ASK_JOB_NAME]['id']})")
+        return
+    print(f"+ {ASK_JOB_NAME}: '{ASK_SCHEDULE}' → {deliver}, no agent")
+    if not dry_run:
+        created = create_job(prompt=None, schedule=ASK_SCHEDULE, name=ASK_JOB_NAME, deliver=deliver,
+                             script=ASK_SCRIPT, no_agent=True)
+        print(f"  created {created['id']}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -109,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
                 prompt_source=PROMPT_SOURCE,
             )
             print(f"  created {created['id']}")
+    switch_on_decisions(args.dry_run, args.deliver, existing)
     if args.dry_run:
         print("(dry run — nothing written)")
     return 0
