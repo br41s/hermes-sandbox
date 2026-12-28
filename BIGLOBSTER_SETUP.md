@@ -21,7 +21,7 @@ BigLobster sentinel.js
 |-----------|-------|
 | Service name | `hermes` (Coolify app `nqonduf6dnveg889xjvoubbw`, same server as BigLobster) |
 | Internal URL | `http://hermes:9119` |
-| Public URL | `https://hermes.biglobster.top` (panel, Nous OAuth) |
+| Public URL | `https://app.biglobster.top` (panel, Nous OAuth); `https://hermes.biglobster.top` for customers and machine calls (`ops/README.md`) |
 | Repo | `github.com/br41s/hermes-sandbox` |
 | Docker image | `ghcr.io/br41s/hermes-sandbox:latest` |
 | Deploy method | **Docker image from GHCR** (not git autodeploy — see Deploy section) |
@@ -64,7 +64,7 @@ For model changes or env var updates, use the Coolify app's Environment Variable
 
 Observed 2026-06-09 and root-caused to **model latency, not infrastructure**. Triage in order:
 
-1. **Edge health (no auth):** `curl -sS -o /dev/null -w "%{http_code} %{time_total}s\n" https://hermes.biglobster.top/api/dashboard/plugins`. Fast 200 ⇒ backend is alive; the problem is downstream (authenticated endpoints or the browser).
+1. **Edge health (no auth):** `curl -sS -o /dev/null -w "%{http_code} %{time_total}s\n" https://app.biglobster.top/api/dashboard/plugins`. Fast 200 ⇒ backend is alive; the problem is downstream (authenticated endpoints or the browser).
 2. **Browser cache:** a stale cached app bundle shows old nav while plugins still appear (plugins load at runtime, so they're not a reliable tell). Hard-refresh / incognito. Confirm the loaded bundle in DevTools console: `[...document.scripts].map(s=>s.src).filter(s=>s.includes('/assets/index-'))`.
 3. **Metrics (Coolify panel, or `docker stats` on the server):** **CPU ~0% + RAM not maxed** while data pages hang ⇒ the backend is *waiting*, not working — it is **not** resource pressure.
 4. **Volume:** in the container, `time dd if=/opt/data/state.db of=/dev/null bs=4M` and `cat /proc/loadavg`. Fast read + low load ⇒ the volume is fine (don't blame infra).
@@ -192,10 +192,9 @@ gateway is now restored natively by `container_boot.py` (cont-init `02`) from th
 `gateway_state.json` on the volume.
 
 **To manually restart the gateway** (e.g. after changing Telegram env vars):
-1. Go to `https://hermes.biglobster.top`
-2. Click **Restart Gateway** in the System section (bottom left)
-
-Check status: Gateway Status should show **RUNNING** in the bottom-left of the panel.
+the old dashboard's **Restart Gateway** button went with its address (2026-12-28). Stop and start the app in
+Coolify; for the gateway alone, the s6 path in `CLAUDE.md` ("Deployment", `/command/s6-svc`).
+Changed Coolify variables only arrive with the full stop and start.
 
 ---
 
@@ -619,9 +618,6 @@ SELECT * FROM agent_tasks WHERE request_id = 'hermes-1779505977261';
 ## Smoke test
 
 ```bash
-# Container health probe (always returns 200 if process is alive)
-curl https://hermes.biglobster.top/health
-
 # Anonymous status: version, gateway state, components, auth shape. Profiles, install id
 # and host figures need a signed-in session.
 curl https://hermes.biglobster.top/api/status
@@ -687,7 +683,7 @@ If `API key present: False` or `Provider resolution FAILED` → check `OPENROUTE
 
 Coolify panel → Hermes app → **Logs**, or `ssh netcup-nue docker logs <container>` (the container name starts with the app uuid).
 
-For agent execution detail: `https://hermes.biglobster.top/logs`
+For agent execution detail: Langfuse, then `agent.log` (`CLAUDE.md`, "Diagnosing an agent run").
 
 ---
 
