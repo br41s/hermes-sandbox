@@ -289,6 +289,9 @@ that cannot wait.
 
 Gotchas, each of which cost a session. Detail in workspace `memories/decisions/hermes.md`:
 
+- **The owner deploys from `/control/desplegar`** (2026-12-28): the page leaves a request and a root program on the
+  host, `ops/hermes-deploy.py`, does what `deploy.sh` does (`ops/README.md`, "Deploy button"). A change to the stop,
+  tag and start order, or to the model queue, goes in both files. `deploy.sh` stays as the way in when that fails.
 - **GitHub Actions builds; `scripts/deploy.sh` deploys.** `.github/workflows/
   ghcr-publish.yml` builds every push to main and publishes the same image as
   both `:latest` and `:sha-<commit>`. By the time you deploy the image already
@@ -314,9 +317,10 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   brings an upstream merge can take ~8 minutes before that line (it installs new
   Python environments first; 2026-12-15, v1.0.3).
 
-  That gap is up to 4 minutes whenever the old gateway is SIGKILLed mid-shutdown:
-  the new one sees an unclean exit and runs `PRAGMA quick_check` on the 2.2 GB
-  `state.db` (`gateway/lifecycle_ledger.py`) before connecting Telegram. The
+  Measured 2026-12-27: 3.5 to 6.5 minutes from the stop to Telegram, all of them clean exits. The time goes to
+  Coolify's queue (one deployment at a time), stage2's ownership walk over ~700k files, the full `state.db` check
+  of the first boot of each version (`hermes_cli/post_update.py` `step_state_db_guard`) and MCP discovery, profile by
+  profile. An unclean exit no longer delays Telegram: its `PRAGMA quick_check` runs after connecting. The
   incident watcher (`incidents/sweep.py`, `unclean_exit_incidents`) raises each one
   in the incidents thread, with the `state.db` integrity verdict.
 

@@ -375,6 +375,29 @@ where it can be switched off. `/reglas` and `/bajas` save from there too: `bl_re
 lock, because dashboard and gateway now both write the `bl_*.json` files. A deletion confirmed in the Webapp is carried
 out by the dashboard's order sweep, within 10 minutes.
 
+## Deploy button (`/control/desplegar`)
+
+The owner deploys from the panel or the Webapp, without the Mac: **Despliegues** shows what `main` has that is not
+running, and asks to confirm. Hermes cannot restart itself, so the page only writes `/opt/data/deploy/request.json`;
+`ops/hermes-deploy.py`, root's, once a minute on the host, does the rest and tells him on Telegram. It opens no port
+and needs no new credential (the Coolify token is the sites runner's). What it refuses, and how it goes back, is in its
+docstring. An agent with a terminal in the main profile could write that file too: it could only get a commit already
+on `main` with its image published, 8 times a day at most, and the owner would be told (his choice, 2026-12-28, over
+a code from his phone).
+
+It waits for running jobs and for Coolify's queue with Hermes still up, up to 30 min, and reads the volume's file
+tree and `state.db` before the stop, so the boot finds them in memory. Measured before it (2026-12-26/27, 11 deploys,
+all clean exits): 3:29 to 6:19 without Telegram, and 12:23 once, of which 157 s behind another site's build.
+
+Install by hand on the host:
+1. `/etc/bl-sites-runner.env` must exist (above). Copy `ops/hermes-deploy.py` to `/root/`, `chmod 700`.
+2. `python3 /root/hermes-deploy.py --check`: prints the running version and what is new, and acts on nothing.
+3. `/etc/cron.d/hermes-deploy` with the `SHELL`/`PATH` header from `/etc/cron.d/backup-volumes` plus
+   `* * * * * root /usr/bin/python3 /root/hermes-deploy.py >> /var/log/hermes-deploy.log 2>&1`.
+
+A change to that file reaches the server only by copying it again. Without it, or if it stops, the page says so and
+`scripts/deploy.sh` from the Mac still works; never run both at once.
+
 ## Server access
 
 `ssh netcup-nue` (`62.83.91.62`, Debian 13) logs in as root with the key `~/.ssh/netcup-nue`
