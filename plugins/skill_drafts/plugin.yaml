@@ -1,0 +1,5 @@
+name: skill_drafts
+version: 1.0.0
+description: "With skills.write_approval on, refuses a skill draft that approval could not install or that repeats a waiting one, and shows the waiting drafts to the background reviewer."
+author: BigLobster
+kind: backend
