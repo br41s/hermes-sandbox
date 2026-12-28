@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { load } from 'js-yaml'
 import { expect, test } from 'vitest'
 import { listJobs, planTracker } from '../tests/install/e2e-assets/red-tracker.mjs'
@@ -91,7 +91,9 @@ function* jobsOf(file, gating, prefix = '') {
   for (const [id, job] of Object.entries(workflow(file))) {
     const name = prefix + String(job.name ?? id).replace(/\$\{\{.*?\}\}/g, 'x')
     const gates = gating(id) && job['continue-on-error'] !== true
-    if (job.uses?.startsWith(LOCAL)) yield* jobsOf(job.uses.slice(LOCAL.length), () => gates, `${name} / `)
+    // fork: a called workflow this checkout does not carry (upstream's ci.yaml; ours is ci.yml) is one job.
+    const called = job.uses?.startsWith(LOCAL) && existsSync(new URL(`../.github/workflows/${job.uses.slice(LOCAL.length)}`, import.meta.url))
+    if (called) yield* jobsOf(job.uses.slice(LOCAL.length), () => gates, `${name} / `)
     else yield { id, name, gates }
   }
 }
