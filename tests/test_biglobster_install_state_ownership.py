@@ -23,7 +23,7 @@ def _section() -> str:
     return text[text.index("# --- 4d:"):text.index("# --- 5:")]
 
 
-def _run(tmp_path: Path, *, installs: bool, chown_code: int = 0):
+def _run(tmp_path: Path, *, installs: bool, chown_code: int = 0, owner: str = "65533"):
     home = tmp_path / "data"
     home.mkdir()
     if installs:
@@ -34,6 +34,13 @@ def _run(tmp_path: Path, *, installs: bool, chown_code: int = 0):
     chown = bindir / "chown"
     chown.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\nexit {chown_code}\n', encoding="utf-8")
     chown.chmod(chown.stat().st_mode | stat.S_IEXEC)
+    # No hermes user here: ``find`` asks about ``owner`` instead (65533 owns nothing in tmp_path).
+    group = os.getgid() if owner == str(os.getuid()) else owner
+    find = bindir / "find"
+    find.write_text(f'#!/bin/sh\nn=$#\nwhile [ $n -gt 0 ]; do a=$1; shift; prev=${{last:-}}; last=$a\n'
+                    f'case "$prev" in -user) a={owner};; -group) a={group};; esac; set -- "$@" "$a"; n=$((n-1)); done\n'
+                    'exec /usr/bin/find "$@"\n', encoding="utf-8")
+    find.chmod(0o755)
     script = tmp_path / "section.sh"
     script.write_text(_section(), encoding="utf-8")
     env = dict(os.environ, HERMES_HOME=str(home), PATH=f"{bindir}:{os.environ['PATH']}")
@@ -42,10 +49,11 @@ def _run(tmp_path: Path, *, installs: bool, chown_code: int = 0):
     return result, lines, home
 
 
-def test_the_install_state_is_chowned_to_hermes_recursively(tmp_path):
+def test_what_hermes_does_not_own_is_chowned(tmp_path):
     result, calls, home = _run(tmp_path, installs=True)
     assert result.returncode == 0, result.stderr
-    assert calls == [f"-R hermes:hermes {home / 'installs'}"]
+    state = home / "installs"
+    assert calls == [f"-h hermes:hermes {state} {state / '351f81cc06284494'}"]
     assert "Install state ownership enforced" in result.stdout
 
 
@@ -66,3 +74,9 @@ def test_a_failing_chown_is_reported_and_does_not_stop_the_boot(tmp_path):
 def test_the_section_runs_before_any_boot_step_that_starts_hermes():
     text = INIT.read_text(encoding="utf-8")
     assert text.index("# --- 4d:") < text.index("# --- 5:")
+
+
+def test_a_correctly_owned_tree_is_only_read(tmp_path):
+    result, calls, _ = _run(tmp_path, installs=True, owner=str(os.getuid()))
+    assert result.returncode == 0, result.stderr
+    assert calls == []

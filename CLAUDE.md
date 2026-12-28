@@ -377,6 +377,10 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   write_package` after it was set. The fix is on the package: *Manage Actions
   access* → add the repo with role **Write**.
 
+  **The image ships its own bytecode** (`docker/bake_bytecode.py`, 2026-12-28). Nothing in the container
+  writes `.pyc`, so before this every gateway, cron script and MCP server start compiled all of Hermes again.
+  The bake also removes the launchers' `PYTHONPYCACHEPREFIX`, which hides bytecode; never set that variable here.
+
   The rest of this section is what the script automates — read it before
   overriding anything.
 
@@ -439,7 +443,7 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   `hermes.biglobster.top` keeps only `/conectar`, `/api/bl/` and `/api/status`, on the gateway too; any other
   path redirects to the app. A new public route of ours goes under `/conectar/` or `/api/bl/`, or it is lost
   there. `ops/panel-switch.sh off` goes back to the old dashboard (9119), which upstream is removing and
-  which stays running only for that.
+  is off since 2026-12-28 (`HERMES_DASHBOARD=0`): start it first (`ops/README.md`).
 - **`group_topics` belongs at top-level `telegram.extra`**, not `display.telegram.extra`,
   which is dead config the adapter never loads.
 - **rclone: always via PATH (the shim), never as root by full path

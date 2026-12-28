@@ -486,6 +486,10 @@ COPY --chmod=a+rX,go-w . .
 # The shared assembler binds the prepared environment and frontend products.
 RUN /opt/hermes/.venv/bin/python -m docker.build_agent
 
+# fork: compile our code and the standard library once, here. Nothing at runtime can write bytecode
+# (PYTHONDONTWRITEBYTECODE, read-only tree), so without this every process compiled all of it again.
+RUN /opt/hermes/.venv/bin/python -m docker.bake_bytecode
+
 # Wire the exec shim and install-method stamp.  Files under /opt/hermes are
 # already root-owned (COPY, dep assembly, npm install all run as root) and
 # read-only for the hermes user (go-w from the --chmod above).

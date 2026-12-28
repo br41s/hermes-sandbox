@@ -467,7 +467,10 @@ echo "[03-biglobster] Auditor state dir ownership enforced (hermes:hermes)"
 # boots still breaks the next in-place service restart (no cont-init then) — run
 # `hermes` on the pod as hermes (s6-setuidgid), never as root.
 if [ -d "$HERMES_HOME/installs" ]; then
-    chown -R hermes:hermes "$HERMES_HOME/installs" 2>/dev/null || \
+    # Only what is mis-owned: 01-hermes-setup has just walked this tree, so reading it again is
+    # cheap, while `chown -R` rewrote every inode of every dependency generation on each boot.
+    find "$HERMES_HOME/installs" \( ! -user hermes -o ! -group hermes \) \
+        -exec chown -h hermes:hermes {} + 2>/dev/null || \
         echo "[03-biglobster] could not chown $HERMES_HOME/installs"
     echo "[03-biglobster] Install state ownership enforced (hermes:hermes)"
 fi
@@ -783,6 +786,53 @@ report_checkout_drift() {
 # blank lines and lines starting with # are ignored.
 # git HTTPS credentials are already configured by section 4.
 # Non-fatal: a clone/pull failure prints a warning and boot continues.
+
+# One repo, clone or pull. Runs in the background: every repo is its own tree and most of
+# the time is waiting for GitHub, with the gateway (and Telegram) waiting behind it.
+sync_profile_repo() {  # $1 = owner/repo, $2 = workspace dir, $3 = profile name
+    repo="$1"
+    workspace="$2"
+    repo_name="${repo##*/}"
+    target="$workspace/$repo_name"
+    if [ -d "$target/.git" ]; then
+        # Normalize the remote to tokenless https every boot. An embedded
+        # token (https://x-access-token:TOKEN@github.com/…) gets redacted
+        # to *** in the agent's view, so the agent concludes auth is
+        # broken and detours to generating an SSH key — the grow-shop
+        # landing failure on 2026-06-15. Tokenless lets the credential
+        # helper supply the token transparently. Idempotent + non-fatal.
+        HOME="$HERMES_HOME" as_hermes git -C "$target" remote set-url origin \
+            "https://github.com/$repo.git" 2>/dev/null || true
+        if [ -f "$target/.git/shallow" ]; then
+            echo "[03-biglobster] Unshallowing $repo (one-time; isolated cron checkouts need full history)"
+            HOME="$HERMES_HOME" as_hermes timeout 900 git -C "$target" fetch --quiet --unshallow origin 2>&1 \
+                || echo "[03-biglobster] Warning: unshallow failed/timed out for $repo (non-fatal; retried next boot)"
+        fi
+        echo "[03-biglobster] Pulling $repo"
+        # A cron job (e.g. Content Gap Hunter) can leave this clone on a
+        # feature branch after opening a PR. --ff-only then fails with
+        # "Not possible to fast-forward" against that branch's moved/
+        # squashed remote history — same failure mode section 6b hit
+        # for the BigLobster site checkouts. Land back on main first;
+        # non-fatal like every other step here.
+        HOME="$HERMES_HOME" as_hermes git -C "$target" checkout --quiet main 2>/dev/null \
+            || echo "[03-biglobster] Warning: checkout main failed for $repo (non-fatal)"
+        HOME="$HERMES_HOME" as_hermes timeout 120 git -C "$target" pull --ff-only --quiet 2>&1 \
+            || echo "[03-biglobster] Warning: git pull failed/timed out for $repo (non-fatal)"
+        report_checkout_drift "$target" "$3/$repo_name"
+    else
+        # Why full clones, not shallow ones: a shallow source makes git
+        # ignore `clone --local` in cron/fork_ext/isolated_checkout.py,
+        # so each isolated cron checkout copies every object (~955 MB /
+        # 735k for the auditor's hermes-sandbox) and blows its 300 s
+        # timeout; the run fails closed and the GitHub auditor skips
+        # reviews (8 aborted runs, 2026-12-03/04).
+        echo "[03-biglobster] Cloning $repo"
+        HOME="$HERMES_HOME" as_hermes timeout 900 git clone \
+            "https://github.com/$repo.git" "$target" 2>&1 \
+            || echo "[03-biglobster] Warning: git clone failed/timed out for $repo (non-fatal)"
+    fi
+}
 if [ -d "$HERMES_HOME/profiles" ]; then
     for prof_dir in "$HERMES_HOME/profiles"/*/; do
         repos_file="${prof_dir}repos.txt"
@@ -791,46 +841,7 @@ if [ -d "$HERMES_HOME/profiles" ]; then
         as_hermes mkdir -p "$workspace"
         while IFS= read -r repo || [ -n "$repo" ]; do
             case "$repo" in ''|'#'*) continue ;; esac
-            repo_name="${repo##*/}"
-            target="$workspace/$repo_name"
-            if [ -d "$target/.git" ]; then
-                # Normalize the remote to tokenless https every boot. An embedded
-                # token (https://x-access-token:TOKEN@github.com/…) gets redacted
-                # to *** in the agent's view, so the agent concludes auth is
-                # broken and detours to generating an SSH key — the grow-shop
-                # landing failure on 2026-06-15. Tokenless lets the credential
-                # helper supply the token transparently. Idempotent + non-fatal.
-                HOME="$HERMES_HOME" as_hermes git -C "$target" remote set-url origin \
-                    "https://github.com/$repo.git" 2>/dev/null || true
-                if [ -f "$target/.git/shallow" ]; then
-                    echo "[03-biglobster] Unshallowing $repo (one-time; isolated cron checkouts need full history)"
-                    HOME="$HERMES_HOME" as_hermes timeout 900 git -C "$target" fetch --quiet --unshallow origin 2>&1 \
-                        || echo "[03-biglobster] Warning: unshallow failed/timed out for $repo (non-fatal; retried next boot)"
-                fi
-                echo "[03-biglobster] Pulling $repo"
-                # A cron job (e.g. Content Gap Hunter) can leave this clone on a
-                # feature branch after opening a PR. --ff-only then fails with
-                # "Not possible to fast-forward" against that branch's moved/
-                # squashed remote history — same failure mode section 6b hit
-                # for the BigLobster site checkouts. Land back on main first;
-                # non-fatal like every other step here.
-                HOME="$HERMES_HOME" as_hermes git -C "$target" checkout --quiet main 2>/dev/null \
-                    || echo "[03-biglobster] Warning: checkout main failed for $repo (non-fatal)"
-                HOME="$HERMES_HOME" as_hermes timeout 120 git -C "$target" pull --ff-only --quiet 2>&1 \
-                    || echo "[03-biglobster] Warning: git pull failed/timed out for $repo (non-fatal)"
-                report_checkout_drift "$target" "$(basename "$prof_dir")/$repo_name"
-            else
-                # Why full clones, not shallow ones: a shallow source makes git
-                # ignore `clone --local` in cron/fork_ext/isolated_checkout.py,
-                # so each isolated cron checkout copies every object (~955 MB /
-                # 735k for the auditor's hermes-sandbox) and blows its 300 s
-                # timeout; the run fails closed and the GitHub auditor skips
-                # reviews (8 aborted runs, 2026-12-03/04).
-                echo "[03-biglobster] Cloning $repo"
-                HOME="$HERMES_HOME" as_hermes timeout 900 git clone \
-                    "https://github.com/$repo.git" "$target" 2>&1 \
-                    || echo "[03-biglobster] Warning: git clone failed/timed out for $repo (non-fatal)"
-            fi
+            sync_profile_repo "$repo" "$workspace" "$(basename "$prof_dir")" &
         done < "$repos_file"
         # One-time: append a workspace note to the profile's MEMORY.md so the
         # agent knows to look in workspace/ for project source code.
@@ -843,6 +854,7 @@ if [ -d "$HERMES_HOME/profiles" ]; then
         fi
     done
 fi
+wait
 
 # --- 6b: isolated BigLobster site checkouts (one per consuming cron job) ---
 # The SEO/GEO cron and the Content Gap Hunter cron both edit the BigLobster
@@ -866,7 +878,9 @@ fi
 BIGLOBSTER_SITE_REPO="br41s/biglobster"
 checkouts_root="$HERMES_HOME/checkouts"
 as_hermes mkdir -p "$checkouts_root"
-for ckdir in biglobster-seo biglobster-gaphunter biglobster-infographic biglobster-translation; do
+# In the background, like section 6: four clones of the same repo, four waits for GitHub.
+refresh_site_checkout() {  # $1 = directory under checkouts/
+    ckdir="$1"
     target="$checkouts_root/$ckdir"
     if [ -d "$target/.git" ]; then
         # Normalize to a tokenless remote (same rationale as section 6).
@@ -939,7 +953,11 @@ for ckdir in biglobster-seo biglobster-gaphunter biglobster-infographic biglobst
         HOME="$HERMES_HOME" as_hermes git -C "$target" config user.name "Hermes Agent" 2>/dev/null || true
         HOME="$HERMES_HOME" as_hermes git -C "$target" config user.email "hermes@agent.local" 2>/dev/null || true
     fi
+}
+for ckdir in biglobster-seo biglobster-gaphunter biglobster-infographic biglobster-translation; do
+    refresh_site_checkout "$ckdir" &
 done
+wait
 
 # --- 6b-bis: strip embedded PATs from legacy top-level shared trees ----------
 # Trees living DIRECTLY under $HERMES_HOME (e.g. /opt/data/biglobster — the

@@ -446,7 +446,7 @@ on Brais's Mac: Coolify needs root SSH, so `/etc/ssh/sshd_config.d/00-hardening.
     Explorador. The link is `/?abrir=kanban` because the app loses `#/kanban` when signing in or opening cold.
   - While it is on, the CRM (an address book; empty and enabled nowhere on 2026-12-28) and Cron tools tabs, which only
     the old dashboard has, are not reachable; `off` brings them back. The customers' pages are down whenever the gateway is, where before they had their own process.
-  - Afterwards, once it has run some weeks: `HERMES_DASHBOARD=0` in Coolify stops the old process. Not before: `off`
-    needs it. `hermes:9119` inside the Docker network (`/api/delegate`, unused since 2026-12-16) goes with it.
+  - The old process is off since 2026-12-28 (`HERMES_DASHBOARD=0` in Coolify, Brais's yes). `off` needs it: set the variable
+    to 1 and, in the pod, `/command/s6-svc -u /run/service/dashboard`, before running it. `hermes:9119` inside the Docker network (`/api/delegate`, unused since 2026-12-16) goes with it.
 - **Env values:** Coolify app env, never in a transcript. Secrets are runtime-only where
   possible, because build-time env becomes a Docker ARG.
