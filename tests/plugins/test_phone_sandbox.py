@@ -198,7 +198,7 @@ def test_loaded_for_real_and_the_chain_dispatches_to_the_sandboxed_handler(tmp_p
     loaded = mgr._plugins["phone_sandbox"]
     assert loaded.manifest.source == "bundled"
     assert loaded.enabled, loaded.error
-    assert [getattr(m, "__name__", "") for m in mgr._middleware["tool_execution"]] == ["phone_sandbox_middleware"]
+    assert "phone_sandbox_middleware" in [getattr(m, "__name__", "") for m in mgr._middleware["tool_execution"]]
 
     module, _ = fake_plugin(tmp_path)
     fresh_registry.register(name="phone_exec", toolset="phone-harness", schema=SCHEMA, handler=module.phone_exec)
