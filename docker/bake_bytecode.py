@@ -76,7 +76,8 @@ def verify_read(python: Path, module: str, root: Path) -> None:
     """
     env = {name: value for name, value in os.environ.items() if name != "PYTHONPYCACHEPREFIX"}
     with tempfile.TemporaryDirectory() as home:
-        ran = subprocess.run([str(python), "-v", "-c", f"import {module}"], cwd=home, capture_output=True, text=True, check=False,
+        ran = subprocess.run([str(python), "-v", "-c", f"import {module}"], cwd=home, capture_output=True, text=True,
+                             check=False, timeout=300,
                              env={**env, "HOME": home, "HERMES_HOME": home, "PYTHONDONTWRITEBYTECODE": "1"})
     if ran.returncode:
         raise SystemExit(f"[bake] importing {module} failed:\n{ran.stderr[-3000:]}")
