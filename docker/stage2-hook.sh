@@ -315,7 +315,15 @@ chown_hermes_tree() {
 
 tree_has_non_hermes_owner() {
     target="$1"
-    find "$target" \( ! -user hermes -o ! -group hermes \) -print -quit 2>/dev/null | grep -q .
+    # fork: the walk reads every inode (about 750k in production) with Telegram down, and one find
+    # waits for the disk one inode at a time. The first three levels are read here, everything below
+    # by up to 8 finds side by side.
+    if find "$target" -maxdepth 3 \( ! -user hermes -o ! -group hermes \) -print -quit 2>/dev/null | grep -q .; then
+        return 0
+    fi
+    find "$target" -mindepth 3 -maxdepth 3 -type d -print0 2>/dev/null \
+        | xargs -0 -r -n 8 -P 8 sh -c 'exec find "$@" \( ! -user hermes -o ! -group hermes \) -print -quit 2>/dev/null' sh \
+        | grep -q .
 }
 
 needs_chown=false
