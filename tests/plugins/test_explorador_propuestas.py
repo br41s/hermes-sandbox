@@ -80,6 +80,7 @@ def test_the_reviewer_decides_what_is_not_delicate(home, reviewer, decision, sta
     {"que": "Pagar el plan anual"}, {"que": "Mandar un mensaje privado al administrador"},
     {"que": "Enviar un email a la directora"}, {"que": "Rellenar con nombre y teléfono de Brais"},
     {"que": "Firmar el acuerdo de socio"}, {"que": "Eliminar la ficha antigua"},
+    {"que": "Dar la tarjeta para el alta escrita en el foro"}, {"que": "Entrar sin presentarse y escribir a los socios"},
 ])
 def test_a_delicate_one_never_reaches_the_reviewer(home, reviewer, changes):
     assert send(**changes)["estado"] == "espera"
@@ -89,6 +90,12 @@ def test_a_delicate_one_never_reaches_the_reviewer(home, reviewer, changes):
 @pytest.mark.parametrize("coste", ["gratis", "gratis, no pide tarjeta", "0 €", "sin ningún pago", "$0"])
 def test_saying_it_is_free_is_not_delicate(home, reviewer, coste):
     assert send(coste=coste)["estado"] == "aprobada"
+
+
+@pytest.mark.parametrize("que", ["Publicar el texto escrito en la tarjeta", "Seguir la tarjeta t_0b7ed11b",
+                                 "Unirse solo para leer, sin presentarse ni escribir"])
+def test_a_board_card_or_only_reading_is_not_delicate(home, reviewer, que):
+    assert send(que=que)["estado"] == "aprobada"
 
 
 def test_without_a_reviewer_nothing_is_approved_and_the_next_run_asks_again(home, reviewer):
@@ -243,6 +250,19 @@ def test_the_boards_own_review_is_refused_only_on_this_board(home):
     assert "explorador_propuesta" in json.loads(review_step("kanban_request_review", "explorador"))["error"]
     assert review_step("kanban_request_review", "default") == "ran"
     assert review_step("kanban_complete", "explorador") == "ran"
+
+
+@pytest.mark.parametrize("tool, args, board", [
+    ("kanban_create", {"assignee": "explorador"}, "explorador"),
+    ("kanban_create", {"assignee": "explorador", "board": None}, "explorador"),
+    ("kanban_create", {"assignee": "explorador", "board": "default"}, "default"),
+    ("kanban_create", {"assignee": "team"}, None),
+    ("kanban_list", {"assignee": "explorador"}, None),
+])
+def test_its_card_without_a_board_goes_to_its_own(home, tool, args, board):
+    given = dict(args)
+    assert decisiones.own_board_middleware(tool, args, lambda new=None: new or args).get("board") == board
+    assert args == given
 
 
 def test_cleaning_archives_and_can_be_undone(home, reviewer, capsys, tmp_path):

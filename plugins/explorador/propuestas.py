@@ -122,7 +122,10 @@ def rules() -> str:
 _HARMLESS = re.compile(
     r"\b0(?:[.,]0+)? ?(?:usd|eur|euros|gbp)\b|\$ ?0(?![\d.,])"
     r"|\b(?:sin|no (?:pide|requiere|exige|necesita|hace falta|hay que))\s+(?:(?:dar|ninguna?|la|una|un|de|el)\s+){0,3}"
-    r"(?:tarjeta|pagos?|pagar|coste|suscripcion|contrato|compromiso|dinero)\b")
+    r"(?:tarjeta|pagos?|pagar|coste|suscripcion|contrato|compromiso|dinero)\b"
+    # A card of the board, not a bank card; and joining only to read.
+    r"|\bescrit[oa]s? en la tarjeta\b|\btarjeta t_[0-9a-f]+\b"
+    r"|\bsin (?:presentar(?:se|nos) ni )?escribir\b")
 _DELICATE = {
     "paga": re.compile(
         r"[$€£]\s?\d|\d\s?(?:[$€£]|usd|eur|gbp|thb|euros?|dolar(?:es)?|libras)\b|\d\s?[€$£]"

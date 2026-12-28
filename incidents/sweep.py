@@ -33,7 +33,8 @@ Signals:
   * Site-checkout drift — docker/cont-init.d/03-biglobster-config section 6b
     appends a JSON line to ``checkout-drift.jsonl`` when a BigLobster site
     checkout is both dirty and carries local commits origin/main doesn't have
-    (never auto-resolved, so it needs a human look).
+    (never auto-resolved, so it needs a human look), or when any boot-synced
+    clone, profile workspaces included, is still behind origin/main after its pull.
   * Unclean gateway exits — ``gateway/lifecycle_ledger.py`` appends a
     ``gateway.previous_unclean_exit`` line to ``logs/gateway-exit-diag.log`` when
     a boot finds the previous life never ran an exit path (SIGKILL / OOM). Each
@@ -1036,9 +1037,15 @@ def checkout_drift_incidents(path: Optional[Path] = None) -> list[Incident]:
     month before anyone noticed. This is the alert path so it gets surfaced
     the same boot it happens, not discovered a month later.
 
+    ``report_checkout_drift`` in the same script appends a line, with ``path``,
+    ``behind`` and ``head``, for any clone (section 6 profile workspaces too)
+    still behind origin/main after its pull. A clean tree with one unpushed
+    commit froze the biglobster workspace from 2026-08-28 to 2026-12-22.
+
     Best-effort: a malformed or missing file yields []. Dedup is by the
     existing seen-state (stable id per signal), so a drift is reported once
-    per checkout per ahead-count (the id changes if the count changes).
+    per checkout per ahead-count, plus the stuck HEAD when the line has one, so
+    the same clone getting stuck again later is a new incident.
     """
     path = path or _checkout_drift_path()
     try:
@@ -1059,13 +1066,16 @@ def checkout_drift_incidents(path: Optional[Path] = None) -> list[Incident]:
         checkout = str(rec.get("checkout") or "unknown")
         ahead = rec.get("ahead")
         reason = str(rec.get("reason") or "dirty checkout with local commits ahead of origin/main")
+        where = str(rec.get("path") or f"$HERMES_HOME/checkouts/{checkout}")
+        head = rec.get("head")
+        behind = f"\nbehind: {rec['behind']}" if "behind" in rec else ""
         out.append(Incident(
-            id=f"checkout-drift:{checkout}:{ahead}",
+            id=f"checkout-drift:{checkout}:{ahead}" + (f":{head}" if head else ""),
             kind="checkout_drift",
             title=f"Site checkout '{checkout}' diverged and stopped pulling",
-            detail=f"when: {ts}\ncheckout: {checkout}\nahead: {ahead}\nreason: {reason}",
+            detail=f"when: {ts}\ncheckout: {checkout}\nahead: {ahead}{behind}\nreason: {reason}",
             handoff=(
-                f"inspect $HERMES_HOME/checkouts/{checkout} — confirm whether its "
+                f"inspect {where} — confirm whether its "
                 f"local commits already landed upstream (check for a merged PR with "
                 f"the same content) before resetting it to origin/main"
             ),

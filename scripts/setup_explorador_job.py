@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
+    from cron.fork_ext.prompt_sync import prompt_sha
     from cron.jobs import create_job, list_jobs, update_job
 
     try:
@@ -127,7 +128,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"= {JOB_NAME} exists ({job['id']}); re-pointing prompt and toolsets")
         if not args.dry_run:
             updates = {"prompt": prompt, "prompt_source": PROMPT_SOURCE,
-                       "enabled_toolsets": list(TOOLSETS)}
+                       "enabled_toolsets": list(TOOLSETS),
+                       # Or sync_prompt_drift.py takes the next change for an edit by hand.
+                       "prompt_synced_sha": prompt_sha(prompt)}
             if args.model:
                 updates["model"] = args.model
             if args.provider:

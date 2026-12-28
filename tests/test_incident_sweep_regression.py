@@ -247,6 +247,17 @@ class TestCheckoutDrift:
         assert "biglobster-seo" in incs[0].title
         assert "biglobster-seo" in incs[0].handoff
 
+    def test_workspace_drift_names_its_path_and_realerts_on_a_new_head(self, tmp_path):
+        p = tmp_path / "checkout-drift.jsonl"
+        line = ('{"ts":"2026-12-28T00:00:00Z","checkout":"biglobster/biglobster",'
+                '"path":"/opt/data/profiles/biglobster/workspace/biglobster",'
+                '"ahead":1,"behind":935,"head":"%s","reason":"r"}\n')
+        p.write_text(line % "aaa" + line % "bbb", encoding="utf-8")
+        first, second = checkout_drift_incidents(path=p)
+        assert "/opt/data/profiles/biglobster/workspace/biglobster" in first.handoff
+        assert "behind: 935" in first.detail
+        assert first.id != second.id
+
     def test_malformed_lines_are_skipped(self, tmp_path):
         p = tmp_path / "checkout-drift.jsonl"
         p.write_text("not json\n\n", encoding="utf-8")

@@ -285,7 +285,7 @@ One server, `ssh netcup-nue` (`62.83.91.62`, Netcup VPS Lite 2, 4 vCore/8 GB/160
 Coolify. Hermes is app `nqonduf6dnveg889xjvoubbw` in project `hermes-eu`, with `/opt/data` on
 the named volume `nqonduf6dnveg889xjvoubbw-hermes-data`, bound to `/data/hermes/opt-data`. EU
 region for GDPR residency and to clear a Spanish Plesk geo-block. Panel at
-[hermes.biglobster.top](https://hermes.biglobster.top), Nous OAuth; webhooks at
+[app.biglobster.top](https://app.biglobster.top), Nous OAuth; webhooks at
 `hook.biglobster.top` (port 8644, a Traefik file, `ops/README.md`). Moved off Zeabur on
 2026-11-05: the Zeabur rules in older decisions and incident write-ups no longer apply.
 
@@ -433,13 +433,13 @@ Gotchas, each of which cost a session. Detail in workspace `memories/decisions/h
   model any more (free models train on prompts and `deny` excludes them), and a model with no
   provider left answers 404: check one with `tasks/openrouter_deny_probe.py` from the workspace
   before pointing a profile at it.
-- **The Webapp is the gateway's, the panel is the dashboard's.** `hermes.biglobster.top` stays
-  the dashboard (9119: the fork's routes, "Run now", the customers' connect page). The new
-  Desktop UI in the browser is served by the gateway on 9120 at `HERMES_WEBAPP_PUBLIC_URL`
-  (since 2026-12-17; setup in `ops/README.md`). It runs the default profile's gateway, so its
-  terminal and file panes act on production as `hermes`. `ops/panel-switch.sh` moves the
-  first address to the gateway too, and back, without a deploy (`ops/README.md`); a new public
-  route of ours goes under `/conectar/` or `/api/bl/`, or it is lost there.
+- **Both addresses are the gateway's since 2026-12-28.** `app.biglobster.top` is the Webapp (the Desktop UI
+  in the browser), served by the gateway on 9120 at `HERMES_WEBAPP_PUBLIC_URL` (setup in `ops/README.md`). It
+  runs the default profile's gateway, so its terminal and file panes act on production as `hermes`.
+  `hermes.biglobster.top` keeps only `/conectar`, `/api/bl/` and `/api/status`, on the gateway too; any other
+  path redirects to the app. A new public route of ours goes under `/conectar/` or `/api/bl/`, or it is lost
+  there. `ops/panel-switch.sh off` goes back to the old dashboard (9119), which upstream is removing and
+  which stays running only for that.
 - **`group_topics` belongs at top-level `telegram.extra`**, not `display.telegram.extra`,
   which is dead config the adapter never loads.
 - **rclone: always via PATH (the shim), never as root by full path
