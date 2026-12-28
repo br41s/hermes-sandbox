@@ -820,3 +820,39 @@ def test_scan_legacy_stops_when_the_site_refuses_connections(monkeypatch):
         live_overrides={f"{SITE}/product/0-x.html": {"status": 0}},
     )
     assert result["new_candidates"] == []
+
+
+# --- scan: the whole sitemap or nothing ------------------------------------
+
+
+def _serve_sitemap(monkeypatch, body: bytes):
+    """Answer the scan's real fetch with ``body``, honouring its read cap."""
+
+    class Response(_FakeResponse):
+        def read(self, n=None):
+            return body if n is None else body[:n]
+
+    monkeypatch.setattr(mod, "_site_access_header", lambda _url: None)
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda _req, timeout=None: Response())
+
+
+def test_scan_reads_a_big_catalogues_whole_sitemap(monkeypatch):
+    urls = [f"{SITE}/productos/{i:05d}-{'x' * 90}" for i in range(20_000)]
+    body = "<urlset>" + "".join(f"<url><loc>{u}</loc></url>" for u in urls) + "</urlset>\n"
+    assert len(body) > 2_000_000
+    _serve_sitemap(monkeypatch, body.encode())
+
+    result = json.loads(mod.bl_site_redirect(action="scan"))
+
+    assert "error" not in result
+    assert mod._load_scan_history()["known_sitemap_urls"] == urls
+
+
+def test_scan_leaves_the_history_alone_when_the_sitemap_is_cut_short(monkeypatch):
+    run_scan(monkeypatch, SITEMAP_TWO_URLS)
+    before = mod._load_scan_history()
+
+    result = run_scan(monkeypatch, SITEMAP_TWO_URLS[: len("<urlset>") + 30])
+
+    assert "incompleto" in result["error"]
+    assert mod._load_scan_history() == before
