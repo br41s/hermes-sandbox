@@ -307,19 +307,43 @@ def test_the_weekly_report_gives_real_figures_and_admits_what_it_cannot_know():
     state = {"indice": {SELL: outside(), POST: {**outside(), "dentro": True}}, "muertas": [], "semanas": [], "revisiones": {},
              "cambios": {"1": record(SELL, 3), "2": record(POST, 50, resultado=learning.SIN_DATOS)},
              "totales": {"impresiones": 151, "clics": 2, "impresiones_antes": 106, "clics_antes": 4}}
-    text = brief.weekly(make_site(index=state["indice"]), state, [], 8, TODAY)
+    text = brief.weekly(make_site(index=state["indice"]), state, [], ["Soft 404: /x", "Sin title: /y"], TODAY)
     assert "1 de las 2 páginas consultadas" in text and "151 veces y tuvimos 2 clics; en los 28 anteriores, 106 y 4" in text
     assert "demasiado pequeña para significar nada" in text and "%" not in text
     assert "• explica los límites del chat (/agents/chat.html)" in text and "1 cambio sin visitas suficientes" in text
-    assert SELL in text.split("Necesito de ti:")[1] and "Avisos técnicos sin resolver: 8" in text
+    assert SELL in text.split("Necesito de ti:")[1] and "sin resolver: 2\n• Soft 404: /x\n• Sin title: /y" in text
     assert state["semanas"][0]["dentro"] == 1
 
 
 def test_the_pages_google_never_read_are_asked_for_first():
     state = {"indice": {HUB: outside(), SELL: outside("URL is unknown to Google")}, "muertas": [], "semanas": [], "revisiones": {},
              "cambios": {}}
-    text = brief.weekly(make_site(index=state["indice"]), state, [], 0, TODAY)
+    text = brief.weekly(make_site(index=state["indice"]), state, [], [], TODAY)
     assert text.index(SELL) < text.index(HUB)
+
+
+def test_a_page_already_asked_for_rests_four_weeks():
+    out = [f"{SITE}/{name}.html" for name in "abcdefg"]
+    state = {}
+    assert brief.to_request(state, out, TODAY) == out[:5]
+    assert brief.to_request(state, out, TODAY) == out[:5], "the same day gives the same list"
+    assert brief.to_request(state, out, TODAY + timedelta(days=7)) == out[5:]
+    assert brief.to_request(state, out, TODAY + timedelta(days=28)) == out[:5]
+
+
+def test_the_weekly_list_starts_with_the_reviews_and_the_newest():
+    records = [record(SELL, day, texto=f"seo(enlaces): enlace {day}") for day in range(8)]
+    records.append(record(POST, 6, tipo=brief.REVISION, texto="seo(revision): con un ejemplo"))
+    lines = brief.done_lines(records)
+    assert lines[0].startswith("• con un ejemplo") and lines[1].startswith("• enlace 0")
+    assert lines[-1] == "• y 3 cambios más"
+
+
+def test_the_open_technical_findings_come_with_their_text(tmp_path, monkeypatch):
+    path = tmp_path / "estado.json"
+    path.write_text('{"hallazgos": {"a": {"texto": "Soft 404: /x"}, "b": {}}}', encoding="utf-8")
+    monkeypatch.setenv("SEO_TECH_STATE", str(path))
+    assert brief.open_findings() == ["Soft 404: /x", "b"]
 
 
 class Site404:
