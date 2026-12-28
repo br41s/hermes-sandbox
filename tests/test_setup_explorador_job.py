@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from cron.fork_ext.prompt_sync import prompt_sha
 from cron.jobs import list_jobs
 from hermes_cli import kanban_db as kb
 from scripts import setup_explorador_job as setup
@@ -48,6 +49,8 @@ def test_a_second_run_updates_instead_of_duplicating(home):
     assert setup.main([]) == 0
     [second] = _jobs()
     assert second["id"] == first["id"]
+    # What sync_prompt_drift.py compares with, or its next run takes ours for an edit by hand.
+    assert second["prompt_synced_sha"] == prompt_sha(second["prompt"])
 
 
 def test_the_board_exists_after_the_run(home):
