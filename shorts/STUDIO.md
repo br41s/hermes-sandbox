@@ -660,6 +660,37 @@ again and uploads it.
 `prompts.md` the owner filmed from and keeps it in `packs/lessons/<carpeta>.diff`
 (`flow_packs.record_lesson`). `flow_pack_next` hands the newest five to the writer.
 
+### 3.11 The lobster series: finished videos from Drive (2026-12-29)
+
+The videos are made in another project and only published here: no render, no model, no cost.
+Code: `plugins/shorts/serie.py`, run by `scripts/serie_langosta.py`. It was agreed as a 4-week test:
+go on if half the videos pass 1,000 people on Facebook and at least 3 conversations come from
+possible customers; stop otherwise.
+
+1. The other project leaves `Serie/<carpeta>/` in Drive: one vertical `.mp4` (5 to 180 s; 90 at most
+   for Facebook), `textos.json` and, optionally, `portada.jpg` and `captions.srt`:
+
+   ```json
+   {"titulo": "…", "descripcion": "…", "etiquetas": ["…"],
+    "redes": {"facebook": "… Escribe WEB y te paso el enlace.", "instagram": "… Escribe WEB…"},
+    "idioma": "es", "publicar_en": ["youtube", "facebook", "instagram"], "fecha": "2027-01-05 20:00"}
+   ```
+
+   The network texts are one line each. `idioma`, `publicar_en` and `fecha` (Hermes timezone) can be left out.
+2. The hourly job checks it and announces it in Telegram as `V7`, warning when a text asks nobody to write a
+   `SOCIAL_DM_KEYWORDS` word (the Community job answers those with the link) or names Spain.
+3. The owner answers «publica V7» or «descarta V7». A hook takes it from an allowed user, never from an agent,
+   and it is good only for the files that were announced: changed files are announced again.
+4. It goes to YouTube, Facebook and Instagram (TikTok stays by hand). A post already on Facebook or Instagram
+   with the same text is taken as this one; one still scheduled on Facebook stops it. **YouTube is not
+   checked**: when the other project uploads there itself, leave `youtube` out of `publicar_en`.
+5. On Mondays the report lists every video since the start, whoever published it, and both goals. It cannot
+   tell which conversations are from possible customers.
+
+Switch on, once, in the pod as `hermes`: `scripts/serie_langosta.py activar`. Off: pause both jobs.
+`SERIE_DRIVE_REMOTE` (default `hermesdrive:Serie`) moves the folder. `SHORTS_PUBLISH_MODE` and
+`META_PUBLISH_MODE` must be `live`.
+
 ## 4. Avatars (Google Flow: Martín, Lucía)
 
 Flow has no API; programmatic Veo access is pay-per-second. So a human still

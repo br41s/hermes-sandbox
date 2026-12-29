@@ -372,6 +372,16 @@ def page_posts(limit: int = 25) -> list[dict[str, Any]]:
     return items[:limit]
 
 
+def scheduled_texts() -> list[str]:
+    """The text of every post and video the Page has scheduled and not published yet."""
+    page = env("META_PAGE_ID")
+    with _client() as client:
+        body = _json(client.get(f"{graph()}/{page}/scheduled_posts",
+                                params={"fields": "id,message", "limit": 100, "access_token": _token()}),
+                     "read the scheduled Facebook posts")
+    return [str(post.get("message") or "") for post in body.get("data") or []]
+
+
 def page_comments(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Top-level comments on ``posts``; ``answered`` once the Page itself replied.
 
@@ -528,7 +538,8 @@ def _when(raw: Any) -> Optional[datetime]:
 
 
 def _metric_value(body: dict[str, Any], name: str) -> Optional[int]:
-    for item in body.get("data") or []:
+    # Facebook gives a video metric twice, for its whole life and for the day.
+    for item in sorted(body.get("data") or [], key=lambda item: item.get("period") != "lifetime"):
         if item.get("name") != name:
             continue
         values = item.get("values") or []
@@ -602,10 +613,27 @@ def _begins(item: dict[str, Any], wanted: bool) -> dict[str, str]:
     return {"texto": " ".join(str(item.get("text") or "").split())[:80]} if wanted else {}
 
 
-def post_metrics(days: int = 14, with_text: bool = False) -> list[dict[str, Any]]:
+def _watched(client, item: dict[str, Any], wanted: bool, reel: str = "") -> dict[str, Optional[float]]:
+    """How long a video is watched on average, given in milliseconds, and how long it is (only Facebook says).
+
+    ``reel``: the Facebook video's id. The two networks count repeats differently, so neither is held to the other."""
+    if not wanted:
+        return {}
+    value = _best_metric(client, f"{item['id']}/insights", "post_video_avg_time_watched" if reel else "ig_reels_avg_watch_time")
+    length = None
+    if reel:
+        try:
+            length = _json(client.get(f"{graph()}/{reel}", params={"fields": "length", "access_token": _token()}),
+                           "read the video's length").get("length")
+        except MetaError as exc:
+            logger.warning("post_metrics: no length for %s: %s", reel, exc)
+    return {"segundos": value / 1000 if value is not None else None, "duracion": length}
+
+
+def post_metrics(days: int = 14, with_text: bool = False, with_watch: bool = False) -> list[dict[str, Any]]:
     """One row per Facebook post and Instagram media created in the last ``days`` days, newest first.
 
-    ``with_text`` adds how each one begins, under ``texto``.
+    ``with_text`` adds how each one begins, under ``texto``; ``with_watch``, the seconds a video is watched and lasts, under ``segundos`` and ``duracion``.
     Insights metric names change often, so every metric is best effort: a metric
     that Meta refuses is ``None`` and never fails the table.
     """
@@ -617,11 +645,14 @@ def post_metrics(days: int = 14, with_text: bool = False) -> list[dict[str, Any]
         for post in _without_repeated_reels(page_posts()):
             created = _when(post.get("created"))
             if created is not None and created >= cutoff:
-                rows.append((created, _facebook_row(client, post, created) | _begins(post, with_text)))
+                rows.append((created, _facebook_row(client, post, created) | _begins(post, with_text)
+                             | _watched(client, post, with_watch and "/reel/" in str(post.get("url")),
+                                        str(post.get("url")).rstrip("/").rsplit("/", 1)[-1])))
         for media in ig_media():
             created = _when(media.get("created"))
             if created is not None and created >= cutoff:
-                rows.append((created, _instagram_row(client, media, created) | _begins(media, with_text)))
+                rows.append((created, _instagram_row(client, media, created) | _begins(media, with_text)
+                             | _watched(client, media, with_watch and media.get("type") == "VIDEO")))
     rows.sort(key=lambda row: row[0], reverse=True)
     return [row for _created, row in rows]
 

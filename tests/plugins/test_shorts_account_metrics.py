@@ -97,3 +97,22 @@ def test_youtube_names_its_most_seen_public_videos(monkeypatch):
     assert youtube_analytics.channel_videos("2026-12-28") == [
         {"video": "a", "views": 90, "averageViewDuration": 21, "averageViewPercentage": 60.5, "likes": 4, "shares": 1,
          "title": "Vídeo a", "published": "2026-06-02"}]
+
+
+def test_seconds_watched_and_scheduled_texts(keys, monkeypatch):
+    def answer(url, params):
+        if url.endswith("/scheduled_posts"):
+            return Answer({"data": [{"message": "Uvas"}, {}]})
+        if params.get("fields") == "length":
+            return Answer({"length": 24.4} if url.endswith("/55") else {"error": {"message": "no", "code": 100}},
+                          200 if url.endswith("/55") else 400)
+        return Answer({"data": [{"name": params["metric"], "period": "day", "values": [{"value": 0}]},
+                                {"name": params["metric"], "period": "lifetime", "values": [{"value": 7284}]}]})
+
+    client = Client(answer)
+    monkeypatch.setattr(meta, "_client", lambda: client)
+    assert meta.scheduled_texts() == ["Uvas", ""]
+    assert meta._watched(client, {"id": "9"}, True, "55") == {"segundos": 7.284, "duracion": 24.4}
+    assert meta._watched(client, {"id": "9"}, True, "56") == {"segundos": 7.284, "duracion": None}
+    assert meta._watched(client, {"id": "9"}, True) == {"segundos": 7.284, "duracion": None}
+    assert meta._watched(client, {"id": "9"}, False) == {}

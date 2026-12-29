@@ -28,7 +28,7 @@ from tools.toolsets import resolve_toolset
 # Registered through the bundled bl_site plugin, exactly as production does it:
 # resolve_toolset() only sees a fork toolset once its tool has been registered.
 _register_bl_site(types.SimpleNamespace(register_tool=_registry.register))
-_register_shorts(types.SimpleNamespace(register_tool=_registry.register))
+_register_shorts(types.SimpleNamespace(register_tool=_registry.register, register_hook=lambda *_: None))
 
 # The fork's own tools. Core tools (web_search, terminal, read_file) are always
 # present and are not what goes missing; these are the ones a prompt can name
