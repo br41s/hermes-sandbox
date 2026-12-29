@@ -313,3 +313,7 @@ def register(ctx) -> None:
         check_fn=check_studio_available,
         emoji="🎞️",
     )
+    # «publica V7» for the lobster series; does nothing until scripts/serie_langosta.py activar.
+    from plugins.shorts import serie
+
+    ctx.register_hook("post_gateway_admission", serie.on_message)

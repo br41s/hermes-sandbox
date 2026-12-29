@@ -6,6 +6,8 @@ kind: backend
 provides_tools:
   - shorts_render
   - shorts_studio
+provides_hooks:
+  - post_gateway_admission
 # No ``requires_env``: rendering needs only ffmpeg (in the container image) and
 # the profile's configured TTS provider, which defaults to the free Edge TTS.
 #
