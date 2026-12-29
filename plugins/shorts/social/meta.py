@@ -598,9 +598,14 @@ def _without_repeated_reels(posts: list[dict[str, Any]]) -> list[dict[str, Any]]
     return [post for post in posts if str(post.get("id")) not in named_by_another]
 
 
-def post_metrics(days: int = 14) -> list[dict[str, Any]]:
+def _begins(item: dict[str, Any], wanted: bool) -> dict[str, str]:
+    return {"texto": " ".join(str(item.get("text") or "").split())[:80]} if wanted else {}
+
+
+def post_metrics(days: int = 14, with_text: bool = False) -> list[dict[str, Any]]:
     """One row per Facebook post and Instagram media created in the last ``days`` days, newest first.
 
+    ``with_text`` adds how each one begins, under ``texto``.
     Insights metric names change often, so every metric is best effort: a metric
     that Meta refuses is ``None`` and never fails the table.
     """
@@ -612,11 +617,11 @@ def post_metrics(days: int = 14) -> list[dict[str, Any]]:
         for post in _without_repeated_reels(page_posts()):
             created = _when(post.get("created"))
             if created is not None and created >= cutoff:
-                rows.append((created, _facebook_row(client, post, created)))
+                rows.append((created, _facebook_row(client, post, created) | _begins(post, with_text)))
         for media in ig_media():
             created = _when(media.get("created"))
             if created is not None and created >= cutoff:
-                rows.append((created, _instagram_row(client, media, created)))
+                rows.append((created, _instagram_row(client, media, created) | _begins(media, with_text)))
     rows.sort(key=lambda row: row[0], reverse=True)
     return [row for _created, row in rows]
 

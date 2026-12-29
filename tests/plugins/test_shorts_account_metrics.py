@@ -70,9 +70,30 @@ def test_youtube_gives_the_channels_days_and_subscribers(monkeypatch, hidden, ex
     def answer(url, params):
         if url == youtube_analytics.REPORTS_URL:
             assert params["dimensions"] == "day"
-            return Answer({"rows": [["2026-12-25", 12], ["2026-12-26", 3]]})
+            assert params["metrics"].split(",")[:3] == ["views", "estimatedMinutesWatched", "averageViewDuration"]
+            return Answer({"rows": [["2026-12-25", 12, 4, 20, 55.5, 1, 0], ["2026-12-26", 3, 1, 15, 40, 0, 0]]})
         return Answer({"items": [{"statistics": {"subscriberCount": "50", "hiddenSubscriberCount": hidden}}]})
 
     monkeypatch.setattr(youtube_analytics, "_client", lambda: Client(answer))
     monkeypatch.setattr(youtube, "access_token", lambda client: "t")
-    assert youtube_analytics.channel_days("2026-12-01", "2026-12-28") == ({"2026-12-25": 12, "2026-12-26": 3}, expected)
+    assert youtube_analytics.channel_days("2026-12-01", "2026-12-28") == (
+        {"2026-12-25": {"views": 12, "estimatedMinutesWatched": 4, "averageViewDuration": 20, "averageViewPercentage": 55.5, "likes": 1, "shares": 0},
+         "2026-12-26": {"views": 3, "estimatedMinutesWatched": 1, "averageViewDuration": 15, "averageViewPercentage": 40, "likes": 0, "shares": 0}},
+        expected)
+
+
+def test_youtube_names_its_most_seen_public_videos(monkeypatch):
+    def answer(url, params):
+        if url == youtube_analytics.REPORTS_URL:
+            assert (params["startDate"], params["dimensions"]) == ("2026-05-01", "video")
+            return Answer({"rows": [["a", 90, 21, 60.5, 4, 1], ["b", 50, 10, 30, 0, 0]]})
+        if url == youtube.VIDEOS_URL:
+            return Answer({"items": [{"id": name, "snippet": {"title": f"Vídeo {name}", "publishedAt": "2026-06-02T10:00:00Z"},
+                                      "status": {"privacyStatus": state}} for name, state in (("a", "public"), ("b", "private"))]})
+        return Answer({"items": [{"snippet": {"publishedAt": "2026-05-01T08:00:00Z"}}]})
+
+    monkeypatch.setattr(youtube_analytics, "_client", lambda: Client(answer))
+    monkeypatch.setattr(youtube, "access_token", lambda client: "t")
+    assert youtube_analytics.channel_videos("2026-12-28") == [
+        {"video": "a", "views": 90, "averageViewDuration": 21, "averageViewPercentage": 60.5, "likes": 4, "shares": 1,
+         "title": "Vídeo a", "published": "2026-06-02"}]

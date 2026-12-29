@@ -165,18 +165,49 @@ def performance(entries: list[dict[str, Any]], *, now: Optional[float] = None) -
     return result
 
 
-def channel_days(start: str, end: str) -> tuple[dict[str, int], Optional[int]]:
-    """``({day: views of the whole channel}, subscribers)``; None when the channel hides them."""
+DAY_METRICS = ("views", "estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage", "likes", "shares")
+
+
+def _table(client, auth: dict[str, str], **params: Any) -> list[dict[str, Any]]:
+    resp = client.get(REPORTS_URL, headers=auth, params={"ids": "channel==MINE", **params})
+    if resp.status_code != 200:
+        raise youtube._error(resp, "analytics reports.query")
+    names = [*params["dimensions"].split(","), *params["metrics"].split(",")]  # the columns come in the order asked
+    return [dict(zip(names, row)) for row in resp.json().get("rows") or []]
+
+
+def _channel(client, auth: dict[str, str], part: str) -> dict[str, Any]:
+    resp = client.get(CHANNELS_URL, headers=auth, params={"part": part, "mine": "true"})
+    if resp.status_code != 200:
+        raise youtube._error(resp, "channels.list")
+    return next((item.get(part) or {} for item in resp.json().get("items") or []), {})
+
+
+def channel_days(start: str, end: str) -> tuple[dict[str, dict[str, float]], Optional[int]]:
+    """``({day: {metric: figure of the whole channel}}, subscribers)``; None when the channel hides them."""
     with _client() as client:
         auth = {"Authorization": f"Bearer {youtube.access_token(client)}"}
-        resp = client.get(REPORTS_URL, headers=auth, params={
-            "ids": "channel==MINE", "startDate": start, "endDate": end, "metrics": "views", "dimensions": "day", "sort": "day"})
-        if resp.status_code != 200:
-            raise youtube._error(resp, "analytics reports.query")
-        views = {str(day): int(count) for day, count in resp.json().get("rows") or []}
-        resp = client.get(CHANNELS_URL, headers=auth, params={"part": "statistics", "mine": "true"})
-        if resp.status_code != 200:
-            raise youtube._error(resp, "channels.list")
-        stats = next((item.get("statistics") or {} for item in resp.json().get("items") or []), {})
+        rows = _table(client, auth, startDate=start, endDate=end, metrics=",".join(DAY_METRICS), dimensions="day", sort="day")
+        stats = _channel(client, auth, "statistics")
     count = stats.get("subscriberCount")
-    return views, None if stats.get("hiddenSubscriberCount") or count is None else int(count)
+    return ({str(row.pop("day")): row for row in rows},
+            None if stats.get("hiddenSubscriberCount") or count is None else int(count))
+
+
+def channel_videos(end: str, limit: int = 50) -> list[dict[str, Any]]:
+    """The channel's most seen public videos since it opened, each with its title, day and ``METRICS``."""
+    with _client() as client:
+        auth = {"Authorization": f"Bearer {youtube.access_token(client)}"}
+        opened = str(_channel(client, auth, "snippet").get("publishedAt") or "")[:10]
+        if not opened:
+            raise youtube.YouTubeError("channels.list gave no opening day")
+        stats = {row["video"]: row for row in _table(client, auth, startDate=opened, endDate=end, metrics=",".join(METRICS),
+                                                     dimensions="video", sort="-views", maxResults=limit)}
+        found = []
+        for chunk in _chunks(list(stats), 50):
+            resp = client.get(youtube.VIDEOS_URL, params={"part": "snippet,status", "id": ",".join(chunk)}, headers=auth)
+            if resp.status_code != 200:
+                raise youtube._error(resp, "videos.list")
+            found += [{**stats[v["id"]], "title": v["snippet"]["title"], "published": v["snippet"]["publishedAt"][:10]}
+                      for v in resp.json().get("items", []) if (v.get("status") or {}).get("privacyStatus") == "public"]
+    return found

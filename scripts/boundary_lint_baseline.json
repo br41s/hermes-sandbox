@@ -675,7 +675,7 @@
     "gateway/platforms/api_server.py plugins.cron_providers.chronos.verify": 1,
     "gateway/session_a2a.py plugins.platforms.a2a.adapter": 1,
     "hermes_cli/bl_metrics/collect.py plugins.shorts.social": 1,
-    "hermes_cli/bl_metrics/sources.py plugins.shorts.social": 2,
+    "hermes_cli/bl_metrics/sources.py plugins.shorts.social": 4,
     "hermes_cli/dashboard_password.py plugins.dashboard_auth.basic": 1,
     "hermes_cli/main_platform_setup.py plugins.platforms.whatsapp_cloud.setup_wizard": 1,
     "hermes_cli/web_routers/cron.py plugins.cron_providers.chronos.verify": 1,
