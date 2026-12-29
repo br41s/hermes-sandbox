@@ -97,8 +97,9 @@ def _single_runner() -> Iterator[bool]:
     if fcntl is None:
         yield True
         return
-    _root().mkdir(parents=True, exist_ok=True)
-    with open(_root() / ".lock", "a", encoding="utf-8") as handle:
+    path = _root() / ".lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
