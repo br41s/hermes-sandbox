@@ -230,10 +230,45 @@ def test_old_captcha_cards_are_archived_and_other_blocks_are_not(home):
         captcha, phone = (kb.create_task(conn, title=t, assignee="explorador", board=tablero.BOARD) for t in "ab")
         kb.block_task(conn, captcha, reason="captcha: Turnstile", kind="needs_input")
         kb.block_task(conn, phone, reason="móvil sin conexión", kind="needs_input")
+        titled = kb.create_task(conn, title="Foro (captcha)", assignee="explorador", board=tablero.BOARD)
+        kb.block_task(conn, titled, reason="no puedo seguir", kind="needs_input")
     decisiones.daily(now=time.time() + 13 * propuestas.DAY)
     assert card(captcha).status == "blocked"
     decisiones.daily(now=time.time() + 15 * propuestas.DAY)
-    assert (card(captcha).status, card(phone).status) == ("archived", "blocked")
+    assert [card(c).status for c in (captcha, titled, phone)] == ["archived", "archived", "blocked"]
+
+
+def test_the_question_shows_the_text_kept_in_the_card(home, reviewer):
+    with connect_closing(board=tablero.BOARD) as conn:
+        ref = kb.create_task(conn, title="Foro", body="Hola, soy " + "x" * 4000, assignee="explorador",
+                             board=tablero.BOARD)
+    send(contacta_personas=True, que="Publicar la respuesta escrita en la tarjeta", tarjeta=ref)
+    text = decisiones.daily()
+    assert "Hola, soy" in text and f"sigue en la tarjeta {ref}" in text and len(text) < 3500
+
+
+def test_a_reason_that_was_a_false_alarm_is_corrected_before_asking(home, reviewer):
+    free, still = send(paga=True), send(paga=True, titulo="Otra", url="", contacta_personas=True)
+    data = json.loads(propuestas.ledger_path().read_text())
+    for row in data["propuestas"]:
+        row["paga"] = False
+    propuestas.ledger_path().write_text(json.dumps(data))
+    text = decisiones.daily()
+    assert f"{still['id']} ·" in text and f"{free['id']} ·" not in text and "cuesta dinero" not in text
+    assert free["id"] in [p["id"] for p in call(action="lista")["aprobadas"]]  # by the reviewer, not by the rule
+
+
+def test_a_full_board_never_hides_the_pending_work(home, reviewer, monkeypatch):
+    with connect_closing(board=tablero.BOARD) as conn:
+        for n in range(70):
+            kb.complete_task(conn, kb.create_task(conn, title=f"Hecha {n}", assignee="explorador",
+                                                  board=tablero.BOARD), summary="ok", force=True)
+        ref = kb.create_task(conn, title="Completar la ficha", body="https://d.example", assignee="explorador",
+                             board=tablero.BOARD)
+    assert call(action="lista")["listas"] == [
+        {"tarjeta": ref, "titulo": "Completar la ficha", "texto": "https://d.example"}]
+    monkeypatch.setattr(kb, "list_tasks", lambda *a, **k: 1 / 0)
+    assert "no se ha podido leer" in call(action="lista")["listas"]
 
 
 # --- trends, hook, clean-up ------------------------------------------------
