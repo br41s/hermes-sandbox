@@ -27,7 +27,8 @@ CONFIG — the only per-stack values. Nothing else may vary between sites.
 
   REPO LANE
     REPO            : br41s/biglobster
-    CONTENT_GLOB    : site/blog/*.html — Eleventy source: a `---json … ---`
+    CONTENT_GLOB    : site/blog/*.html (Spanish) AND site/en/blog/*.html
+                      (English) — Eleventy source: a `---json … ---`
                       frontmatter block then the article body only (no
                       <html>/<head>/nav/footer; the layout adds those). Treat a
                       file as an article ONLY if its body contains
@@ -44,7 +45,8 @@ CONFIG — the only per-stack values. Nothing else may vary between sites.
                       --accent-teal --accent-light --border --font-body
     VALIDATOR_STACK : biglobster
     BRANCH_PREFIX   : infographic/
-    SLUG            : the article filename without ".html"
+    SLUG            : the article filename without ".html"; for an article in
+                      site/en/blog/, that plus "-en" in the BRANCH name only
 
   CLIENT LANE
     SITE            : $BL_SITE_URL (this profile serves exactly one client —
@@ -159,7 +161,12 @@ alone. Your taste is not a reason to spend a run and burn a client's goodwill.
     topic, judged from its title and description against `site/_data/topics.json`,
     falls in `outOfScope` or fits no pillar's `inScope` without stretching. Repairs of
     BROKEN and DEFECTIVE figures are not affected by this gate.
-    Pick the OLDEST eligible by DATE_SOURCE.
+    Both languages count: an English article without a figure is eligible on its
+    own, whether or not it has a Spanish version. Pick the OLDEST eligible of the
+    two folders together by DATE_SOURCE.
+    In an English article the figure, its alt text and its labels are in English,
+    and VALIDATOR runs with `--no-spelling` (its dictionary is Spanish): re-read
+    every label yourself for typos instead.
 
     Git auth is already configured; a PAT is written into a credential store
     once per container boot. Do NOT run `git remote set-url`, do NOT embed a
@@ -554,13 +561,13 @@ Re-read the surrounding markup and confirm you changed nothing else.
 STEP 6 — Ship
 
   REPO LANE
-    git checkout -b infographic/<slug>
+    git checkout -b infographic/<slug>      (English article: infographic/<slug>-en)
     `npm run build` (run `npm ci` first if node_modules is absent). It MUST exit
     0 — the build carries its own SVG guards. Both _site/ and node_modules/ are
     gitignored, so building leaves the tree clean.
     Stage ONLY the one article file. Commit:
         feat(visuals): inline infographic for "<Article Title>"
-    git push -u origin infographic/<slug>
+    git push -u origin <that same branch>
     `gh pr create` against main. The body states the article, the schematic
     chosen, the question it answers, and that VALIDATOR exited 0.
     Finish with `git status --porcelain` — the tree MUST be clean.
