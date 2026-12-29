@@ -52,8 +52,8 @@ SCHEMA: dict[str, Any] = {
     "name": "explorador_propuesta",
     "description": (
         "What needs someone's yes, and the trends you find. action='lista' first in every run: the "
-        "approved proposals to carry out now, the recent refusals with their reason, and the owner's "
-        "rules. action='tendencia' (titulo, que = the format and why it works, url) stores a trend for "
+        "approved proposals to carry out now, the board's ready cards (listas: your pending work, complete), "
+        "the recent refusals with their reason, and the owner's rules. action='tendencia' (titulo, que = the format and why it works, url) stores a trend for "
         "the scriptwriter; it needs no approval. action='enviar' (titulo, que = exactly what you would "
         "do, porque, url, coste, and the four yes/no flags) asks for permission; the answer says "
         "aprobada (do it now), descartada (do not, and do not propose it again) or espera (the owner "
@@ -257,10 +257,12 @@ def _list(_args: dict) -> dict:
         unreviewed = [p["id"] for p in data["propuestas"] if p["estado"] == "sin_revisar"][:5]
     for ref in unreviewed:
         _settle(ref)
+    cards = tablero.ready()
     with ledger() as data:
         rows = data["propuestas"]
         refused = [p for p in rows if p["estado"] in ("descartada", "caducada")]
         return {"aprobadas": [_row(p) for p in rows if p["estado"] == "aprobada"],
+                "listas": "el tablero no se ha podido leer" if cards is None else cards,
                 "esperan_a_brais": [_row(p) for p in rows if p["estado"] in ("espera", "preguntada")],
                 "descartadas": [{k: p[k] for k in ("titulo", "motivo")} for p in refused[-40:]],
                 "normas": rules()}

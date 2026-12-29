@@ -484,12 +484,13 @@ reviewer can lower it. The rest goes to a second model (`revisor.py`, `EXPLORADO
 approves, discards or passes it to him; if it does not answer, nothing is approved.
 
 Brais gets at most 3 questions a day (job "Explorador — decisiones", no agent, 09:45) and answers
-«sí D7» or «no D7 motivo» in Telegram. A hook reads it with no model turn, only from a user in
+«sí D7» or «no D7 motivo» in Telegram. A question about a text kept in a card shows that text. A hook reads it with no model turn, only from a user in
 `TELEGRAM_ALLOWED_USERS`. A «sí» with a condition is not taken. 7 days without an answer discards it.
 A yes queues one extra Explorador run (one a day at most) once no question is open. Limit: this
 decides what counts as approved; it does not technically stop the agent from acting on the phone.
 
 The record is `workspace/explorador/propuestas.json`; moving a card on the board is not an answer.
+`action='lista'` also brings every `ready` card: `kanban_list` cuts a full board and hid the newest (2026-12-29).
 Brais's own rules are in `workspace/explorador/normas.md`, on the server only: this repo is public.
 **It is off until `scripts/setup_explorador_job.py` runs after the deploy**; that also changes the prompt.
 Then sync the Guionista's prompt, and clean the old cards with

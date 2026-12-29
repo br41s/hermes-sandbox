@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,37 @@ def show(proposal: dict[str, Any]) -> None:
         logger.warning("explorador: the card of %s could not be updated", proposal.get("id"), exc_info=True)
 
 
+def ready(limit: int = 15) -> Optional[list[dict[str, str]]]:
+    """The cards it can work on now. ``kanban_list`` mixes them with the finished ones and cuts the
+    list, so on 2026-12-29 the newest never reached the agent. None when the board cannot be read."""
+    try:
+        from hermes_cli import kanban_db as kb
+        from hermes_cli.kanban_db_connect import connect_closing
+
+        if not kb.board_exists(BOARD):
+            return []
+        with connect_closing(board=BOARD) as conn:
+            return [{"tarjeta": t.id, "titulo": t.title, "texto": " ".join((t.body or "").split())[:400]}
+                    for t in kb.list_tasks(conn, status="ready", limit=limit)]
+    except Exception:
+        logger.warning("explorador: the ready cards could not be read", exc_info=True)
+        return None
+
+
+def text_of(card: str) -> str:
+    """What a card says, or "" when it does not exist or cannot be read."""
+    try:
+        from hermes_cli import kanban_db as kb
+        from hermes_cli.kanban_db_connect import connect_closing
+
+        with connect_closing(board=BOARD) as conn:
+            task = kb.get_task(conn, card)
+        return (task.body or "").strip() if task else ""
+    except Exception:
+        logger.warning("explorador: the card %s could not be read", card, exc_info=True)
+        return ""
+
+
 def archive_old_captchas(before: int) -> list[str]:
     """Archive the cards blocked by a captcha since before ``before``: nobody but a person can solve one."""
     from hermes_cli import kanban_db as kb
@@ -64,7 +95,7 @@ def archive_old_captchas(before: int) -> list[str]:
         for task in kb.list_tasks(conn, status="blocked"):
             row = conn.execute("SELECT payload, created_at FROM task_events WHERE task_id = ? AND kind = 'blocked' "
                                "ORDER BY id DESC LIMIT 1", (task.id,)).fetchone()
-            if row and row["created_at"] < before and CAPTCHA.search(row["payload"] or ""):
+            if row and row["created_at"] < before and CAPTCHA.search(f"{task.title} {row['payload'] or ''}"):
                 kb.add_comment(conn, task.id, AUTHOR, "Archivada: 14 días esperando un captcha.")
                 if kb.archive_task(conn, task.id):
                     gone.append(task.title)

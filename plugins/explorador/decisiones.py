@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 
 from plugins.explorador import tablero
 from plugins.explorador.propuestas import (
-    ANSWER_DAYS, DAY, MAX_ASKS, REMIND_DAYS, active, find, ledger, move)
+    ANSWER_DAYS, DAY, MAX_ASKS, REMIND_DAYS, active, delicate_reasons, find, ledger, move)
 from plugins.explorador.registry import TZ
 from tools.registry import tool_error
 
@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 JOB_NAME = "Explorador — BigLobster"
 CAPTCHA_DAYS = 14
+CARD_CHARS = 2500  # a whole draft: the Rankia one was 2,100
 
 _REFS = r"D\s?\d{1,5}(?:(?:\s*,\s*|\s+y\s+|\s+)D\s?\d{1,5})*"
 _ANSWER = re.compile(rf"(s[ií]|ok|vale|no)[\s,:]+({_REFS})", re.IGNORECASE)
@@ -139,8 +140,23 @@ def review_step_middleware(tool_name: str = "", args: Optional[dict] = None,
 # The daily message
 # ---------------------------------------------------------------------------
 
+def _refresh(proposal: dict) -> None:
+    """Read a waiting one with today's rules: its stored reason may be a false alarm fixed since."""
+    if proposal["por"] != "norma":
+        return
+    if reasons := delicate_reasons(proposal):
+        proposal["delicado"] = reasons
+    else:
+        move(proposal, "sin_revisar", "norma", "ya no es delicada: la mira el revisor")
+
+
 def _question(proposal: dict) -> str:
     lines = [f"{proposal['id']} · {proposal['titulo']}", proposal["que"]]
+    card = proposal.get("tarjeta") or ""
+    # «Publicar lo que está escrito en la tarjeta» can only be answered with the text in sight.
+    if card and re.search(r"\btarjeta\b", proposal["que"], re.IGNORECASE) and (text := tablero.text_of(card)):
+        more = f"… (sigue en la tarjeta {card})" if len(text) > CARD_CHARS else ""
+        lines.append(f"La tarjeta dice:\n«{text[:CARD_CHARS]}{more}»")
     if proposal["porque"]:
         lines.append(f"Para qué: {proposal['porque']}")
     lines.append(f"Coste: {proposal['coste']}. Te lo pregunto porque {'; '.join(proposal.get('delicado') or ['hay dudas'])}.")
@@ -162,6 +178,8 @@ def daily(now: Optional[float] = None) -> str:
         today = datetime.fromtimestamp(now, TZ).date()
         room = MAX_ASKS - sum(datetime.fromtimestamp(p["preguntada_el"], TZ).date() == today
                               for p in rows if p.get("preguntada_el"))
+        for proposal in [p for p in rows if p["estado"] == "espera"]:
+            _refresh(proposal)
         new = [p for p in rows if p["estado"] == "espera"][:max(0, room)]
         for proposal in new:
             proposal.update(estado="preguntada", preguntada_el=int(now))
