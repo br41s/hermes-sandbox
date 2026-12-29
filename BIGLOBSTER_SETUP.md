@@ -478,7 +478,7 @@ cards are its pending work, and the run report goes to Telegram.
 **Who approves what** (`plugins/explorador/propuestas.py`, 2026-12-28; before, 109 cards waited for
 Brais and about 100 asked for nothing). The code routes each proposal, not the prompt. Success cases go
 to their registry and trends to `workspace/explorador/tendencias.json`, which the Flow Guionista reads;
-neither asks for approval. An action that pays, signs, writes to a person, uses Brais's data or cannot be
+neither asks for approval. An action that signs, writes to a person, uses Brais's data or cannot be
 undone waits for him: the agent's flags and a read of the text both count, and neither the agent nor the
 reviewer can lower it. The rest goes to a second model (`revisor.py`, `EXPLORADOR_REVIEW_MODEL`), which
 approves, discards or passes it to him; if it does not answer, nothing is approved.
@@ -492,6 +492,14 @@ decides what counts as approved; it does not technically stop the agent from act
 The record is `workspace/explorador/propuestas.json`; moving a card on the board is not an answer.
 `action='lista'` also brings every `ready` card: `kanban_list` cuts a full board and hid the newest (2026-12-29).
 Brais's own rules are in `workspace/explorador/normas.md`, on the server only: this repo is public.
+**What it writes for others is checked first** (`plugins/explorador/textos.py`, 2026-12-29, after Brais was
+asked to approve a forum reply with unsourced figures and projects we never did). Code refuses claims about our
+own clients, projects or results and any figure that is not on a page given as source; the second model then
+compares every claim with those pages and with biglobster.top. No answer is a no. A middleware refuses an
+unattended `phone_exec` whose script writes prose that was not checked word for word, so forum replies and
+directory descriptions cannot skip it; it reads string literals, so it stops forgetting, not evasion. What costs
+money is discarded without asking: Brais never pays. After a deploy that changes the prompt, run
+`scripts/sync_prompt_drift.py --source explorador/explorador.prompt`.
 **It is off until `scripts/setup_explorador_job.py` runs after the deploy**; that also changes the prompt.
 Then sync the Guionista's prompt, and clean the old cards with
 `scripts/explorador_decisiones.py limpiar <plan.json>` (dry run without `--apply`; `deshacer` undoes it).

@@ -4,7 +4,8 @@ Until 2026-12-28 every proposal went to the ``review`` column for the owner: 109
 about 100 of them information that asked for nothing. Now the code routes each one:
 
 - a trend is stored for the Flow scriptwriter (``tendencias.json``) and asks for nothing;
-- an action that pays, signs, writes to a person, uses the owner's data or cannot be undone waits for
+- anything that costs money is discarded: the owner never pays (his words, 2026-12-29);
+- an action that signs, writes to a person, uses the owner's data or cannot be undone waits for
   the owner, whatever the agent or the reviewer say (``delicate_reasons``);
 - any other action goes to a second model (``revisor.py``), which approves it, discards it or passes
   it to the owner. It can never lower a delicate one, and without an answer nothing is approved.
@@ -29,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from plugins.explorador import revisor, tablero
+from plugins.explorador import revisor, tablero, textos
 from plugins.explorador.registry import RegistroError, _compact, _http_url, _locked, _norm, _workspace
 
 logger = logging.getLogger(__name__)
@@ -57,12 +58,16 @@ SCHEMA: dict[str, Any] = {
         "the scriptwriter; it needs no approval. action='enviar' (titulo, que = exactly what you would "
         "do, porque, url, coste, and the four yes/no flags) asks for permission; the answer says "
         "aprobada (do it now), descartada (do not, and do not propose it again) or espera (the owner "
-        "decides; go on with something else). action='hecha' (id, resultado) closes an approved one."
+        "decides; go on with something else). If the action publishes or sends a text, `texto` is that exact "
+        "text. action='texto' (texto, fuentes) checks a text that needs no permission, such as a listing's "
+        "description or a helpful reply, and must come before writing it anywhere: every figure and fact needs "
+        "its source page in `fuentes`, and nothing may claim clients, projects or results of ours. "
+        "action='hecha' (id, resultado) closes an approved one."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["lista", "tendencia", "enviar", "hecha"]},
+            "action": {"type": "string", "enum": ["lista", "tendencia", "enviar", "texto", "hecha"]},
             "titulo": {"type": "string", "description": "Short title, in Spanish."},
             "que": {"type": "string", "description": "enviar: the exact action, in Spanish, as the owner would read it."},
             "porque": {"type": "string", "description": "enviar: what BigLobster gains."},
@@ -74,6 +79,9 @@ SCHEMA: dict[str, Any] = {
                 "datos_de_brais": "uses the owner's name, phone, photo or documents",
                 "compromete": "signs, accepts terms, changes what we sell or cannot be undone",
             }.items()},
+            "texto": {"type": "string", "description": "texto / enviar: the exact text others will read."},
+            "fuentes": {"type": "array", "items": {"type": "string"},
+                        "description": "texto / enviar: the pages (https) that say each figure and fact, 3 at most."},
             "tarjeta": {"type": "string", "description": "enviar: the card on the board, if it already has one."},
             "id": {"type": "string", "description": "hecha: the proposal, such as D7."},
             "resultado": {"type": "string", "description": "hecha: what you did, with the link."},
@@ -142,10 +150,24 @@ _DELICATE = {
 }
 
 
+# An action that others will read: the owner and the reviewer must see the words.
+_PUBLISHES = re.compile(
+    r"\b(?:publicar|responder|contestar|comentar|(?:mandar|enviar|escribir) (?:\w+ ){0,2}"
+    r"(?:mensajes?|correos?|emails?|respuestas?|posts?|comentarios?))\b")
+
+
 def _plain(text: str) -> str:
     """``_norm`` drops the currency signs and joins hyphens; here they matter."""
     text = re.sub(r"([€£])", lambda m: {"€": " eur ", "£": " gbp "}[m.group(1)], text or "")
     return _norm(text)
+
+
+NEVER_PAY = "nunca pagamos: solo sitios gratis (Brais, 2026-12-29)"
+
+
+def costs_money(proposal: dict[str, Any]) -> bool:
+    """Its own flag or its cost. Money only mentioned in the text is not proof: that one is asked."""
+    return bool(proposal.get("paga") or _DELICATE["paga"].search(_HARMLESS.sub(" ", _plain(proposal["coste"]))))
 
 
 def delicate_reasons(proposal: dict[str, Any]) -> list[str]:
@@ -187,6 +209,8 @@ def move(proposal: dict, state: str, by: str, reason: str = "") -> None:
 
 def _review(proposal: dict) -> None:
     """Route one proposal. Never approves without an explicit answer from the reviewer."""
+    if costs_money(proposal):
+        return move(proposal, "descartada", "norma", NEVER_PAY)
     reasons = delicate_reasons(proposal)
     if reasons:
         proposal["delicado"] = reasons
@@ -202,7 +226,7 @@ def _review(proposal: dict) -> None:
 
 
 def _row(proposal: dict) -> dict:
-    return {k: proposal.get(k, "") for k in ("id", "titulo", "que", "url", "tarjeta", "estado", "motivo")}
+    return {k: proposal.get(k, "") for k in ("id", "titulo", "que", "texto", "url", "tarjeta", "estado", "motivo")}
 
 
 _ANSWERS = {
@@ -216,6 +240,24 @@ _ANSWERS = {
 }
 
 
+_REWRITE = "No lo publiques ni lo propongas así. Corrige cada problema con una fuente real o quita la frase."
+
+
+def _checked_text(args: dict) -> dict:
+    texto, fuentes = textos.arguments(args)
+    if not texto:
+        raise RegistroError("texto is required")
+    with ledger() as data:
+        held = next((p for p in data["propuestas"] if p.get("texto") and p["estado"] not in ("aprobada", "hecha")
+                     and _compact(p["texto"]) == _compact(texto)), None)
+    if held:
+        return {"aprobado": False, "siguiente": _ANSWERS[held["estado"]]}
+    if problems := textos.check(texto, fuentes, rules()):
+        return {"aprobado": False, "problemas": problems, "siguiente": _REWRITE}
+    textos.keep(texto, fuentes)
+    return {"aprobado": True, "siguiente": "Escríbelo tal cual, sin cambiar nada."}
+
+
 def _send(args: dict) -> dict:
     proposal: dict = {k: _text(args, k, required=k in ("titulo", "que", "coste"))
                 for k in ("titulo", "que", "porque", "coste", "tarjeta")}
@@ -224,10 +266,17 @@ def _send(args: dict) -> dict:
         if not isinstance(args.get(flag), bool):
             raise RegistroError(f"{flag} is required: true or false")
         proposal[flag] = args[flag]
+    texto, fuentes = textos.arguments(args)
+    if not texto and _PUBLISHES.search(_HARMLESS.sub(" ", _plain(f"{proposal['titulo']} . {proposal['que']}"))):
+        raise RegistroError("this publishes or sends a text: pass it whole in texto, with its fuentes")
+    proposal.update(texto=texto, fuentes=fuentes)
     with ledger() as data:
         known = next((p for p in data["propuestas"] if _same(p, proposal)), None)
         if known:
             return {**_row(known), "repetida": True, "siguiente": _ANSWERS[known["estado"]]}
+    if texto and (problems := textos.check(texto, fuentes, rules())):
+        return {"estado": "rechazado", "problemas": problems, "siguiente": _REWRITE}
+    with ledger() as data:
         number = max((int(p["id"][1:]) for p in data["propuestas"]), default=0) + 1
         proposal["id"] = f"D{number}"
         proposal["creada"] = int(time.time())
@@ -308,7 +357,8 @@ def recent_trends(limit: int = 5) -> list[dict]:
         return []
 
 
-ACTIONS: dict[str, Callable[[dict], dict]] = {"lista": _list, "tendencia": _trend, "enviar": _send, "hecha": _done}
+ACTIONS: dict[str, Callable[[dict], dict]] = {"lista": _list, "tendencia": _trend, "enviar": _send,
+                                           "texto": _checked_text, "hecha": _done}
 
 
 def handle(args: dict[str, Any], **_kwargs: Any) -> str:
