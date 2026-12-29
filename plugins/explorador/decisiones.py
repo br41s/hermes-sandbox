@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 
 from plugins.explorador import tablero
 from plugins.explorador.propuestas import (
-    ANSWER_DAYS, DAY, MAX_ASKS, REMIND_DAYS, active, delicate_reasons, find, ledger, move)
+    ANSWER_DAYS, DAY, MAX_ASKS, NEVER_PAY, REMIND_DAYS, active, costs_money, delicate_reasons, find, ledger, move)
 from plugins.explorador.registry import TZ
 from tools.registry import tool_error
 
@@ -29,7 +29,8 @@ CARD_CHARS = 2500  # a whole draft: the Rankia one was 2,100
 _REFS = r"D\s?\d{1,5}(?:(?:\s*,\s*|\s+y\s+|\s+)D\s?\d{1,5})*"
 _ANSWER = re.compile(rf"(s[ií]|ok|vale|no)[\s,:]+({_REFS})", re.IGNORECASE)
 _JOIN = re.compile(r"[\s,.;]*(?:y\s+(?=(?:s[ií]|ok|vale|no)\b))?", re.IGNORECASE)
-_LOOKS_LIKE_ONE = re.compile(r"\s*(?:s[ií]|ok|vale|no)[\s,:]+D\s?\d", re.IGNORECASE)
+# «d3, no se dan mis datos» too: it went to the model, which said «apuntado» and changed nothing (2026-12-29).
+_LOOKS_LIKE_ONE = re.compile(r"\s*(?:(?:s[ií]|ok|vale|no)[\s,:]+)?D\s?\d{1,5}\b(?!\s*\?)", re.IGNORECASE)
 HOW = "Contesta «sí {0}» o «no {0}», con el número de cada una. Para un «no» puedes añadir el motivo."
 
 
@@ -144,7 +145,9 @@ def _refresh(proposal: dict) -> None:
     """Read a waiting one with today's rules: its stored reason may be a false alarm fixed since."""
     if proposal["por"] != "norma":
         return
-    if reasons := delicate_reasons(proposal):
+    if costs_money(proposal):
+        move(proposal, "descartada", "norma", NEVER_PAY)
+    elif reasons := delicate_reasons(proposal):
         proposal["delicado"] = reasons
     else:
         move(proposal, "sin_revisar", "norma", "ya no es delicada: la mira el revisor")
@@ -152,7 +155,10 @@ def _refresh(proposal: dict) -> None:
 
 def _question(proposal: dict) -> str:
     lines = [f"{proposal['id']} · {proposal['titulo']}", proposal["que"]]
-    card = proposal.get("tarjeta") or ""
+    if proposal.get("texto"):
+        lines.append(f"El texto exacto:\n«{proposal['texto']}»")
+        lines += [f"Fuente: {url}" for url in proposal.get("fuentes") or []]
+    card = "" if proposal.get("texto") else proposal.get("tarjeta") or ""
     # «Publicar lo que está escrito en la tarjeta» can only be answered with the text in sight.
     if card and re.search(r"\btarjeta\b", proposal["que"], re.IGNORECASE) and (text := tablero.text_of(card)):
         more = f"… (sigue en la tarjeta {card})" if len(text) > CARD_CHARS else ""

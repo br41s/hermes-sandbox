@@ -8,7 +8,7 @@ import pytest
 
 from hermes_cli import kanban_db as kb
 from hermes_cli.kanban_db_connect import connect_closing
-from plugins.explorador import decisiones, propuestas, revisor, tablero
+from plugins.explorador import decisiones, propuestas, revisor, tablero, textos
 from scripts import explorador_decisiones as cli
 
 OWNER = "42"
@@ -37,6 +37,7 @@ def reviewer(monkeypatch):
         return answers["next"]
 
     monkeypatch.setattr(revisor, "review", review)
+    monkeypatch.setattr(textos, "check", lambda text, sources, rules: [])
     return answers
 
 
@@ -58,7 +59,7 @@ def say(text, user=OWNER, platform="telegram"):
 
 
 def ask_one(reviewer, **changes):
-    row = send(**{"paga": True, **changes})
+    row = send(**{"compromete": True, **changes})
     assert row["id"] in decisiones.daily()
     return row
 
@@ -75,16 +76,22 @@ def test_the_reviewer_decides_what_is_not_delicate(home, reviewer, decision, sta
 
 
 @pytest.mark.parametrize("changes", [
-    {"paga": True}, {"contacta_personas": True}, {"datos_de_brais": True}, {"compromete": True},
-    {"coste": "19 USD/mes"}, {"coste": "499€ al año"}, {"coste": "$5"}, {"coste": "10 euros"},
+    {"contacta_personas": True}, {"datos_de_brais": True}, {"compromete": True},
     {"que": "Pagar el plan anual"}, {"que": "Mandar un mensaje privado al administrador"},
     {"que": "Enviar un email a la directora"}, {"que": "Rellenar con nombre y teléfono de Brais"},
     {"que": "Firmar el acuerdo de socio"}, {"que": "Eliminar la ficha antigua"},
     {"que": "Dar la tarjeta para el alta escrita en el foro"}, {"que": "Entrar sin presentarse y escribir a los socios"},
 ])
 def test_a_delicate_one_never_reaches_the_reviewer(home, reviewer, changes):
-    assert send(**changes)["estado"] == "espera"
+    assert send(**{"texto": "Un texto.", **changes})["estado"] == "espera"
     assert reviewer["asked"] == []
+
+
+@pytest.mark.parametrize("changes", [{"paga": True}, {"coste": "19 USD/mes"}, {"coste": "499€ al año"},
+                                     {"coste": "$5"}, {"coste": "10 euros"}])
+def test_what_costs_money_is_discarded_without_asking(home, reviewer, changes):
+    assert send(**changes)["estado"] == "descartada"
+    assert reviewer["asked"] == [] and decisiones.daily() == ""
 
 
 @pytest.mark.parametrize("coste", ["gratis", "gratis, no pide tarjeta", "0 €", "sin ningún pago", "$0"])
@@ -95,7 +102,7 @@ def test_saying_it_is_free_is_not_delicate(home, reviewer, coste):
 @pytest.mark.parametrize("que", ["Publicar el texto escrito en la tarjeta", "Seguir la tarjeta t_0b7ed11b",
                                  "Unirse solo para leer, sin presentarse ni escribir"])
 def test_a_board_card_or_only_reading_is_not_delicate(home, reviewer, que):
-    assert send(que=que)["estado"] == "aprobada"
+    assert send(que=que, texto="Un texto.")["estado"] == "aprobada"
 
 
 def test_without_a_reviewer_nothing_is_approved_and_the_next_run_asks_again(home, reviewer):
@@ -150,6 +157,7 @@ def test_off_until_the_setup_script_creates_the_record(home, reviewer):
     ("sí D3, no D4", [("D3", True, ""), ("D4", False, "")]),
     ("sí D3 y D5 y no D4", [("D3", True, ""), ("D5", True, ""), ("D4", False, "")]),
     ("sí D7 pero sin pagar", []), ("sí D7 no", []), ("sí D7 no D7", []), ("sí D3, no D4 porque D5", []),
+    ("d3, mis datos no se dan nunca. D5 nunca pagamos", []), ("D7", []), ("D7?", None),
     ("sí", None), ("no me gusta D7", None), ("qué es D7", None), ("sí, D-7 grados", None), ("", None),
 ])
 def test_only_a_clear_answer_counts(text, expected):
@@ -192,13 +200,13 @@ def test_the_last_yes_queues_one_run_a_day(home, reviewer, monkeypatch):
     runs = []
     monkeypatch.setattr(decisiones, "_run_now", lambda: runs.append(1) or True)
     for n in range(3):
-        send(paga=True, titulo=f"Propuesta {n}", url="")
+        send(compromete=True, titulo=f"Propuesta {n}", url="")
     decisiones.daily()
     say("sí D1")
     assert runs == []  # two questions are still open
     say("sí D2, no D3")
     assert runs == [1]
-    send(paga=True, titulo="Otra", url="")
+    send(compromete=True, titulo="Otra", url="")
     say("sí D4")
     assert runs == [1]
 
@@ -207,7 +215,7 @@ def test_the_last_yes_queues_one_run_a_day(home, reviewer, monkeypatch):
 
 def test_three_questions_a_day_and_the_rest_wait(home, reviewer):
     for n in range(5):
-        send(paga=True, titulo=f"Propuesta {n}", url="")
+        send(compromete=True, titulo=f"Propuesta {n}", url="")
     now = time.time()
     first = decisiones.daily(now=now)
     assert [f"D{n} ·" in first for n in range(1, 6)] == [True, True, True, False, False]
@@ -238,23 +246,28 @@ def test_old_captcha_cards_are_archived_and_other_blocks_are_not(home):
     assert [card(c).status for c in (captcha, titled, phone)] == ["archived", "archived", "blocked"]
 
 
-def test_the_question_shows_the_text_kept_in_the_card(home, reviewer):
+def test_the_question_shows_the_text_it_would_publish(home, reviewer):
+    send(contacta_personas=True, que="Publicar una respuesta", texto="Hola a todos.", fuentes=["https://f.example/a"])
+    assert "«Hola a todos.»\nFuente: https://f.example/a" in decisiones.daily()
+
+
+def test_an_old_question_shows_the_text_kept_in_the_card(home, reviewer):
     with connect_closing(board=tablero.BOARD) as conn:
         ref = kb.create_task(conn, title="Foro", body="Hola, soy " + "x" * 4000, assignee="explorador",
                              board=tablero.BOARD)
-    send(contacta_personas=True, que="Publicar la respuesta escrita en la tarjeta", tarjeta=ref)
+    send(contacta_personas=True, que="Usar lo escrito en la tarjeta", tarjeta=ref)
     text = decisiones.daily()
     assert "Hola, soy" in text and f"sigue en la tarjeta {ref}" in text and len(text) < 3500
 
 
 def test_a_reason_that_was_a_false_alarm_is_corrected_before_asking(home, reviewer):
-    free, still = send(paga=True), send(paga=True, titulo="Otra", url="", contacta_personas=True)
+    free, still = send(datos_de_brais=True), send(datos_de_brais=True, titulo="Otra", url="", contacta_personas=True)
     data = json.loads(propuestas.ledger_path().read_text())
     for row in data["propuestas"]:
-        row["paga"] = False
+        row["datos_de_brais"] = False
     propuestas.ledger_path().write_text(json.dumps(data))
     text = decisiones.daily()
-    assert f"{still['id']} ·" in text and f"{free['id']} ·" not in text and "cuesta dinero" not in text
+    assert f"{still['id']} ·" in text and f"{free['id']} ·" not in text and "datos personales" not in text
     assert free["id"] in [p["id"] for p in call(action="lista")["aprobadas"]]  # by the reviewer, not by the rule
 
 

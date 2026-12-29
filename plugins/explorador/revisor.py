@@ -34,22 +34,22 @@ Contesta "brais" si cuesta dinero, compromete a la empresa, escribe a una person
 Devuelve solo este JSON: {"decision": "aprobar" | "descartar" | "brais", "motivo": "<una frase en español, de 25 palabras como mucho>"}"""
 
 
-def review(proposal: dict[str, Any], rules: str, *, client=None) -> Optional[tuple[str, str]]:
+def ask(system: str, facts: dict[str, Any], *, max_tokens: int = 300, client=None) -> Optional[dict]:
+    """One JSON answer from the second model, or None when there is no usable one."""
     from plugins.shorts._env import env
 
     key = env("OPENROUTER_API_KEY")
     if not key:
         logger.warning("explorador reviewer: no OPENROUTER_API_KEY in scope")
         return None
-    facts = {k: proposal.get(k, "") for k in ("titulo", "que", "porque", "coste", "url")}
     body = {
         "model": env("EXPLORADOR_REVIEW_MODEL") or DEFAULT_MODEL,
         "messages": [
-            {"role": "system", "content": f"{RUBRIC}\n\nNORMAS DE BRAIS:\n{rules or '(ninguna más)'}"},
+            {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(facts, ensure_ascii=False)},
         ],
         "temperature": 0,
-        "max_tokens": 300,
+        "max_tokens": max_tokens,
         "reasoning": {"enabled": False},
         "response_format": {"type": "json_object"},
         # Privacy policy on OpenRouter calls (CLAUDE.md): providers that keep nothing.
@@ -70,10 +70,18 @@ def review(proposal: dict[str, Any], rules: str, *, client=None) -> Optional[tup
         if resp.status_code >= 400:
             raise RuntimeError(f"HTTP {resp.status_code} {resp.text[:200]}")
         answer = _json_block(resp.json()["choices"][0]["message"]["content"] or "")
-        decision = answer.get("decision")
-        if decision not in DECISIONS:
-            raise ValueError(f"unknown decision {str(decision)[:40]!r}")
-        return decision, " ".join(str(answer.get("motivo") or "").split())[:300]
-    except Exception:  # no answer is not a yes: the proposal stays unreviewed
+        return answer if isinstance(answer, dict) else None
+    except Exception:  # no answer is not a yes
         logger.warning("explorador reviewer unavailable", exc_info=True)
         return None
+
+
+def review(proposal: dict[str, Any], rules: str, *, client=None) -> Optional[tuple[str, str]]:
+    facts = {k: proposal.get(k, "") for k in ("titulo", "que", "texto", "porque", "coste", "url")}
+    answer = ask(f"{RUBRIC}\n\nNORMAS DE BRAIS:\n{rules or '(ninguna más)'}", facts, client=client)
+    if answer is None:
+        return None
+    if answer.get("decision") not in DECISIONS:
+        logger.warning("explorador reviewer: unknown decision %r", str(answer.get("decision"))[:40])
+        return None
+    return answer["decision"], " ".join(str(answer.get("motivo") or "").split())[:300]
