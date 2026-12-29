@@ -60,7 +60,7 @@ def _dict(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _noted(home: Path) -> dict[date, dict]:
+def noted(home: Path) -> dict[date, dict]:
     try:
         days = _dict(json.loads((home / "incidents" / "history.json").read_text(encoding="utf-8-sig"))["days"])
     except FileNotFoundError:
@@ -80,11 +80,11 @@ def _noted(home: Path) -> dict[date, dict]:
 def load(home: Path, now: float) -> History:
     today = local_day(now)
     days = [today - timedelta(days=n) for n in range(DAYS - 1, -1, -1)]
-    noted = _noted(home)
+    watched = noted(home)
     runs, unreadable = {}, []
     for name, store in stores(home):
         kept = {day: {job: Counter(counts) for job, counts in _dict(_dict(facts.get("runs")).get(name)).items()}
-                for day, facts in noted.items() if name in _dict(facts.get("runs"))}
+                for day, facts in watched.items() if name in _dict(facts.get("runs"))}
         try:
             live = run_days(store)
         except sqlite3.Error:
@@ -94,7 +94,7 @@ def load(home: Path, now: float) -> History:
         if live.since:
             kept |= {day: live.days.get(day, {}) for day in days if day >= live.since}
         runs[name] = kept
-    return History(days, runs, unreadable, noted)
+    return History(days, runs, unreadable, watched)
 
 
 def grouped(history: History, stores_of: dict[str, tuple[str, ...]], owner: Callable[[str, str], str]) -> History:

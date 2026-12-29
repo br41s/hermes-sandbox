@@ -377,20 +377,27 @@ out by the dashboard's order sweep, within 10 minutes.
 
 ## Each project's metrics (`/control/metricas`)
 
-Visits, Google clicks, orders, contact forms, chats and networks of biglobster.top and of each customer: the last 30 days
-against the 30 before, and one chart per figure. Page: `hermes_cli/bl_control_metrics.py`. Figures: `hermes_cli/bl_metrics/`,
-one file per site in `/opt/data/project-metrics/<host>.json` (daily counts and money only, 400 days, never a person's data;
-`bl_purge.py` deletes a customer's). A figure nobody counts says why; it is never shown as 0.
+What the web, Google, the shop, the messages, the networks, the blog and the AI bill did for biglobster.top and for each
+customer: the last 30 days against the 30 before, any month (`?mes=2026-12`), or month by month (`?vista=meses`). Pages:
+`hermes_cli/bl_control_metrics.py` (all projects) and `bl_control_project.py` (one). Figures: `hermes_cli/bl_metrics/`, one file
+per site in `/opt/data/project-metrics/<host>.json`: daily sums and money, plus what is public (our posts, article titles, page
+addresses, product names) and Google's own searches; never a person's data. **biglobster.top's history is kept for good, a
+customer's 400 days** (Brais, 2026-12-29; `store.oldest`), and `bl_purge.py` deletes a customer's. A figure nobody counts says
+why; it is never shown as 0.
 
 | Figure | Where it comes from | Needs |
 |---|---|---|
 | Visits of biglobster.top | its own cookie-free counter (`src/visits.js` in that repo), sent every 10 min to `POST /api/bl/visits`, signed with `BL_RENTAL_WEBHOOK_SECRET` | nothing new |
 | Visits of a customer | the same counter in their site (bl-site-package 1.56.0), read with the panel's password | their site updated, and the counter on (panel, first screen; new sites come with it on) |
-| Google clicks | Search Console, with the accounts the weekly watch uses | nothing new |
+| Pages opened, kind of origin, phone or computer | the same two counters, as separate sums of the day, never crossed | the site's counter from 2026-12-29 on (bl-site-package 1.57.0); earlier days have none |
+| Google clicks, position, searches, pages, countries, devices | Search Console, with the accounts the weekly watch uses. The tables once a day; each whole month once, back to Google's 16 months | nothing new |
 | Orders and forms of a customer | their site's panel API, with the profile's own password | a bl-site-package site; not WordPress |
+| Products ordered | each order of a customer opened once, 60 a run; only product, units and price are kept | as above |
+| Articles and their clicks | a customer's `/api/blog/posts`; ours, the two feeds. Clicks: Search Console's `/blog/` pages | nothing new |
+| AI spend, outages | the hourly watcher's `incidents/history.json`, since 2026-12-27. Spend is per OpenRouter key: BigLobster's includes the projects that share its key | a customer: their own key, and a site the watcher probes |
 | Orders and forms of BigLobster | the subjects of the notices its web e-mails to `hola@`, counted over IMAP by the script, headers only | Prospector's Gmail to receive that mail. The daily `TEST:` mail proves it; without one in 3 days the page says so |
 | Chats | the lead bot counts them in Chatwoot (`scripts/whatsapp-lead-bot/src/stats.js`) and sends them every 3 h to `POST /api/bl/chat/stats`, signed with `BL_CHAT_REGISTRY_SECRET` | nothing new |
-| Networks | Meta and YouTube, BigLobster's own accounts | the keys the shorts already use |
+| Networks, and each post (30 days back, once a day; older ones keep their last figures) | Meta and YouTube, BigLobster's own accounts | the keys the shorts already use |
 
 The collector runs inside `incident_sweep.sh`, after the sweep, at most every 6 hours. By hand, as the hermes user:
 `.venv/bin/python -m hermes_cli.bl_metrics.collect`. What failed is on the page and in `project-metrics/last-run.log`.

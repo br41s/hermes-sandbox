@@ -63,7 +63,7 @@ def _store(found: dict[str, dict[str, dict[str, int]]], now: datetime) -> None:
     for host, series in found.items():
         file = store.path(home, host, store.CHATS)
         data = store.read(file)
-        store.add(data, "series", series, today)
+        store.add(data, "series", series, store.oldest(host, today))
         data["sources"] = {"chats": {"at": now.isoformat(), "error": ""}}
         store.save(file, data)
 
