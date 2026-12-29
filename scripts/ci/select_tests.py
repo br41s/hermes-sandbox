@@ -86,12 +86,14 @@ class Selection:
 # Tests that must see every PR whatever its diff: the plugin loader, the tool
 # registry and toolsets, and the discovery guard are the harness that every
 # other test runs through. A change anywhere can break them, and no import
-# edge points back to them.
+# edge points back to them. The boundary lint reads the whole tree as text, so
+# five plugin PRs in a row merged green and left main red (2026-12-29).
 ALWAYS_RUN: tuple[str, ...] = (
     "tests/plugins/test_plugin_loader.py",
     "tests/tools/test_registry.py",
     "tests/tools/test_toolsets.py",
     "tests/scripts/test_check_tool_discovery.py",
+    "tests/scripts/test_boundary_lint.py",
 )
 
 # How tests are collected, sliced and imported. A change here can alter every
