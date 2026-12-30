@@ -47,7 +47,7 @@ INJECT = [
     # Langfuse, BigLobster's own project (stage 3 step 0c). A satellite store's
     # scope is its .env only, so without these a moved job traces nowhere, with
     # no error. The two keys are ALSO in TENANT_EXCLUDE: rentals trace into a
-    # separate project, pinned in sync_envs from HERMES_RENTAL_LANGFUSE_*.
+    # project of its own, pinned in sync_envs from HERMES_RENTAL_LANGFUSE_<PROFILE>_*.
     # The base URL and labels are not secrets and reach every profile; the plugin
     # reads the HERMES_-prefixed name first, then the bare one, so both sync.
     "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
@@ -113,8 +113,16 @@ TENANT_EXCLUDE = ("OPENROUTER_API_KEY", "PEXELS_API_KEY", "EXA_API_KEY", "HUGGIN
 # Rentals trace into their OWN Langfuse project (decided 2026-09-29,
 # ops/multiplex-stage3-plan.md "Rental Langfuse"): a key in a client profile's reach
 # can be read by that client's agent, and a Langfuse key pair reads every trace in
-# its project. Pinned on every boot so a rotation in Zeabur reaches every rental.
-RENTAL_LANGFUSE_SOURCE = ("HERMES_RENTAL_LANGFUSE_PUBLIC_KEY", "HERMES_RENTAL_LANGFUSE_SECRET_KEY")
+# its project. So each rental has a project of its own (Brais, 2026-12-30; one pair served
+# them all before), named by its profile: rental_langfuse_source("bl-dani") ->
+# HERMES_RENTAL_LANGFUSE_BL_DANI_PUBLIC_KEY / _SECRET_KEY in the service env. No pair of its
+# own = no tracing, never another's. Pinned on every boot so a rotation reaches the rental.
+def rental_langfuse_source(profile: str) -> tuple[str, str]:
+    """The service-env names of ``profile``'s own Langfuse pair."""
+    slug = re.sub(r"[^A-Z0-9]+", "_", profile.upper()).strip("_")
+    return f"HERMES_RENTAL_LANGFUSE_{slug}_PUBLIC_KEY", f"HERMES_RENTAL_LANGFUSE_{slug}_SECRET_KEY"
+
+
 # Every name the plugin resolves a key from (plugins/observability/langfuse
 # _build_client: HERMES_LANGFUSE_* first, then LANGFUSE_*).
 LANGFUSE_KEY_NAMES = ("HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
@@ -211,7 +219,7 @@ def is_rented_tenant(env_path: Path) -> bool:
 def rental_langfuse_pin(public_key: str, secret_key: str) -> dict:
     """The four Langfuse key lines every rental .env gets, on every boot.
 
-    The rental pair under the names the plugin reads first, and the bare
+    The rental's own pair under the names the plugin reads first, and the bare
     LANGFUSE_* names pinned EMPTY. Unset (either half missing) pins all four empty.
     Empty, never absent: a fork profile job's scope is ``{**os.environ, **.env}``,
     so a missing line resolves BigLobster's key from the service env, while

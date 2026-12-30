@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def test_boot_reconcile_reexports_the_env_pins_contract():
     from hermes_cli.fork_ext import boot_reconcile, env_pins
 
-    for name in ("INJECT", "TENANT_EXCLUDE", "RENTAL_LANGFUSE_SOURCE",
+    for name in ("INJECT", "TENANT_EXCLUDE", "rental_langfuse_source",
                  "sync_env_file", "is_rented_tenant", "rental_langfuse_pin"):
         assert getattr(boot_reconcile, name) is getattr(env_pins, name), name
 

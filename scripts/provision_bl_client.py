@@ -868,7 +868,7 @@ def _sync_rental_env_now(env_path: Path, environ) -> None:
 
     home = env_path.parent.parent.parent
     env_pins.sync_env_file(env_path, environ, exclude=env_pins.TENANT_EXCLUDE)
-    public_key, secret_key = (env_pins._resolve(home, environ, v) for v in env_pins.RENTAL_LANGFUSE_SOURCE)
+    public_key, secret_key = (env_pins._resolve(home, environ, v) for v in env_pins.rental_langfuse_source(env_path.parent.name))
     env_pins._pin_vars(env_path, env_pins.rental_langfuse_pin(public_key, secret_key))
 
 
