@@ -311,6 +311,15 @@ test("invented links on the customer's site are stripped; known ones and foreign
   assert.ok(cleaned.includes("https://example.org/x."));
 });
 
+test("a bl-site page, keyed by name with its address in url, can be linked", () => {
+  const site = "https://s.example";
+  const knowledge = { business: { site_url: site }, pages: { servicios: { title: "Servicios", url: "/servicios", text: "Asesoría" } } };
+  assert.match(buildKnowledgeBlock(knowledge, "hola", site), /Página https:\/\/s\.example\/servicios — Servicios:/);
+  const { reply, dropped } = stripUnknownSiteLinks(`Más info en ${site}/servicios.`, site, knownSiteUrls(knowledge, site));
+  assert.equal(dropped, 0);
+  assert.equal(reply, `Más info en ${site}/servicios.`);
+});
+
 test("the reference block before the per-turn marker is identical for different messages (cacheable prefix)", () => {
   const knowledge = {
     business: { name: "Shop" },
