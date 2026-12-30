@@ -104,6 +104,7 @@ SITE_KEY_RE = re.compile(r"^0x[0-9A-Za-z_-]{10,40}$")
 READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
 DEPLOY_TIMEOUT = 900  # a redeploy's build; with the blank check after it, inside Hermes's 30 min
 RELEASED_PACKAGE_JSON = "https://raw.githubusercontent.com/br41s/bl-site-package/main/package.json"
+PACKAGE_CONTENTS = "https://api.github.com/repos/br41s/bl-site-package/contents/package.json?ref=main"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 # The shared Turnstile widget (hostnames sites.biglobster.top and cliente.biglobster.top, Brais
 # 2026-12-15): its site key is public by design; its secret is read from the Hermes container.
@@ -168,23 +169,50 @@ def coolify(method: str, path: str, token: str, body: dict | None = None):
         return json.loads(text) if text else {}
 
 
-def hermes_secrets() -> dict:
-    """Each ``SECRETS`` value for the new site, read from the Hermes container; refuses if one is missing."""
+def hermes_container() -> str:
     names = subprocess.run(["docker", "ps", "--filter", f"name=^/{HERMES_APP}-", "--format", "{{.Names}}"],
                            capture_output=True, text=True, timeout=30, check=True).stdout.split()
     if len(names) != 1:
         raise RuntimeError(f"expected one Hermes container, found {len(names)}")
+    return names[0]
+
+
+def hermes_env(container: str, name: str) -> str:
+    return subprocess.run(["docker", "exec", container, "printenv", name],
+                          capture_output=True, text=True, timeout=30, check=False).stdout.strip()
+
+
+def hermes_secrets() -> dict:
+    """Each ``SECRETS`` value for the new site, read from the Hermes container; refuses if one is missing."""
+    container = hermes_container()
     values = {}
     for site_var, hermes_var in SECRETS:
-        value = subprocess.run(["docker", "exec", names[0], "printenv", hermes_var],
-                               capture_output=True, text=True, timeout=30, check=False).stdout.strip()
+        value = hermes_env(container, hermes_var)
         if len(value) < 20:
             raise RuntimeError(f"the Hermes container has no {hermes_var}")
         values[site_var] = value
     return values
 
 
-def site_json(url: str):
+def released_package():
+    """bl-site-package's package.json on main, read with Hermes's GitHub token (the repo may be private).
+
+    Falls back to the anonymous read, which works while the repo is public. None when unreadable."""
+    try:
+        token = hermes_env(hermes_container(), "GITHUB_TOKEN")
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        token = ""
+    if token:
+        request = urllib.request.Request(PACKAGE_CONTENTS, headers={
+            "Accept": "application/vnd.github.raw+json", "User-Agent": "hermes-sites-runner/1"})
+        request.add_unredirected_header("Authorization", f"Bearer {token}")  # never sent on to a redirect
+        package = site_json(request)
+        if isinstance(package, dict):
+            return package
+    return site_json(RELEASED_PACKAGE_JSON)
+
+
+def site_json(url: str | urllib.request.Request):
     try:
         with urllib.request.urlopen(url, timeout=15) as response:
             return json.loads(response.read().decode())
@@ -348,7 +376,7 @@ def redeploy_app(token: str, task: dict) -> dict:
         if not isinstance(before, dict) or before.get("configured") is not False:
             return {"ok": False, "untouched": True, "coolify_uuid": uuid,
                     "error": f"{site} does not answer as a blank site, so it is not redeployed"}
-        main = site_json(RELEASED_PACKAGE_JSON)
+        main = released_package()
         if not isinstance(main, dict) or main.get("version") != version:
             return {"ok": False, "untouched": True, "coolify_uuid": uuid,
                     "error": f"main is no longer v{version} (or unreadable): the reference did not pass it"}

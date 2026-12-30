@@ -1218,3 +1218,22 @@ def test_a_meta_error_keeps_the_code_never_the_body_or_the_token(monkeypatch):
     with pytest.raises(runner.GraphError) as caught:
         runner.graph("the phone number", "GET", "1?fields=x", WA_TOKEN)
     assert caught.value.code == 190 and WA_TOKEN not in str(caught.value)
+
+
+# ── bl-site-package's version while its repo is private ─────────────────────
+
+
+def test_the_released_version_is_read_with_hermes_token_and_falls_back_to_the_public_address(monkeypatch):
+    asked = []
+
+    def site_json(target):
+        asked.append(target)
+        return None if isinstance(target, str) else {"version": "1.60.0"}
+    monkeypatch.setattr(runner, "site_json", site_json)
+    monkeypatch.setattr(runner, "hermes_container", lambda: "hermes")
+    monkeypatch.setattr(runner, "hermes_env", lambda container, name: "tok" if name == "GITHUB_TOKEN" else "")
+    assert runner.released_package() == {"version": "1.60.0"}
+    assert asked[0].unredirected_hdrs["Authorization"] == "Bearer tok" and not asked[0].headers.get("Authorization")
+
+    monkeypatch.setattr(runner, "hermes_env", lambda container, name: "")
+    assert runner.released_package() is None and asked[-1] == runner.RELEASED_PACKAGE_JSON
