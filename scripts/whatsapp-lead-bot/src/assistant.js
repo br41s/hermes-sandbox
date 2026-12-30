@@ -197,7 +197,8 @@ export function buildKnowledgeBlock(knowledge, visitorMessage, siteUrl = "", mat
     }
   }
   const pages = knowledge.pages || {};
-  for (const [url, page] of Object.entries(pages)) {
+  for (const [key, page] of Object.entries(pages)) {
+    const url = pageAddress(key, page);
     const pageUrl = abs(url) || (url.startsWith("/") ? url : null);
     if (!pageUrl && /^[a-z]+:/i.test(url)) continue; // foreign absolute URL: not ours
     if (page && typeof page === "object" && page.text) {
@@ -302,6 +303,13 @@ function newestIncomingText(chatwootMessages) {
   return incoming.length ? String(incoming[incoming.length - 1].content || "") : "";
 }
 
+// A page's address. bl-site keys its pages by name ("servicios") and gives the
+// address in `url`; the other sources use the address itself as the key. Read
+// as a key, "servicios" is no address: its link was dropped as invented.
+function pageAddress(key, page) {
+  return typeof page?.url === "string" && page.url ? page.url : key;
+}
+
 // Every absolute URL the model is allowed to use: whatever the reference
 // block contains. Built from the same sources with the same abs() rule.
 export function knownSiteUrls(knowledge, siteUrl = "", matches = null) {
@@ -311,7 +319,7 @@ export function knownSiteUrls(knowledge, siteUrl = "", matches = null) {
   const add = (u) => { const a = abs(u); if (typeof a === "string" && /^https?:/.test(a)) out.add(a.replace(/\/+$/, "")); };
   for (const p of [...(knowledge?.products || []), ...(matches?.products || [])]) { add(p.url); add(p.url_es); }
   for (const c of [...(knowledge?.categories || []), ...(matches?.categories || [])]) add(c.url);
-  for (const u of Object.keys(knowledge?.pages || {})) add(u);
+  for (const [key, page] of Object.entries(knowledge?.pages || {})) add(pageAddress(key, page));
   for (const a of [...(knowledge?.articles || []), ...(matches?.articles || [])]) add(a.url);
   for (const items of Object.values(knowledge?.faq || {})) for (const it of items || []) add(it.url);
   if (siteUrl) { add(siteUrl); add(siteUrl + "/productos/"); add(siteUrl + "/contacto"); }

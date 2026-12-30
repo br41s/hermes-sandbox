@@ -102,7 +102,8 @@ function pageCandidates(feed, add) {
     if (!page || typeof page !== "object") continue;
     const title = sanitize(page.title) || path;
     for (const chunk of pageChunks(page.text)) {
-      add({ fuente: "pagina", titulo: title, text: chunk, url: path });
+      // bl-site keys its pages by name and gives the address in `url`.
+      add({ fuente: "pagina", titulo: title, text: chunk, url: typeof page.url === "string" && page.url ? page.url : path });
     }
   }
 }
