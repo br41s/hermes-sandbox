@@ -44,12 +44,12 @@ os.environ.setdefault("HERMES_HOME", os.path.join(os.path.expanduser("~"), ".her
 from cron.fork_ext.move import _in_home
 from cron.fork_ext.prompt_sync import prompt_sha as _prompt_sha
 from cron.jobs import list_jobs, update_job
+from hermes_cli.fork_ext.private_files import source_path
 from tools.cronjob_tools import _scan_cron_prompt
 
 
 def _read_source(source: str) -> str:
-    path = Path(REPO_ROOT) / source
-    return path.read_text(encoding="utf-8-sig")
+    return source_path(source, Path(REPO_ROOT)).read_text(encoding="utf-8-sig")
 
 
 def _stores() -> list[tuple[str, Path]]:

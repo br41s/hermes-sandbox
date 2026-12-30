@@ -25,6 +25,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 from agent.context_compressor import MAX_ITERATIONS_SUMMARY_REQUEST
 from agent.redact import redact_sensitive_text
+from hermes_cli.fork_ext.private_files import source_path
 from sqlite_support import ExitSafeConnection
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -203,7 +204,7 @@ def prompt_state(job: dict[str, Any], repo: Path) -> dict[str, Any]:
         "chars": len(live), "sha": hashlib.sha256(live.strip().encode()).hexdigest()[:12]}
     source = job.get("prompt_source")
     if source:
-        path = repo / str(source)
+        path = source_path(str(source), repo)
         if not path.is_file():
             state["drift"] = "source file missing in the image"
         else:

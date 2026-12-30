@@ -113,6 +113,7 @@ from hermes_cli.profiles import (  # profile-create: ok — a rental gets no bun
     validate_profile_name,
 )
 from cron.jobs import compute_next_run, create_job, list_jobs, update_job
+from hermes_cli.fork_ext.private_files import source_path
 from hermes_time import now as hermes_now
 from scripts.bl_site_setup import apply_site_template, validate_answers
 from tools.maintenance_mail import valid_address
@@ -1050,7 +1051,7 @@ def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[s
                 canon, agent_key, schedule_kind, runs, maint_ready_hour, maint_tz, first_now)
             job_model = _job_model(agent_key)
             job_kwargs: dict[str, Any] = dict(
-                prompt=Path(REPO_ROOT, source).read_text(encoding="utf-8-sig"),
+                prompt=source_path(source, Path(REPO_ROOT)).read_text(encoding="utf-8-sig"),
                 deliver=deliver,
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,

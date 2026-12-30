@@ -17,7 +17,10 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-# cron/fork_ext/prompt_sync.py -> repo root; prompt_source paths are relative to it.
+from hermes_cli.fork_ext.private_files import source_path
+
+# cron/fork_ext/prompt_sync.py -> repo root; prompt_source paths are relative to it
+# (or to the private checkout, which source_path tries first).
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -40,7 +43,7 @@ def sync_prompt(job: dict[str, Any], prompt_source: Optional[str], force: bool) 
             "pass prompt_source directly to this call.",
             success=False,
         )
-    file_path = REPO_ROOT / source
+    file_path = source_path(source, REPO_ROOT)
     try:
         file_text = file_path.read_text(encoding="utf-8-sig")
     except OSError as exc:
