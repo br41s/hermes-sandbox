@@ -49,6 +49,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from hermes_cli import bl_rental_webhook as rental
+from hermes_cli.bl_package_version import read_package_json
 
 SECRET_ENV_VAR = "BL_OPS_RUNNER_SECRET"
 OPS_FILENAME = "bl_ops_state.json"
@@ -329,11 +330,14 @@ def _package_version(ref: str) -> Optional[str]:
     """bl-site-package's version at ``ref`` (``main`` or a commit), or None when unreadable."""
     if ref in _version_at_commit:
         return _version_at_commit[ref]
-    try:
-        with urllib.request.urlopen(PACKAGE_JSON_URL.format(ref=ref), timeout=15) as resp:
-            version = json.loads(resp.read(65536)).get("version")
-    except (OSError, ValueError, AttributeError):
-        return None
+    package = read_package_json(ref)
+    if package is None:  # no token that can read it: works while the repo is public
+        try:
+            with urllib.request.urlopen(PACKAGE_JSON_URL.format(ref=ref), timeout=15) as resp:
+                package = json.loads(resp.read(65536))
+        except (OSError, ValueError):
+            return None
+    version = package.get("version") if isinstance(package, dict) else None
     if not isinstance(version, str) or not _VERSION_RE.match(version):
         return None
     if ref != "main":

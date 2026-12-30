@@ -47,7 +47,7 @@ INJECT = [
     # Langfuse, BigLobster's own project (stage 3 step 0c). A satellite store's
     # scope is its .env only, so without these a moved job traces nowhere, with
     # no error. The two keys are ALSO in TENANT_EXCLUDE: rentals trace into a
-    # separate project, pinned in sync_envs from HERMES_RENTAL_LANGFUSE_*.
+    # project of its own, pinned in sync_envs from HERMES_RENTAL_LANGFUSE_<PROFILE>_*.
     # The base URL and labels are not secrets and reach every profile; the plugin
     # reads the HERMES_-prefixed name first, then the bare one, so both sync.
     "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
@@ -98,16 +98,31 @@ CRON_TUNING_PREFIX = "HERMES_CRON_"
 # server reads it, from its own process env; no profile-scoped code does.
 # GSC_SERVICE_ACCOUNT_B64 is BigLobster's Search Console key, read only by the gsc
 # MCP server boot registers on the biglobster profile. Rentals have no GSC.
+#
+# BL_SITE_AUTOMATION_KEY and TYPESAFE_API_KEY are one fleet-wide value each: the first passes
+# Turnstile on every client site and claims a blank pool instance, the second is billed to us.
+# Until 2026-12-30 they were pinned into every rental's .env, which its terminal can read. The
+# tools that use them (bl_site_publish, bl_site_health) run in the gateway, so they read the
+# service env (``os.environ``) and no rental holds a copy.
 TENANT_EXCLUDE = ("OPENROUTER_API_KEY", "PEXELS_API_KEY", "EXA_API_KEY", "HUGGINGFACE_API_KEY",
                   "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
                   "GITHUB_TOKEN", "GH_TOKEN",
-                  "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
+                  "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64",
+                  "BL_SITE_AUTOMATION_KEY", "TYPESAFE_API_KEY")
 
 # Rentals trace into their OWN Langfuse project (decided 2026-09-29,
 # ops/multiplex-stage3-plan.md "Rental Langfuse"): a key in a client profile's reach
 # can be read by that client's agent, and a Langfuse key pair reads every trace in
-# its project. Pinned on every boot so a rotation in Zeabur reaches every rental.
-RENTAL_LANGFUSE_SOURCE = ("HERMES_RENTAL_LANGFUSE_PUBLIC_KEY", "HERMES_RENTAL_LANGFUSE_SECRET_KEY")
+# its project. So each rental has a project of its own (Brais, 2026-12-30; one pair served
+# them all before), named by its profile: rental_langfuse_source("bl-dani") ->
+# HERMES_RENTAL_LANGFUSE_BL_DANI_PUBLIC_KEY / _SECRET_KEY in the service env. No pair of its
+# own = no tracing, never another's. Pinned on every boot so a rotation reaches the rental.
+def rental_langfuse_source(profile: str) -> tuple[str, str]:
+    """The service-env names of ``profile``'s own Langfuse pair."""
+    slug = re.sub(r"[^A-Z0-9]+", "_", profile.upper()).strip("_")
+    return f"HERMES_RENTAL_LANGFUSE_{slug}_PUBLIC_KEY", f"HERMES_RENTAL_LANGFUSE_{slug}_SECRET_KEY"
+
+
 # Every name the plugin resolves a key from (plugins/observability/langfuse
 # _build_client: HERMES_LANGFUSE_* first, then LANGFUSE_*).
 LANGFUSE_KEY_NAMES = ("HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
@@ -204,7 +219,7 @@ def is_rented_tenant(env_path: Path) -> bool:
 def rental_langfuse_pin(public_key: str, secret_key: str) -> dict:
     """The four Langfuse key lines every rental .env gets, on every boot.
 
-    The rental pair under the names the plugin reads first, and the bare
+    The rental's own pair under the names the plugin reads first, and the bare
     LANGFUSE_* names pinned EMPTY. Unset (either half missing) pins all four empty.
     Empty, never absent: a fork profile job's scope is ``{**os.environ, **.env}``,
     so a missing line resolves BigLobster's key from the service env, while
@@ -214,28 +229,3 @@ def rental_langfuse_pin(public_key: str, secret_key: str) -> dict:
         return {"HERMES_LANGFUSE_PUBLIC_KEY": public_key, "HERMES_LANGFUSE_SECRET_KEY": secret_key,
                 "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
     return {name: "" for name in LANGFUSE_KEY_NAMES}
-
-
-# Service-env keys BigLobster provides to every rental, pinned into its .env by
-# name on every boot (and at provisioning), so a rotation in Zeabur reaches every
-# rental. A rental reads them today only because a fork profile job's scope merges
-# os.environ; a job in the rental's OWN store reads its .env alone (stage 3,
-# cohort 3), so without this they vanish on the move:
-#   BL_SITE_AUTOMATION_KEY  bl_site_* send it to log in past the site's Turnstile;
-#                           without it a Turnstile-protected site refuses every write.
-#   TYPESAFE_API_KEY        bl_site_health's boilerplate-description check, billed
-#                           to BigLobster. Drop it from this tuple to make rentals
-#                           skip that check instead.
-# Not INJECT: only rentals use the bl_site tools. Unset in the service env means the
-# line is stripped, never left stale.
-RENTAL_PASSTHROUGH = ("BL_SITE_AUTOMATION_KEY", "TYPESAFE_API_KEY")
-
-
-def pin_rental_passthrough(env_path: Path, home: Path, environ: Mapping[str, str]) -> None:
-    """Write ``RENTAL_PASSTHROUGH``'s set keys into a rental .env; strip the unset ones."""
-    values = {var: _resolve(home, environ, var) for var in RENTAL_PASSTHROUGH}
-    _pin_vars(env_path, {var: val for var, val in values.items() if val})
-    unset = [var for var, val in values.items() if not val]
-    if unset and env_path.exists():
-        current = env_path.read_text(encoding="utf-8-sig")
-        env_path.write_text(_strip_vars(current, unset), encoding="utf-8")

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 import urllib.request
@@ -183,7 +184,8 @@ def _own_sources(project: Project, home: Path) -> None:
 
 
 def _site_sources(project: Project, env: Mapping[str, str]) -> None:
-    url, password, key = (str(env.get(k) or "").strip() for k in ("BL_SITE_URL", "BL_SITE_PANEL_PASSWORD", "BL_SITE_AUTOMATION_KEY"))
+    url, password = (str(env.get(k) or "").strip() for k in ("BL_SITE_URL", "BL_SITE_PANEL_PASSWORD"))
+    key = os.environ.get("BL_SITE_AUTOMATION_KEY", "").strip()  # ours: no rental's .env holds it
     if not password:
         return
 

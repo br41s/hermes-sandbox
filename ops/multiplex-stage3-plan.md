@@ -390,6 +390,7 @@ client's agent. This step closes a real exposure; it is not a tidy-up.
 
 **Decision:** rentals trace into a **separate Langfuse project with its own key
 pair**, so a leak from a rental profile exposes rental traces only.
+(Superseded 2026-12-30: one project and pair per rental, `CLAUDE.md`, Langfuse section.)
 
 | | |
 |---|---|
@@ -556,6 +557,8 @@ starts.
 - **Prerequisite for cohort 3, deployed (2026-10-03, #387):** rentals get
   `BL_SITE_AUTOMATION_KEY` and `TYPESAFE_API_KEY` pinned into their `.env`
   (`RENTAL_PASSTHROUGH`), and `bl_site_health` reads its key through the scope.
+  *Undone 2026-12-30:* a rental's terminal can read its `.env`, so the tools now read both
+  from the service env and boot strips them from every rental.
 - **Cohort 3, done (2026-10-04).** The six `bl-shoroban` jobs (all `deliver:
   local`) moved after `hermes -p bl-shoroban config set timezone Asia/Bangkok`.
   **Found: the gateway cached each profile's zone for its life**, so that edit

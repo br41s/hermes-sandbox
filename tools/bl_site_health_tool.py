@@ -50,6 +50,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from hermes_cli import config as hermes_config
+from hermes_cli.bl_package_version import read_package_json
 from hermes_constants import get_hermes_home
 from tools import bl_site_backup, maintenance_mail, maintenance_report
 from tools.bl_site_publish_tool import _get_jwt, _get_site_credentials, _http_json, _live_languages
@@ -636,12 +637,9 @@ def _check_boilerplate_descriptions(titles: dict[str, str], descriptions: dict[s
     and found nothing" — if it could also mean "never ran", the check would be
     another green that proves nothing.
     """
-    # Through the run's profile scope, never os.environ: a bare os.environ read in
-    # a profile job gets the DEFAULT profile's value (CLAUDE.md). Rentals get the
-    # key from boot_reconcile.RENTAL_PASSTHROUGH.
-    from hermes_cli.config import get_env_value
-
-    api_key = (get_env_value("TYPESAFE_API_KEY") or "").strip()
+    # BigLobster's own key, for every rental: read from the service env on purpose, never
+    # from the profile's .env, which a rental's terminal can read (env_pins.TENANT_EXCLUDE).
+    api_key = os.environ.get("TYPESAFE_API_KEY", "").strip()
     if not api_key:
         return {"status": "skipped", "reason": "TYPESAFE_API_KEY is not set",
                 "checked": 0, "generic": []}
@@ -920,16 +918,19 @@ def _instance_status(site_url: str, token: str) -> Optional[dict]:
 def _latest_released_version() -> Optional[str]:
     """bl-site-package's version on main, or None when GitHub can't be read.
 
-    Goes through ``_fetch`` (which never raises), so a GitHub outage degrades
+    Neither read raises, so a GitHub outage degrades
     the release check to "latest unknown" instead of failing the whole run.
     """
-    res = _fetch(RELEASED_PACKAGE_JSON_URL)
-    if res["status"] != 200:
-        return None
-    try:
-        version = json.loads(res["body"]).get("version")
-    except (json.JSONDecodeError, AttributeError):
-        return None
+    package = read_package_json()
+    if package is None:  # no token that can read it: works while the repo is public
+        res = _fetch(RELEASED_PACKAGE_JSON_URL)
+        if res["status"] != 200:
+            return None
+        try:
+            package = json.loads(res["body"])
+        except json.JSONDecodeError:
+            return None
+    version = package.get("version") if isinstance(package, dict) else None
     return version.strip() if isinstance(version, str) and version.strip() else None
 
 

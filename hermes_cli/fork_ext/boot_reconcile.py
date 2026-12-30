@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from hermes_cli.fork_ext.config_pins import (AUDITOR_IGNORED_PROVIDERS, AUDITOR_OPENROUTER_REQUEST_TIMEOUT, AUDITOR_ORCHESTRATOR_DEFAULT, FALLBACK_MODEL_DEFAULT, GSC_SERVER, OPENROUTER_REQUEST_TIMEOUT, OVERRIDES, PIN_IF_MISSING, PROFILE_OVERRIDES, _section, ensure_cron_phone_toolset, reconcile_profile_cfg)  # re-exported for existing callers
-from hermes_cli.fork_ext.env_pins import (CRON_TUNING_PREFIX, INJECT, LANGFUSE_KEY_NAMES, RENTAL_LANGFUSE_SOURCE, RENTAL_PASSTHROUGH, TENANT_EXCLUDE, _pin_vars, _resolve, _strip_vars, is_rented_tenant, pin_rental_passthrough, rental_langfuse_pin, sync_env_file)  # re-exported for existing callers
+from hermes_cli.fork_ext.env_pins import (CRON_TUNING_PREFIX, INJECT, LANGFUSE_KEY_NAMES, TENANT_EXCLUDE, _pin_vars, _resolve, _strip_vars, is_rented_tenant, rental_langfuse_pin, rental_langfuse_source, sync_env_file)  # re-exported for existing callers
 
 # Source of truth for which Telegram thread each profile owns: the per-profile
 # routing.env bundled in the image. The same file already drives outbound
@@ -39,7 +39,8 @@ SHARED_RESEARCH_KEYS = ("EXA_API_KEY", "HUGGINGFACE_API_KEY")
 # OPENROUTER_API_KEY/PEXELS_API_KEY there are the client's own, and the Langfuse keys
 # are re-pinned to the rental pair below.
 TENANT_STRIP = (*SHARED_RESEARCH_KEYS, "GITHUB_TOKEN", "GH_TOKEN",
-                "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
+                "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64",
+                "BL_SITE_AUTOMATION_KEY", "TYPESAFE_API_KEY")
 
 
 # Every Telegram topic bound to a profile in telegram.extra.group_topics gets a matching
@@ -121,6 +122,25 @@ def real_profiles(home: Path):
     return [p for p in sorted(p for p in root.iterdir() if p.is_dir()) if (p / "SOUL.md").exists()]
 
 
+def _rental_langfuse_pairs(home: Path, environ: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+    """Each rental's own Langfuse pair, by profile name; only complete, unshared pairs.
+
+    A pair reads every trace in its project, so one pasted for two rentals is dropped for both.
+    """
+    pairs = {}
+    for prof in real_profiles(home):
+        if is_rented_tenant(prof / ".env"):
+            public, secret = (_resolve(home, environ, v) for v in rental_langfuse_source(prof.name))
+            if public and secret:
+                pairs[prof.name] = (public, secret)
+    publics = [public for public, _ in pairs.values()]
+    shared = sorted(name for name, (public, _) in pairs.items() if publics.count(public) > 1)
+    if shared:
+        print(f"[03-biglobster] WARNING: {', '.join(shared)} were given the same Langfuse keys: "
+              "each needs its own project, so tracing is off for them")
+    return {name: pair for name, pair in pairs.items() if name not in shared}
+
+
 def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
     """§1: shared keys into main + every profile .env, then the auditor's own identity."""
     # Main profile .env
@@ -162,12 +182,7 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
 
     # 1e. Rental Langfuse pin, resolved once. Both or neither: half a key pair
     #     traces nowhere, so it is treated as unset.
-    rental_pk, rental_sk = (_resolve(home, environ, v) for v in RENTAL_LANGFUSE_SOURCE)
-    rental_langfuse = rental_langfuse_pin(rental_pk, rental_sk)
-    if not (rental_pk and rental_sk):
-        print("[03-biglobster] WARNING: HERMES_RENTAL_LANGFUSE_PUBLIC_KEY/SECRET_KEY not "
-              "both set — rentals get empty Langfuse keys (tracing off, never "
-              "BigLobster's project)")
+    rental_langfuse = _rental_langfuse_pairs(home, environ)
 
     # Per-profile .env files — keeps tenant gateways on current keys after a rotation.
     for prof in real_profiles(home):
@@ -196,11 +211,13 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
                 prof_env.write_text(stripped, encoding="utf-8")
                 print(f"[03-biglobster] Stripped stale shared keys ({', '.join(TENANT_STRIP)}) "
                       f"from {prof_env}")
-            _pin_vars(prof_env, rental_langfuse)
-            print(f"[03-biglobster] Pinned rental Langfuse keys in {prof_env}")
-            pin_rental_passthrough(prof_env, home, environ)
-            print(f"[03-biglobster] Pinned rental pass-through keys "
-                  f"({', '.join(RENTAL_PASSTHROUGH)}) in {prof_env}")
+            pair = rental_langfuse.get(prof.name, ("", ""))
+            _pin_vars(prof_env, rental_langfuse_pin(*pair))
+            if all(pair):
+                print(f"[03-biglobster] Pinned {prof.name}'s own Langfuse keys in {prof_env}")
+            else:
+                print(f"[03-biglobster] WARNING: {prof.name} has no Langfuse project of its own "
+                      f"({' / '.join(rental_langfuse_source(prof.name))}): tracing off")
         print(f"[03-biglobster] Synced env vars into {prof_env}{why}")
 
     auditor = home / "profiles" / "auditor"

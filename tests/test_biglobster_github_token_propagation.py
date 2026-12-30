@@ -317,7 +317,7 @@ def _service_env(*, rental: bool) -> dict:
            "LANGFUSE_PUBLIC_KEY": BL_PK, "LANGFUSE_SECRET_KEY": BL_SK,
            "HERMES_LANGFUSE_BASE_URL": "https://lf.example"}
     if rental:
-        env.update(HERMES_RENTAL_LANGFUSE_PUBLIC_KEY=RENTAL_PK, HERMES_RENTAL_LANGFUSE_SECRET_KEY=RENTAL_SK)
+        env.update(HERMES_RENTAL_LANGFUSE_RENTAL_PUBLIC_KEY=RENTAL_PK, HERMES_RENTAL_LANGFUSE_RENTAL_SECRET_KEY=RENTAL_SK)
     return env
 
 
@@ -374,13 +374,47 @@ def test_a_rental_never_resolves_biglobsters_langfuse_keys(tmp_path, monkeypatch
 def test_a_rotated_rental_key_replaces_the_old_one(tmp_path) -> None:
     home = _boot_home(tmp_path)
     br.sync_envs(home, _service_env(rental=True))
-    rotated = {**_service_env(rental=True), "HERMES_RENTAL_LANGFUSE_SECRET_KEY": "sk-lf-ROTATED"}
+    rotated = {**_service_env(rental=True), "HERMES_RENTAL_LANGFUSE_RENTAL_SECRET_KEY": "sk-lf-ROTATED"}
     br.sync_envs(home, rotated)
 
     text = (home / "profiles" / "rental" / ".env").read_text(encoding="utf-8")
     secret_lines = re.findall(r"^HERMES_LANGFUSE_SECRET_KEY=.*$", text, re.MULTILINE)
     assert secret_lines == ["HERMES_LANGFUSE_SECRET_KEY=sk-lf-ROTATED"]
     assert len(re.findall(r"^HERMES_LANGFUSE_PUBLIC_KEY=", text, re.MULTILINE)) == 1
+
+
+def _langfuse_pair(home: Path, profile: str) -> list[str]:
+    text = (home / "profiles" / profile / ".env").read_text(encoding="utf-8")
+    return [re.search(rf"^{name}=(.*)$", text, re.MULTILINE).group(1)
+            for name in ("HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY")]
+
+
+def test_each_rental_gets_only_its_own_langfuse_project(tmp_path) -> None:
+    """A pair reads every trace in its project, so no rental may hold another's, nor the
+    pair they all shared until 2026-12-30, which boot must also take back."""
+    site = "BL_SITE_URL=https://client.example\n"
+    old = site + "HERMES_LANGFUSE_PUBLIC_KEY=pk-OLD\nHERMES_LANGFUSE_SECRET_KEY=sk-OLD\n"
+    home = _home_with(tmp_path, {"bl-one": old, "bl-two": old, "bl-none": old, "bl-half": old})
+    env = {**_service_env(rental=False),
+           "HERMES_RENTAL_LANGFUSE_PUBLIC_KEY": "pk-OLD", "HERMES_RENTAL_LANGFUSE_SECRET_KEY": "sk-OLD",
+           "HERMES_RENTAL_LANGFUSE_BL_ONE_PUBLIC_KEY": "pk-1", "HERMES_RENTAL_LANGFUSE_BL_ONE_SECRET_KEY": "sk-1",
+           "HERMES_RENTAL_LANGFUSE_BL_TWO_PUBLIC_KEY": "pk-2", "HERMES_RENTAL_LANGFUSE_BL_TWO_SECRET_KEY": "sk-2",
+           "HERMES_RENTAL_LANGFUSE_BL_HALF_PUBLIC_KEY": "pk-3"}
+    br.sync_envs(home, env)
+    assert _langfuse_pair(home, "bl-one") == ["pk-1", "sk-1"]
+    assert _langfuse_pair(home, "bl-two") == ["pk-2", "sk-2"]
+    assert _langfuse_pair(home, "bl-none") == ["", ""]
+    assert _langfuse_pair(home, "bl-half") == ["", ""]
+
+
+def test_one_langfuse_project_pasted_for_two_rentals_is_given_to_neither(tmp_path, capsys) -> None:
+    site = "BL_SITE_URL=https://client.example\n"
+    home = _home_with(tmp_path, {"bl-one": site, "bl-two": site})
+    br.sync_envs(home, {f"HERMES_RENTAL_LANGFUSE_{slug}_{half}_KEY": f"{half}-same-SENTINEL"
+                        for slug in ("BL_ONE", "BL_TWO") for half in ("PUBLIC", "SECRET")})
+    assert _langfuse_pair(home, "bl-one") == _langfuse_pair(home, "bl-two") == ["", ""]
+    out = capsys.readouterr().out
+    assert "bl-one, bl-two were given the same Langfuse keys" in out and "SENTINEL" not in out
 
 
 def test_our_own_profiles_get_biglobsters_langfuse_and_base_url(tmp_path) -> None:
@@ -414,51 +448,28 @@ def test_auditor_judge_knobs_are_stamped_into_the_auditor_env(tmp_path) -> None:
     assert "HERMES_AUDITOR_JUDGE" not in (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
 
 
-# --- Rental pass-through keys: survive the move into the rental's own store ---
+# --- Fleet-wide keys of ours: read by the tools from the service env, in no rental's .env ---
 
-PASSTHROUGH = {"BL_SITE_AUTOMATION_KEY": "automation-SENTINEL", "TYPESAFE_API_KEY": "ts-SENTINEL"}
+FLEET_KEYS = {"BL_SITE_AUTOMATION_KEY": "automation-SENTINEL", "TYPESAFE_API_KEY": "ts-SENTINEL"}
 
 
-def test_rentals_get_the_pass_through_keys_in_their_own_env(tmp_path) -> None:
+def test_rentals_never_get_our_fleet_wide_keys(tmp_path) -> None:
     home = _boot_home(tmp_path)
-    br.sync_envs(home, {**_service_env(rental=True), **PASSTHROUGH})
-    # The satellite scope is .env only: what a rental job resolves after its move.
-    resolved = _satellite_scope_of(home, "rental")
-    assert {name: resolved.get(name) for name in PASSTHROUGH} == PASSTHROUGH
+    br.sync_envs(home, {**_service_env(rental=True), **FLEET_KEYS})
+    for profile in ("rental", "biglobster"):
+        text = (home / "profiles" / profile / ".env").read_text(encoding="utf-8")
+        assert not any(name in text for name in FLEET_KEYS), profile
 
 
-def test_our_own_profiles_never_get_the_pass_through_keys_pinned(tmp_path) -> None:
+def test_a_fleet_wide_key_from_an_older_boot_is_stripped(tmp_path) -> None:
     home = _boot_home(tmp_path)
-    br.sync_envs(home, {**_service_env(rental=True), **PASSTHROUGH})
-    text = (home / "profiles" / "biglobster" / ".env").read_text(encoding="utf-8")
-    assert not any(name in text for name in PASSTHROUGH)
-
-
-def test_a_rotated_pass_through_key_replaces_the_old_one(tmp_path) -> None:
-    home = _boot_home(tmp_path)
-    br.sync_envs(home, {**_service_env(rental=True), **PASSTHROUGH})
-    br.sync_envs(home, {**_service_env(rental=True), **PASSTHROUGH,
-                        "BL_SITE_AUTOMATION_KEY": "automation-ROTATED"})
-    text = (home / "profiles" / "rental" / ".env").read_text(encoding="utf-8")
-    assert re.findall(r"^BL_SITE_AUTOMATION_KEY=.*$", text, re.MULTILINE) == [
-        "BL_SITE_AUTOMATION_KEY=automation-ROTATED"]
-    assert len(re.findall(r"^TYPESAFE_API_KEY=", text, re.MULTILINE)) == 1
-
-
-def test_an_unset_pass_through_key_is_stripped_not_left_stale(tmp_path) -> None:
-    home = _boot_home(tmp_path)
-    br.sync_envs(home, {**_service_env(rental=True), **PASSTHROUGH})
-    br.sync_envs(home, {**_service_env(rental=True), "BL_SITE_AUTOMATION_KEY": "automation-SENTINEL"})
-    text = (home / "profiles" / "rental" / ".env").read_text(encoding="utf-8")
-    assert "TYPESAFE_API_KEY" not in text
-    assert "BL_SITE_AUTOMATION_KEY=automation-SENTINEL" in text
-
-
-def test_a_pass_through_key_set_only_in_the_main_env_file_still_arrives(tmp_path) -> None:
-    home = _boot_home(tmp_path)
-    (home / ".env").write_text("BL_SITE_AUTOMATION_KEY=automation-FROM-FILE\n", encoding="utf-8")
-    br.sync_envs(home, _service_env(rental=True))
-    assert _satellite_scope_of(home, "rental").get("BL_SITE_AUTOMATION_KEY") == "automation-FROM-FILE"
+    env = home / "profiles" / "rental" / ".env"
+    env.write_text(env.read_text(encoding="utf-8")
+                   + "".join(f"{name}=old\n" for name in FLEET_KEYS), encoding="utf-8")
+    br.sync_envs(home, {**_service_env(rental=True), **FLEET_KEYS})
+    text = env.read_text(encoding="utf-8")
+    assert not any(name in text for name in FLEET_KEYS)
+    assert "BL_SITE_URL=" in text
 
 
 def _satellite_scope_of(home: Path, profile: str) -> dict:

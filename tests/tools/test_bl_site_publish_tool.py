@@ -66,17 +66,18 @@ def test_login_omits_automation_key_header_when_not_configured(monkeypatch):
     assert "X-automation-key" not in captured["headers"]
 
 
-def test_get_automation_key_reads_profile_env(monkeypatch):
-    monkeypatch.setattr(
-        "hermes_cli.config.get_env_value",
-        lambda name: "the-secret" if name == "BL_SITE_AUTOMATION_KEY" else None,
-    )
-    assert publish._get_automation_key() == "the-secret"
+def test_automation_key_comes_from_the_service_env_never_the_profile(monkeypatch):
+    """It passes Turnstile on every client site, so no rental's .env may hold it."""
+    from agent.secret_scope import reset_secret_scope, set_secret_scope
 
-
-def test_get_automation_key_is_none_when_unset(monkeypatch):
-    monkeypatch.setattr("hermes_cli.config.get_env_value", lambda name: None)
-    assert publish._get_automation_key() is None
+    monkeypatch.setenv("BL_SITE_AUTOMATION_KEY", "the-secret")
+    token = set_secret_scope({"BL_SITE_URL": "https://cliente.example"})
+    try:
+        assert publish._get_automation_key() == "the-secret"
+        monkeypatch.delenv("BL_SITE_AUTOMATION_KEY")
+        assert publish._get_automation_key() is None
+    finally:
+        reset_secret_scope(token)
 
 
 def test_download_bytes_fetches_a_url(monkeypatch):

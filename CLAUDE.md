@@ -486,12 +486,13 @@ goes out unauthenticated, and Langfuse answers **401 with a body that still pars
 *the agent did nothing* or *tracing is broken*, when it means *you did not authenticate*.
 Always print the HTTP status, never just the row count.
 
-**Rentals trace into a separate Langfuse project.** Their `.env` holds the pair from
-`HERMES_RENTAL_LANGFUSE_PUBLIC_KEY`/`_SECRET_KEY` under the normal names, pinned on
-every boot (`boot_reconcile.py` `rental_langfuse_pin`); BigLobster's own keys are in
-`TENANT_EXCLUDE`. A rental run's trace is therefore only findable with the rental
-keys: querying BigLobster's project for a rental session id returns an honest
-empty result. With the rental pair unset, rentals get empty keys and do not trace.
+**Each rental traces into a Langfuse project of its own** (2026-12-30; one pair served them
+all before, and a pair reads every trace in its project). Its `.env` holds the pair from
+`HERMES_RENTAL_LANGFUSE_<PROFILE>_PUBLIC_KEY`/`_SECRET_KEY` (`bl-dani` is `BL_DANI`) under the
+normal names, pinned on every boot (`boot_reconcile.py`); BigLobster's own keys are in
+`TENANT_EXCLUDE`. A rental run's trace is therefore only findable with that rental's
+keys: querying another project for its session id returns an honest empty result. Without a
+pair of its own, or with one pasted for two rentals, a rental gets empty keys and does not trace.
 
 **Query `/api/public/v2/observations` — never `/traces`.** v4 has no trace object: a
 trace is just the rows sharing a `traceId`, and `GET /traces`, `GET /traces/{id}` and
@@ -699,7 +700,7 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   `/opt/hermes` and every venv whose `bin` is on the command's PATH (Hermes's dependency venv
   under `/opt/data/installs/` leads it, so a bare `python3` is that venv's; without the grant
   it died reading `pyvenv.cfg`, 2026-12-19; the rest of `installs/` stays denied),
-  read+write only on the profile home and `<home>/tmp` (exported as `TMPDIR`),
+  read+write only on the profile home and `<home>/tmp` (exported as `TMPDIR`), <!-- no-tmp: ok — documents the tenant sandbox -->
   `/dev` only for `null`/`zero`/`urandom`/`tty`/`pts` and the like (never the shared
   `/dev/shm`); children inherit it. `/proc` stays readable, but another process's
   `environ` and `mem` are not: they go through `ptrace_may_access`, which Landlock denies
@@ -715,7 +716,7 @@ scope has `BL_SITE_URL`, home `<root>/profiles/<name>`):
   `BL_SITES_TURNSTILE_SECRET` from the service env. Give a new service secret a name with one of those words.
 - **File tools: application check** (they run inside the shared gateway): `agent/file_safety.py`
   read/write guards refuse any path whose realpath is outside the profile home.
-- A shared prompt that writes a fixed `/tmp/...` path breaks for tenants: use
+- A shared prompt that writes a fixed `/tmp/...` path breaks for tenants: use <!-- no-tmp: ok — names the path to avoid -->
   `"${TMPDIR:-/tmp}/..."` or `mktemp` (the infographic prompt was changed for this).
 - Non-tenant profiles (default, biglobster, finview, team, ...) are unchanged.
 - **A tenant holds no BigLobster GitHub credential** (2026-12-16): boot keeps

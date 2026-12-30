@@ -389,6 +389,8 @@ def prompt_drift_incidents(jobs: list[dict], *,
     """
     import hashlib
 
+    from hermes_cli.fork_ext.private_files import source_path
+
     root = repo_root or Path(__file__).resolve().parent.parent
     out: list[Incident] = []
     for job in jobs:
@@ -398,7 +400,7 @@ def prompt_drift_incidents(jobs: list[dict], *,
         if not source or not isinstance(source, str):
             continue
         ref = _job_ref(job)
-        path = root / source
+        path = source_path(source, root)
         try:
             repo_text = path.read_text(encoding="utf-8")
         except OSError:

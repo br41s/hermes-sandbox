@@ -39,6 +39,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
+
+from hermes_cli.fork_ext.private_files import source_path
 os.environ.setdefault("HERMES_HOME", os.path.join(os.path.expanduser("~"), ".hermes"))
 
 JOB_NAME = "Explorador — BigLobster"
@@ -119,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:  # health: allow BLE001 -- the timezone probe is optional; its fallback prints
         print("Hermes timezone: (could not resolve — check `hermes config`)")
 
-    prompt = (REPO_ROOT / PROMPT_SOURCE).read_text(encoding="utf-8-sig")
+    prompt = source_path(PROMPT_SOURCE, REPO_ROOT).read_text(encoding="utf-8-sig")
     ensure_board(args.dry_run)
 
     existing = {j.get("name"): j for j in list_jobs(include_disabled=True)}

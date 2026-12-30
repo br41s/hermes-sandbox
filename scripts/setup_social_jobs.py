@@ -34,6 +34,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
+
+from hermes_cli.fork_ext.private_files import source_path
 os.environ.setdefault("HERMES_HOME", os.path.join(os.path.expanduser("~"), ".hermes"))
 
 JOBS = [
@@ -64,7 +66,7 @@ def main() -> int:
 
     existing = {j.get("name"): j for j in list_jobs(include_disabled=True)}
     for spec in JOBS:
-        prompt = (REPO_ROOT / spec["prompt_source"]).read_text(encoding="utf-8-sig")
+        prompt = source_path(spec["prompt_source"], REPO_ROOT).read_text(encoding="utf-8-sig")
         schedule = args.schedule
         job = existing.get(spec["name"])
         if job:
