@@ -17,6 +17,7 @@ client's.
 
 import base64
 import json
+import os
 import re
 from typing import Any, Optional, cast
 
@@ -157,11 +158,11 @@ def _get_automation_key() -> Optional[str]:
 
     Optional: a site with no Turnstile configured (or one this profile has
     no key for) never sends the header, and login works exactly as before.
-    """
-    from hermes_cli.config import get_env_value
 
-    key = (get_env_value("BL_SITE_AUTOMATION_KEY") or "").strip()
-    return key or None
+    One fleet-wide value, so it is read from the service env and never from the
+    profile's ``.env``, which a rental's terminal can read (env_pins.TENANT_EXCLUDE).
+    """
+    return os.environ.get("BL_SITE_AUTOMATION_KEY", "").strip() or None
 
 
 def _http_json(

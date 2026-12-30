@@ -98,10 +98,17 @@ CRON_TUNING_PREFIX = "HERMES_CRON_"
 # server reads it, from its own process env; no profile-scoped code does.
 # GSC_SERVICE_ACCOUNT_B64 is BigLobster's Search Console key, read only by the gsc
 # MCP server boot registers on the biglobster profile. Rentals have no GSC.
+#
+# BL_SITE_AUTOMATION_KEY and TYPESAFE_API_KEY are one fleet-wide value each: the first passes
+# Turnstile on every client site and claims a blank pool instance, the second is billed to us.
+# Until 2026-12-30 they were pinned into every rental's .env, which its terminal can read. The
+# tools that use them (bl_site_publish, bl_site_health) run in the gateway, so they read the
+# service env (``os.environ``) and no rental holds a copy.
 TENANT_EXCLUDE = ("OPENROUTER_API_KEY", "PEXELS_API_KEY", "EXA_API_KEY", "HUGGINGFACE_API_KEY",
                   "HERMES_LANGFUSE_PUBLIC_KEY", "HERMES_LANGFUSE_SECRET_KEY",
                   "GITHUB_TOKEN", "GH_TOKEN",
-                  "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
+                  "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64",
+                  "BL_SITE_AUTOMATION_KEY", "TYPESAFE_API_KEY")
 
 # Rentals trace into their OWN Langfuse project (decided 2026-09-29,
 # ops/multiplex-stage3-plan.md "Rental Langfuse"): a key in a client profile's reach
@@ -214,28 +221,3 @@ def rental_langfuse_pin(public_key: str, secret_key: str) -> dict:
         return {"HERMES_LANGFUSE_PUBLIC_KEY": public_key, "HERMES_LANGFUSE_SECRET_KEY": secret_key,
                 "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
     return {name: "" for name in LANGFUSE_KEY_NAMES}
-
-
-# Service-env keys BigLobster provides to every rental, pinned into its .env by
-# name on every boot (and at provisioning), so a rotation in Zeabur reaches every
-# rental. A rental reads them today only because a fork profile job's scope merges
-# os.environ; a job in the rental's OWN store reads its .env alone (stage 3,
-# cohort 3), so without this they vanish on the move:
-#   BL_SITE_AUTOMATION_KEY  bl_site_* send it to log in past the site's Turnstile;
-#                           without it a Turnstile-protected site refuses every write.
-#   TYPESAFE_API_KEY        bl_site_health's boilerplate-description check, billed
-#                           to BigLobster. Drop it from this tuple to make rentals
-#                           skip that check instead.
-# Not INJECT: only rentals use the bl_site tools. Unset in the service env means the
-# line is stripped, never left stale.
-RENTAL_PASSTHROUGH = ("BL_SITE_AUTOMATION_KEY", "TYPESAFE_API_KEY")
-
-
-def pin_rental_passthrough(env_path: Path, home: Path, environ: Mapping[str, str]) -> None:
-    """Write ``RENTAL_PASSTHROUGH``'s set keys into a rental .env; strip the unset ones."""
-    values = {var: _resolve(home, environ, var) for var in RENTAL_PASSTHROUGH}
-    _pin_vars(env_path, {var: val for var, val in values.items() if val})
-    unset = [var for var, val in values.items() if not val]
-    if unset and env_path.exists():
-        current = env_path.read_text(encoding="utf-8-sig")
-        env_path.write_text(_strip_vars(current, unset), encoding="utf-8")

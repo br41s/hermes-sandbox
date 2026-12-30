@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from hermes_cli.fork_ext.config_pins import (AUDITOR_IGNORED_PROVIDERS, AUDITOR_OPENROUTER_REQUEST_TIMEOUT, AUDITOR_ORCHESTRATOR_DEFAULT, FALLBACK_MODEL_DEFAULT, GSC_SERVER, OPENROUTER_REQUEST_TIMEOUT, OVERRIDES, PIN_IF_MISSING, PROFILE_OVERRIDES, _section, ensure_cron_phone_toolset, reconcile_profile_cfg)  # re-exported for existing callers
-from hermes_cli.fork_ext.env_pins import (CRON_TUNING_PREFIX, INJECT, LANGFUSE_KEY_NAMES, RENTAL_LANGFUSE_SOURCE, RENTAL_PASSTHROUGH, TENANT_EXCLUDE, _pin_vars, _resolve, _strip_vars, is_rented_tenant, pin_rental_passthrough, rental_langfuse_pin, sync_env_file)  # re-exported for existing callers
+from hermes_cli.fork_ext.env_pins import (CRON_TUNING_PREFIX, INJECT, LANGFUSE_KEY_NAMES, RENTAL_LANGFUSE_SOURCE, TENANT_EXCLUDE, _pin_vars, _resolve, _strip_vars, is_rented_tenant, rental_langfuse_pin, sync_env_file)  # re-exported for existing callers
 
 # Source of truth for which Telegram thread each profile owns: the per-profile
 # routing.env bundled in the image. The same file already drives outbound
@@ -39,7 +39,8 @@ SHARED_RESEARCH_KEYS = ("EXA_API_KEY", "HUGGINGFACE_API_KEY")
 # OPENROUTER_API_KEY/PEXELS_API_KEY there are the client's own, and the Langfuse keys
 # are re-pinned to the rental pair below.
 TENANT_STRIP = (*SHARED_RESEARCH_KEYS, "GITHUB_TOKEN", "GH_TOKEN",
-                "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64")
+                "HERMES_CALLBACK_SECRET", "GSC_SERVICE_ACCOUNT_B64",
+                "BL_SITE_AUTOMATION_KEY", "TYPESAFE_API_KEY")
 
 
 # Every Telegram topic bound to a profile in telegram.extra.group_topics gets a matching
@@ -198,9 +199,6 @@ def sync_envs(home: Path, environ: Mapping[str, str]) -> None:
                       f"from {prof_env}")
             _pin_vars(prof_env, rental_langfuse)
             print(f"[03-biglobster] Pinned rental Langfuse keys in {prof_env}")
-            pin_rental_passthrough(prof_env, home, environ)
-            print(f"[03-biglobster] Pinned rental pass-through keys "
-                  f"({', '.join(RENTAL_PASSTHROUGH)}) in {prof_env}")
         print(f"[03-biglobster] Synced env vars into {prof_env}{why}")
 
     auditor = home / "profiles" / "auditor"
