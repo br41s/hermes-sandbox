@@ -36,7 +36,12 @@ def private_root() -> Path:
 
 
 def source_path(source: str, repo_root: Path) -> Path:
-    """The file a repo-relative ``source`` names; it may not exist (the caller reads it)."""
+    """The file a repo-relative ``source`` names; it may not exist (the caller reads it).
+
+    Some jobs recorded the absolute path of the repo's own copy: that names the same file.
+    """
+    if Path(source).is_absolute() and Path(source).is_relative_to(repo_root):
+        source = str(Path(source).relative_to(repo_root))
     private = private_root()
     path = private / source
     if path.is_file() and path.resolve().is_relative_to(private.resolve()):

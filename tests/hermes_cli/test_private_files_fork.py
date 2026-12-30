@@ -28,6 +28,15 @@ def test_the_private_copy_wins_and_the_repo_fills_the_gaps(dirs):
     assert pf.source_path("only.prompt", repo).read_text(encoding="utf-8") == "public only"
 
 
+def test_an_absolute_path_into_the_repo_names_the_same_file(dirs):
+    private, repo = dirs
+    assert pf.source_path(str(repo / "auditor/auditor.prompt"), repo) == private / "auditor/auditor.prompt"
+    assert pf.source_path(str(repo / "only.prompt"), repo) == repo / "only.prompt"
+    assert pf.source_path(str(repo / "../secret"), repo) == repo / "../secret"
+    outside = private.parent / "elsewhere.prompt"
+    assert pf.source_path(str(outside), repo) == outside
+
+
 def test_without_a_checkout_everything_comes_from_the_repo(dirs, monkeypatch, tmp_path):
     _private, repo = dirs
     monkeypatch.setenv(pf.PRIVATE_DIR_ENV, str(tmp_path / "absent"))
