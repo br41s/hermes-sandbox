@@ -1033,6 +1033,10 @@ def _check_publish_mode(publish_mode: str) -> None:
         )
 
 
+def _prompt(source: str) -> str:
+    return source_path(source, Path(REPO_ROOT)).read_text(encoding="utf-8-sig")
+
+
 def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[str], sources: dict, *,
                  deliver: str, runs_per_week: int, maint_ready_hour: int, maint_tz: str,
                  first_article_now: bool) -> list[dict]:
@@ -1051,7 +1055,7 @@ def _create_jobs(profile_dir: Path, canon: str, client_name: str, agents: list[s
                 canon, agent_key, schedule_kind, runs, maint_ready_hour, maint_tz, first_now)
             job_model = _job_model(agent_key)
             job_kwargs: dict[str, Any] = dict(
-                prompt=source_path(source, Path(REPO_ROOT)).read_text(encoding="utf-8-sig"),
+                prompt=_prompt(source),
                 deliver=deliver,
                 prompt_source=source,
                 enabled_toolsets=list(toolsets) if toolsets else None,
@@ -1164,6 +1168,11 @@ def provision(
             "site-setup needs --questionnaire (the buyer's structured form "
             "answers) — it is what the template is applied from."
         )
+
+    # A server whose private prompts never downloaded must stop here, not with half a profile
+    # that makes the retry answer "already exists".
+    for agent in agents:
+        _prompt(sources[agent][0])
 
     # Validate the questionnaire against the fixed schema BEFORE anything is
     # created or any key is spent: a drifted BigLobster form must fail here,
@@ -1395,6 +1404,8 @@ def add_agents(
     if not agents:  # every one ordered was left out: nothing to create
         return {"profile": canon, "added_to_existing": True, "platform": platform, "site_url": site_url,
                 "env_keys_added": [], "jobs": [], "dropped": dropped}
+    for agent in agents:
+        _prompt(sources[agent][0])
     pexels_key = None if env.get("PEXELS_API_KEY") else pexels_key
     if "maintenance" in agents:
         pick_maintenance_schedule(canon, maint_ready_hour)

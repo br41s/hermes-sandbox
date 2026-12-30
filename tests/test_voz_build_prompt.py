@@ -74,20 +74,6 @@ def test_nombre_de_agente_invalido_es_error(tmp_path):
         build_prompt.build("../x", tmp_path)
 
 
-def test_el_repo_real_construye_el_prompt_de_biglobster():
-    # Since v25 BigLobster's rules arrive with the pre-call: the published section keeps the
-    # placeholder line and bakes nothing in.
-    seccion = build_prompt.prompt_section(build_prompt.build("biglobster"))
-    assert seccion.startswith("Eres Ali")
-    assert "{{initial_context.reglas}}" in seccion
-    assert "#### Precios" not in seccion
-    assert "{{NEGOCIO}}" not in seccion
-    # What the call reads (and the simulator runs on): the rules file in that line.
-    llamada = build_prompt.prompt_section(build_prompt.build("biglobster", con_reglas=True))
-    assert "#### Precios" in llamada
-    assert "{{initial_context.reglas}}" not in llamada
-
-
 def test_sha_de_la_seccion(tmp_path):
     raiz = _arbol(tmp_path)
     texto = build_prompt.build("demo", raiz)
@@ -95,35 +81,6 @@ def test_sha_de_la_seccion(tmp_path):
         "Eres Ali.\n\n### Reglas del negocio\n\nPrecios y pedidos.\n\nDespués.".encode()
     ).hexdigest()
     assert build_prompt.prompt_sha256(texto) == esperado
-
-
-def test_source_of_dice_de_que_fichero_sale_el_texto():
-    assert (
-        build_prompt.source_of("biglobster", "Fundador: Francisco Nieto.")
-        == "scripts/whatsapp-lead-bot/negocio/biglobster.md"
-    )
-    assert (
-        build_prompt.source_of("biglobster", "### Cómo nombras los agentes")
-        == "voz/agents/biglobster/prompt.md"
-    )
-    # Common text, also when it carries the company's name.
-    for comun in ("### Cómo hablas", "«Gracias por llamar a BigLobster"):
-        assert build_prompt.source_of("biglobster", comun) == "voz/agents/base.md"
-    assert build_prompt.source_of("biglobster", "texto que no está en ningún fichero") is None
-    assert build_prompt.source_of("biglobster", "") is None
-
-
-def test_cli_imprime_la_seccion_y_sale_cero():
-    raiz = Path(__file__).resolve().parents[1]
-    salida = subprocess.run(
-        [sys.executable, str(raiz / "voz" / "agents" / "build_prompt.py"), "biglobster"],
-        cwd=raiz,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert salida.returncode == 0, salida.stderr
-    assert salida.stdout.startswith("Eres Ali")
 
 
 def test_cli_sale_dos_con_nombre_invalido():
@@ -186,18 +143,3 @@ def test_la_capa_cambia_sus_bloques_y_el_resto_es_el_guion_comun(tmp_path):
 def test_una_capa_mal_escrita_es_error(tmp_path, capa, error):
     with pytest.raises(ValueError, match=error):
         build_prompt.build("demo", _capa(tmp_path, capa))
-
-
-@pytest.mark.parametrize("agente", ["biglobster", "shoroban", "plantilla"])
-def test_todas_las_lineas_salen_del_guion_comun(agente):
-    texto = build_prompt.prompt_section(build_prompt.build(agente))
-    for comun in ("### Seguridad", "### Si pide que borremos sus datos", "{{initial_context.reglas}}"):
-        assert texto.count(comun) == 1
-    assert "<!--" not in texto and "{{BASE}}" not in texto
-    # The order steps stay in sequence whatever the layer changes.
-    pedidos = texto.split("### Pedidos por teléfono")[1].split("\n### ")[0]
-    assert [linea[0] for linea in pedidos.splitlines() if linea[:2] in {f"{n}." for n in range(1, 10)}] == list("12345")
-    # Only the template keeps the token; no customer reads another one's name.
-    assert ("__EMPRESA__" in texto) == (agente == "plantilla")
-    for otra in {"BigLobster", "Shoroban"} - {{"biglobster": "BigLobster", "shoroban": "Shoroban"}.get(agente)}:
-        assert otra.lower() not in texto.lower()

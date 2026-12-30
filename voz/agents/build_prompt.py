@@ -3,7 +3,8 @@
 
 El guion de Ali es común (``voz/agents/base.md``) y cada empresa pone su capa
 (``voz/agents/<agente>/prompt.md``): la línea ``{{BASE}}`` trae el guion y los bloques de la capa
-sustituyen a los del mismo nombre. Una capa con texto suelto, un bloque que el guion no tiene o uno
+sustituyen a los del mismo nombre. Esos ficheros están en el repositorio privado
+(``br41s/hermes-privado``); ver ``raiz_guiones``. Una capa con texto suelto, un bloque que el guion no tiene o uno
 repetido es un error: nada escrito en la capa se pierde en silencio.
 
 Junta después la capa de voz con las reglas del negocio
@@ -19,6 +20,7 @@ prompt que usa el simulador.
 """
 import argparse
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -37,11 +39,23 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def raiz_guiones(root: Path) -> Path:
+    """Dónde están el guion y las capas: en la copia del repositorio privado o, si no hay, en ``root``.
+
+    La copia es ``HERMES_PRIVATE_DIR`` o ``$HERMES_HOME/privado``, la que Hermes descarga al arrancar.
+    """
+    if Path(root) != repo_root():
+        return Path(root)
+    casa = os.environ.get("HERMES_HOME", "").strip()
+    privado = os.environ.get("HERMES_PRIVATE_DIR", "").strip() or (casa and f"{casa}/privado")
+    return Path(privado) if privado and (Path(privado) / "voz" / "agents").is_dir() else Path(root)
+
+
 def _rutas(agent: str, root: Path) -> tuple[Path, Path]:
     if not isinstance(agent, str) or not _AGENTE.match(agent):
         raise ValueError(f"nombre de agente no válido: {agent!r}")
     return (
-        root / "voz" / "agents" / agent / "prompt.md",
+        raiz_guiones(root) / "voz" / "agents" / agent / "prompt.md",
         root / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{agent}.md",
     )
 
@@ -67,7 +81,7 @@ def _con_base(prompt: str, prompt_path: Path, root: Path) -> str:
     cabecera, marca, capa = prompt.partition(f"\n{_BASE}\n")
     if not marca:
         return prompt
-    base_path = root / "voz" / "agents" / "base.md"
+    base_path = raiz_guiones(root) / "voz" / "agents" / "base.md"
     guion = prompt_section(base_path.read_text(encoding="utf-8")) + "\n"
     propios = _bloques(capa, prompt_path)
     desconocidos = sorted(set(propios) - set(_bloques(guion, base_path)))
@@ -140,12 +154,12 @@ def source_of(agent: str, fragment: str, root: Path | None = None) -> str | None
         except OSError:
             continue
         if fragment in texto:
-            return ruta.relative_to(root).as_posix()
+            return ruta.relative_to(root if ruta == negocio_path else raiz_guiones(root)).as_posix()
         if ruta == prompt_path and f"\n{_BASE}\n" in texto:
-            base_path = root / "voz" / "agents" / "base.md"
+            base_path = raiz_guiones(root) / "voz" / "agents" / "base.md"
             guion = base_path.read_text(encoding="utf-8").replace(_EMPRESA, _empresa(texto))
             if fragment in guion:
-                return base_path.relative_to(root).as_posix()
+                return base_path.relative_to(raiz_guiones(root)).as_posix()
     return None
 
 

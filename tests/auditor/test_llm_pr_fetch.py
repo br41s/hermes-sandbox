@@ -35,31 +35,6 @@ META = json.dumps({"title": "Fix the thing", "body": "why", "additions": 3,
                    "deletions": 1, "changedFiles": 2})
 
 
-def test_paso_2d_command_passes_the_cron_security_scanner():
-    """The bug in one assertion: the command in the prompt must be allowed.
-
-    Cron in deny mode refuses what the hardline floor or the dangerous-command
-    detector flags (tools/approval.py ``_floor_block`` / ``_unattended_deny``);
-    upstream folded the old tirith scanner into that detector (68dd992769)."""
-    from approval.detection.patterns import detect_dangerous_command, detect_hardline_command
-    text = PROMPT.read_text(encoding="utf-8")
-    # Match the WHOLE line any auditor.llm invocation sits on, so a reintroduced
-    # `printf ... | python -m auditor.llm` is caught as a pipe rather than slipping
-    # past a regex anchored on `python`.
-    cmds = [ln.strip() for ln in text.splitlines() if "python -m auditor.llm" in ln]
-    assert cmds, "PASO 2d no longer invokes auditor.llm — update this test"
-    for cmd in cmds:
-        concrete = (cmd.replace("<tier>", "system")
-                       .replace("<repo>", "br41s/hermes-sandbox")
-                       .replace("<number>", "247"))
-        assert "|" not in concrete, (
-            f"PASO 2d pipes into the interpreter again — cron blocks this: {concrete}")
-        hardline, why = detect_hardline_command(concrete)
-        assert not hardline, f"cron would refuse PASO 2d: {why} for {concrete}"
-        dangerous, _key, why = detect_dangerous_command(concrete)
-        assert not dangerous, f"cron would refuse PASO 2d: {why} for {concrete}"
-
-
 def test_repo_path_never_reads_stdin(monkeypatch, capsys):
     monkeypatch.setattr(llm, "_gh", _fake_gh({"view": META, "diff": "diff --git a/x b/x\n+1\n"}))
     monkeypatch.setattr(llm, "review", lambda tier, content, **kw: "APPROVE")
@@ -215,14 +190,6 @@ def test_model_knobs_also_resolve_through_the_profile_dotenv(monkeypatch, tmp_pa
         assert llm.resolve_model("system") == "vendor/from-dotenv"
     finally:
         hermes_config.invalidate_env_cache()
-
-
-def test_prompt_branches_on_the_judge_exit_codes():
-    """A silent degrade is what hid this for months — the prompt must
-    distinguish 'could not fetch the PR' from 'the judge could not run'."""
-    text = PROMPT.read_text(encoding="utf-8")
-    assert "Exit 4" in text and "JUDGE UNAVAILABLE" in text, (
-        "PASO 2d no longer tells the agent that a dead judge is a broken gate")
 
 
 class TestCheckFlag:

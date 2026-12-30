@@ -408,7 +408,7 @@ def prompt_drift_incidents(jobs: list[dict], *,
                 id=f"prompt-drift:{ref}:missing:{source}",
                 kind="cron",
                 title=f"Cron job '{_job_label(job)} prompt source missing",
-                detail=f"prompt_source: {source}\nfile not found under {root}",
+                detail=f"prompt_source: {source}\nfile not found in the private checkout nor under {root}",
                 handoff=f"{_handoff_ref(job)} — fix its prompt_source path or restore the file",
             ))
             continue

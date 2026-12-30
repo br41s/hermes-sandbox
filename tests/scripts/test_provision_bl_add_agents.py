@@ -11,10 +11,16 @@ import pytest
 
 import scripts.provision_bl_client as mod
 from scripts.provision_bl_client import AGENT_SOURCES, AddRefused, add_agents, provision
+from tests.private_prompts import stand_ins
+
+
+@pytest.fixture(autouse=True)
+def private_prompts(tmp_path_factory, monkeypatch):
+    return stand_ins(tmp_path_factory.mktemp("privado"), monkeypatch)
 
 
 @pytest.fixture
-def rental(tmp_path, monkeypatch):
+def rental(tmp_path, monkeypatch, private_prompts):
     """A bl-site rental running Website Maintenance, as ``provision`` leaves it."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setattr(mod, "add_refusal", lambda present, new, platform: None)

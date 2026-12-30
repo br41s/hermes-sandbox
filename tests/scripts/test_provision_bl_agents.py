@@ -28,18 +28,14 @@ from scripts.provision_bl_client import (
     pick_stagger_schedule,
     provision,
 )
+from tests.private_prompts import stand_ins
+
+
+@pytest.fixture(autouse=True)
+def private_prompts(tmp_path_factory, monkeypatch):
+    return stand_ins(tmp_path_factory.mktemp("privado"), monkeypatch)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-@pytest.mark.parametrize("agent_key", sorted(AGENT_SOURCES))
-def test_every_agent_prompt_file_exists(agent_key):
-    source, display_name, schedule_kind, _toolsets = AGENT_SOURCES[agent_key]
-    path = REPO_ROOT / source
-    assert path.is_file(), f"{agent_key} points at a missing prompt: {source}"
-    assert path.read_text(encoding="utf-8").strip()
-    assert display_name
-    assert schedule_kind in {"daily", "once"}
 
 
 def test_maintenance_is_a_recurring_daily_agent():
@@ -120,18 +116,6 @@ def test_pick_maintenance_schedule_refuses_an_impossible_ready_hour(ready_hour):
         pick_maintenance_schedule("bl-cliente-garcia", ready_hour)
 
 
-def test_maintenance_prompt_states_its_boundaries():
-    text = (REPO_ROOT / AGENT_SOURCES["maintenance"][0]).read_text(encoding="utf-8")
-    # The price tier is only defensible if the scope stays closed: these are
-    # the claims the prompt must keep making, in the same spirit as the
-    # Site Launch prompt's "fuera del alcance del producto" rule.
-    assert "bl_site_health" in text
-    assert "fuera del alcance del producto" in text
-    assert "record_report" in text
-    # It must never claim to patch a shared codebase per client.
-    assert "No puedes parchear dependencias" in text
-
-
 # --- Product Sheet Writer: works from the feed, never from recall -----------
 
 
@@ -143,26 +127,6 @@ def test_product_sheets_is_a_recurring_daily_agent():
     # open-ended work: it stops on its own once every sellable product has a
     # sheet or a recorded reason for not having one.
     assert schedule_kind == "daily"
-
-
-def test_product_sheets_per_run_count_fits_the_iteration_budget():
-    # The prompt names how many products a run takes, and the agent follows it
-    # exactly: on 2026-10-13 it closed 10 sheets in 85 of 90 iterations and the
-    # incident watcher paged (its threshold is 95% of the cap). Over the prior
-    # 20 days, 7 of 165 runs hit the 90 cap mid-product and lost that research.
-    # Worst observed cost was ~11 iterations per product (403s, mismatches),
-    # plus tool_describe and the final report. The count must leave a run that
-    # finishes by choice, under the watcher's threshold, in the bad case.
-    import re
-    source = AGENT_SOURCES["product-sheets"][0]
-    text = (REPO_ROOT / source).read_text(encoding="utf-8")
-    match = re.search(r"completar \*\*(\d+) productos\*\*", text)
-    assert match, "the prompt must state the per-run product count"
-    per_run = int(match.group(1))
-    worst_iterations_per_product = 11
-    overhead = 2  # tool_describe at the start, the report at the end
-    watcher_threshold = int(90 * 0.95)  # incidents.sweep RUNAWAY_FRACTION
-    assert per_run * worst_iterations_per_product + overhead < watcher_threshold
 
 
 def test_product_sheets_needs_no_old_site_url_and_no_extra_key():
@@ -180,74 +144,7 @@ def test_product_sheets_is_staggered_off_peak_like_the_other_daily_agents():
     assert schedule != pick_stagger_schedule("bl-cliente-garcia", "gap-hunter")
 
 
-def test_product_sheets_prompt_forbids_inventing_product_facts():
-    text = (REPO_ROOT / AGENT_SOURCES["product-sheets"][0]).read_text(encoding="utf-8")
-    # This is the whole safety case for letting a model write, unattended,
-    # about thousands of products a client actually sells. A published false
-    # specification is the one failure here that reaches a customer as a lie,
-    # so the rule is pinned rather than left to survive future prompt edits.
-    assert "No inventes un solo dato" in text
-    # It must name the concrete temptations, not just the principle: the
-    # failure mode is a model completing a product it half-recognises.
-    assert "aunque creas conocer la marca" in text
-    # Passing over a product must stay an acceptable outcome, or the model
-    # will pad a sheet to avoid looking unproductive.
-    assert "skip_sheet" in text
-
-
-def test_product_sheets_prompt_requires_verifying_a_source_before_using_it():
-    text = (REPO_ROOT / AGENT_SOURCES["product-sheets"][0]).read_text(encoding="utf-8")
-    # An earlier version of this prompt banned web search outright, and a test
-    # here pinned that ban. It was the wrong policy: the product exists to
-    # enrich a sheet beyond what the distributor supplies, and the distributor
-    # is not the only source of truth about a product it merely resells.
-    #
-    # What has to hold instead is that nothing external is used until the
-    # identity gate has confirmed the page is about this exact article. The
-    # gate returns no content at all on a rejection, so there is nothing to
-    # quote — but the prompt must still send the agent through it.
-    assert "web_search" in text
-    assert "product_enrich" in text
-    assert "verify" in text
-    # The near-miss is the danger: same maker, same family, one letter apart.
-    assert "se *parece*" in text or "se parece" in text
-
-
-def test_product_sheets_prompt_forbids_scripting_the_tools():
-    text = (REPO_ROOT / AGENT_SOURCES["product-sheets"][0]).read_text(encoding="utf-8")
-    # A run under the research workflow wrote /opt/data/product_job.py and tried
-    # to drive bl_site_product from Python: terminal refused the heredoc,
-    # execute_code is blocked for cron jobs with no approver, and the pass
-    # produced zero sheets. Describing a repetitive procedure invites a model to
-    # automate it, so the prompt has to close that door explicitly.
-    assert "No escribas scripts" in text
-    assert "execute_code" in text
-    # The wording moved when the batch became a one-at-a-time cursor; what has
-    # to survive is that the prompt says work happens per product, not in bulk.
-    assert "un producto cada vez" in text
-
-
-def test_product_sheets_prompt_forbids_shrinking_a_sheet():
-    text = (REPO_ROOT / AGENT_SOURCES["product-sheets"][0]).read_text(encoding="utf-8")
-    # The first production run rewrote ten sheets to roughly half the length of
-    # the text they replaced, because the prompt carried a 120-250 word cap.
-    # Improving a sheet means it ends up more complete, never less.
-    assert "nunca encoge" in text
-    assert "más corta" in text
-    # And the cap that caused it must not come back.
-    assert "120 y 250 palabras" not in text
-
-
 # --- Product Guide Agent: guides on the client's own catalogue ---------------
-
-
-def test_product_guides_need_no_old_site_url():
-    # It was first written to send traffic back to a distributor-hosted store;
-    # it now works only from the client's own catalogue, so ordering it must
-    # never depend on a previous website.
-    assert "product-articles" not in AGENTS_REQUIRING_OLD_SITE
-    text = (REPO_ROOT / AGENT_SOURCES["product-articles"][0]).read_text(encoding="utf-8")
-    assert "OLD_SITE_URL" not in text
 
 
 def test_product_guides_can_reach_the_tool_their_prompt_publishes_with():
@@ -257,77 +154,6 @@ def test_product_guides_can_reach_the_tool_their_prompt_publishes_with():
     # None meant the cron default, which has no bl_site_publish: the agent
     # could never have published a single guide.
     assert toolsets and "bl_site_publish" in toolsets
-
-
-def test_product_guides_prompt_keeps_its_safety_rules():
-    text = (REPO_ROOT / AGENT_SOURCES["product-articles"][0]).read_text(encoding="utf-8")
-    # The CTA goes to the client's own product sheet, as an absolute URL.
-    assert "{BL_SITE_URL}/productos/{slug}" in text
-    # Prices and stock move several times a day; a static article must not
-    # freeze them.
-    assert "Precios y stock: no los escribas" in text
-    # The site parses exactly this heading for FAQPage rich results.
-    assert "## Preguntas frecuentes" in text
-    # Posts go live with no review, so the run is capped.
-    assert "UNA guía por ejecución" in text
-
-
-def test_product_guides_prompt_asks_for_the_sections_good_guides_have():
-    text = (REPO_ROOT / AGENT_SOURCES["product-articles"][0]).read_text(encoding="utf-8")
-    # The quick verdict readers and AI answers lift, and per-product pros/cons
-    # drawn from the product page.
-    assert "**Si tienes prisa:**" in text
-    assert "**Lo mejor:**" in text and "**A tener en cuenta:**" in text
-    # Honest method: the guide compares specifications, nobody tested anything,
-    # and it must never pretend otherwise.
-    assert "«Cómo hemos elegido»" in text
-    assert "Nunca digas ni insinúes que se han probado" in text
-    # Sources are cited, and a competing shop is never one of them.
-    assert "## Fuentes" in text
-    assert "Nunca otra tienda" in text
-    # Length band set by the CEO (2026-10-09, widened 2026-10-10 for five
-    # products and the opinions section).
-    assert "1500–3000 palabras" in text
-
-
-def test_product_guides_prompt_photos_picks_and_opinions():
-    text = (REPO_ROOT / AGENT_SOURCES["product-articles"][0]).read_text(encoding="utf-8")
-    # Two fixed picks in a "how to choose" guide, on different products.
-    assert "**La mejor (gama alta):**" in text
-    assert "**La mejor calidad-precio:**" in text
-    assert "**4 o 5 productos**" in text
-    # Real catalogue photos, linked by their exact catalogue URL (the site keeps
-    # an <img> only for /uploads/ or an exact catalogue image, bl-site-package
-    # >= 1.19.0), never downloaded (the distributor's CDN refuses non-browser
-    # fetches), sized to fit a phone, and never AI-generated.
-    assert 'width="320"' in text
-    assert "tal cual, sin cambiar ni un carácter" in text
-    assert "No subas la foto con `upload_image`" in text
-    assert "Nunca generes una foto de producto con `image_generate`" in text
-    # Opinions are summarised in words only: no scores (CEO, 2026-10-10), the
-    # exact model, negatives included, and the provenance line.
-    assert "**Sin notas, sin estrellas, sin porcentajes.**" in text
-    # The article names the kind of source, never the shop (no free advertising
-    # for the client's competitors); the exact URLs go to the unpublished run
-    # report so every summary stays auditable (CEO, 2026-10-10).
-    assert "Di el **tipo** de fuente, nunca su nombre" in text
-    assert "las URL exactas de donde salen" in text
-
-
-def test_product_guides_prompt_buy_button_and_shop_only_links():
-    text = (REPO_ROOT / AGENT_SOURCES["product-articles"][0]).read_text(encoding="utf-8")
-    # The photo links to the product page and a buy button sits under it; the
-    # site (bl-site-package >= 1.20.0) turns the button into the current price
-    # or "Agotado · ver alternativas", so the agent never writes a price.
-    assert '<a href="/productos/SLUG"><img src="IMAGE_URL"' in text
-    assert '<a href="/productos/SLUG" class="guide-buy">Ver precio y comprar</a>' in text
-    assert "nombre **en texto, sin enlace**" in text
-    # Product links only ever lead to the client's shop (CEO, 2026-10-12): no
-    # manufacturer, brand or other shop product pages, not even in Fuentes,
-    # where only standards, public bodies and consumer associations are linked.
-    assert "**Los productos solo se enlazan a la tienda.**" in text
-    assert "**Solo se enlazan normas, organismos públicos y\n    asociaciones de consumidores**" in text
-    assert "No\n     verificamos que procedan de compradores del producto." in text
 
 
 # --- Social Shorts: Mixkit's free footage, a Pexels key only if given ---------
@@ -545,6 +371,13 @@ def test_a_new_rental_gets_its_jobs_in_its_own_store(tmp_path, monkeypatch):
     assert jobs[created["job_id"]]["prompt_source"] == AGENT_SOURCES["maintenance"][0]
     # Nothing in BigLobster's own store.
     assert not (tmp_path / "cron" / "jobs.json").exists() or not cron_jobs.load_jobs()
+
+
+def test_without_the_private_prompts_no_half_made_rental_is_left(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_PRIVATE_DIR", str(tmp_path / "never-downloaded"))
+    with pytest.raises(FileNotFoundError):
+        _provision_rental(tmp_path, monkeypatch, slug="bl-acme")
+    assert not list(tmp_path.rglob("bl-acme"))
 
 
 def test_maintenance_job_is_scheduled_for_the_clients_timezone(tmp_path, monkeypatch):

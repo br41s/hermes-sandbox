@@ -28,6 +28,8 @@ blocked rather than overwritten (same guard as `cron/fork_ext/prompt_sync.py`);
 
 Covers the default store plus every served profile's own store — the same set
 `profiles_to_serve(multiplex=True)` the `incidents/sweep.py` drift watcher reads.
+Prompts come from the private checkout; first run
+`python -m hermes_cli.fork_ext.private_files` to bring it to the repo's current main.
 Every output line is labelled `[store]`. In the container it must run as the
 `hermes` user: root would create root-owned lock files.
 """
