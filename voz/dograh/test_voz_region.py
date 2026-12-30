@@ -4,11 +4,14 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "agents")]
 
+from build_prompt import raiz_guiones, repo_root
 from voz_region import caller_speaks_spanish, english_greeting, region_greeting_vars
 
-AGENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
+# The greetings are in the private repo: this test needs it beside this one (or HERMES_PRIVATE_DIR).
+AGENTS = raiz_guiones(repo_root()) / "voz" / "agents"
 
 
 def flow(greeting):

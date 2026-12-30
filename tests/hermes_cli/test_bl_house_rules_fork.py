@@ -25,6 +25,11 @@ SECRET = "s" * 40
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(reg.SECRET_ENV_VAR, SECRET)
+    base = tmp_path / "privado" / "voz" / "agents" / "base.md"  # the real script is in the private repo
+    base.parent.mkdir(parents=True)
+    base.write_text("Notas para quien edita.\n\n## Prompt\n<!-- bloque: papel -->\nEres Ali.\n\n### Final de la llamada\nAdiós.\n",
+                    encoding="utf-8")
+    monkeypatch.setenv("HERMES_PRIVATE_DIR", str(tmp_path / "privado"))
     app = FastAPI()
     app.include_router(page.router)
     app.include_router(reg.router)
@@ -260,9 +265,10 @@ def test_the_common_rules_are_shown_whole_and_cannot_be_edited(client):
     text = html.unescape(_open(client, "comunes"))
     assert rules.common_chat() in text and rules.common_voice() in text
     assert "<form" not in text and "<!-- bloque" not in rules.common_voice()
-    # The texts of today, so a rename or a reformat in either source is noticed here.
+    assert "Notas para quien edita" not in text
+    # The chat's text of today, so a rename or a reformat is noticed here; Ali's is checked in the private repo.
     assert "Pedidos en el chat:" in rules.common_chat() and "Reglas del seguimiento" in rules.common_chat()
-    assert rules.common_voice().startswith("Eres Ali") and "### Final de la llamada" in rules.common_voice()
+    assert rules.common_voice() == "Eres Ali.\n\n### Final de la llamada\nAdiós."
     res = client.post("/reglas", data={"quien": "comunes", "texto": "### Otra", "base": "x"}, headers=SAME)
     assert res.status_code == 404 and rules.served() == {}
 

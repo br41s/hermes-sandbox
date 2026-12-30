@@ -42,13 +42,15 @@ def repo_root() -> Path:
 def raiz_guiones(root: Path) -> Path:
     """Dónde están el guion y las capas: en la copia del repositorio privado o, si no hay, en ``root``.
 
-    La copia es ``HERMES_PRIVATE_DIR`` o ``$HERMES_HOME/privado``, la que Hermes descarga al arrancar.
+    La copia es ``HERMES_PRIVATE_DIR``, ``$HERMES_HOME/privado`` (la que Hermes descarga al arrancar)
+    o, en un ordenador de trabajo, la carpeta ``hermes-privado`` junto a este repositorio.
     """
     if Path(root) != repo_root():
         return Path(root)
     casa = os.environ.get("HERMES_HOME", "").strip()
-    privado = os.environ.get("HERMES_PRIVATE_DIR", "").strip() or (casa and f"{casa}/privado")
-    return Path(privado) if privado and (Path(privado) / "voz" / "agents").is_dir() else Path(root)
+    fijada = os.environ.get("HERMES_PRIVATE_DIR", "").strip()
+    copias = [Path(fijada)] if fijada else [*([Path(casa) / "privado"] if casa else []), repo_root().parent / "hermes-privado"]
+    return next((copia for copia in copias if (copia / "voz" / "agents").is_dir()), Path(root))
 
 
 def _rutas(agent: str, root: Path) -> tuple[Path, Path]:
