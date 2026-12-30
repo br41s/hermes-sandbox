@@ -60,17 +60,6 @@ def test_tiers_cli_reads_stdin_and_honours_repo():
     assert out.stdout.strip() == "content"
 
 
-def test_prompt_never_tells_the_agent_to_run_inline_code():
-    """The prompt must not instruct a command cron rejects 100% of the time.
-
-    This is the defect itself: PASO 2b's ``python -c`` was unrunnable, so the
-    agent never got a tier and never reached the review step.
-    """
-    import re
-    hits = re.findall(BLOCKED_INLINE_CODE, PROMPT.read_text(encoding="utf-8"))
-    assert not hits, f"prompt tells the cron agent to run blocked inline code: {hits}"
-
-
 def test_pending_tiers_every_pr_in_process(monkeypatch, tmp_path):
     """With the tier already computed, the agent needs no shell call at all."""
     _patch_repos(monkeypatch, {

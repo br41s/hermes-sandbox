@@ -560,7 +560,11 @@ def _setup_social_jobs_module():
     return module
 
 
-def test_setup_social_jobs_uses_the_social_and_no_mcp_toolsets(env, monkeypatch, capsys):
+def test_setup_social_jobs_uses_the_social_and_no_mcp_toolsets(env, monkeypatch, capsys, tmp_path):
+    prompt = tmp_path / "privado" / "social" / "community.prompt"
+    prompt.parent.mkdir(parents=True)
+    prompt.write_text("Stand-in.", encoding="utf-8")
+    monkeypatch.setenv("HERMES_PRIVATE_DIR", str(tmp_path / "privado"))
     module = _setup_social_jobs_module()
     created = []
     monkeypatch.setattr("cron.jobs.list_jobs", lambda **kw: [])

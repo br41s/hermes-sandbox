@@ -21,6 +21,7 @@ from typing import Optional
 
 from hermes_cli import bl_rental_webhook as rental
 from hermes_cli._startup_fast import project_root_str
+from hermes_cli.fork_ext.private_files import source_path
 
 _log = logging.getLogger(__name__)
 
@@ -28,9 +29,9 @@ NAME = "biglobster"
 # The stem the bot's own registry entry names in ``businessRules``, and who it is.
 NAMES = {NAME: "BigLobster", "shoroban": "Shoroban"}
 SOURCES = Path(project_root_str()) / "scripts" / "whatsapp-lead-bot" / "negocio"
-# What every assistant shares, BigLobster's included. It lives in the code and is only shown.
+# What every assistant shares, BigLobster's included. It is only shown here. Ali's lives in the private prompts.
 CHAT_SOURCE = SOURCES.parent / "src" / "assistant.js"
-VOICE_SOURCE = Path(project_root_str()) / "voz" / "agents" / "base.md"
+VOICE_SOURCE = "voz/agents/base.md"
 _CHAT_PARTS = ("SYSTEM_PROMPT_PREAMBLE", "SYSTEM_PROMPT_HEADER", "ORDER_RULES", "SYSTEM_PROMPT_CLOSING", "FOLLOWUP_PROMPT")
 # The whole text goes into every chat turn and every call. The lead bot refuses more
 # (MAX_PANEL_RULES in scripts/whatsapp-lead-bot/src/business.js): keep them equal.
@@ -78,7 +79,7 @@ def common_chat() -> str:
 
 def common_voice() -> str:
     """Ali's common script, without the notes for whoever edits the file."""
-    script = VOICE_SOURCE.read_text(encoding="utf-8-sig").partition("\n## Prompt\n")[2]
+    script = source_path(VOICE_SOURCE, Path(project_root_str())).read_text(encoding="utf-8-sig").partition("\n## Prompt\n")[2]
     return re.sub(r"^<!-- .*? -->\n", "", script, flags=re.MULTILINE).strip()
 
 

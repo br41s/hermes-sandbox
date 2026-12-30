@@ -882,11 +882,12 @@ python-version = "3.13"
 unknown-argument = "warn"
 redundant-cast = "ignore"
 
-# fork: the fork's top-level `tasks/` folder (planning notes) shadows this eval's sibling `tasks.py`
-# for the type checker only; run as a script, the eval imports its own `tasks.py`. ty would otherwise
-# report the sibling's members as missing (upstream v1.1.2's holdout.py, ty gate on PR 789).
+# fork: our top-level `tasks/` folder used to shadow this eval's sibling `tasks.py`. Without the folder
+# ty reads the real module and reports upstream's own typing of its mixed-type task table as new.
 [[tool.ty.overrides]]
-include = ["evals/gpt_follow_through/holdout.py"]
+include = ["evals/core_tool_deferral/orchestrator.py", "evals/core_tool_deferral/worker.py"]
 
 [tool.ty.overrides.rules]
-missing-attribute = "ignore"
+invalid-argument-type = "ignore"
+not-callable = "ignore"
+unsupported-operator = "ignore"

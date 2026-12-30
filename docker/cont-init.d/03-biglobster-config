@@ -113,6 +113,15 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
     export GITHUB_TOKEN GH_TOKEN
 fi
 
+# --- 0a: our private prompts and guides ($HERMES_HOME/privado) ---
+# The prompts, SOUL.md files and guides live in the private repo
+# br41s/hermes-privado, never in this repo or its public image. Downloaded here,
+# before anything below reads one. On failure the previous checkout stays, and
+# jobs keep the prompt they already hold (hermes_cli/fork_ext/private_files.py).
+PRIVATE_DIR="${HERMES_PRIVATE_DIR:-$HERMES_HOME/privado}"
+PYTHONPATH="$INSTALL_DIR" HERMES_HOME="$HERMES_HOME" as_hermes timeout 90 "$PY" -m hermes_cli.fork_ext.private_files \
+    || echo "[03-biglobster] Warning: private prompts not refreshed (non-fatal)"
+
 # --- 0: restore missing SOUL.md files from bundled templates ---
 # SOUL.md is both the agent's personality file AND the real-profile marker used
 # by steps 1, 2, and 5 below. If an agent or user accidentally deletes it the
@@ -120,12 +129,12 @@ fi
 # the default (BigLobster) context. Restoring it here, before any marker checks,
 # breaks the circular dependency.
 #
-# Source: $INSTALL_DIR/docker/profiles/<name>/SOUL.md (baked into the image).
-# Policy: ALWAYS restore when missing (not "seed once") — the image copy is the
+# Source: docker/profiles/<name>/SOUL.md in the private checkout (section 0a).
+# Policy: ALWAYS restore when missing (not "seed once") — that copy is the
 # canonical version. This also means the panel can still edit SOUL.md freely;
 # edits persist on the volume and are never overwritten while the file exists.
-if [ -d "$INSTALL_DIR/docker/profiles" ]; then
-    for src_soul in "$INSTALL_DIR/docker/profiles"/*/SOUL.md; do
+if [ -d "$PRIVATE_DIR/docker/profiles" ]; then
+    for src_soul in "$PRIVATE_DIR/docker/profiles"/*/SOUL.md; do
         [ -f "$src_soul" ] || continue
         prof_name=$(basename "$(dirname "$src_soul")")
         dest_soul="$HERMES_HOME/profiles/$prof_name/SOUL.md"
@@ -531,7 +540,7 @@ fi
 #     --deliver "telegram:<chat_id>:1904" --name incident-watcher
 as_hermes mkdir -p "$HERMES_HOME/scripts"
 cat > "$HERMES_HOME/scripts/incident_sweep.sh" <<'SWEEP'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 .venv/bin/python -m incidents.sweep
@@ -553,7 +562,7 @@ echo "[03-biglobster] Seeded scripts/incident_sweep.sh"
 #   hermes cron create "0 9 * * 1" --no-agent --script seo_tech_check.sh --deliver "telegram:-1004224848555:2" --name "SEO técnico — biglobster.top"
 as_hermes mkdir -p "$HERMES_HOME/scripts"
 cat > "$HERMES_HOME/scripts/seo_tech_check.sh" <<'TECH'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python onsite-seo/tech_check.py
@@ -596,7 +605,7 @@ fi
 #   hermes cron create "*/10 * * * *" --no-agent --script bl_order_sweep.sh --deliver local --name "Pedidos — barrido"
 as_hermes mkdir -p "$HERMES_HOME/scripts"
 cat > "$HERMES_HOME/scripts/bl_order_sweep.sh" <<'SWEEP'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python scripts/bl_order_sweep.py
@@ -632,7 +641,7 @@ echo "[03-biglobster] Seeded scripts/voz_learning.sh"
 #   hermes cron create "30 5 * * *" --no-agent --script biglobster_daily_check.sh --deliver "telegram:-1004224848555:2" --name "Mantenimiento diario — biglobster.top"
 as_hermes mkdir -p "$HERMES_HOME/scripts"
 cat > "$HERMES_HOME/scripts/biglobster_daily_check.sh" <<'DAILY'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python maintenance/biglobster_daily_check.py
@@ -667,7 +676,7 @@ echo "[03-biglobster] Seeded scripts/search_console_watch.sh"
 #   hermes cron create "0 8 * * 1" --no-agent --script model_watch.sh --deliver telegram --name "Model watch — OpenRouter"
 as_hermes mkdir -p "$HERMES_HOME/scripts"
 cat > "$HERMES_HOME/scripts/model_watch.sh" <<'MWATCH'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python -m model_watch hermes
@@ -697,7 +706,7 @@ echo "[03-biglobster] Seeded scripts/model_watch.sh"
 #   hermes cron create "0 9 * * 2" --no-agent --script upstream_drift.sh \
 #     --deliver telegram --name upstream-drift
 cat > "$HERMES_HOME/scripts/upstream_drift.sh" <<'DRIFT'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || { echo "upstream-drift: /opt/hermes missing" >&2; exit 2; }
 out=$(.venv/bin/python scripts/upstream_drift.py --defer-to-actions)
@@ -736,7 +745,7 @@ echo "[03-biglobster] Seeded scripts/upstream_drift.sh"
 if [ -d "$HERMES_HOME/profiles/auditor" ]; then
     as_hermes mkdir -p "$HERMES_HOME/profiles/auditor/scripts"
     cat > "$HERMES_HOME/profiles/auditor/scripts/merge_on_green.sh" <<'MERGE'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python -m merge_on_green
@@ -755,7 +764,7 @@ fi
 if [ -d "$HERMES_HOME/profiles/team" ]; then
     as_hermes mkdir -p "$HERMES_HOME/profiles/team/scripts"
     cat > "$HERMES_HOME/profiles/team/scripts/prospector_inbox.sh" <<'PROSPECTOR'
-#!/bin/bash
+#!/usr/bin/env bash
 # Managed by docker/cont-init.d/03-biglobster-config — do not edit on the volume.
 cd /opt/hermes 2>/dev/null || exit 0
 exec .venv/bin/python -m growth.inbox
@@ -1041,20 +1050,18 @@ else
     echo "[03-biglobster] Warning: git guard dir $GIT_GUARD_DIR missing — guard NOT installed"
 fi
 
-# --- 6d: auto-resync the auditor's prompt + SOUL from its pulled clone -------
+# --- 6d: auto-resync the auditor's prompt + SOUL from the private checkout ---
 # The auditor's behaviour lives in two volume-resident places that don't track
-# the repo on their own: the cron job's prompt (jobs.json) and the live profile
-# SOUL.md. Section 6 just pulled the auditor workspace clone to current main; here
-# we propagate that into both, so an auditor change deploys by merge+restart with
-# NO manual `hermes cron edit` / SOUL copy. (A hand-resync against a half-pulled
-# clone caused a silent stale-prompt deploy on 2026-06-24 — this removes the step.)
-# The auditor SOUL + prompt are now REPO-MANAGED: do not hand-edit the volume
-# copies; they are overwritten from the clone every boot. Idempotent, non-fatal.
+# their repo on their own: the cron job's prompt (jobs.json) and the live profile
+# SOUL.md. Section 0a just brought the private checkout to current main; here we
+# propagate that into both, so an auditor change deploys by merge+restart with NO
+# manual `hermes cron edit` / SOUL copy. The volume copies are REPO-MANAGED: do
+# not hand-edit them; they are overwritten every boot. Idempotent, non-fatal.
 auditor_clone="$HERMES_HOME/profiles/auditor/workspace/hermes-sandbox"
 auditor_soul="$HERMES_HOME/profiles/auditor/SOUL.md"
-# A local edit in the clone makes section 6's ff-only pull fail while still
-# fetching origin/main, so the copies below would re-apply OLD text (one stray
-# edit held it back from 2026-12-10 to 2026-12-22). Stash it, never discard it,
+# The auditor runs its Python from this clone. A local edit in it makes section 6's
+# ff-only pull fail while still fetching origin/main, so it would stay on OLD code (one
+# stray edit held it back from 2026-12-10 to 2026-12-22). Stash it, never discard it,
 # and fast-forward. A clone with local commits is left alone and warned about.
 if [ -d "$auditor_clone/.git" ]; then
     agit() { HOME="$HERMES_HOME" as_hermes git -C "$auditor_clone" "$@"; }
@@ -1066,13 +1073,13 @@ if [ -d "$auditor_clone/.git" ]; then
         fi
         { agit checkout --quiet main && agit merge --ff-only --quiet origin/main; } \
             && echo "[03-biglobster] Fast-forwarded the auditor clone to origin/main" \
-            || echo "[03-biglobster] Warning: auditor clone still behind origin/main; its SOUL and prompt may be old (non-fatal)"
+            || echo "[03-biglobster] Warning: auditor clone still behind origin/main; its code may be old (non-fatal)"
     fi
 fi
-if [ -f "$auditor_clone/docker/profiles/auditor/SOUL.md" ] && [ -d "$HERMES_HOME/profiles/auditor" ]; then
-    as_hermes cp "$auditor_clone/docker/profiles/auditor/SOUL.md" "$auditor_soul" \
-        && echo "[03-biglobster] Resynced auditor SOUL.md from clone"
-    # Section 5b appended the managed git-auth block to the PRE-pull SOUL; the
+if [ -f "$PRIVATE_DIR/docker/profiles/auditor/SOUL.md" ] && [ -d "$HERMES_HOME/profiles/auditor" ]; then
+    as_hermes cp "$PRIVATE_DIR/docker/profiles/auditor/SOUL.md" "$auditor_soul" \
+        && echo "[03-biglobster] Resynced auditor SOUL.md"
+    # Section 5b appended the managed git-auth block to the previous SOUL; the
     # fresh copy lacks it, and 5b won't run again this boot — re-append here.
     if [ -f "$auditor_soul" ] && ! grep -q "Git Auth (managed" "$auditor_soul" 2>/dev/null; then
         printf '\n## Git Auth (managed — do not edit)\n- Auth is ambient: `git push` uses the stored credential helper and `gh` uses its on-disk config (`~/.config/gh/hosts.yml`). Both are provisioned for you.\n- NEVER write, edit, or recreate `.git-credentials` or `~/.config/gh/hosts.yml`, and NEVER put a token in a remote URL. The token you see is redacted to `***`, so writing it BLANKS the working credential and breaks all pushes.\n- NEVER switch a remote to SSH or generate SSH keys. Remotes stay tokenless `https://github.com/<owner>/<repo>.git`.\n- If a push or `gh` command fails auth, report it to the user verbatim — do not try to fix credentials yourself.\n' \
@@ -1081,10 +1088,10 @@ if [ -f "$auditor_clone/docker/profiles/auditor/SOUL.md" ] && [ -d "$HERMES_HOME
     fi
 fi
 # Prompt resync via the validated cron API (atomic save; no raw jobs.json edit).
-# Prompt text comes from the freshly-pulled clone; the cron module is imported
+# Prompt text comes from the private checkout; the cron module is imported
 # from the stable image source ($INSTALL_DIR) since it only does I/O on jobs.json.
-if [ -f "$auditor_clone/auditor/auditor.prompt" ]; then
-    PYTHONPATH="$INSTALL_DIR" HERMES_HOME="$HERMES_HOME" as_hermes "$PY" - "$auditor_clone/auditor/auditor.prompt" <<'PYEOF' || echo "[03-biglobster] Warning: auditor cron-prompt resync failed (non-fatal)"
+if [ -f "$PRIVATE_DIR/auditor/auditor.prompt" ]; then
+    PYTHONPATH="$INSTALL_DIR" HERMES_HOME="$HERMES_HOME" as_hermes "$PY" - "$PRIVATE_DIR/auditor/auditor.prompt" <<'PYEOF' || echo "[03-biglobster] Warning: auditor cron-prompt resync failed (non-fatal)"
 import contextlib
 import os
 import sys

@@ -10,6 +10,12 @@ from cron.fork_ext.prompt_sync import prompt_sha
 from cron.jobs import list_jobs
 from hermes_cli import kanban_db as kb
 from scripts import setup_explorador_job as setup
+from tests.private_prompts import stand_ins
+
+
+@pytest.fixture(autouse=True)
+def private_prompts(tmp_path_factory, monkeypatch):
+    return stand_ins(tmp_path_factory.mktemp("privado"), monkeypatch)
 
 
 @pytest.fixture
@@ -32,12 +38,12 @@ def test_dry_run_creates_nothing(home):
     assert not kb.board_exists(setup.BOARD_SLUG)
 
 
-def test_a_real_run_creates_one_job_with_the_exact_toolsets_and_prompt(home):
+def test_a_real_run_creates_one_job_with_the_exact_toolsets_and_prompt(home, private_prompts):
     assert setup.main([]) == 0
     [job] = _jobs()
     assert job["enabled_toolsets"] == setup.TOOLSETS
     assert job["prompt_source"] == setup.PROMPT_SOURCE
-    assert job["prompt"] == (setup.REPO_ROOT / setup.PROMPT_SOURCE).read_text(
+    assert job["prompt"] == (private_prompts / setup.PROMPT_SOURCE).read_text(
         encoding="utf-8-sig").strip()
     assert job["schedule_display"] == setup.DEFAULT_SCHEDULE
     assert job["deliver"] == "telegram"

@@ -8,7 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.private_prompts import stand_ins
 from tools.cronjob_tools import cronjob
+
+
+@pytest.fixture(autouse=True)
+def private_prompts(tmp_path_factory, monkeypatch):
+    return stand_ins(tmp_path_factory.mktemp("privado"), monkeypatch)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -38,7 +44,7 @@ class TestPromptSource:
         assert cleared["success"] is True
         assert cleared["job"].get("prompt_source") is None
 
-    def test_sync_prompt_pulls_repo_file_into_live_prompt(self):
+    def test_sync_prompt_pulls_repo_file_into_live_prompt(self, private_prompts):
         """sync_prompt closes the loop prompt_source only detects: a repo-side
         .prompt fix (merged, reviewed) previously had no way to reach the live
         job's `prompt` field short of hand-copying the file into --prompt."""
@@ -57,11 +63,11 @@ class TestPromptSource:
         assert synced["job"]["prompt_source"] == "gap-hunter/biglobster-gap-hunter.prompt"
 
         from cron.jobs import get_job
-        expected = (REPO_ROOT / "gap-hunter" / "biglobster-gap-hunter.prompt").read_text(encoding="utf-8")
+        expected = (private_prompts / "gap-hunter" / "biglobster-gap-hunter.prompt").read_text(encoding="utf-8")
         assert get_job(job_id)["prompt"].strip() == expected.strip()
 
-    def test_sync_prompt_noop_when_already_matching(self):
-        expected = (REPO_ROOT / "gap-hunter" / "biglobster-gap-hunter.prompt").read_text(encoding="utf-8")
+    def test_sync_prompt_noop_when_already_matching(self, private_prompts):
+        expected = (private_prompts / "gap-hunter" / "biglobster-gap-hunter.prompt").read_text(encoding="utf-8")
         created = json.loads(cronjob(action="create", prompt=expected, schedule="every 1h"))
         job_id = created["job_id"]
         json.loads(
@@ -76,7 +82,7 @@ class TestPromptSource:
         assert synced["success"] is True
         assert synced["changed"] is False
 
-    def test_sync_prompt_refuses_to_clobber_a_live_only_edit(self):
+    def test_sync_prompt_refuses_to_clobber_a_live_only_edit(self, private_prompts):
         """The emergency path: a job is failing in production, someone fixes its
         prompt in place, and the repo file still holds the broken text. sync
         only ever pushes repo -> live, so without this guard the next sync
@@ -85,7 +91,7 @@ class TestPromptSource:
         from cron.jobs import get_job
 
         source = "gap-hunter/biglobster-gap-hunter.prompt"
-        repo_text = (REPO_ROOT / "gap-hunter" / "biglobster-gap-hunter.prompt").read_text(encoding="utf-8")
+        repo_text = (private_prompts / "gap-hunter" / "biglobster-gap-hunter.prompt").read_text(encoding="utf-8")
         created = json.loads(cronjob(action="create", prompt="stale text", schedule="every 1h"))
         job_id = created["job_id"]
 

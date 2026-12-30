@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -507,7 +508,12 @@ class TestMain(unittest.TestCase):
             "_detalle": "/tmp/salida/2026-W50.json",
             "_sintesis_ok": True,
         }
-        texto = analizar_semana.informe(resultado, None, 1, 1)
+        guiones = self.base / "voz" / "agents"
+        (guiones / "biglobster").mkdir(parents=True)
+        (guiones / "base.md").write_text("## Prompt\n\n### Cómo hablas\n", encoding="utf-8")
+        (guiones / "biglobster" / "prompt.md").write_text("cabecera\n{{BASE}}\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"HERMES_PRIVATE_DIR": str(self.base)}):
+            texto = analizar_semana.informe(resultado, None, 1, 1)
         self.assertIn(
             "1. Aclara el tono — sección «Cómo hablas» (en voz/agents/base.md)",
             texto,

@@ -1,5 +1,7 @@
 """03-biglobster-config §6d keeps the auditor's clone, SOUL and prompt current.
 
+Its SOUL and prompt come from the private checkout (§0a), its code from the clone.
+
 On 2026-12-22 a deploy left the auditor on old instructions: a stray edit in its
 clone blocked the ff-only pull, and the prompt resync only looked in the default
 cron store while the review job lives in the auditor's own. These tests run the
@@ -39,7 +41,7 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _commit(repo: Path, version: str) -> None:
-    for name in ("docker/profiles/auditor/SOUL.md", "auditor/auditor.prompt", "other.prompt"):
+    for name in ("auditor/pending.py", "other.py"):
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"{name} {version}\n", encoding="utf-8")
@@ -59,6 +61,10 @@ def home(tmp_path: Path) -> Path:
     _run(["git", "clone", "-q", str(upstream), str(clone)])
     _commit(upstream, "v2")
     _git(clone, "fetch", "-q")
+    for name in ("docker/profiles/auditor/SOUL.md", "auditor/auditor.prompt"):
+        path = tmp_path / "home/privado" / name
+        path.parent.mkdir(parents=True)
+        path.write_text(f"{name} v2\n", encoding="utf-8")
     return tmp_path / "home"
 
 
@@ -84,7 +90,7 @@ print(json.dumps(ids))
 
 def _boot(section: str, home: Path) -> str:
     return _run(["bash", "-c", 'as_hermes() { "$@"; }\n' + section], HERMES_HOME=str(home),
-                INSTALL_DIR=str(REPO_ROOT), PY=sys.executable)
+                INSTALL_DIR=str(REPO_ROOT), PY=sys.executable, PRIVATE_DIR=str(home / "privado"))
 
 
 def _jobs(store: Path) -> dict:
@@ -94,7 +100,7 @@ def _jobs(store: Path) -> dict:
 
 def test_a_dirty_clone_is_stashed_and_fast_forwarded(section, home) -> None:
     clone = home / "profiles/auditor/workspace/hermes-sandbox"
-    (clone / "other.prompt").write_text("hand edit\n", encoding="utf-8")
+    (clone / "other.py").write_text("hand edit\n", encoding="utf-8")
 
     out = _boot(section, home)
 
@@ -102,6 +108,17 @@ def test_a_dirty_clone_is_stashed_and_fast_forwarded(section, home) -> None:
     assert _git(clone, "rev-parse", "HEAD") == _git(clone, "rev-parse", "origin/main")
     assert "hand edit" in _git(clone, "stash", "show", "-p")
     assert "v2" in (home / "profiles/auditor/SOUL.md").read_text(encoding="utf-8")
+
+
+def test_without_the_private_copy_the_auditor_keeps_what_it_has(section, home) -> None:
+    ids = _seed_jobs(home, True)
+    (home / "profiles/auditor/SOUL.md").write_text("live\n", encoding="utf-8")
+    (home / "privado").rename(home / "gone")
+
+    _boot(section, home)
+
+    assert (home / "profiles/auditor/SOUL.md").read_text(encoding="utf-8") == "live\n"
+    assert _jobs(home / "profiles/auditor")[ids["auditor-review"]]["prompt"] == "old"
 
 
 def test_local_commits_are_kept_and_reported(section, home) -> None:

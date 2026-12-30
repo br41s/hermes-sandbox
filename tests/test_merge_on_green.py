@@ -203,16 +203,6 @@ def test_comment_approvals_still_count_after_the_switch_to_reviews():
     assert watcher.auditor_approved([approval(HEAD)], HEAD, [])
 
 
-def test_the_marker_the_auditor_is_told_to_write_is_the_one_we_parse():
-    """Contract between writer (auditor prompt + SOUL) and reader (this regex)."""
-    for rel in ("auditor/auditor.prompt", "docker/profiles/auditor/SOUL.md"):
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        m = re.search(r"<!--\s*hermes-auditor:approve\s+<headRefOid>\s*-->", text)
-        assert m, f"{rel} no longer instructs the approval marker"
-        example = m.group(0).replace("<headRefOid>", HEAD)
-        assert watcher.APPROVE_MARKER.search(example), f"{rel}: marker format drifted"
-
-
 # ------------------------------------------------------------ check reading --
 
 def test_zero_checks_does_not_veto():
@@ -299,20 +289,6 @@ def test_incomplete_baseline_run_is_not_a_failure():
 def test_bucket_is_preferred_over_state_when_present():
     gh = FakeGh(checks=[{"name": "a", "state": "SOMETHING_NEW", "bucket": "pass"}])
     assert watcher.checks_ok("br41s/demo", 1, runner=gh)[0] is True
-
-
-def test_the_soul_states_the_same_baseline_rule_this_code_enforces():
-    """The auditor applies the gate by hand; this watcher applies it in code.
-
-    They were allowed to drift once already — the SOUL said "any FAILING check
-    is a merge blocker" while the premise underneath both was that checks never
-    ran at all. Lock the rule to the branch the code compares against.
-    """
-    soul = (REPO_ROOT / "docker/profiles/auditor/SOUL.md").read_text(encoding="utf-8")
-    gate = next(l for l in soul.splitlines() if "CI/status gate" in l)
-    assert f"commits/{watcher._BASELINE_REF}/check-runs" in gate, \
-        "SOUL no longer tells the auditor how to read the baseline"
-    assert "PENDING" in gate, "SOUL no longer distinguishes pending from failing"
 
 
 # -------------------------------------------------------------- happy path --
