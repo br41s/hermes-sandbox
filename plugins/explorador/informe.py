@@ -86,12 +86,25 @@ _ADMITS = re.compile(r"\b(?:falta(?:n|ba|ban)?|pendientes?|a medias|sin (?:envia
                      r"|no (?:lo |la |los |las |se |he |ha |pude |pudo |llegue |llego )+)\b")
 
 
+def _claimed(phrase: str) -> str:
+    """The phrase up to the clause that admits something is missing: «descripción; faltaban las fotos»."""
+    said = _norm(phrase)
+    admission = _ADMITS.search(said)
+    return said if admission is None else said[:max(said.rfind(mark, 0, admission.start()) + 1 for mark in ";,.(:")]
+
+
+def _within(phrase: str, line: str) -> bool:
+    """Its words are in the line in that order: the model leaves out what the report has in brackets."""
+    words, rest = textos._letters(phrase).split(), iter(textos._letters(line).split())
+    return any(len(word) > 3 for word in words) and all(word in rest for word in words)
+
+
 def _proven(error: dict, calls: list[dict]) -> bool:
     """The evidence it names exists. Without this, what only a screenshot shows was reported as not done:
     2 or 3 false alarms in each reading of a real report (2026-12-31)."""
     proof = str(error.get("prueba") or "").strip()
     if error.get("tipo") == "no_escrito":
-        if _ADMITS.search(_norm(str(error.get("frase") or ""))):
+        if not textos._letters(_claimed(str(error.get("frase") or ""))):
             return False
         start = _compact(proof.strip("«»\"… ."))[:40]
         return len(start) >= 10 and any(_compact(text).startswith(start) for text in _unwritten(calls))
@@ -138,16 +151,16 @@ def compare(response_text: str = "", turn_id: Optional[str] = None, **_: Any) ->
         errors = (answer or {}).get("errores")
         if not isinstance(errors, list):
             return f"{response_text}\n\n{UNCHECKED}"
-        said = _compact(response_text)
-        wrong = [e for e in errors if isinstance(e, dict) and e.get("realidad") and _proven(e, calls)
-                 and _compact(str(e.get("frase") or "")) and _compact(str(e["frase"])) in said]
+        said = response_text.splitlines()
+        wrong = [e for e in errors if isinstance(e, dict) and isinstance(e.get("frase"), str) and e.get("realidad")
+                 and _proven(e, calls) and any(_within(e["frase"], line) for line in said)]
     except Exception:
         logger.warning("explorador: the report could not be compared", exc_info=True)
         return f"{response_text}\n\n{UNCHECKED}"
     kept: list[dict] = []
     for error in wrong:  # one correction for each passage
-        phrase = _compact(str(error["frase"]))
-        if not any(phrase in _compact(str(k["frase"])) or _compact(str(k["frase"])) in phrase for k in kept):
+        phrase = _claimed(error["frase"])
+        if not any(_within(phrase, k["frase"]) or _within(_claimed(k["frase"]), phrase) for k in kept):
             kept.append(error)
     wrong = kept
     if not wrong:
