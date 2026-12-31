@@ -2,7 +2,8 @@
 
 ``explorador_propuesta`` (``propuestas.py``) decides which of its proposals need the owner, and two
 pieces go with it (``decisiones.py``): a hook for his «sí D7» in Telegram, and a middleware that stops the
-board's own review step. ``textos.py`` checks what it writes for others before the phone may type it. All do nothing until ``scripts/setup_explorador_job.py`` switches them on.
+board's own review step. ``textos.py`` checks what it writes for others before the phone may type it, and
+``informe.py`` compares its report with what the run did. All do nothing until ``scripts/setup_explorador_job.py`` switches them on.
 
 Registers one tool, ``explorador_registro``, into the ``explorador`` toolset. Until
 2026-12-19 the Explorador kept these files by running free-form Python through
@@ -20,7 +21,7 @@ itself, so only a job that names ``explorador`` in its own ``enabled_toolsets`` 
 
 from __future__ import annotations
 
-from plugins.explorador import decisiones, propuestas, textos
+from plugins.explorador import decisiones, informe, propuestas, textos
 from plugins.explorador.registry import REGISTRO_SCHEMA, handle_registro
 
 
@@ -45,6 +46,8 @@ def register(ctx) -> None:
         default_platforms=("explicit-only",),
     )
     ctx.register_hook("post_gateway_admission", decisiones.on_message)
+    ctx.register_hook("post_tool_call", informe.record)
+    ctx.register_hook("transform_llm_output", informe.compare)
     ctx.register_middleware("tool_execution", decisiones.own_board_middleware)
     ctx.register_middleware("tool_execution", decisiones.review_step_middleware)
     ctx.register_middleware("tool_execution", textos.unchecked_text_middleware)

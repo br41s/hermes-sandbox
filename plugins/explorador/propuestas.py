@@ -68,8 +68,8 @@ SCHEMA: dict[str, Any] = {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["lista", "tendencia", "enviar", "texto", "hecha"]},
-            "titulo": {"type": "string", "description": "Short title, in Spanish."},
-            "que": {"type": "string", "description": "enviar: the exact action, in Spanish, as the owner would read it."},
+            "titulo": {"type": "string", "description": "Short title, in Spanish, 120 characters at most."},
+            "que": {"type": "string", "description": "enviar: the exact action, in Spanish, as the owner would read it. 600 characters at most."},
             "porque": {"type": "string", "description": "enviar: what BigLobster gains."},
             "url": {"type": "string", "description": "The page it is about (https://...)."},
             "coste": {"type": "string", "description": "enviar: 'gratis' or the price with its currency and period."},
@@ -187,7 +187,7 @@ def _text(args: dict, name: str, *, required: bool = False) -> str:
     if required and not value:
         raise RegistroError(f"{name} is required")
     if len(value) > LIMITS[name]:
-        raise RegistroError(f"{name} is longer than {LIMITS[name]} characters")
+        raise RegistroError(f"{name} has {len(value)} characters and {LIMITS[name]} is the most; shorten it")
     return value
 
 
@@ -329,6 +329,14 @@ def _done(args: dict) -> dict:
         return _row(proposal)
 
 
+def _clip(args: dict, name: str) -> str:
+    """A note for ourselves is cut at a word, never refused: five refusals in a row stopped a run (2026-12-30)."""
+    value = " ".join(str(args.get(name) or "").split())
+    if len(value) > LIMITS[name]:
+        value = value[:LIMITS[name] - 1].rsplit(" ", 1)[0] + "…"
+    return _text({name: value}, name, required=True)
+
+
 def add_trend(titulo: str, que: str, url: str, *, at: Optional[int] = None) -> bool:
     with _locked(trends_path(), "tendencias", {}) as data:
         if any((url and t["url"] == url) or _compact(t["titulo"]) == _compact(titulo) for t in data["tendencias"]):
@@ -339,7 +347,7 @@ def add_trend(titulo: str, que: str, url: str, *, at: Optional[int] = None) -> b
 
 
 def _trend(args: dict) -> dict:
-    added = add_trend(_text(args, "titulo", required=True), _text(args, "que", required=True),
+    added = add_trend(_clip(args, "titulo"), _clip(args, "que"),
                       _http_url({"fuente": args.get("url")}, "fuente", required=True))
     return {"guardada": added, "repetida": not added}
 
