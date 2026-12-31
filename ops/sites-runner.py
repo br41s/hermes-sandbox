@@ -103,6 +103,10 @@ CUSTOMER_DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-
 SITE_KEY_RE = re.compile(r"^0x[0-9A-Za-z_-]{10,40}$")
 READY_TIMEOUT = 900  # build + certificate; the task expires on Hermes's side at 30 min
 DEPLOY_TIMEOUT = 900  # a redeploy's build; with the blank check after it, inside Hermes's 30 min
+# How long a report is repeated while Hermes restarts or deploys (seconds): a lost one reads there as
+# a failed task at 30 min, and takes a good site out of the pool (2026-12-31).
+REPORT_TIMEOUT = 600
+REPORT_DELAY = 20
 RELEASED_PACKAGE_JSON = "https://raw.githubusercontent.com/br41s/bl-site-package/main/package.json"
 PACKAGE_CONTENTS = "https://api.github.com/repos/br41s/bl-site-package/contents/package.json?ref=main"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -157,6 +161,23 @@ def hermes(path: str, body: dict, secret: str) -> dict:
         "User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.loads(response.read().decode())
+
+
+def report_result(body: dict, secret: str) -> None:
+    """Tell Hermes how a task went, again while it is not answering. Raises the last error. Hermes
+    records a task once and answers 409 to a repeat, so repeating is safe; a refusal is final."""
+    deadline = time.monotonic() + REPORT_TIMEOUT
+    while True:
+        try:
+            hermes("/api/bl/ops/result", body, secret)
+            return
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            # 404 is the proxy's answer while the container is being replaced.
+            final = isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code != 404
+            if final or time.monotonic() + REPORT_DELAY > deadline:
+                raise
+            log(f"could not report task {body.get('id')} yet: {exc}")
+        time.sleep(REPORT_DELAY)
 
 
 def coolify(method: str, path: str, token: str, body: dict | None = None):
@@ -1266,7 +1287,7 @@ def main() -> int:
                 report = {"ok": False, "error": f"unknown task type {task.get('type')!r}"}
             log(f"task {task.get('id')}: {'ok' if report['ok'] else report['error']}")
             try:
-                hermes("/api/bl/ops/result", {"id": task.get("id"), **report}, config["BL_OPS_RUNNER_SECRET"])
+                report_result({"id": task.get("id"), **report}, config["BL_OPS_RUNNER_SECRET"])
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 log(f"could not report task {task.get('id')}: {exc}")  # Hermes expires it at 30 min
                 return 1

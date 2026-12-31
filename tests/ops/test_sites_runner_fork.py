@@ -726,6 +726,52 @@ def test_the_sip_password_is_reported_to_hermes_but_never_logged(monkeypatch, ca
     assert SIP_PASSWORD not in seen.out + seen.err and "task t1: ok" in seen.out
 
 
+def _http_error(code):
+    return urllib.error.HTTPError("u", code, "x", None, io.BytesIO(b""))
+
+
+@pytest.fixture
+def reports(monkeypatch):
+    """Hermes answers what is in ``answers``, one per report; sleeping moves the clock."""
+    clock, answers, sent = [0.0], [], []
+
+    def hermes(path, body, secret):
+        sent.append((path, body))
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(runner, "hermes", hermes)
+    monkeypatch.setattr(runner.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(runner.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    return answers, sent, clock
+
+
+def test_a_report_is_repeated_while_hermes_restarts(reports):
+    """2026-12-31: one 503 during a gateway restart took a good pool site out of the pool."""
+    answers, sent, _clock = reports
+    answers[:] = [_http_error(503), _http_error(404), urllib.error.URLError("refused"), {"status": "recorded"}]
+    runner.report_result({"id": "t1", "ok": True}, "s")
+    assert sent == [("/api/bl/ops/result", {"id": "t1", "ok": True})] * 4
+
+
+@pytest.mark.parametrize("code", [401, 409])
+def test_a_refused_report_is_not_repeated(reports, code):
+    answers, sent, _clock = reports
+    answers[:] = [_http_error(code)]
+    with pytest.raises(urllib.error.HTTPError):
+        runner.report_result({"id": "t1", "ok": True}, "s")
+    assert len(sent) == 1
+
+
+def test_a_report_gives_up_inside_its_limit(reports):
+    answers, sent, clock = reports
+    answers[:] = [_http_error(503)]
+    with pytest.raises(urllib.error.HTTPError):
+        runner.report_result({"id": "t1", "ok": True}, "s")
+    assert len(sent) > 5 and clock[0] <= runner.REPORT_TIMEOUT
+
+
 def test_check_voice_test_checks_its_ids_and_asks_dograh(monkeypatch):
     sent = []
     monkeypatch.setattr(runner, "dograh", lambda config, payload: sent.append(payload) or {"ok": True, "calls": 0})
