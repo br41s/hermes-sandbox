@@ -133,6 +133,31 @@ FREE = {"action": "enviar", "titulo": "Foro", "que": "Publicar una respuesta en 
         "paga": False, "contacta_personas": True, "datos_de_brais": False, "compromete": False}
 
 
+PROMISE = "Pick only the agents you need. Undo any change in one click."
+
+
+@pytest.mark.parametrize("rows, passes", [
+    (None, False), ([], False),
+    ([{"palabra": "any", "tipo": "hecho", "cita": "undo any change our agents make"}], False),  # not on the page
+    ([{"palabra": "any", "tipo": "hecho", "cita": "undo"}, {"palabra": "one click", "tipo": "consejo"}], False),
+    ([{"palabra": "any", "tipo": "hecho", "cita": "Undo any blog edit, in one click"},
+      {"palabra": "one click", "tipo": "hecho", "cita": "undo any blog edit in one click"}], True),
+    ([{"palabra": "any", "tipo": "consejo"}, {"palabra": "one click", "tipo": "consejo"}], True)])
+def test_a_promise_of_everything_needs_the_passage_that_makes_it(web, rows, passes):
+    web["pages"][textos.SITE] = "BigLobster rents AI agents. Undo any blog edit in one click."
+    web["answer"] = {"correcto": True, "problemas": [], "absolutas": rows}
+    assert (textos.check(PROMISE, [], "") == []) is passes
+    assert web["asked"][0][1]["absolutas"] == ["any", "one click"]
+
+
+def test_a_text_approved_by_an_older_check_has_to_pass_again(web):
+    assert call(action="texto", texto=CLAIM, fuentes=[SOURCE])["aprobado"] is True
+    data = json.loads(textos.path().read_text())
+    del data["textos"][0]["control"]
+    textos.path().write_text(json.dumps(data))
+    assert "error" in json.loads(phone(f"type_text({CLAIM!r})"))
+
+
 def test_a_proposal_that_publishes_carries_its_text_and_waits_with_it(web):
     assert "texto" in call(**FREE)["error"]
     assert call(**FREE, texto=RANKIA)["estado"] == "rechazado"

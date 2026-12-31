@@ -116,7 +116,8 @@ def test_plugin_registers_only_its_tools_and_hooks():
 
     plugin.register(Ctx())
     assert seen == [("explorador_registro", "explorador"), ("explorador_propuesta", "explorador"),
-                    "post_gateway_admission", "tool_execution", "tool_execution", "tool_execution"]
+                    "post_gateway_admission", "post_tool_call", "transform_llm_output",
+                        "tool_execution", "tool_execution", "tool_execution"]
     assert set(reg.REGISTRO_SCHEMA["parameters"]["properties"]).isdisjoint({"path", "file", "code"})
 
 

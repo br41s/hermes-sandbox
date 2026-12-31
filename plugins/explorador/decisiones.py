@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 JOB_NAME = "Explorador — BigLobster"
 CAPTCHA_DAYS = 14
+OPEN = ("sin_revisar", "espera", "preguntada")  # what his answer settles, asked or not (D7, 2026-12-30)
 CARD_CHARS = 2500  # a whole draft: the Rankia one was 2,100
 
 _REFS = r"D\s?\d{1,5}(?:(?:\s*,\s*|\s+y\s+|\s+)D\s?\d{1,5})*"
@@ -60,28 +61,34 @@ def parse(text: str) -> Optional[list[tuple[str, bool, str]]]:
 
 def decide(answers: list[tuple[str, bool, str]]) -> str:
     """Apply the owner's answers and say what happened."""
-    lines, approved = [], False
+    lines, unseen, approved, changed = [], [], False, False
     with ledger() as data:
         for ref, yes, reason in answers:
             proposal = find(data, ref)
             if proposal is None:
                 lines.append(f"{ref}: no existe.")
-            elif proposal["estado"] not in ("espera", "preguntada"):
+            elif yes and proposal.get("texto") and not proposal.get("preguntada_el") and proposal["estado"] in OPEN:
+                # He never saw the words: on 2026-12-29 he approved a reply that was not true.
+                proposal.update(estado="preguntada", preguntada_el=int(time.time()))
+                unseen.append(f"{ref}: antes de apuntar tu sí, lee lo que se publicaría.\n{_question(proposal)}")
+            elif proposal["estado"] not in (OPEN if yes else (*OPEN, "aprobada")):
                 lines.append(f"{ref}: ya estaba {proposal['estado'].replace('_', ' ')}; no cambio nada.")
             else:
                 move(proposal, "aprobada" if yes else "descartada", "brais", reason)
-                approved |= yes
+                approved, changed = approved or yes, True
                 lines.append(f"{ref}: {'aprobada' if yes else 'descartada'} · {proposal['titulo']}")
         waiting = any(p["estado"] == "preguntada" for p in data["propuestas"])
         today = datetime.now(TZ).date().isoformat()
-        run = approved and not waiting and data.get("ultima_extra") != today
+        # The last answer may be a «no»: a «sí» given before it still has its run (D3 and D5, 2026-12-30).
+        due = any(p["estado"] == "aprobada" and p["por"] == "brais" for p in data["propuestas"])
+        run = changed and due and not waiting and data.get("ultima_extra") != today
         if run:
             data["ultima_extra"] = today
     if run and _run_now():
         lines.append("El Explorador se pone ahora con ello.")
     elif approved:
         lines.append("El Explorador lo hará en su próxima ejecución, a las 9:00 como tarde.")
-    return "\n".join(lines)
+    return "\n\n".join(filter(None, ["\n".join(lines), *unseen]))
 
 
 def _run_now() -> bool:

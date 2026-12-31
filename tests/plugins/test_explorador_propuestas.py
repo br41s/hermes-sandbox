@@ -211,6 +211,32 @@ def test_the_last_yes_queues_one_run_a_day(home, reviewer, monkeypatch):
     assert runs == [1]
 
 
+def test_a_no_in_the_end_does_not_lose_the_run_of_the_yes_before(home, reviewer, monkeypatch):
+    runs = []
+    monkeypatch.setattr(decisiones, "_run_now", lambda: runs.append(1) or True)
+    for n in range(2):
+        send(compromete=True, titulo=f"Propuesta {n}", url="")
+    decisiones.daily()
+    say("sí D1")
+    assert "no existe" in say("no D9")["reply"] and runs == []
+    assert "se pone ahora" in say("no D2")["reply"] and runs == [1]
+
+
+def test_an_answer_counts_before_the_question(home, reviewer):
+    reviewer["next"] = None
+    assert send()["estado"] == "sin_revisar"
+    assert "D1: aprobada" in say("sí D1")["reply"]
+    assert "D1: descartada" in say("no D1")["reply"]  # his no also stops what is approved and not done
+    assert "ya estaba descartada" in say("sí D1")["reply"]
+
+
+def test_a_yes_to_a_text_he_has_not_seen_shows_it_first(home, reviewer):
+    send(contacta_personas=True, que="Publicar una respuesta", texto="Hola a todos.")
+    assert "«Hola a todos.»" in say("sí D1")["reply"]
+    assert call(action="lista")["aprobadas"] == []
+    assert "D1: aprobada" in say("sí D1")["reply"]
+
+
 # --- the daily message -----------------------------------------------------
 
 def test_three_questions_a_day_and_the_rest_wait(home, reviewer):
@@ -292,6 +318,13 @@ def test_a_trend_is_stored_once_for_the_scriptwriter(home):
     assert propuestas.recent_trends() == [{k: trend[k] for k in ("titulo", "que", "url")}]
     propuestas.add_trend("Vieja", "x", "", at=int(time.time()) - 30 * propuestas.DAY)
     assert len(propuestas.recent_trends()) == 1
+
+
+def test_a_long_trend_is_cut_and_a_long_proposal_says_by_how_much(home, reviewer):
+    assert call(action="tendencia", titulo="palabra " * 30, que="frase " * 300, url="https://v.example/2")["guardada"]
+    [trend] = propuestas.recent_trends()
+    assert len(trend["titulo"]) <= 120 and len(trend["que"]) <= 600 and trend["que"].endswith("frase…")
+    assert "700 characters and 600" in send(que="x" * 700)["error"]
 
 
 def test_the_boards_own_review_is_refused_only_on_this_board(home):
