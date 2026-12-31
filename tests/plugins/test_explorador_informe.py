@@ -45,11 +45,54 @@ def test_a_claim_the_run_does_not_back_goes_on_top(model):
     check_text()
     ran("phone_exec", code="tap(1, 2)")
     model["answer"] = {"errores": [
-        {"frase": "Rellené la descripción de la ficha.", "realidad": "Solo mandó el texto a comprobar."},
-        {"frase": "Esto no lo dice el informe", "realidad": "x"}]}
+        {"tipo": "no_escrito", "prueba": TEXT[:30], "frase": "Rellené la descripción de la ficha.",
+         "realidad": "Solo mandó el texto a comprobar."},
+        {"tipo": "no_escrito", "prueba": TEXT, "frase": "Esto no lo dice el informe", "realidad": "x"}]}
     out = report()
-    assert out.startswith("OJO") and "Solo mandó el texto" in out and out.endswith(REPORT) and "no lo dice" not in out
+    assert out.startswith("OJO") and "Solo mandó" not in out and "no llegó a escribirlo" in out and out.endswith(REPORT) and "no lo dice" not in out
     assert model["asked"][0]["comprobados_y_no_escritos"] == [TEXT]
+
+
+@pytest.mark.parametrize("tipo, prueba, frase, shown", [
+    ("no_escrito", TEXT[:30], "Rellené la descripción", True), ("no_escrito", "otro texto", "Rellené la descripción", False),
+    ("no_escrito", "", "Rellené la descripción", False),
+    ("no_escrito", TEXT, "Falta la descripción", False), ("no_escrito", TEXT, "No he escrito la descripción", False),
+    ("no_escrito", TEXT, "La descripción no la he escrito", False), ("no_escrito", TEXT, "descripción; faltaban las fotos", True),
+    ("recuento", "", "4 casos nuevos", True), ("recuento", "", "1 caso nuevo", False),
+    ("recuento", "casos", "Subí el logo", False), ("recuento", "", "varios casos", False), ("recuento", "", "Faltan 3 campos", False),
+    ("fallo", "2", "Subí el logo", False), (None, None, "Subí el logo", False)])
+def test_a_claim_is_only_denied_with_evidence_that_exists(model, tipo, prueba, frase, shown):
+    check_text()
+    ran("phone_exec", '{"success": false, "error": "blocked"}', code="shell('x')")
+    ran("explorador_registro", '{"success": true, "added": "CE-01"}', action="caso_add")
+    ran("explorador_registro", '{"success": false, "error": "already"}', action="caso_add")
+    model["answer"] = {"errores": [{"tipo": tipo, "prueba": prueba, "frase": frase, "realidad": "No fue así."}]}
+    assert (report(f"HECHO: {frase}.") is not None) is shown
+    assert model["asked"][0]["recuento"] == {"altas": 0, "casos": 1, "tendencias": 0}
+
+
+def test_a_quote_may_leave_words_out_but_not_change_them(model):
+    said = "- Formulario: rellenados nombre, lema («AI agents»), logo (el icono) y descripción; faltaban las fotos.\n- Guardé 1 caso."
+    for quote, shown in (("rellenados nombre, lema, logo y descripción", True), ("rellenados descripción y nombre", False),
+                         ("rellenados nombre y 1 caso", False),
+                         ("y", False), (["descripción"], False)):
+        check_text(str(quote))
+        model["answer"] = {"errores": [{"tipo": "no_escrito", "prueba": TEXT, "frase": quote, "realidad": "No."}]}
+        assert (report(said, str(quote)) is not None) is shown
+
+
+def test_the_count_is_told_by_the_code(model):
+    ran("explorador_registro", '{"success": true, "added": "CE-01"}', action="caso_add")
+    model["answer"] = {"errores": [{"tipo": "recuento", "frase": "4 casos nuevos", "realidad": "Guardó 9."}]}
+    assert "En realidad: el recuento de casos en esa ejecución es 1." in report("Hoy: 4 casos nuevos.")
+
+
+def test_a_passage_is_corrected_once(model):
+    check_text()
+    row = {"tipo": "no_escrito", "prueba": TEXT, "realidad": "No se escribió."}
+    model["answer"] = {"errores": [{**row, "frase": "Rellené la descripción"}, {**row, "frase": "la descripción de la ficha"},
+                                   {**row, "frase": "Rellené la descripción de la ficha"}]}
+    assert report().count("En realidad") == 2  # the third repeats the first
 
 
 def test_a_text_the_phone_wrote_is_not_listed_and_a_true_report_is_left_alone(model):
