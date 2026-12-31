@@ -49,7 +49,7 @@ def test_a_claim_the_run_does_not_back_goes_on_top(model):
          "realidad": "Solo mandó el texto a comprobar."},
         {"tipo": "no_escrito", "prueba": TEXT, "frase": "Esto no lo dice el informe", "realidad": "x"}]}
     out = report()
-    assert out.startswith("OJO") and "Solo mandó el texto" in out and out.endswith(REPORT) and "no lo dice" not in out
+    assert out.startswith("OJO") and "Solo mandó" not in out and "no llegó a escribirlo" in out and out.endswith(REPORT) and "no lo dice" not in out
     assert model["asked"][0]["comprobados_y_no_escritos"] == [TEXT]
 
 
@@ -79,6 +79,12 @@ def test_a_quote_may_leave_words_out_but_not_change_them(model):
         check_text(str(quote))
         model["answer"] = {"errores": [{"tipo": "no_escrito", "prueba": TEXT, "frase": quote, "realidad": "No."}]}
         assert (report(said, str(quote)) is not None) is shown
+
+
+def test_the_count_is_told_by_the_code(model):
+    ran("explorador_registro", '{"success": true, "added": "CE-01"}', action="caso_add")
+    model["answer"] = {"errores": [{"tipo": "recuento", "frase": "4 casos nuevos", "realidad": "Guardó 9."}]}
+    assert "En realidad: el recuento de casos en esa ejecución es 1." in report("Hoy: 4 casos nuevos.")
 
 
 def test_a_passage_is_corrected_once(model):

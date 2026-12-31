@@ -99,19 +99,23 @@ def _within(phrase: str, line: str) -> bool:
     return any(len(word) > 3 for word in words) and all(word in rest for word in words)
 
 
-def _proven(error: dict, calls: list[dict]) -> bool:
-    """The evidence it names exists. Without this, what only a screenshot shows was reported as not done:
-    2 or 3 false alarms in each reading of a real report (2026-12-31)."""
-    proof = str(error.get("prueba") or "").strip()
-    if error.get("tipo") == "no_escrito":
-        if not textos._letters(_claimed(str(error.get("frase") or ""))):
-            return False
-        start = _compact(proof.strip("«»\"… ."))[:40]
-        return len(start) >= 10 and any(_compact(text).startswith(start) for text in _unwritten(calls))
+def _truth(error: dict, calls: list[dict]) -> str:
+    """What the record proves instead of this claim, or "". Without the proof, what only a screenshot shows
+    was reported as not done: 2 or 3 false alarms in each reading of a real report (2026-12-31). The words are
+    ours, because the model's own ``realidad`` added details that were wrong."""
     said = _norm(str(error.get("frase") or ""))
+    if error.get("tipo") == "no_escrito":
+        start = _compact(str(error.get("prueba") or "").strip("«»\"… ."))[:40]
+        if len(start) < 10 or not textos._letters(_claimed(said)):
+            return ""
+        text = next((t for t in _unwritten(calls) if _compact(t).startswith(start)), "")
+        return f"el texto «{' '.join(text.split())[:60]}…» se aprobó, pero no llegó a escribirlo en ningún sitio." if text else ""
     numbers = {int(n) for n in re.findall(r"\d+", said)}
-    return error.get("tipo") == "recuento" and any(
-        re.search(rf"\b{kind}?\b", said) and numbers and count not in numbers for kind, count in _count(calls).items())
+    if error.get("tipo") == "recuento" and numbers:
+        for kind, count in _count(calls).items():
+            if re.search(rf"\b{kind}?\b", said) and count not in numbers:
+                return f"el recuento de {kind} en esa ejecución es {count}."
+    return ""
 
 
 def _facts(report: str, calls: list[dict]) -> dict:
@@ -152,8 +156,8 @@ def compare(response_text: str = "", turn_id: Optional[str] = None, **_: Any) ->
         if not isinstance(errors, list):
             return f"{response_text}\n\n{UNCHECKED}"
         said = response_text.splitlines()
-        wrong = [e for e in errors if isinstance(e, dict) and isinstance(e.get("frase"), str) and e.get("realidad")
-                 and _proven(e, calls) and any(_within(e["frase"], line) for line in said)]
+        wrong = [e for e in errors if isinstance(e, dict) and isinstance(e.get("frase"), str) and _truth(e, calls)
+                 and any(_within(e["frase"], line) for line in said)]
     except Exception:
         logger.warning("explorador: the report could not be compared", exc_info=True)
         return f"{response_text}\n\n{UNCHECKED}"
@@ -166,6 +170,6 @@ def compare(response_text: str = "", turn_id: Optional[str] = None, **_: Any) ->
     if not wrong:
         return None
     logger.info("explorador: %d claims of the report do not match the run", len(wrong))
-    lines = [f"- Dice «{' '.join(str(e['frase']).split())[:300]}». En realidad: {' '.join(str(e['realidad']).split())[:300]}"
+    lines = [f"- Dice «{' '.join(str(e['frase']).split())[:300]}». En realidad: {_truth(e, calls)}"
              for e in wrong[:6]]
     return "OJO, esto del informe no es exacto (comprobado con lo que hizo):\n" + "\n".join(lines) + f"\n\n{response_text}"
