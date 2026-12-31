@@ -83,10 +83,13 @@ def _house_body(name: str, shown: Optional[Shown], site_wins: bool) -> str:
     except RuntimeError:
         return ('<p class="box bad">No he podido leer el texto guardado. El chat y Ali siguen con el último que '
                 "recibieron.</p>")
-    source, text = rules.original(name), rules.current(state, name)
+    try:
+        source, text = rules.original(name), rules.current(state, name)
+    except OSError:
+        return '<p class="box bad">No he podido leer el texto original. El chat y Ali siguen con el último que recibieron.</p>'
     own = bool(state.get("text"))
     status = (f"Este texto se guardó aquí el {_e(_time(state['updated_at']))}." if own
-              else "Es el texto original, el que viene con el asistente.")
+              else "Es el texto original, el que viene de serie.")
     drift = own and state.get("source") != rules.digest(source)
     hidden = _hidden(name, shown.base if shown else rules.digest(text))
     versions = "".join(

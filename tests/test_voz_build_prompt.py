@@ -36,6 +36,17 @@ def test_marcador_sustituido_y_resto_igual(tmp_path):
     )
 
 
+def test_las_reglas_salen_de_donde_el_guion_y_si_no_del_repositorio(tmp_path, monkeypatch):
+    raiz, copia = _arbol(tmp_path), _arbol(tmp_path / "copia", negocio="### De la copia\n")
+    monkeypatch.setattr(build_prompt, "raiz_guiones", lambda root: copia)
+    assert "### De la copia" in build_prompt.build("demo", raiz)
+    assert build_prompt.source_of("demo", "### De la copia", raiz) == "scripts/whatsapp-lead-bot/negocio/demo.md"
+    (copia / "scripts" / "whatsapp-lead-bot" / "negocio" / "demo.md").unlink()
+    assert "Precios y pedidos." in build_prompt.build("demo", raiz)
+    assert build_prompt.source_of("demo", "Precios y pedidos.", raiz) == "scripts/whatsapp-lead-bot/negocio/demo.md"
+    assert build_prompt.source_of("demo", "Eres Ali.", raiz) == "voz/agents/demo/prompt.md"
+
+
 def test_reglas_en_llamada_no_incrusta_y_con_reglas_es_el_mismo_texto(tmp_path):
     en_llamada = PROMPT.replace("{{NEGOCIO}}", "{{initial_context.reglas}}")
     raiz = _arbol(tmp_path, prompt=en_llamada)

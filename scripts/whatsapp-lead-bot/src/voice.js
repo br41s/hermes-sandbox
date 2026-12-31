@@ -265,7 +265,7 @@ function parseOrderLine(line) {
 }
 
 // Whether the account takes orders on the phone, from the same rules the
-// pre-call hands Ali: the site's `takes_orders`, or the `negocio/` file. No
+// pre-call hands Ali: the site's `takes_orders`, or the text its entry names. No
 // rules at all means no orders, as the template prompt says.
 function takesVoiceOrders(entry) {
   try {

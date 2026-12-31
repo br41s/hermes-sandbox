@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadBusinessRules, resolveBusinessRules, validateBusinessRules } from "./business.js";
+import {
+  hasBusinessRules, loadBusinessRules, loadPanelRulesFromDisk, resolveBusinessRules, savePanelRules, setPanelRules, validateBusinessRules,
+} from "./business.js";
 
 // A private directory per test; names are unique because the cache is per
 // name and lives for the whole process.
@@ -39,13 +41,13 @@ test("throws a clear error when the file is missing", (t) => {
   assert.throws(() => loadBusinessRules("no-existe-xyz", url), /no-existe-xyz\.md/);
 });
 
-test("the real biglobster rules carry the published prices", () => {
-  assert.match(loadBusinessRules("biglobster"), /#### Precios/);
+test("reads a rules file of the image", () => {
+  assert.match(loadBusinessRules("ejemplo"), /#### Precios/);
 });
 
 test("resolveBusinessRules: the site's rules win over the negocio/ file", () => {
   const rules = resolveBusinessRules(
-    { businessRules: "biglobster" },
+    { businessRules: "ejemplo" },
     { business_rules: { sells: "Sustratos de coco", takes_orders: false } },
   );
   assert.equal(rules.source, "site");
@@ -56,14 +58,14 @@ test("resolveBusinessRules: the site's rules win over the negocio/ file", () => 
 });
 
 test("resolveBusinessRules: without site rules the file still rules", () => {
-  const rules = resolveBusinessRules({ businessRules: "biglobster" }, null);
+  const rules = resolveBusinessRules({ businessRules: "ejemplo" }, null);
   assert.equal(rules.source, "file");
   assert.equal(rules.takesOrders, true);
   assert.match(rules.text, /#### Precios/);
 });
 
 test("resolveBusinessRules: empty site rules fall back to the file", () => {
-  const rules = resolveBusinessRules({ businessRules: "biglobster" }, { business_rules: { sells: "", notes: "", takes_orders: false } });
+  const rules = resolveBusinessRules({ businessRules: "ejemplo" }, { business_rules: { sells: "", notes: "", takes_orders: false } });
   assert.equal(rules.source, "file");
   assert.equal(rules.takesOrders, true);
 });
@@ -81,4 +83,36 @@ test("resolveBusinessRules: takes_orders false from the site is carried", () => 
 
 test("validateBusinessRules fails on a file missing from the image", () => {
   assert.throws(() => validateBusinessRules({ "1": { enabled: true, businessRules: "no-existe-zz" } }), /no-existe-zz\.md/);
+});
+
+test("a text Hermes served outlives a restart, and is enough without a file", (t) => {
+  const { dir } = tempDir(t);
+  const before = process.env.FACTS_DIR;
+  process.env.FACTS_DIR = join(dir, "facts");
+  t.after(() => {
+    setPanelRules(null);
+    if (before === undefined) delete process.env.FACTS_DIR;
+    else process.env.FACTS_DIR = before;
+  });
+  const entries = { "2": { enabled: true, businessRules: "solo-hermes" } };
+  loadPanelRulesFromDisk(); // nothing saved yet
+  assert.throws(() => validateBusinessRules(entries), /solo-hermes\.md/);
+
+  setPanelRules({ "solo-hermes": "### De Hermes" });
+  savePanelRules();
+  setPanelRules(null); // the restart
+  loadPanelRulesFromDisk();
+  validateBusinessRules(entries);
+  assert.deepEqual(resolveBusinessRules(entries["2"], null), { text: "### De Hermes", takesOrders: true, source: "panel" });
+
+  writeFileSync(join(dir, "facts", "panel-rules.json"), "{broken");
+  loadPanelRulesFromDisk(); // a damaged copy changes nothing
+  validateBusinessRules(entries);
+});
+
+test("hasBusinessRules: the text sent alongside, or a file; never an unusable one", () => {
+  assert.equal(hasBusinessRules("nuevo", { nuevo: "### Hola" }), true);
+  assert.equal(hasBusinessRules("ejemplo"), true);
+  for (const bad of [{}, null, { nuevo: " " }, { nuevo: 7 }, { otro: "x" }]) assert.equal(hasBusinessRules("nuevo", bad), false);
+  assert.equal(hasBusinessRules("../x", { "../x": "hola" }), false);
 });

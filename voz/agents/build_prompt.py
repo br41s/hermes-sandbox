@@ -56,9 +56,10 @@ def raiz_guiones(root: Path) -> Path:
 def _rutas(agent: str, root: Path) -> tuple[Path, Path]:
     if not isinstance(agent, str) or not _AGENTE.match(agent):
         raise ValueError(f"nombre de agente no válido: {agent!r}")
+    reglas = [base / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{agent}.md" for base in (raiz_guiones(root), Path(root))]
     return (
         raiz_guiones(root) / "voz" / "agents" / agent / "prompt.md",
-        root / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{agent}.md",
+        next((ruta for ruta in reglas if ruta.is_file()), reglas[-1]),
     )
 
 
@@ -156,7 +157,8 @@ def source_of(agent: str, fragment: str, root: Path | None = None) -> str | None
         except OSError:
             continue
         if fragment in texto:
-            return ruta.relative_to(root if ruta == negocio_path else raiz_guiones(root)).as_posix()
+            base = raiz_guiones(root) if ruta.is_relative_to(raiz_guiones(root)) else root
+            return ruta.relative_to(base).as_posix()
         if ruta == prompt_path and f"\n{_BASE}\n" in texto:
             base_path = raiz_guiones(root) / "voz" / "agents" / "base.md"
             guion = base_path.read_text(encoding="utf-8").replace(_EMPRESA, _empresa(texto))

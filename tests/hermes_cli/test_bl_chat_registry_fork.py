@@ -34,6 +34,7 @@ ENTRY = {
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv(reg.SECRET_ENV_VAR, SECRET)
+    monkeypatch.setattr(reg.bl_house_rules, "served", dict)  # those texts have tests of their own
     return tmp_path
 
 

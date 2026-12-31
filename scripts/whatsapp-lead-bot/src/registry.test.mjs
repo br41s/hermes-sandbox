@@ -199,7 +199,7 @@ test("hermes: a 401 (bad signature) or a malformed body keeps the last good regi
   }
 });
 
-test("hermes: an entry whose businessRules file is not in the image is left out", async () => {
+test("hermes: an entry whose businessRules text nobody has is left out", async () => {
   const cap = captureLogs();
   try {
     clearEnv();
@@ -207,11 +207,13 @@ test("hermes: an entry whose businessRules file is not in the image is left out"
     loadRegistry();
     _resetHermesRegistryForTests();
     const body = { version: "bb", entries: {
-      "8": { siteUrl: "https://ocho.example", openrouterApiKey: "k", businessRules: "biglobster" },
+      "8": { siteUrl: "https://ocho.example", openrouterApiKey: "k", businessRules: "ejemplo" },
+      "7": { siteUrl: "https://siete.example", openrouterApiKey: "k", businessRules: "solo-hermes" },
       "9": { siteUrl: "https://nueve.example", openrouterApiKey: "k", businessRules: "no-such-file" },
-    } };
+    }, rules: { "solo-hermes": "### Suyas" } };
     await refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond(body), log: cap.log });
     assert.ok(getRegistryEntry(8));
+    assert.ok(getRegistryEntry(7), "its text came with it");
     assert.equal(getRegistryEntry(9), null);
     assert.ok(cap.lines.some((l) => l.includes("hermes entry 9 skipped")));
   } finally {
@@ -271,16 +273,16 @@ test("biglobsterNoticeEntry: only the local registry; a Hermes entry with that i
 
 test("hermes: the rules edited on /reglas win over the file, and leave with them", async () => {
   const cap = captureLogs();
-  const text = () => resolveBusinessRules({ businessRules: "biglobster" }, null);
+  const text = () => resolveBusinessRules({ businessRules: "ejemplo" }, null);
   const fetchBody = (body) => refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond(body), log: cap.log });
   try {
     await freshWithHermes(cap.log);
     assert.equal(text().source, "file");
-    await fetchBody({ ...HERMES_BODY, version: "v2", rules: { biglobster: "\n### Del panel\n" } });
+    await fetchBody({ ...HERMES_BODY, version: "v2", rules: { ejemplo: "\n### Del panel\n" } });
     assert.deepEqual(text(), { text: "### Del panel", takesOrders: true, source: "panel" });
     // The site's own rules still come first, and another customer's name is untouched.
-    assert.equal(resolveBusinessRules({ businessRules: "biglobster" }, { business_rules: { sells: "Coco" } }).source, "site");
-    assert.equal(resolveBusinessRules({ businessRules: "shoroban" }, null).source, "file");
+    assert.equal(resolveBusinessRules({ businessRules: "ejemplo" }, { business_rules: { sells: "Coco" } }).source, "site");
+    assert.throws(() => resolveBusinessRules({ businessRules: "otro-ejemplo" }, null), /otro-ejemplo\.md/);
     // A failed fetch keeps them; a body without them brings the file back.
     await refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond({}, 503), log: cap.log });
     assert.equal(text().source, "panel");
@@ -297,10 +299,10 @@ test("hermes: rules that cannot be used are ignored without losing the customers
   const cap = captureLogs();
   try {
     await freshWithHermes(cap.log);
-    for (const [i, bad] of [{ biglobster: "" }, { biglobster: 7 }, { biglobster: "x".repeat(20_001) }, { "../x": "hola" }, []].entries()) {
+    for (const [i, bad] of [{ ejemplo: "" }, { ejemplo: 7 }, { ejemplo: "x".repeat(20_001) }, { "../x": "hola" }, []].entries()) {
       const body = { ...HERMES_BODY, version: `bad${i}`, rules: bad };
       assert.equal(await refreshHermesRegistry({ env: REG_ENV, fetchImpl: respond(body), log: cap.log }), "ok");
-      assert.equal(resolveBusinessRules({ businessRules: "biglobster" }, null).source, "file");
+      assert.equal(resolveBusinessRules({ businessRules: "ejemplo" }, null).source, "file");
       assert.equal(getRegistryEntry(5).siteUrl, "https://cliente.example");
     }
     assert.ok(!cap.lines.some((l) => l.includes("hola")), "a rule text is never logged");

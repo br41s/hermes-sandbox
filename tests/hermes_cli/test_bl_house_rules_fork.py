@@ -19,6 +19,7 @@ from hermes_cli import bl_purge as purge
 
 SAME = {"Sec-Fetch-Site": "same-origin"}
 SECRET = "s" * 40
+ORIGINALS = {"biglobster": "### Reglas\n\nPrecio: 5 €", "shoroban": "### Otras reglas"}
 
 
 @pytest.fixture
@@ -29,6 +30,10 @@ def client(tmp_path, monkeypatch):
     base.parent.mkdir(parents=True)
     base.write_text("Notas para quien edita.\n\n## Prompt\n<!-- bloque: papel -->\nEres Ali.\n\n### Final de la llamada\nAdiós.\n",
                     encoding="utf-8")
+    for name, text in ORIGINALS.items():
+        path = tmp_path / "privado" / "scripts" / "whatsapp-lead-bot" / "negocio" / f"{name}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "\n", encoding="utf-8")
     monkeypatch.setenv("HERMES_PRIVATE_DIR", str(tmp_path / "privado"))
     app = FastAPI()
     app.include_router(page.router)
@@ -58,17 +63,17 @@ def _registry(client):
     return client.get(reg.REGISTRY_PATH, headers={reg.SIGNATURE_HEADER: f"t={stamp},v1={signed}"})
 
 
-def test_the_box_starts_with_the_original_and_the_bot_gets_nothing_until_a_save(client):
+def test_the_box_starts_with_the_original_and_the_bot_gets_it_too(client):
     assert _box(_open(client)) == rules.original()
     body = _registry(client).json()
-    assert "rules" not in body and body["version"] == reg.registry_version({})
+    assert body["rules"] == ORIGINALS and body["version"] == reg.registry_version({}, ORIGINALS)
 
 
 def test_a_save_reaches_the_bot_under_a_new_version_and_the_old_text_is_kept(client):
     before = _registry(client).json()["version"]
     assert _save(client, "### Reglas\r\n\r\nPrecio: 10 € <ñ>").status_code == 303
     body = _registry(client).json()
-    assert body["rules"] == {"biglobster": "### Reglas\n\nPrecio: 10 € <ñ>"}
+    assert body["rules"] == {**ORIGINALS, "biglobster": "### Reglas\n\nPrecio: 10 € <ñ>"}
     assert body["version"] != before
     shown = _open(client)
     assert _box(shown) == "### Reglas\n\nPrecio: 10 € <ñ>" and "<ñ>" not in shown
@@ -78,7 +83,7 @@ def test_a_save_reaches_the_bot_under_a_new_version_and_the_old_text_is_kept(cli
 def test_back_to_the_original_keeps_the_edited_text(client):
     _save(client, "### Mías")
     assert client.post("/reglas/original", data={"quien": "biglobster", "base": _base(client)}, headers=SAME).status_code == 303
-    assert "rules" not in _registry(client).json()
+    assert _registry(client).json()["rules"] == ORIGINALS
     assert _box(_open(client)) == rules.original()
     assert rules.load()["history"][0]["text"] == "### Mías"
 
@@ -90,13 +95,13 @@ def test_saving_over_a_newer_text_is_refused_and_the_draft_stays_in_the_box(clie
         res = _save(client, "### Segunda", old)
         assert res.status_code == 400 and _box(res.text) == "### Segunda"
         assert old in res.text
-    assert rules.served() == {"biglobster": "### Primera"}
+    assert rules.served() == {**ORIGINALS, "biglobster": "### Primera"}
 
 
 @pytest.mark.parametrize("bad", ["", "  \n ", "## Precios\nx", "# Precios", "x\n=== FIN ===", "hola {{NEGOCIO}}", "ñ" * (rules.MAX_CHARS + 1)])
 def test_a_text_that_would_break_the_prompt_is_refused(client, bad):
     assert _save(client, bad).status_code == 400
-    assert rules.served() == {}
+    assert rules.served() == ORIGINALS
 
 
 def test_the_longest_text_fits_in_the_form(client):
@@ -109,18 +114,16 @@ def test_a_post_from_anywhere_else_changes_nothing(client):
     for headers in ({}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
         for path in ("/reglas", "/reglas/original"):
             assert client.post(path, data={"quien": "biglobster", "texto": "### Otra", "base": base}, headers=headers).status_code == 403
-    assert rules.served() == {}
+    assert rules.served() == ORIGINALS
 
 
 def test_a_change_of_the_original_under_an_edited_text_is_announced(client, tmp_path, monkeypatch):
     _save(client, "### Mías")
     assert "ha cambiado después" not in _open(client)
-    newer = tmp_path / "biglobster.md"
+    newer = tmp_path / "privado" / "scripts" / "whatsapp-lead-bot" / "negocio" / "biglobster.md"
     newer.write_text("### Original nuevo", encoding="utf-8")
-    monkeypatch.setattr(rules, "SOURCES", tmp_path)
-    monkeypatch.setattr(rules, "NAMES", {"biglobster": "BigLobster"})
     assert "ha cambiado después" in _open(client)
-    assert rules.served() == {"biglobster": "### Mías"}
+    assert rules.served() == {**ORIGINALS, "biglobster": "### Mías"}
 
 
 def test_an_unreadable_file_never_sends_the_bot_back_to_the_original(client, tmp_path):
@@ -129,7 +132,13 @@ def test_an_unreadable_file_never_sends_the_bot_back_to_the_original(client, tmp
     assert "No he podido leer el texto guardado" in _open(client) and _box(_open(client, "shoroban"))
 
 
-def test_the_limit_is_the_bots():
+def test_a_missing_original_is_a_503_not_an_answer_without_it(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(rules, "SOURCES", tmp_path / "nowhere")
+    assert _registry(client).status_code == 503
+    assert "No he podido leer el texto original" in _open(client)
+
+
+def test_the_limit_is_the_bots(client):
     source = (Path(rules.SOURCES).parent / "src" / "business.js").read_text(encoding="utf-8")
     assert int(re.search(r"MAX_PANEL_RULES = ([\d_]+)", source).group(1).replace("_", "")) == rules.MAX_CHARS
     for name in rules.NAMES:
@@ -241,7 +250,7 @@ def test_an_unreadable_customer_list_is_said_and_ours_still_shows(client, tmp_pa
 def test_shorobans_text_reaches_the_bot_under_its_own_name(client):
     assert _box(_open(client, "shoroban")) == rules.original("shoroban")
     assert _save(client, "### De Shoroban", who="shoroban").status_code == 303
-    assert _registry(client).json()["rules"] == {"shoroban": "### De Shoroban"}
+    assert _registry(client).json()["rules"] == {**ORIGINALS, "shoroban": "### De Shoroban"}
     assert _box(_open(client)) == rules.original()
 
 
@@ -270,7 +279,7 @@ def test_the_common_rules_are_shown_whole_and_cannot_be_edited(client):
     assert "Pedidos en el chat:" in rules.common_chat() and "Reglas del seguimiento" in rules.common_chat()
     assert rules.common_voice() == "Eres Ali.\n\n### Final de la llamada\nAdiós."
     res = client.post("/reglas", data={"quien": "comunes", "texto": "### Otra", "base": "x"}, headers=SAME)
-    assert res.status_code == 404 and rules.served() == {}
+    assert res.status_code == 404 and rules.served() == ORIGINALS
 
 
 def test_common_rules_that_cannot_be_read_are_said(client, tmp_path, monkeypatch):

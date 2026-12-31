@@ -52,13 +52,12 @@
  * Off unless set: the customer is the controller and must have agreed to it.
  * «Olvida mis datos» clears the notes whether it is set or not.
  *
- * `businessRules` (optional): the stem of a file in `negocio/` (e.g.
- * "biglobster"), the fallback while BigLobster and Shoroban move to their
- * panels: the account has business rules when its own site publishes them
- * (`knowledge.business_rules`), or else from the `negocio/` file named here.
- * The text is shared with the voice receptionist and goes into every prompt
- * for this account. A missing file stops the service at startup
- * (`src/business.js`).
+ * `businessRules` (optional): the name of a rules text, for an account whose own
+ * site publishes none (`knowledge.business_rules`): Hermes serves it with its
+ * registry (`rules`, page /reglas), or else it is the stem of a file in
+ * `negocio/`. The text is shared with the voice receptionist and goes into
+ * every prompt for this account. A name nobody has a text for stops the service
+ * at startup (`src/business.js`).
  *
  * `weeklyDigest` (boolean, optional, default true): `false` stops the Monday
  * "what changed on your website" email for that customer.
@@ -80,13 +79,13 @@
  *   BL_CHAT_REGISTRY_SECRET set, it is fetched at start and every
  *   REGISTRY_REFRESH_SECONDS (default 60), signed with
  *   `X-BL-Chat-Signature: t=<unix s>,v1=<hex HMAC-SHA256 of "<t>.GET.<path>">`.
- *   A new customer needs no restart. The body may also carry `rules`,
- *   BigLobster's own text edited on Hermes's page /reglas (`src/business.js`).
+ *   A new customer needs no restart. The body also carries `rules`, the texts
+ *   of Hermes's page /reglas (`src/business.js`).
  *
  * The local registry wins for any account id it holds. Hermes's entries carry
  * no chatwootAccountId (the account id is their key), so the merge fills it in
  * from the key: the knowledge cache is keyed on it. A Hermes entry naming a
- * businessRules file missing from the image is left out. On any fetch error,
+ * businessRules text nobody has is left out. On any fetch error,
  * or a body that does not parse, the last good merged registry stays and only
  * the error class is logged: never an entry, never a key. Requests never wait
  * on a refresh; they read whatever registry is current.
@@ -106,7 +105,7 @@
 
 import { readFileSync } from "node:fs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { loadBusinessRules, setPanelRules } from "./business.js";
+import { hasBusinessRules, savePanelRules, setPanelRules } from "./business.js";
 
 // A voice secret identifies the customer, so it must be long enough to be a
 // secret and not a label. Anything shorter is ignored as if unconfigured.
@@ -166,7 +165,7 @@ export function loadRegistry(path = process.env.REGISTRY_PATH || "./registry.jso
 }
 
 // Hermes's body checked against Contract 1, or null. An entry naming a
-// businessRules file this image lacks is left out and its id returned in
+// businessRules text neither the body nor this image has is left out and its id returned in
 // `skipped`, so one bad entry cannot fail a visitor's message later.
 function parseHermesBody(body) {
   if (!isPlainObject(body) || typeof body.version !== "string" || !isPlainObject(body.entries)) return null;
@@ -174,13 +173,9 @@ function parseHermesBody(body) {
   const skipped = [];
   for (const [id, entry] of Object.entries(body.entries)) {
     if (!/^[1-9][0-9]{0,11}$/.test(id) || !isPlainObject(entry)) return null;
-    if (entry.businessRules) {
-      try {
-        loadBusinessRules(entry.businessRules);
-      } catch {
-        skipped.push(id);
-        continue;
-      }
+    if (entry.businessRules && !hasBusinessRules(entry.businessRules, body.rules)) {
+      skipped.push(id);
+      continue;
     }
     entries[id] = { ...entry, chatwootAccountId: Number(id) };
   }
@@ -222,8 +217,9 @@ export async function refreshHermesRegistry({ env = process.env, fetchImpl = fet
     if (lastFailure) log.log("registry: hermes fetch recovered");
     lastFailure = null;
     if (parsed.version !== hermesVersion) {
-      for (const id of parsed.skipped) log.warn(`registry: hermes entry ${id} skipped: its businessRules file is not in this image`);
+      for (const id of parsed.skipped) log.warn(`registry: hermes entry ${id} skipped: nobody has its businessRules text`);
       for (const name of setPanelRules(parsed.rules)) log.warn(`registry: rules of ${JSON.stringify(name.slice(0, 40))} from hermes ignored; the file stays`);
+      savePanelRules();
       hermesEntries = parsed.entries;
       hermesVersion = parsed.version;
       registry = mergeRegistries(localRegistry, hermesEntries);

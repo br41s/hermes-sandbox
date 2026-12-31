@@ -193,10 +193,12 @@ PYEOF
 fi
 
 # --- 3: seed agent memory on first boot ---
-if [ ! -f "$HERMES_HOME/memories/MEMORY.md" ] && [ -f "$INSTALL_DIR/docker/MEMORY.md" ]; then
-    as_hermes cp "$INSTALL_DIR/docker/MEMORY.md" "$HERMES_HOME/memories/MEMORY.md" \
-        && echo "[03-biglobster] Seeded agent memory from docker/MEMORY.md"
-fi
+for seed in "$PRIVATE_DIR/docker/MEMORY.md" "$INSTALL_DIR/docker/MEMORY.md"; do
+    if [ ! -f "$HERMES_HOME/memories/MEMORY.md" ] && [ -f "$seed" ]; then
+        as_hermes cp "$seed" "$HERMES_HOME/memories/MEMORY.md" \
+            && echo "[03-biglobster] Seeded agent memory from docker/MEMORY.md"
+    fi
+done
 
 # --- 4: git HTTPS credential for GITHUB_TOKEN (refreshed on every boot) ---
 # HOME=/opt/data so --global writes to $HERMES_HOME/.gitconfig on the volume.
