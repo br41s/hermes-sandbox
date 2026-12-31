@@ -45,11 +45,28 @@ def test_a_claim_the_run_does_not_back_goes_on_top(model):
     check_text()
     ran("phone_exec", code="tap(1, 2)")
     model["answer"] = {"errores": [
-        {"frase": "Rellené la descripción de la ficha.", "realidad": "Solo mandó el texto a comprobar."},
-        {"frase": "Esto no lo dice el informe", "realidad": "x"}]}
+        {"tipo": "no_escrito", "prueba": TEXT[:30], "frase": "Rellené la descripción de la ficha.",
+         "realidad": "Solo mandó el texto a comprobar."},
+        {"tipo": "no_escrito", "prueba": TEXT, "frase": "Esto no lo dice el informe", "realidad": "x"}]}
     out = report()
     assert out.startswith("OJO") and "Solo mandó el texto" in out and out.endswith(REPORT) and "no lo dice" not in out
     assert model["asked"][0]["comprobados_y_no_escritos"] == [TEXT]
+
+
+@pytest.mark.parametrize("tipo, prueba, shown", [
+    ("no_escrito", "BigLobster rents AI agents", True), ("no_escrito", "otro texto cualquiera", False),
+    ("no_escrito", "", False), ("fallo", "2", True), ("fallo", "3", False), ("fallo", "99", False),
+    ("recuento", "casos", True), ("recuento", "x", False), (None, None, False), ("captura", "3", False)])
+def test_a_claim_is_only_denied_with_evidence_that_exists(model, tipo, prueba, shown):
+    check_text()
+    ran("phone_exec", '{"success": false, "error": "blocked"}', code="shell('x')")
+    ran("phone_exec", code="tap(1, 2)")
+    ran("explorador_registro", '{"success": true, "added": "CE-01"}', action="caso_add")
+    ran("explorador_registro", '{"success": false, "error": "already"}', action="caso_add")
+    model["answer"] = {"errores": [{"tipo": tipo, "prueba": prueba, "frase": "4 casos nuevos", "realidad": "Fue uno."}]}
+    assert (report() is not None) is shown
+    facts = model["asked"][0]
+    assert facts["recuento"] == {"altas": 0, "casos": 1, "tendencias": 0} and facts["registro"][1]["n"] == 2
 
 
 def test_a_text_the_phone_wrote_is_not_listed_and_a_true_report_is_left_alone(model):
