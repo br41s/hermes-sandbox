@@ -2,7 +2,7 @@ import express from "express";
 import webhookRouter from "./webhook.js";
 import voiceRouter from "./voice.js";
 import { hermesRegistryState, loadRegistry, refreshHermesRegistry, registrySize, startRegistryRefresher, voiceEntries } from "./registry.js";
-import { validateBusinessRules } from "./business.js";
+import { loadPanelRulesFromDisk, validateBusinessRules } from "./business.js";
 import { sweepExpired } from "./memory.js";
 import { knowledgeCacheState } from "./knowledge.js";
 import { loadSnapshotsFromDisk, snapshotState, startFactsRefresher } from "./snapshot.js";
@@ -11,12 +11,14 @@ import { startStatsReporter } from "./stats.js";
 import { followUpState, startFollowUpSweeper } from "./followup.js";
 import { digestState, startDigestScheduler } from "./digest.js";
 
-// Fail the container at boot, not on a visitor's first message, when an
-// account names a business-rules file that is not in the image.
-validateBusinessRules(loadRegistry());
+const localEntries = loadRegistry();
+loadPanelRulesFromDisk();
 // Hermes's customers before the first webhook (one fetch, at most 10 s; on any
 // failure the local registry alone serves until the next refresh).
 await refreshHermesRegistry();
+// Fail the container at boot, not on a visitor's first message, when an
+// account names a business-rules text that nobody has.
+validateBusinessRules(localEntries);
 
 // Warm from disk before the first call arrives; the refresher then keeps the
 // copies current in the background.

@@ -433,7 +433,7 @@ async function processTurn(payload, { reclaimed = false } = {}) {
   }
   const knowledge = await fetchKnowledge(entry);
   // The account follows business rules when it has any: its site's, or the
-  // `negocio/` file named by its registry entry.
+  // text its registry entry names.
   const rules = resolveBusinessRules(entry, knowledge);
   const followsBusinessRules = Boolean(rules);
   let existingAttributes = {};

@@ -1,11 +1,10 @@
-"""The rules the lead bot keeps as a file, as edited by the owner on ``/reglas`` (fork-owned).
+"""The rules texts of ``/reglas``, served to the lead bot (fork-owned).
 
 BigLobster's and Shoroban's, for the chat and for Ali. Every other customer writes theirs in the
-connect flow or in their site's panel; these two lived only in
-``scripts/whatsapp-lead-bot/negocio/<name>.md`` and every change was a deploy of the lead bot.
-What is saved here travels in the registry the bot already fetches every minute
-(``bl_chat_registry.py``, key ``rules``) and wins over that file, which stays as the fallback. A
-customer's own rules, once their site publishes them, win over both. One state file per name.
+connect flow or in their site's panel. The original is ``scripts/whatsapp-lead-bot/negocio/<name>.md``,
+from the checkout at ``private_files`` when it has one; what is saved here wins over it. The text in
+force travels in the registry the bot fetches every minute (``bl_chat_registry.py``, key ``rules``).
+A customer's own rules, once their site publishes them, win over both. One state file per name.
 
 The page is ``bl_house_rules_page.py``. Rule text is never logged.
 """
@@ -59,13 +58,18 @@ def load(name: str = NAME) -> dict:
 
 
 def served() -> dict[str, str]:
-    """What the lead bot gets: ``{name: text}`` of the edited ones; its own file rules the rest."""
-    texts = {name: load(name).get("text") for name in NAMES}
-    return {name: text for name, text in texts.items() if isinstance(text, str) and text.strip()}
+    """What the lead bot gets: ``{name: text}``, the edited text or else the original. RuntimeError
+    when one cannot be read: the bot then keeps the last ones it got."""
+    try:
+        return {name: current(load(name), name) for name in NAMES}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RuntimeError(f"a rules text could not be read ({type(exc).__name__})") from exc
 
 
 def original(name: str = NAME) -> str:
-    return (SOURCES / f"{name}.md").read_text(encoding="utf-8-sig").strip()
+    root = Path(project_root_str())
+    path = source_path(str(SOURCES.relative_to(root) / f"{name}.md"), root) if SOURCES.is_relative_to(root) else SOURCES / f"{name}.md"
+    return path.read_text(encoding="utf-8-sig").strip()
 
 
 def common_chat() -> str:

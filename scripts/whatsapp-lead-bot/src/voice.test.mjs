@@ -53,9 +53,9 @@ function shopAccount(overrides = {}) {
   return account({ siteUrl: "https://shop.example", knowledgeToken: "tok", ...overrides });
 }
 
-// Orders need rules that take them: the `negocio/shoroban.md` file says so.
+// Orders need rules that take them: the `negocio/ejemplo.md` file says so.
 function orderAccount(overrides = {}) {
-  return shopAccount({ businessRules: "shoroban", ...overrides });
+  return shopAccount({ businessRules: "ejemplo", ...overrides });
 }
 
 // Stubs the site: /api/knowledge returns the payload, the search path returns
