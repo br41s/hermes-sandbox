@@ -37,6 +37,9 @@ const KEEP_NOTES = 3;
 const MAX_SUMMARY = 240;
 const MAX_ORDER = 200;
 const MIN_DIGITS = 6;
+// Until this day a note with an order kept the first word of any name, a
+// company's included, and nothing in it tells which. Those names are not used.
+const UNSAFE_ORDER_NAMES_UNTIL = "2027-01-01";
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Dograh rings the caller while the pre-call fetch is pending; past this the
 // call goes ahead without memory rather than keep ringing.
@@ -112,11 +115,12 @@ export function parseVoiceNote(content) {
     return match ? match[1].trim() : "";
   };
   // Cleaned again on read: a person can edit a note in Chatwoot, and this goes into the prompt.
+  const order = oneLine(field("Pedido"), MAX_ORDER);
   return {
     date: header[1],
-    name: firstName(field("Nombre")),
+    name: order && header[1] <= UNSAFE_ORDER_NAMES_UNTIL ? "" : firstName(field("Nombre")),
     summary: oneLine(field("Resumen"), MAX_SUMMARY),
-    order: oneLine(field("Pedido"), MAX_ORDER),
+    order,
   };
 }
 
