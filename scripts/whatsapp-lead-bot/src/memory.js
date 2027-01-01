@@ -66,6 +66,14 @@ export function firstName(name) {
   return /^[\p{L}][\p{L}'’-]{1,29}$/u.test(word) ? word : "";
 }
 
+// The name worth greeting by. Someone ordering for a company often gives the
+// company's name, and its first word is nobody's name: then only a name of one
+// word counts («Marta»). No greeting by name beats a wrong one.
+function callerName(name, forCompany) {
+  const words = String(name ?? "").trim().split(/\s+/);
+  return forCompany && words.length > 1 ? "" : firstName(name);
+}
+
 function orderText(lines) {
   if (!Array.isArray(lines)) return "";
   const parts = lines
@@ -83,9 +91,9 @@ function isoDate(value) {
   return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
 }
 
-export function buildVoiceNote({ callTime, name, summary, order }) {
+export function buildVoiceNote({ callTime, name, summary, order, forCompany = false }) {
   const lines = [`${NOTE_TAG} ${isoDate(callTime)}`];
-  const nombre = firstName(name);
+  const nombre = callerName(name, forCompany);
   if (nombre) lines.push(`Nombre: ${nombre}`);
   const resumen = oneLine(summary, MAX_SUMMARY);
   if (resumen) lines.push(`Resumen: ${resumen}`);
@@ -188,9 +196,9 @@ export async function lookupMemory(entry, callerNumber, { now = Date.now(), time
 }
 
 // After a call: one note, then the trim. Best effort, never throws.
-export async function rememberCall(entry, { callerNumber, callTime, note, order }) {
+export async function rememberCall(entry, { callerNumber, callTime, note, order, forCompany = false }) {
   if (entry?.voiceMemory !== true || !usableNumber(callerNumber)) return "skipped";
-  const content = buildVoiceNote({ callTime, name: note?.name, summary: note?.summary, order });
+  const content = buildVoiceNote({ callTime, name: note?.name, summary: note?.summary, order, forCompany });
   if (!content.includes("\n")) return "skipped"; // nothing but the date
   const accountId = entry.chatwootAccountId;
   try {

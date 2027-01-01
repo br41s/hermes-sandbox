@@ -27,6 +27,7 @@ import { getSnapshot } from "./snapshot.js";
 import { renderFacts, hasNet } from "./facts.js";
 import { resolveBusinessRules } from "./business.js";
 import { searchSite } from "./sitelookup.js";
+import { matchFeedLines, sumLines } from "./orderprices.js";
 
 const router = Router();
 
@@ -148,6 +149,7 @@ export async function processCallEnded({ authorization, body } = {}) {
   if (!takesVoiceOrders(entry)) note.orderFromTranscript = [];
   // Read before the send: a sent order is cleared from the run below.
   const order = run?.order?.lineas ?? note.orderFromTranscript;
+  const forCompany = run?.order?.empresa === true;
   const result = await notifyCallEnded(voiceNoticeTarget(entry), {
     runId,
     callTime: body?.call_time,
@@ -168,7 +170,7 @@ export async function processCallEnded({ authorization, body } = {}) {
   // Memory after the email, so a Chatwoot failure never holds the note back.
   const memory = note.forget
     ? await forgetCaller(entry, body?.caller_number)
-    : await rememberCall(entry, { callerNumber: body?.caller_number, callTime: body?.call_time, note, order });
+    : await rememberCall(entry, { callerNumber: body?.caller_number, callTime: body?.call_time, note, order, forCompany });
   console.log(`voice memory ${note.forget ? "forget" : "save"}: ${memory} for ${entry.companyName} (run ${runId})`);
   return { status: 200, json: { ok: true, emailed: result === "sent" } };
 }
@@ -328,8 +330,24 @@ export async function processOrder({ authorization, body } = {}) {
   }
 
   const run = runFor(runKey(entry, runId));
-  const lineas = parsed.map((line) => {
+  const fromFeed = matchFeedLines(getSnapshot(entry)?.feed ?? null, parsed);
+  const lineas = parsed.map((line, i) => {
     const site = line.ref ? run.seen.get(line.ref) : null;
+    const match = fromFeed[i];
+    if (!site && match) {
+      const priced = entry.answersPricing === true;
+      return {
+        ref: match.sku,
+        nombre: match.nombre,
+        unidades: line.unidades,
+        nota: line.nota,
+        verificado: true,
+        precio_eur: priced ? match.precio_eur : null,
+        precio_sin_iva_eur: priced ? match.precio_sin_iva_eur : null,
+        periodo: priced ? match.periodo : null,
+        disponible: match.disponible,
+      };
+    }
     if (!site) {
       return {
         ref: line.ref || null,
@@ -361,14 +379,10 @@ export async function processOrder({ authorization, body } = {}) {
 
   const sinVerificar = lineas.filter((line) => !line.verificado).map((line) => line.nombre);
   const reply = { ok: true, lineas: lineas.length, sin_verificar: sinVerificar };
-  if (lineas.every((line) => Number.isFinite(line.precio_eur))) {
-    const total = lineas.reduce((sum, line) => sum + line.precio_eur * line.unidades, 0);
-    reply.total_eur = Math.round(total * 100) / 100;
-  }
-  if (lineas.every((line) => Number.isFinite(line.precio_sin_iva_eur))) {
-    const totalNet = lineas.reduce((sum, line) => sum + line.precio_sin_iva_eur * line.unidades, 0);
-    reply.total_sin_iva_eur = Math.round(totalNet * 100) / 100;
-  }
+  const total = sumLines(lineas, "precio_eur");
+  if (total !== null) reply.total_eur = total;
+  const totalNet = sumLines(lineas, "precio_sin_iva_eur");
+  if (totalNet !== null) reply.total_sin_iva_eur = totalNet;
 
   console.log(`voice order stored for ${entry.companyName} (run ${runId}): ${lineas.length} lines`);
   return { status: 200, json: reply };

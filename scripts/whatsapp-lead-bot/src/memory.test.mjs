@@ -217,3 +217,10 @@ test("call-ended saves a note, and a forget request clears the memory instead", 
   await processCallEnded({ authorization: `Bearer ${SECRET}`, body: body("52", { summary: "Pide borrar.", olvidar_datos: true }) });
   assert.equal(store.contacts.length, 0);
 });
+
+test("buildVoiceNote: a company's order never stores the first word of its name", () => {
+  const note = (name, forCompany) => buildVoiceNote({ callTime: "2027-01-01T13:00:00Z", name, summary: "Pedido", order: [], forCompany });
+  assert.ok(!note("Talleres Ejemplo", true).includes("Nombre:"));
+  assert.ok(note("Marta", true).includes("Nombre: Marta"));
+  assert.ok(note("Marta Ruiz", false).includes("Nombre: Marta"));
+});
