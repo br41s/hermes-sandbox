@@ -37,6 +37,9 @@ const KEEP_NOTES = 3;
 const MAX_SUMMARY = 240;
 const MAX_ORDER = 200;
 const MIN_DIGITS = 6;
+// Until this day a note with an order kept the first word of any name, a
+// company's included, and nothing in it tells which. Those names are not used.
+const UNSAFE_ORDER_NAMES_UNTIL = "2027-01-01";
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Dograh rings the caller while the pre-call fetch is pending; past this the
 // call goes ahead without memory rather than keep ringing.
@@ -66,6 +69,14 @@ export function firstName(name) {
   return /^[\p{L}][\p{L}'’-]{1,29}$/u.test(word) ? word : "";
 }
 
+// The name worth greeting by. Someone ordering for a company often gives the
+// company's name, and its first word is nobody's name: then only a name of one
+// word counts («Marta»). No greeting by name beats a wrong one.
+function callerName(name, forCompany) {
+  const words = String(name ?? "").trim().split(/\s+/);
+  return forCompany && words.length > 1 ? "" : firstName(name);
+}
+
 function orderText(lines) {
   if (!Array.isArray(lines)) return "";
   const parts = lines
@@ -83,9 +94,9 @@ function isoDate(value) {
   return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
 }
 
-export function buildVoiceNote({ callTime, name, summary, order }) {
+export function buildVoiceNote({ callTime, name, summary, order, forCompany = false }) {
   const lines = [`${NOTE_TAG} ${isoDate(callTime)}`];
-  const nombre = firstName(name);
+  const nombre = callerName(name, forCompany);
   if (nombre) lines.push(`Nombre: ${nombre}`);
   const resumen = oneLine(summary, MAX_SUMMARY);
   if (resumen) lines.push(`Resumen: ${resumen}`);
@@ -104,11 +115,12 @@ export function parseVoiceNote(content) {
     return match ? match[1].trim() : "";
   };
   // Cleaned again on read: a person can edit a note in Chatwoot, and this goes into the prompt.
+  const order = oneLine(field("Pedido"), MAX_ORDER);
   return {
     date: header[1],
-    name: firstName(field("Nombre")),
+    name: order && header[1] <= UNSAFE_ORDER_NAMES_UNTIL ? "" : firstName(field("Nombre")),
     summary: oneLine(field("Resumen"), MAX_SUMMARY),
-    order: oneLine(field("Pedido"), MAX_ORDER),
+    order,
   };
 }
 
@@ -188,9 +200,9 @@ export async function lookupMemory(entry, callerNumber, { now = Date.now(), time
 }
 
 // After a call: one note, then the trim. Best effort, never throws.
-export async function rememberCall(entry, { callerNumber, callTime, note, order }) {
+export async function rememberCall(entry, { callerNumber, callTime, note, order, forCompany = false }) {
   if (entry?.voiceMemory !== true || !usableNumber(callerNumber)) return "skipped";
-  const content = buildVoiceNote({ callTime, name: note?.name, summary: note?.summary, order });
+  const content = buildVoiceNote({ callTime, name: note?.name, summary: note?.summary, order, forCompany });
   if (!content.includes("\n")) return "skipped"; // nothing but the date
   const accountId = entry.chatwootAccountId;
   try {

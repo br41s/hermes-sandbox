@@ -1109,3 +1109,93 @@ test("after-dial: before the line is live the notice goes to BigLobster, never t
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(sent.length, 0);
 });
+
+// --- orders by name, priced from the saved feed ------------------------------
+
+const PLANS_FEED = {
+  business: { name: "Panadería" },
+  products: [
+    { sku: "m", name: "Agente Mantenimiento", billing: "month", in_stock: true, price_eur: 79, price_eur_net: 65.29, price_eur_year: 790, price_eur_year_net: 652.89 },
+    { sku: "c", name: "Agente Contenidos", billing: "month", in_stock: true, price_eur: 4.99, price_eur_net: 4.12, price_eur_year: 49.99, price_eur_year_net: 41.31 },
+    { sku: "i", name: "Agente Infografías", billing: "month", in_stock: true, price_eur: 5.99, price_eur_net: 4.95, price_eur_year: 59.99, price_eur_year_net: 49.58 },
+    { sku: "w", name: "Agente Lanzamiento — tu web en marcha", billing: "one-time", in_stock: true, price_eur: 499, price_eur_net: 499 },
+    { sku: "d1", name: "Repetido", billing: "one-time", in_stock: true, price_eur: 1 },
+    { sku: "d2", name: "repetido", billing: "one-time", in_stock: true, price_eur: 2 },
+  ],
+  offers: [{ id: "web-gratis", billing: "year", open: true, min_items: 3, eligible_skus: ["m", "c", "i"], required_skus: ["m"] }],
+};
+
+const PACK = [
+  { nombre: "Mantenimiento", unidades: 1, nota: "plan anual" },
+  { nombre: "agente contenidos", unidades: 1, nota: "plan anual" },
+  { nombre: "Infografias", unidades: 1, nota: "Plan anual" },
+  { nombre: "Web gratis (oferta)", unidades: 1 },
+];
+
+async function orderByName(lineas, { feed = PLANS_FEED, account: overrides = {}, ...body } = {}) {
+  setRegistry({ "2": orderAccount({ answersPricing: true, ...overrides }) });
+  resetVoice();
+  const entry = findEntryByVoiceSecret(SECRET);
+  acceptFeed(entry, feed);
+  const { json } = await processOrder({ authorization: `Bearer ${SECRET}`, body: orderBody({ lineas, ...body }) });
+  return { json, entry };
+}
+
+test("order by name: yearly plans and the free website get the site's prices and a total", async () => {
+  const { json } = await orderByName(PACK, { empresa: true });
+  assert.deepEqual(json, { ok: true, lineas: 4, sin_verificar: [], total_eur: 899.98, total_sin_iva_eur: 743.78 });
+
+  const sent = [];
+  stubTransport(sent);
+  try {
+    await processCallEnded({ authorization: `Bearer ${SECRET}`, body: callBody() });
+  } finally {
+    setMailTransportForTests(undefined);
+  }
+  assert.ok(sent[0].text.includes("Total: 899,98 € al año"), sent[0].text);
+  assert.ok(sent[0].text.includes("Total sin IVA: 743,78 € al año"), sent[0].text);
+  assert.ok(sent[0].html.includes("Total: 899,98 € al año"), sent[0].html);
+  assert.ok(!sent[0].text.includes("sin verificar"), sent[0].text);
+});
+
+test("order by name: monthly and yearly prices are never added up", async () => {
+  const { json, entry } = await orderByName([PACK[0], { nombre: "Contenidos", unidades: 1, nota: "plan mensual" }]);
+  assert.deepEqual(json, { ok: true, lineas: 2, sin_verificar: [] });
+  assert.deepEqual(voiceOrderForTests(entry, "11").lineas.map((l) => l.precio_eur), [790, 4.99]);
+});
+
+test("order by name: without the plan there is no price, and an unknown or repeated name stays unverified", async () => {
+  const { json, entry } = await orderByName([
+    { nombre: "Contenidos", unidades: 1 },
+    { nombre: "Contenidos y más", unidades: 1, nota: "plan anual" },
+    { nombre: "Repetido", unidades: 1 },
+  ]);
+  assert.deepEqual(json, { ok: true, lineas: 3, sin_verificar: ["Contenidos y más", "Repetido"] });
+  assert.equal(voiceOrderForTests(entry, "11").lineas[0].precio_eur, null);
+});
+
+test("order by name: the free website is free only while the order meets an open offer", async () => {
+  const closed = { ...PLANS_FEED, offers: [{ ...PLANS_FEED.offers[0], open: false }] };
+  const monthly = PACK.map((l, i) => (i === 1 ? { ...l, nota: "plan mensual" } : l));
+  for (const [lineas, options] of [
+    [PACK, { feed: closed }],
+    [PACK.slice(1), {}], // the required agent is missing
+    [monthly, {}],
+  ]) {
+    const { json } = await orderByName(lineas, options);
+    assert.deepEqual(json.sin_verificar, ["Web gratis (oferta)"]);
+    assert.equal(json.total_eur, undefined);
+  }
+});
+
+test("order by name: no price leaves an account that does not publish prices", async () => {
+  const { json, entry } = await orderByName(PACK, { account: { answersPricing: false } });
+  assert.equal(json.total_eur, undefined);
+  assert.equal(json.total_sin_iva_eur, undefined);
+  assert.ok(voiceOrderForTests(entry, "11").lineas.every((l) => l.precio_eur === null && l.precio_sin_iva_eur === null));
+});
+
+test("order by name: a service is found without its tagline, at its one-time price", async () => {
+  const { json } = await orderByName([{ nombre: "Lanzamiento", unidades: 1 }]);
+  assert.deepEqual(json, { ok: true, lineas: 1, sin_verificar: [], total_eur: 499 });
+});
