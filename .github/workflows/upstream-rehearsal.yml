@@ -5,9 +5,9 @@ name: Upstream rehearsal
 # next merge PR (PR 715: 27 conflicts and two new lint checks, all of them days old).
 # scripts/upstream_rehearsal.py holds the logic and explains it; nothing here reaches main.
 #
-# The merged tree is pushed to the `upstream-rehearsal` branch (force, every night) so the test
-# jobs can check it out; a push made with GITHUB_TOKEN triggers no other workflow. It is also a
-# ready starting point for the real merge.
+# The merged tree travels to the lint and test jobs as a git bundle (one commit on top of fork
+# main). It used to be pushed to a scratch branch, but GITHUB_TOKEN may not push commits that touch
+# .github/workflows, and upstream's nearly always do.
 #
 # Telegram only when something NEW broke, when it is all green again, or when the rehearsal
 # itself failed. The weekly Upstream drift message stays the heartbeat. Same secrets as
@@ -22,6 +22,10 @@ on:
         description: "What to merge: main (upstream's branch), release (its newest release tag), or a tag such as v1.0.9"
         type: string
         default: main
+      notify:
+        description: "Send the result to Telegram when there is something to say"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -39,8 +43,6 @@ jobs:
     if: github.repository == 'br41s/hermes-sandbox'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: write   # push the scratch branch
     outputs:
       sha: ${{ steps.merge.outputs.sha }}
       fork_sha: ${{ steps.merge.outputs.fork_sha }}
@@ -67,9 +69,18 @@ jobs:
           print(f"up_to_date={'true' if s['up_to_date'] else 'false'}")
           EOF
 
-      - name: Push the merged tree
+      - name: Bundle the merged tree
         if: steps.merge.outputs.up_to_date == 'false'
-        run: git push --force origin HEAD:refs/heads/upstream-rehearsal
+        env:
+          FORK_SHA: ${{ steps.merge.outputs.fork_sha }}
+        run: git bundle create merged.bundle refs/rehearsal/merged "^$FORK_SHA"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.merge.outputs.up_to_date == 'false'
+        with:
+          name: merged-tree
+          path: merged.bundle
+          retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -86,8 +97,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.merge.outputs.sha }}
+          ref: ${{ needs.merge.outputs.fork_sha }}
           fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merged-tree
+          path: ${{ runner.temp }}
+
+      - name: Check out the merged tree
+        run: |
+          git fetch --quiet "$RUNNER_TEMP/merged.bundle" refs/rehearsal/merged
+          git checkout --quiet --detach FETCH_HEAD
 
       - uses: ./.github/actions/setup-pm
         id: setup
@@ -127,10 +148,21 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      slices: ${{ steps.matrix.outputs.slices }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.merge.outputs.sha }}
+          ref: ${{ needs.merge.outputs.fork_sha }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merged-tree
+          path: ${{ runner.temp }}
+
+      - name: Check out the merged tree
+        run: |
+          git fetch --quiet "$RUNNER_TEMP/merged.bundle" refs/rehearsal/merged
+          git checkout --quiet --detach FETCH_HEAD
 
       - name: Restore duration cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -142,7 +174,12 @@ jobs:
 
       - name: Generate test slices (full suite)
         id: matrix
-        run: echo "matrix=$(python3 scripts/run_tests_parallel.py --generate-slices 8)" >> "$GITHUB_OUTPUT"
+        # The report needs only how many slices there are: the matrix names every test file, and
+        # as one environment variable it is over the kernel's 128 KB limit.
+        run: |
+          matrix=$(python3 scripts/run_tests_parallel.py --generate-slices 8)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "slices=$(python3 -c 'import json, sys; print(len(json.load(sys.stdin)["slice"]))' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
   test:
     name: Test slice ${{ matrix.slice.index }}
@@ -155,7 +192,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.merge.outputs.sha }}
+          ref: ${{ needs.merge.outputs.fork_sha }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merged-tree
+          path: ${{ runner.temp }}
+
+      - name: Check out the merged tree
+        run: |
+          git fetch --quiet "$RUNNER_TEMP/merged.bundle" refs/rehearsal/merged
+          git checkout --quiet --detach FETCH_HEAD
 
       - name: Install ripgrep (prebuilt binary)
         run: |
@@ -233,13 +280,12 @@ jobs:
         id: report
         env:
           TESTS_RAN: ${{ needs.test.result == 'success' || needs.test.result == 'failure' }}
-          MATRIX: ${{ needs.generate.outputs.matrix }}
+          SLICES: ${{ needs.generate.outputs.slices || '0' }}
         run: |
           shopt -s nullglob
           failed=(results/failed-*.txt)
-          slices=$(python3 -c 'import json, os; print(len(json.loads(os.environ.get("MATRIX") or "{}").get("slice", [])))')
           ran=()
-          if [ "$TESTS_RAN" = "true" ] && [ "${#failed[@]}" -ge 1 ] && [ "${#failed[@]}" -eq "$slices" ]; then ran=(--tests-ran); fi
+          if [ "$TESTS_RAN" = "true" ] && [ "${#failed[@]}" -ge 1 ] && [ "${#failed[@]}" -eq "$SLICES" ]; then ran=(--tests-ran); fi
           set +e
           python3 scripts/upstream_rehearsal.py report \
             --state results/state.json --lint results/lint.json \
@@ -266,7 +312,7 @@ jobs:
           key: upstream-rehearsal-state-${{ github.run_id }}
 
       - name: Send to Telegram
-        if: steps.report.outputs.send == 'true'
+        if: steps.report.outputs.send == 'true' && (github.event_name == 'schedule' || inputs.notify)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

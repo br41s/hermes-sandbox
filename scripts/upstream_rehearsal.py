@@ -22,8 +22,9 @@ WHAT IT DOES (``.github/workflows/upstream-rehearsal.yml`` drives it; nothing re
      slice's log back into a list of failing test files.
   4. ``report`` compares tonight with the last night (a cached JSON) and writes the Telegram
                 text. It asks for a message only when something NEW broke, when it is all green
-                again after a red night, or when the rehearsal itself failed: a list that
-                repeats every night until the next merge would be read once and then muted.
+                again after a red night, or when the rehearsal itself failed (the first night,
+                then weekly): a list that repeats every night until the next merge would be read
+                once and then muted.
 
 Exit codes: 0 done (whatever the rehearsal found), 2 the step itself failed.
 """
@@ -44,6 +45,7 @@ import upstream_default_changes
 from upstream_drift import _is_release_tag, _version_key
 
 UPSTREAM_REMOTE = "upstream"
+MERGED_REF = "refs/rehearsal/merged"  # the workflow bundles and fetches this ref
 # Checks of scripts/check that judge a diff against a base, not the tree. For a merge of a
 # day of upstream they would judge upstream's own day, so the rehearsal leaves them to the
 # merge PR (where upstream_merge.py excuses what is exactly upstream's).
@@ -52,6 +54,7 @@ _TAIL_LINES = 15
 _GIT_TIMEOUT = 600   # a merge of a few thousand upstream commits takes ~10 s
 _CHECK_TIMEOUT = 900  # one guard on the whole tree
 _LIST_LIMIT = 25
+FAILED_REPEAT_NIGHTS = 7
 
 
 def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -143,7 +146,11 @@ def merge(target: str, label: str) -> dict:
         if second.returncode != 0:
             _keep_ours(_unmerged())
             _git("commit", "--no-edit", "-q")
-    state["merged_sha"] = _git("rev-parse", "HEAD").stdout.strip()
+    # One commit on top of fork main, so a bundle of it needs only fork main to unpack: the test
+    # jobs get the tree that way, because GITHUB_TOKEN may not push a branch whose history
+    # touches .github/workflows, and upstream's nearly always does.
+    state["merged_sha"] = _git("commit-tree", "HEAD^{tree}", "-p", fork_sha, "-m", message).stdout.strip()
+    _git("update-ref", MERGED_REF, state["merged_sha"])
     state["collisions"] = _collisions(target_sha)
     state["defaults"] = _default_changes(fork_sha, target_sha)
     return state
@@ -304,8 +311,13 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
            previous: dict | None, tests_ran: bool) -> tuple[str, bool, dict]:
     """(message, send it?, the state to remember for tomorrow)."""
     if not state or not state.get("target_sha"):
+        # Sent the first night and then weekly: the same line every night is noise, and never
+        # again would hide a rehearsal that has stopped working.
+        nights = int((previous or {}).get("failed_nights", 0)) + 1
+        since = "" if nights == 1 else f" {nights} nights in a row."
         return ("❌ Upstream rehearsal FAILED: the merge step did not finish — the check itself, "
-                "not upstream.", True, previous or {})
+                f"not upstream.{since}", nights % FAILED_REPEAT_NIGHTS == 1,
+                {**(previous or {}), "failed_nights": nights})
     label = f"upstream {state['target']} ({state['target_sha'][:11]})"
     if state.get("up_to_date"):
         return (f"✅ Upstream rehearsal: fork main already contains {label}.", False,
