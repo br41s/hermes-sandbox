@@ -80,7 +80,10 @@ class TestMerge:
     def test_conflicts_are_recorded_and_the_tree_still_produced(self, rehearsal, repo):
         state = rehearsal.merge("up", "main")
         assert state["conflicts"] == ["a.py", "b.py"]
-        assert state["merged_sha"] == _git(repo, "rev-parse", "HEAD")
+        # One commit on fork main holding the merged tree, so a bundle needs only fork main.
+        assert _git(repo, "rev-parse", f"{state['merged_sha']}^@") == state["fork_sha"]
+        assert _git(repo, "rev-parse", f"{state['merged_sha']}^{{tree}}") == _git(repo, "rev-parse", "HEAD^{tree}")
+        assert _git(repo, "rev-parse", rehearsal.MERGED_REF) == state["merged_sha"]
         assert _git(repo, "status", "--porcelain") == ""
         # Our side of each conflict, upstream's clean changes.
         assert (repo / "a.py").read_text(encoding="utf-8-sig") == "x = 'fork'\ny = 2\n"
@@ -89,6 +92,27 @@ class TestMerge:
         assert state["fork_tests"] == ["tests/test_fork_thing.py"]
         assert state["upstream_commits"] == 1
         assert state["defaults"] == ["ON x.y: false → true"]
+
+    def test_the_lock_is_regenerated_for_the_merged_tree(self, rehearsal, repo, monkeypatch):
+        (repo / "uv.lock").write_text("old\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-qm", "lock")
+        bin_dir = repo.parent / "fake-bin"
+        bin_dir.mkdir(exist_ok=True)
+        uv = bin_dir / "uv"
+        uv.write_text("#!/bin/sh\necho new > uv.lock\n", encoding="utf-8")
+        uv.chmod(0o755)
+        monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
+        state = rehearsal.merge("up", "main")
+        assert state["lock_error"] == ""
+        assert _git(repo, "show", f"{state['merged_sha']}:uv.lock") == "new"
+
+        uv.write_text("#!/bin/sh\necho no solution >&2\nexit 1\n", encoding="utf-8")
+        assert rehearsal._relock() == "uv lock exit 1: no solution"
+        uv.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        assert rehearsal._relock() == "uv lock exit 1: (no output)"
+        text, _, _ = rehearsal.report({**STATE, "lock_error": "no solution"}, LINT_GREEN, [], None, tests_ran=False)
+        assert "uv.lock could not be regenerated" in text and "no solution" in text
 
     def test_already_merged_is_up_to_date(self, rehearsal, repo):
         _git(repo, "merge", "-q", "-s", "ours", "-m", "merged", "up")
@@ -160,11 +184,36 @@ class TestReport:
         assert not send
         assert "[NEW" not in text
 
-    def test_one_new_failure_is_sent(self, rehearsal):
-        _, _, remember = rehearsal.report(STATE, LINT_RED, [], None, tests_ran=True)
+    def test_new_failures_every_night_are_sent_once_a_week_with_all_of_them_new(self, rehearsal):
+        remember, sent, failed = None, [], []
+        for night in range(1, 16):
+            failed.append(f"tests/test_{night}.py")
+            text, send, remember = rehearsal.report(STATE, LINT_RED, list(failed), remember, tests_ran=True)
+            if send:
+                sent.append(night)
+                last = text
+        assert sent == [1, 8, 15]
+        assert "tests/test_9.py  [NEW, upstream test]" in last and "tests/test_15.py  [NEW" in last
+        assert "tests/test_8.py  [NEW" not in last
+
+    def test_a_red_week_whose_failures_keep_changing_is_still_one_message(self, rehearsal):
+        clean = {**STATE, "conflicts": []}
+        remember, sent = None, []
+        for night in range(1, 8):
+            _, send, remember = rehearsal.report(clean, LINT_GREEN, [f"tests/test_{night}.py"], remember,
+                                                 tests_ran=True)
+            sent.append(send)
+        assert sent == [True] + [False] * 6
+
+    def test_tests_cut_short_every_night_are_sent_weekly_and_forget_nothing(self, rehearsal):
+        _, _, remember = rehearsal.report(STATE, LINT_RED, ["tests/test_up.py"], None, tests_ran=True)
+        sent = []
+        for night in range(1, 7):
+            _, send, remember = rehearsal.report(STATE, LINT_RED, [], remember, tests_ran=False)
+            sent.append(send)
+        assert sent == [False] * 6
         text, send, _ = rehearsal.report(STATE, LINT_RED, ["tests/test_up.py"], remember, tests_ran=True)
-        assert send
-        assert "tests/test_up.py  [NEW, upstream test]" in text
+        assert not send and "[NEW" not in text
 
     def test_green_after_red_is_sent_once(self, rehearsal):
         clean = {**STATE, "conflicts": []}
@@ -174,7 +223,7 @@ class TestReport:
         _, send_again, _ = rehearsal.report(clean, LINT_GREEN, [], green, tests_ran=True)
         assert not send_again
 
-    def test_a_step_that_did_not_run_is_always_sent(self, rehearsal):
+    def test_a_step_that_did_not_run_is_sent(self, rehearsal):
         text, send, remember = rehearsal.report(STATE, None, [], None, tests_ran=False)
         assert send and "Could not run: lint, tests" in text
         assert remember["broken"]
@@ -182,6 +231,17 @@ class TestReport:
     def test_a_missing_merge_is_the_check_failing(self, rehearsal):
         text, send, _ = rehearsal.report(None, None, [], None, tests_ran=False)
         assert send and "FAILED" in text
+
+    def test_a_merge_that_keeps_failing_is_sent_weekly_and_keeps_the_last_problems(self, rehearsal):
+        _, _, remember = rehearsal.report(STATE, LINT_RED, [], None, tests_ran=True)
+        sent = []
+        for night in range(1, 9):
+            text, send, remember = rehearsal.report(None, None, [], remember, tests_ran=False)
+            if send:
+                sent.append(night)
+        assert sent == [1, 8] and "8 nights in a row" in text
+        _, send, remember = rehearsal.report(STATE, LINT_RED, [], remember, tests_ran=True)
+        assert not send and "failed_nights" not in remember
 
     def test_up_to_date_is_quiet(self, rehearsal):
         text, send, _ = rehearsal.report({**STATE, "up_to_date": True}, None, [], None, tests_ran=False)

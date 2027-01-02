@@ -93,7 +93,7 @@ from incidents import history
 from incidents.app_drift import app_drift_incidents
 from incidents.backups import hermes_backup_incidents, volume_backup_incidents
 from incidents.session_sources import cron_runs_in, image_extras
-from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
+from incidents.common import (HERMES_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
                               _WATCHER_USER_AGENT, _fetch_deploy_compare, _now,
                               _parse_iso)
@@ -1085,6 +1085,23 @@ def checkout_drift_incidents(path: Optional[Path] = None) -> list[Incident]:
     return out
 
 
+UNCLEAN_EXIT_VERDICT_HOURS = 1  # the deferred state.db check takes minutes after the boot
+
+
+def _deferred_verdict(records: list[dict], index: int) -> Optional[str]:
+    """What the state.db check put off at boot said later: the next ``gateway.state_db_integrity``
+    record of the same dead life, or None while there is none."""
+    prior_pid = records[index].get("prior_pid")
+    for rec in records[index + 1:]:
+        if rec.get("prior_pid") != prior_pid:
+            continue
+        if rec.get("tag") == "gateway.previous_unclean_exit":
+            return None  # another death with a reused pid: a later verdict is that one's
+        if rec.get("tag") == "gateway.state_db_integrity":
+            return str(rec.get("state_db_integrity") or "not recorded")
+    return None
+
+
 def unclean_exit_incidents(path: Optional[Path] = None, *,
                            now: Optional[datetime] = None,
                            window_hours: int = UNCLEAN_EXIT_WINDOW_HOURS) -> list[Incident]:
@@ -1102,6 +1119,11 @@ def unclean_exit_incidents(path: Optional[Path] = None, *,
     pruned, so records are filtered by tag and bounded by ``window_hours`` —
     without the window the first sweep would deliver the file's whole history.
     A missing or unreadable file is silence: no gateway has died uncleanly here.
+
+    The gateway puts the state.db check off until its platforms are up and writes the verdict in
+    a later record. "deferred" is not damage (on 2026-12-29 it was alerted as such and the check
+    had said ok): the alert waits ``UNCLEAN_EXIT_VERDICT_HOURS`` for the verdict, then says the
+    check never reported.
     """
     path = path or _exit_diag_path()
     now = now or _now()
@@ -1110,20 +1132,32 @@ def unclean_exit_incidents(path: Optional[Path] = None, *,
     except Exception:
         return []
 
-    out: list[Incident] = []
+    records: list[dict] = []
     for raw in lines:
         try:
             rec = json.loads(raw)
         except Exception:
             continue
-        if not isinstance(rec, dict) or rec.get("tag") != "gateway.previous_unclean_exit":
+        if isinstance(rec, dict):
+            records.append(rec)
+
+    out: list[Incident] = []
+    for index, rec in enumerate(records):
+        if rec.get("tag") != "gateway.previous_unclean_exit":
             continue
         ts = rec.get("ts")
         if not _within(ts, window_hours, now):
             continue
         prior_pid = rec.get("prior_pid")
         verdict = str(rec.get("state_db_integrity") or "not recorded")
-        damaged = verdict not in ("ok", "absent")
+        deferred = verdict == "deferred"
+        if deferred:
+            later = _deferred_verdict(records, index)
+            if later is None and _within(ts, UNCLEAN_EXIT_VERDICT_HOURS, now):
+                continue
+            verdict = later or "the check never reported"
+        unchecked = deferred and (later is None or verdict.startswith("skipped:"))
+        damaged = verdict not in ("ok", "absent") and not unchecked
         oom = bool(rec.get("suspected_oom"))
 
         detail = (
@@ -1153,10 +1187,12 @@ def unclean_exit_incidents(path: Optional[Path] = None, *,
         if damaged:
             handoff = "run `hermes doctor` in the pod, then: " + handoff
         out.append(Incident(
-            id=f"gateway-unclean:{ts}:{prior_pid}",
+            # A damaged verdict that came late must not be hidden by the alert already sent.
+            id=f"gateway-unclean:{ts}:{prior_pid}" + (":damaged" if deferred and damaged else ""),
             kind="gateway",
             title=("Gateway died uncleanly — state.db FAILED its integrity check"
-                   if damaged else "Gateway died uncleanly (no shutdown path ran)"),
+                   if damaged else "Gateway died uncleanly — state.db was not checked"
+                   if unchecked else "Gateway died uncleanly (no shutdown path ran)"),
             detail=detail,
             handoff=handoff,
         ))
@@ -1251,7 +1287,9 @@ DEP_ROLLUP_THRESHOLD = 6  # more new packages than this in one sweep -> one roll
 # filtering costs one unnecessary alert, over-filtering costs a missed deploy.
 # `*.md` is NOT here — skill SKILL.md and AGENTS.md are read by the runtime —
 # and neither is `.prompt`, which is the whole subject of Half 2.
-_DEPLOY_INERT_PREFIXES = (".github/", "tasks/", "tests/")
+# The lead bot's code is its own Coolify app, watched by ``app_drift``; only its ``src/`` is inert
+# here, because Hermes reads ``negocio/``.
+_DEPLOY_INERT_PREFIXES = (".github/", "tasks/", "tests/", "scripts/whatsapp-lead-bot/src/")
 
 
 def _deploy_drift_blind(reason: str, detail: str, *,
@@ -1314,9 +1352,9 @@ def deploy_drift_incidents(*, compare: Optional[dict] = None,
     if grace_hours is None:
         try:
             grace_hours = float(os.environ.get("HERMES_DEPLOY_DRIFT_GRACE_HOURS")
-                                or DEPLOY_DRIFT_GRACE_HOURS)
+                                or HERMES_DRIFT_GRACE_HOURS)
         except ValueError:
-            grace_hours = DEPLOY_DRIFT_GRACE_HOURS
+            grace_hours = HERMES_DRIFT_GRACE_HOURS
 
     if running_sha is None:
         running_sha = _read_build_sha(build_sha_path)
@@ -1405,11 +1443,10 @@ def deploy_drift_incidents(*, compare: Optional[dict] = None,
                 f"behind by: {ahead_by} commit(s)\n"
                 f"runtime files changed: {n_runtime}\n"
                 f"oldest undeployed commit: {age} ago\n"
-                "(commits touching only .github/, tasks/ or tests/ do not count "
+                "(commits touching only .github/, tasks/, tests/ or the lead bot's code do not count "
                 "as runtime-relevant and never raise this on their own)"),
-        handoff=("deploy it: `cd <repo> && git pull --ff-only origin main && "
-                 "scripts/deploy.sh` — the image is already built and published "
-                 "by Actions, so this is a tag move"),
+        handoff=("nothing is broken: deploy when it suits you, with the button on "
+                 "/control/desplegar (or `scripts/deploy.sh` from an updated main)"),
     )]
 
 

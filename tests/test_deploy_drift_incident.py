@@ -15,7 +15,7 @@ from datetime import timedelta
 
 import pytest
 
-from incidents.sweep import (DEPLOY_DRIFT_GRACE_HOURS, _now, deploy_drift_incidents,
+from incidents.sweep import (HERMES_DRIFT_GRACE_HOURS, _now, deploy_drift_incidents,
                              sweep)
 
 RUNNING = "777a10031"
@@ -30,7 +30,7 @@ _FOUNDING_WORKFLOW_FILES = [
 _FOUNDING_RUNTIME_FILES = ["incidents/sweep.py", "remediation/registry.py"]
 
 
-def _compare(*, ahead_by=11, status="ahead", files=None, age_hours=30,
+def _compare(*, ahead_by=11, status="ahead", files=None, age_hours=72,
              n_commits=11, omit_files=False):
     """A compare payload shaped like the real API response."""
     oldest = (_now() - timedelta(hours=age_hours)).isoformat()
@@ -65,7 +65,8 @@ class TestTheFoundingCase:
         assert "behind by: 11 commit(s)" in inc.detail
 
     def test_handoff_points_at_the_actual_deploy_command(self):
-        assert "scripts/deploy.sh" in _incidents()[0].handoff
+        handoff = _incidents()[0].handoff
+        assert "/control/desplegar" in handoff and "scripts/deploy.sh" in handoff
 
 
 class TestCryingWolf:
@@ -78,6 +79,11 @@ class TestCryingWolf:
             "files": ["tasks/deploy-automation-plan.md",
                       "tests/test_deploy_drift_incident.py"]}) == []
 
+    def test_the_lead_bots_code_is_another_app_but_its_texts_are_ours(self):
+        assert _incidents(compare_kw={"files": ["scripts/whatsapp-lead-bot/src/voice.js"]}) == []
+        assert len(_incidents(compare_kw={
+            "files": ["scripts/whatsapp-lead-bot/negocio/demo.md"]})) == 1
+
     def test_a_markdown_change_is_NOT_inert(self):
         # Skill SKILL.md and AGENTS.md are read by the runtime.
         assert len(_incidents(compare_kw={"files": ["skills/foo/SKILL.md"]})) == 1
@@ -87,11 +93,11 @@ class TestCryingWolf:
 
     def test_inside_the_grace_window_is_silent(self):
         assert _incidents(compare_kw={
-            "age_hours": DEPLOY_DRIFT_GRACE_HOURS - 1}) == []
+            "age_hours": HERMES_DRIFT_GRACE_HOURS - 1}) == []
 
     def test_just_past_the_grace_window_fires(self):
         assert len(_incidents(compare_kw={
-            "age_hours": DEPLOY_DRIFT_GRACE_HOURS + 1})) == 1
+            "age_hours": HERMES_DRIFT_GRACE_HOURS + 1})) == 1
 
     def test_identical_is_silent(self):
         assert _incidents(compare_kw={"status": "identical", "ahead_by": 0}) == []

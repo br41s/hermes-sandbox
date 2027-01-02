@@ -105,6 +105,10 @@ def test_the_password_never_reaches_the_report(wp_profile, smtp, monkeypatch):
 
 def test_the_first_wordpress_run_of_a_month_mails_the_summary(wp_profile, smtp, monkeypatch):
     check()
+    # The run history is stamped in UTC by the real clock; pin it into December for the summary.
+    history = health._load_history()
+    history["runs"][-1]["at"] = "2026-12-13T04:40:00+00:00"
+    health._save_history(history)
     monkeypatch.setattr(health, "_local_now", lambda tz: datetime(2027, 1, 1, 5, 40, tzinfo=tz))
     monthly = check()["customer_emails"]["monthly"]
     assert monthly["sent"] is True and monthly["period"] == "2026-12"

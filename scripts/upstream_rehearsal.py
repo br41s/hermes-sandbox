@@ -20,10 +20,12 @@ WHAT IT DOES (``.github/workflows/upstream-rehearsal.yml`` drives it; nothing re
                 merged tree, one at a time, so the report names the guard that failed.
   3. CI runs the full test suite on the merged tree in slices; ``failed-files`` reads each
      slice's log back into a list of failing test files.
-  4. ``report`` compares tonight with the last night (a cached JSON) and writes the Telegram
-                text. It asks for a message only when something NEW broke, when it is all green
-                again after a red night, or when the rehearsal itself failed: a list that
-                repeats every night until the next merge would be read once and then muted.
+  4. ``report`` compares tonight with the last message sent (a cached JSON) and writes the
+                Telegram text. It asks for a message the first red night, then at most once a week
+                and only when something NEW broke since that message (or the rehearsal itself
+                failed), and at once when it is all green again. Upstream lands hundreds of commits
+                a day, so "new tonight" is true nearly every night, and a daily message nobody acts
+                on until the next merge gets muted. Every night's full list is in its run's summary.
 
 Exit codes: 0 done (whatever the rehearsal found), 2 the step itself failed.
 """
@@ -44,6 +46,7 @@ import upstream_default_changes
 from upstream_drift import _is_release_tag, _version_key
 
 UPSTREAM_REMOTE = "upstream"
+MERGED_REF = "refs/rehearsal/merged"  # the workflow bundles and fetches this ref
 # Checks of scripts/check that judge a diff against a base, not the tree. For a merge of a
 # day of upstream they would judge upstream's own day, so the rehearsal leaves them to the
 # merge PR (where upstream_merge.py excuses what is exactly upstream's).
@@ -52,6 +55,7 @@ _TAIL_LINES = 15
 _GIT_TIMEOUT = 600   # a merge of a few thousand upstream commits takes ~10 s
 _CHECK_TIMEOUT = 900  # one guard on the whole tree
 _LIST_LIMIT = 25
+REPEAT_NIGHTS = 7  # at most one message a week while the rehearsal stays red or keeps failing
 
 
 def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -95,6 +99,24 @@ def _keep_ours(paths: list[str]) -> None:
         else:
             _git("rm", "-q", "--cached", "--ignore-unmatch", "--", path)
             (REPO / path).unlink(missing_ok=True)
+
+
+def _relock() -> str:
+    """Regenerate uv.lock for the merged pyproject.toml, as the real merge does: a lock merged by
+    hunks matches neither side, and every test job refuses to install from it. Returns why it
+    could not, or ""."""
+    if not (REPO / "uv.lock").is_file():
+        return ""
+    try:
+        for _ in range(3):  # it resolves against PyPI
+            proc = subprocess.run(["uv", "lock"], cwd=REPO, text=True, encoding="utf-8",
+                                  capture_output=True, check=False, timeout=_GIT_TIMEOUT)
+            if proc.returncode == 0:
+                _git("add", "--", "uv.lock")
+                return ""
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)[:500]
+    return f"uv lock exit {proc.returncode}: {proc.stderr.strip()[-500:] or '(no output)'}"
 
 
 def _fork_added(base: str, head: str) -> list[str]:
@@ -143,7 +165,12 @@ def merge(target: str, label: str) -> dict:
         if second.returncode != 0:
             _keep_ours(_unmerged())
             _git("commit", "--no-edit", "-q")
-    state["merged_sha"] = _git("rev-parse", "HEAD").stdout.strip()
+    state["lock_error"] = _relock()
+    # One commit on top of fork main, so a bundle of it needs only fork main to unpack: the test
+    # jobs get the tree that way, because GITHUB_TOKEN may not push a branch whose history
+    # touches .github/workflows, and upstream's nearly always does.
+    state["merged_sha"] = _git("commit-tree", _git("write-tree").stdout.strip(), "-p", fork_sha, "-m", message).stdout.strip()
+    _git("update-ref", MERGED_REF, state["merged_sha"])
     state["collisions"] = _collisions(target_sha)
     state["defaults"] = _default_changes(fork_sha, target_sha)
     return state
@@ -304,8 +331,13 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
            previous: dict | None, tests_ran: bool) -> tuple[str, bool, dict]:
     """(message, send it?, the state to remember for tomorrow)."""
     if not state or not state.get("target_sha"):
+        # Sent the first night and then weekly: the same line every night is noise, and never
+        # again would hide a rehearsal that has stopped working.
+        nights = int((previous or {}).get("failed_nights", 0)) + 1
+        since = "" if nights == 1 else f" {nights} nights in a row."
         return ("❌ Upstream rehearsal FAILED: the merge step did not finish — the check itself, "
-                "not upstream.", True, previous or {})
+                f"not upstream.{since}", nights % REPEAT_NIGHTS == 1,
+                {**(previous or {}), "failed_nights": nights})
     label = f"upstream {state['target']} ({state['target_sha'][:11]})"
     if state.get("up_to_date"):
         return (f"✅ Upstream rehearsal: fork main already contains {label}.", False,
@@ -316,11 +348,15 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
         broken_steps.append("lint")
     if not tests_ran:
         broken_steps.append("tests")
+    unknown = {"tests"} if not tests_ran else set()
+    if lint_result is None:
+        unknown.add("lint")
     prev = (previous or {}).get("problems", {})
     new = {k: set(v) - set(prev.get(k, [])) for k, v in problems.items()}
     # A changed default is news, not a break: it is reported when new but never turns the run red.
     red = any(v for k, v in problems.items() if k != "defaults")
-    was_red = bool(previous) and (any(v for k, v in prev.items() if k != "defaults")
+    was_red = bool(previous) and ((previous or {}).get("red", False)
+                                   or any(v for k, v in prev.items() if k != "defaults")
                                    or bool((previous or {}).get("broken")))
 
     lines = [f"{'🔴' if red else '✅'} Upstream rehearsal: fork main + {label}, "
@@ -328,6 +364,8 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
     if broken_steps:
         lines.append(f"❌ Could not run: {', '.join(broken_steps)} (see the run); "
                      "the list below is incomplete.")
+    if state.get("lock_error"):
+        lines.append(f"uv.lock could not be regenerated, so no test could install: {state['lock_error']}")
     if problems["conflicts"]:
         lines.append(f"\nConflicts ({len(problems['conflicts'])}; linted and tested with our side kept):")
         lines += _bullets(problems["conflicts"], new["conflicts"])
@@ -351,9 +389,15 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
         lines += _bullets(problems["defaults"], new["defaults"])
     if not red and not broken_steps:
         lines.append("Merges clean, lints and the full suite pass: merging now would be routine.")
-    send = bool(broken_steps) or any(new.values()) or (not red and was_red)
-    send = bool(send)
-    remember = {"problems": problems, "broken": bool(broken_steps)}
+    bad = red or bool(broken_steps)
+    nights = int((previous or {}).get("nights_since_sent", REPEAT_NIGHTS - 1)) + 1
+    due = not was_red or nights >= REPEAT_NIGHTS
+    send = (was_red or any(new.values())) if not bad else due and (bool(broken_steps) or any(new.values()))
+    # "New" is counted from the last message, so what a quiet night found is still new in the next one.
+    told = problems if send or not bad else {
+        k: v if k in unknown else [p for p in v if p in problems[k]] for k, v in prev.items()}
+    remember = {"problems": told, "broken": bool(broken_steps), "red": bad,
+                "nights_since_sent": 0 if send else nights}
     return "\n".join(lines), send, remember
 
 
