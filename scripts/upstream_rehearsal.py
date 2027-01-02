@@ -100,6 +100,24 @@ def _keep_ours(paths: list[str]) -> None:
             (REPO / path).unlink(missing_ok=True)
 
 
+def _relock() -> str:
+    """Regenerate uv.lock for the merged pyproject.toml, as the real merge does: a lock merged by
+    hunks matches neither side, and every test job refuses to install from it. Returns why it
+    could not, or ""."""
+    if not (REPO / "uv.lock").is_file():
+        return ""
+    try:
+        for _ in range(3):  # it resolves against PyPI
+            proc = subprocess.run(["uv", "lock"], cwd=REPO, text=True, encoding="utf-8",
+                                  capture_output=True, check=False, timeout=_GIT_TIMEOUT)
+            if proc.returncode == 0:
+                _git("add", "--", "uv.lock")
+                return ""
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)[:500]
+    return proc.stderr.strip()[-500:]
+
+
 def _fork_added(base: str, head: str) -> list[str]:
     out = _git("diff", "--name-only", "--diff-filter=A", base, head).stdout
     return sorted(line for line in out.splitlines() if line)
@@ -146,10 +164,11 @@ def merge(target: str, label: str) -> dict:
         if second.returncode != 0:
             _keep_ours(_unmerged())
             _git("commit", "--no-edit", "-q")
+    state["lock_error"] = _relock()
     # One commit on top of fork main, so a bundle of it needs only fork main to unpack: the test
     # jobs get the tree that way, because GITHUB_TOKEN may not push a branch whose history
     # touches .github/workflows, and upstream's nearly always does.
-    state["merged_sha"] = _git("commit-tree", "HEAD^{tree}", "-p", fork_sha, "-m", message).stdout.strip()
+    state["merged_sha"] = _git("commit-tree", _git("write-tree").stdout.strip(), "-p", fork_sha, "-m", message).stdout.strip()
     _git("update-ref", MERGED_REF, state["merged_sha"])
     state["collisions"] = _collisions(target_sha)
     state["defaults"] = _default_changes(fork_sha, target_sha)
@@ -340,6 +359,8 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
     if broken_steps:
         lines.append(f"❌ Could not run: {', '.join(broken_steps)} (see the run); "
                      "the list below is incomplete.")
+    if state.get("lock_error"):
+        lines.append(f"uv.lock could not be regenerated, so no test could install: {state['lock_error']}")
     if problems["conflicts"]:
         lines.append(f"\nConflicts ({len(problems['conflicts'])}; linted and tested with our side kept):")
         lines += _bullets(problems["conflicts"], new["conflicts"])

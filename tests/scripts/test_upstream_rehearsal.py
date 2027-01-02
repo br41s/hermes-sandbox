@@ -93,6 +93,25 @@ class TestMerge:
         assert state["upstream_commits"] == 1
         assert state["defaults"] == ["ON x.y: false → true"]
 
+    def test_the_lock_is_regenerated_for_the_merged_tree(self, rehearsal, repo, monkeypatch):
+        (repo / "uv.lock").write_text("old\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-qm", "lock")
+        bin_dir = repo.parent / "fake-bin"
+        bin_dir.mkdir(exist_ok=True)
+        uv = bin_dir / "uv"
+        uv.write_text("#!/bin/sh\necho new > uv.lock\n", encoding="utf-8")
+        uv.chmod(0o755)
+        monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
+        state = rehearsal.merge("up", "main")
+        assert state["lock_error"] == ""
+        assert _git(repo, "show", f"{state['merged_sha']}:uv.lock") == "new"
+
+        uv.write_text("#!/bin/sh\necho no solution >&2\nexit 1\n", encoding="utf-8")
+        assert rehearsal._relock() == "no solution"
+        text, _, _ = rehearsal.report({**STATE, "lock_error": "no solution"}, LINT_GREEN, [], None, tests_ran=False)
+        assert "uv.lock could not be regenerated" in text and "no solution" in text
+
     def test_already_merged_is_up_to_date(self, rehearsal, repo):
         _git(repo, "merge", "-q", "-s", "ours", "-m", "merged", "up")
         state = rehearsal.merge("up", "main")

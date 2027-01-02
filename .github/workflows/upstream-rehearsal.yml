@@ -53,6 +53,11 @@ jobs:
           ref: ${{ github.ref }}   # main every night; a branch when dispatched on one, to test this
           fetch-depth: 0   # merge-base and merge need the real history
 
+      - uses: ./.github/actions/setup-pm   # uv, to regenerate the merged tree's uv.lock
+        with:
+          cache-python: 'false'
+          save-tools-cache: 'false'
+
       - name: Merge
         id: merge
         run: |
