@@ -115,12 +115,27 @@ def _clean(form: dict[str, str], keys) -> dict[str, str]:
     return answers
 
 
+def _tidy(answers: dict[str, str], complete: bool) -> tuple[dict[str, str], Optional[str]]:
+    """The answers in the form the site needs, and the code of the first one that has none."""
+    from scripts.bl_site_answers import tidy  # health: allow PLC0415 -- as in check_questionnaire
+
+    answers, problems = tidy(answers, complete)
+    return answers, next(iter(problems.values()), None)
+
+
+def _old_site_opens(url: str) -> bool:
+    """Whether the customer's current site answers. Site Launch writes their pages from it, so a
+    wrong address is asked again now. A site that refuses us (403, 503) exists, and passes."""
+    found = flow.public_fetch(url)
+    return found is not None and found[0] not in (404, 410)
+
+
 def check_screen(screen: int, form: dict[str, str]) -> tuple[dict[str, str], Optional[str]]:
     """``(answers, problem)`` for one screen of ``SCREENS``: its filled fields, and a fixed code
     when it cannot move on (``q_required``, or the same e-mail and address codes as the whole
     questionnaire). The schema's own check still runs once, on the last screen."""
     keys = SCREENS[screen]
-    answers = _clean(form, keys)
+    answers, untidy = _tidy(_clean(form, keys), complete=False)
     if any(key in REQUIRED_FIELDS and key not in answers for key in keys):
         return answers, "q_required"
     if "notify_email" in answers and not maintenance_mail.valid_address(answers["notify_email"]):
@@ -131,7 +146,7 @@ def check_screen(screen: int, form: dict[str, str]) -> tuple[dict[str, str], Opt
         return answers, "questionnaire_invalid"
     if "default_language" in keys and answers.get("default_language", "es") not in LANGUAGES:
         return answers, "questionnaire_invalid"
-    return answers, None
+    return answers, untidy
 
 
 def screen_for(problem: str, answers: dict[str, str]) -> int:
@@ -146,6 +161,10 @@ def screen_for(problem: str, answers: dict[str, str]) -> int:
         return screen_of(next((k for k in REQUIRED_FIELDS if k not in answers), REQUIRED_FIELDS[0]))
     if problem == "questionnaire_email":
         return screen_of("notify_email")
+    if problem == "questionnaire_legal_id":
+        return screen_of("legal_id")
+    if problem == "questionnaire_phone":
+        return screen_of("biz_phone")
     if problem == "questionnaire_invalid" and answers.get("sector") not in SECTORS:
         return screen_of("sector")
     if problem == "questionnaire_invalid" and (
@@ -166,17 +185,22 @@ def check_questionnaire(form: dict[str, str]) -> tuple[dict[str, str], Optional[
     """
     from scripts.bl_site_setup import SiteSetupError, validate_answers  # health: allow PLC0415 -- the provisioner's modules load only when a link is used, as in flow.unsupported_agents
 
-    answers = _clean(form, (*REQUIRED_FIELDS, *OPTIONAL_FIELDS))
+    answers, untidy = _tidy(_clean(form, (*REQUIRED_FIELDS, *OPTIONAL_FIELDS)), complete=True)
     if any(key not in answers for key in REQUIRED_FIELDS):
         return answers, "questionnaire_missing"
     if not maintenance_mail.valid_address(answers["notify_email"]):
         return answers, "questionnaire_email"
     if any(key in answers and not flow.host_is_public(answers[key]) for key in URL_FIELDS):
         return answers, "questionnaire_url"
+    if untidy:
+        return answers, untidy
     try:
-        return validate_answers(answers), None
+        answers = validate_answers(answers)
     except SiteSetupError:
         return answers, "questionnaire_invalid"
+    if "old_site_url" in answers and not _old_site_opens(answers["old_site_url"]):
+        return answers, "questionnaire_old_site"
+    return answers, None
 
 
 def _rental_order(order: dict, inputs: dict) -> rental.RentalOrder:

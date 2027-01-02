@@ -1080,7 +1080,7 @@ def test_a_second_browser_finishing_after_the_order_provisioned_lands_on_done_si
 
 POOL_SITE = "https://bl-blank-01.example"
 ANSWERS = {"company_name": "Tienda Ejemplo SL", "sector": "Distribución", "notify_email": "dueno@tienda.example",
-           "legal_name": "Tienda Ejemplo SL", "legal_id": "B12345678", "legal_address": "Rúa Nova 1, 27001 Lugo",
+           "legal_name": "Tienda Ejemplo SL", "legal_id": "B12345674", "legal_address": "Rúa Nova 1, 27001 Lugo",
            "biz_city": "Lugo"}
 
 
@@ -1288,7 +1288,10 @@ def test_every_questionnaire_field_is_on_exactly_one_screen():
     ({"notify_email": "dos@a.example, tres@b.example"}, "Ese correo no parece válido", "notify_email"),
     ({"sector": "Astronáutica"}, "Revisa el sector", "sector"),
     ({"biz_type": "Castle"}, "Revisa el sector y el tipo de negocio", "biz_type"),
-    ({"logo_url": "http://tienda.example/logo.png"}, "debe empezar por https://", "logo_url"),
+    ({"logo_url": "ftp://tienda.example/logo.png"}, "debe empezar por https://", "logo_url"),
+    ({"whatsapp_number": "https://wa.me/message/ABC"}, "Ese WhatsApp no parece válido", "whatsapp_number"),
+    ({"biz_phone": "971 000 000 / 600 000 000"}, "Ese teléfono no parece válido", "biz_phone"),
+    ({"legal_id": "B12345678"}, "no es correcto", "legal_id"),
     ({"logo_url": "https://127.0.0.1/logo.png"}, "debe empezar por https://", "logo_url"),
 ])
 def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, launch, answers, code_text, key):
@@ -1299,6 +1302,32 @@ def test_a_questionnaire_that_cannot_be_used_stays_with_its_answers(client, laun
     session = _session(client)
     assert code_text in page and session["step"] == "questionnaire"
     assert f'name="{key}"' in page and session["questionnaire"]["biz_city"] == "Lugo"  # what they typed is kept
+
+
+def test_what_the_customer_pastes_reaches_the_site_in_its_right_form(client, launch):
+    """A pasted wa.me link broke every WhatsApp link of a new site (2027-01-02)."""
+    _open_launch(client)
+    _answer(client, whatsapp_number="https://wa.me/34600000000", biz_phone="971000000", biz_instagram="@tienda",
+            legal_id="b-12345674", biz_city="LUGO", notify_email="Dueno@Tienda.example")
+    session = _session(client)
+    answers = session["questionnaire"]
+    assert session["step"] == "openrouter" and answers["whatsapp_number"] == "34600000000"
+    assert answers["biz_phone"] == "+34 971 00 00 00" and answers["legal_id"] == "B12345674"
+    assert answers["biz_instagram"] == "https://www.instagram.com/tienda" and answers["biz_city"] == "Lugo"
+    assert answers["notify_email"] == session["order"]["contact_email"] == "dueno@tienda.example"
+
+
+@pytest.mark.parametrize(("answer", "step"), [
+    (None, "questionnaire"), ((404, ""), "questionnaire"), ((200, "<h1>Hola</h1>"), "openrouter"), ((403, ""), "openrouter")])
+def test_a_current_website_that_does_not_open_is_asked_again(client, launch, monkeypatch, answer, step):
+    monkeypatch.setattr(flow, "host_is_public", lambda url: url.startswith("https://"))
+    asked = []
+    monkeypatch.setattr(flow, "public_fetch", lambda url: asked.append(url) or answer)
+    _open_launch(client)
+    _answer(client, old_site_url="www.tienda.example")
+    page = client.get("/conectar").text
+    assert asked == ["https://www.tienda.example"] and _session(client)["step"] == step
+    assert ("No hemos podido abrir la web que tienes ahora" in page) == (step == "questionnaire")
 
 
 def test_the_questionnaire_asks_exactly_the_schema_and_labels_it_in_both_languages():
