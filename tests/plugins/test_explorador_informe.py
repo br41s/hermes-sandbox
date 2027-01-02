@@ -102,6 +102,13 @@ def test_a_text_the_phone_wrote_is_not_listed_and_a_true_report_is_left_alone(mo
     assert model["asked"][0]["comprobados_y_no_escritos"] == []
 
 
+def test_a_cut_answer_is_asked_again(model, monkeypatch):
+    answers = [None, {"errores": []}]
+    monkeypatch.setattr(informe.revisor, "ask", lambda *a, **k: answers.pop(0))
+    check_text()
+    assert report() is None and not answers
+
+
 @pytest.mark.parametrize("answer", [None, {}, {"errores": "ninguno"}, lambda: 1 / 0])
 def test_without_an_answer_the_report_says_nobody_checked_it(model, answer):
     check_text()
