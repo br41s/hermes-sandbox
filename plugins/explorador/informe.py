@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections import OrderedDict
 from typing import Any, Optional
 
@@ -134,9 +135,13 @@ def _facts(report: str, calls: list[dict]) -> dict:
 def _ask(facts: dict) -> Optional[dict]:
     """``revisor.ask`` with a deadline of its own: a trickled answer outlives an HTTP read timeout."""
     box: list[Optional[dict]] = [None]
+    deadline = time.monotonic() + WAIT_S
 
     def run() -> None:
-        box[0] = revisor.ask(RUBRIC, facts, max_tokens=700)
+        # A cut answer left a report unchecked (2027-01-02); the second try has the time that is left.
+        box[0] = revisor.ask(RUBRIC, facts, max_tokens=1500)
+        if box[0] is None and time.monotonic() < deadline:
+            box[0] = revisor.ask(RUBRIC, facts, max_tokens=1500)
 
     worker = threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True)
     worker.start()
