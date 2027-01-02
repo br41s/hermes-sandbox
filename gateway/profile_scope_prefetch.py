@@ -230,8 +230,20 @@ async def authorize_prepared(runner: Any, source: Any, check: Optional[Any] = No
 async def prepared_profile_runtime_scope(profile_home: Path):
     """``gateway.run._async_profile_runtime_scope``: bind *profile_home*'s scope with its secrets and
     terminal policy read off the loop, and record them for the body."""
-    from gateway.run import _profile_runtime_scope
-    secrets, terminal, generation = await prepare_profile_scope(profile_home)
+    from gateway.run import _load_profile_secret_scope, _profile_runtime_scope
+    try:
+        secrets, terminal, generation = await prepare_profile_scope(profile_home)
+    except _ScopeInvalidatedError:
+        # Fork backport of upstream #178522 (fixed there 2026-12-30): settings saved meanwhile, by any
+        # profile, must not fail this turn. Read once more off the loop and record nothing. On the next
+        # upstream merge take theirs.
+        from gateway.run_profile_scope import prepare_profile_runtime_scope
+        logger.debug("Scope of %s was invalidated while prepared; binding an unrecorded read", profile_home)
+        secrets, terminal = await asyncio.to_thread(
+            prepare_profile_runtime_scope, Path(profile_home), _load_profile_secret_scope, _profile_runtime_scope)
+        with _profile_runtime_scope(Path(profile_home), secrets, prepared_terminal_scope=terminal):
+            yield
+        return
     with _profile_runtime_scope(Path(profile_home), secrets, prepared_terminal_scope=terminal), \
             remember_prepared(profile_home, (secrets, terminal), generation):
         yield
