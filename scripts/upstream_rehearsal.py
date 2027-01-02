@@ -116,7 +116,7 @@ def _relock() -> str:
                 return ""
     except (OSError, subprocess.TimeoutExpired) as exc:
         return str(exc)[:500]
-    return proc.stderr.strip()[-500:]
+    return f"uv lock exit {proc.returncode}: {proc.stderr.strip()[-500:] or '(no output)'}"
 
 
 def _fork_added(base: str, head: str) -> list[str]:

@@ -108,7 +108,9 @@ class TestMerge:
         assert _git(repo, "show", f"{state['merged_sha']}:uv.lock") == "new"
 
         uv.write_text("#!/bin/sh\necho no solution >&2\nexit 1\n", encoding="utf-8")
-        assert rehearsal._relock() == "no solution"
+        assert rehearsal._relock() == "uv lock exit 1: no solution"
+        uv.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        assert rehearsal._relock() == "uv lock exit 1: (no output)"
         text, _, _ = rehearsal.report({**STATE, "lock_error": "no solution"}, LINT_GREEN, [], None, tests_ran=False)
         assert "uv.lock could not be regenerated" in text and "no solution" in text
 
