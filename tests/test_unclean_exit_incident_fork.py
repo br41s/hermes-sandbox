@@ -85,6 +85,38 @@ def test_check_failed_verdict_is_also_severe(tmp_path):
     assert "FAILED" in inc.title
 
 
+def _verdict(ago_hours, integrity, prior_pid=4242):
+    return {"ts": (NOW - timedelta(hours=ago_hours)).isoformat(), "tag": "gateway.state_db_integrity",
+            "deferred": True, "state_db_integrity": integrity, "prior_pid": prior_pid}
+
+
+def test_a_deferred_check_that_passed_is_not_damage(tmp_path):
+    path = _log(tmp_path, _record(ago_hours=0.5, integrity="deferred"), _verdict(0.4, "ok"))
+    [inc] = unclean_exit_incidents(path, now=NOW)
+    assert "FAILED" not in inc.title and "state.db integrity: ok" in inc.detail
+
+
+def test_a_deferred_check_waits_for_its_verdict_then_says_it_never_came(tmp_path):
+    path = _log(tmp_path, _record(ago_hours=0.5, integrity="deferred"), _verdict(0.4, "ok", prior_pid=7))
+    assert unclean_exit_incidents(path, now=NOW) == []
+    [inc] = unclean_exit_incidents(_log(tmp_path, _record(ago_hours=2, integrity="deferred")), now=NOW)
+    assert "was not checked" in inc.title and "DAMAGED" not in inc.detail
+
+
+def test_late_damage_is_sent_even_after_the_first_alert(tmp_path):
+    sp = tmp_path / "state.json"
+    death = _record(ago_hours=2, integrity="deferred")
+    assert "was not checked" in _sweep(unclean_exit_incidents(_log(tmp_path, death), now=NOW), sp)
+    path = _log(tmp_path, death, _verdict(0.1, "Page 12: btreeInitPage() returns error code 11"))
+    assert "FAILED its integrity check" in _sweep(unclean_exit_incidents(path, now=NOW), sp)
+
+
+def test_a_skipped_deferred_check_is_not_damage(tmp_path):
+    path = _log(tmp_path, _record(integrity="deferred"), _verdict(0.9, "skipped: rollback-journal store"))
+    [inc] = unclean_exit_incidents(path, now=NOW)
+    assert "was not checked" in inc.title and "hermes doctor" not in inc.detail
+
+
 def test_absent_db_is_not_severe(tmp_path):
     [inc] = unclean_exit_incidents(_log(tmp_path, _record(integrity="absent")), now=NOW)
     assert "FAILED" not in inc.title and "hermes doctor" not in inc.detail
