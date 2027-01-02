@@ -45,7 +45,30 @@ from palettize import load_palette, palette_image
 FIELD_MIN, FIELD_MAX = 0.25, 0.75
 FRAME_BAND = 0.02          # outer 2% of each edge
 FRAME_UNIFORMITY = 0.90    # a drawn border is a near-uniform band
+TOP_RUN = 0.02             # a thinner run on the top row is a stray mark
+TOP_BLEED = 0.90           # a top row this full is a background, not a cut subject
 OCR_MODEL = os.environ.get("HERMES_PLATE_OCR_MODEL", "google/gemini-3.1-flash-lite")
+
+
+def cut_at_top(im, ground):
+    """Whether the subject runs off the top of its frame, as a head cut flat does.
+
+    Needs the plate as the model framed it: plate_map adds a margin, and after that the
+    flat edge looks deliberate. Only the top counts. A table or a floor leaving by the
+    sides or the bottom reads as a normal crop, and a full top row is a background.
+    """
+    px, run, longest, drawn = im.load(), 0, 0, 0
+    for x in range(im.width):
+        if px[x, 0] != ground:
+            run, drawn = run + 1, drawn + 1
+            longest = max(longest, run)
+        else:
+            run = 0
+    return longest >= max(2, im.width * TOP_RUN) and drawn < im.width * TOP_BLEED
+
+
+CROPPED = ("cropped-at-the-top", "the subject runs off the top of the frame, so a head or an "
+           "object is cut flat. Regenerate it, asking for clear space above the subject.")
 
 
 def check_geometry(plate, palette, findings):
@@ -63,6 +86,9 @@ def check_geometry(plate, palette, findings):
     elif share > FIELD_MAX:
         findings.append(("field-too-empty", f"the largest flat field is {share:.0%} of the plate "
                          f"(ceiling {FIELD_MAX:.0%}). The subject is tiny, off-centre or cropped."))
+
+    if cut_at_top(q.convert("RGB"), palette[0]):
+        findings.append(CROPPED)
 
     # A self-drawn border is a near-UNIFORM outer band whose colour differs from
     # the ring just inside it. Testing "the outer band is not the ground colour"

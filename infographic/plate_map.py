@@ -14,6 +14,9 @@ the two things it needs to build the graphic AROUND the drawing instead of besid
   python3 plate_map.py --plate p.png --palette pal.json --slot 40,276,400,560 \
       --dst cut.png [--rows 6]
 
+It refuses a plate whose subject is cut off at the top: this is the last step that sees the
+frame the model drew.
+
 It measures the outline and nothing else: it does not know what is drawn there.
 Pillow only, like the other scripts here.
 """
@@ -22,6 +25,7 @@ from PIL import Image, ImageChops
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from palettize import load_palette
+from plate_check import CROPPED, cut_at_top
 
 MARGIN = 0.03     # breathing room around the subject, share of its longer side
 MIN_RUN = 0.02    # a thinner run is a ground line or a stray mark, not the subject
@@ -85,6 +89,10 @@ def main(argv=None):
     box = subject_box(im, ground)
     if box is None:
         print("FAIL  the plate is blank. Regenerate it.")
+        return 1
+    if cut_at_top(im, ground):
+        code, why = CROPPED
+        print(f"FAIL  [{code}] {why}")
         return 1
     out = cut(im, cut_box(box, sw / sh), ground)
     out.save(args.dst)

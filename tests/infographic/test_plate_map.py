@@ -64,3 +64,22 @@ def test_a_blank_plate_fails(tmp_path):
     res = run("plate_map.py", "--plate", tmp_path / "p.png", "--palette", tmp_path / "pal.json",
               "--slot", "0,0,100,100", "--dst", tmp_path / "c.png")
     assert res.returncode == 1 and "blank" in res.stdout
+
+
+@pytest.mark.parametrize("script", ["plate_map.py", "plate_check.py"])
+@pytest.mark.parametrize("shape, refused", [
+    ((150, 0, 249, 339), True),      # a head cut flat by the top of the frame
+    ((150, 40, 249, 399), False),    # legs leaving by the bottom are a normal crop
+    ((0, 150, 399, 339), False),     # so is a table leaving by both sides
+    ((0, 0, 399, 199), False),       # a full-width background is not a cut subject
+])
+def test_a_subject_cut_at_the_top_is_refused(tmp_path, script, shape, refused):
+    (tmp_path / "pal.json").write_text(json.dumps(PALETTE))
+    im = Image.new("RGB", (400, 400), PALETTE["ground"])
+    ImageDraw.Draw(im).rectangle(shape, fill=PALETTE["slate"])
+    im.save(tmp_path / "p.png")
+    extra = ["--slot", "0,0,400,400", "--dst", tmp_path / "c.png"] if script == "plate_map.py" else []
+    res = run(script, "--plate", tmp_path / "p.png", "--palette", tmp_path / "pal.json", *extra)
+    assert ("cropped-at-the-top" in res.stdout) is refused, res.stdout + res.stderr
+    if refused:
+        assert res.returncode == 1
