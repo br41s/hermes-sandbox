@@ -6,7 +6,8 @@ confirms it on ``/bajas``; and ``scripts/bl_purge_order.py``, for a rehearsal or
 which can run again on the same target: what is already gone is skipped.
 
 What goes: the order's records in every state file, its connect sessions, the lead bot's registry
-entries, the business rules, the Search Console history, the daily figures of ``/control/metricas`` and the permission the customer gave with
+entries, the business rules, the Search Console history, the daily figures of ``/control/metricas``, the log of our entries to
+their panel and the permission the customer gave with
 Google, the profile (jobs, memory, sessions, ``.env``), its line in ``tenant_profiles`` and the
 site's backups. The pool instance is retired, never set free: it holds this customer's data.
 
@@ -135,7 +136,7 @@ def _tenant_lines(home: Path) -> list[str]:
 
 
 def _search_console_files(t: dict) -> list[Path]:
-    """This customer's own Search Console files and daily figures; a host another profile also works on is kept."""
+    """This customer's own Search Console files, daily figures and panel entries; a host another profile also works on is kept."""
     root = rental._hermes_home()
     folder, profiles = root / "search-console", root / "profiles"
     others = {host_of(profile_site(p.name)) for p in (profiles.iterdir() if profiles.is_dir() else [])
@@ -143,6 +144,8 @@ def _search_console_files(t: dict) -> list[Path]:
     hosts = {host_of(site) for site in t["sites"]} - others - {""}
     paths = [p for host in sorted(hosts)
              for p in (folder / f"{host}.json", folder / "access" / f"{host}.json", *metrics.files(root, host))]
+    if t["profile"]:
+        paths.append(root / "bl_panel_entries" / f"{t['profile']}.json")  # bl_control_panel.py: who opened their panel
     return [p for p in paths if p.is_file()]
 
 

@@ -14,6 +14,8 @@ upstream's ``run_job``):
   error.
 - A report that opens or closes with ``[SILENT]`` but carries content keeps the content and loses
   the marker: this job has no next run, so a silenced report is a lost one.
+- A report with the line ``WEB ANTERIOR NO LEÍDA: …`` (the prompt asks for it) pings the CEO: the
+  pages were written without the customer's own website, and a rental's report stays on the server.
 - It deletes ``cache/scratch/jwt.txt`` from the profile home, where that run left the panel token.
 
 A site it cannot read (network, no ``BL_SITE_URL``) is not judged: the run keeps its own result.
@@ -29,6 +31,7 @@ logger = logging.getLogger("cron.scheduler")
 
 SITE_LAUNCH_SOURCE = "site-setup/bl-site-package-site-setup.prompt"
 SILENT_MARKER = "[SILENT]"
+OLD_SITE_MARKER = "WEB ANTERIOR NO LEÍDA:"
 # Where the 2026-12-21 run saved the site's panel token. The job no longer has a shell, so nothing
 # should write it again; removing it after every run keeps an old copy from outliving the run.
 TOKEN_LEFTOVERS = ("cache/scratch/jwt.txt",)
@@ -92,6 +95,25 @@ def unsilenced(text: str) -> str:
     return rest or text
 
 
+def _notify(text: str) -> None:
+    from hermes_cli.bl_rental_webhook import _notify_ceo  # health: allow PLC0415 -- only when there is something to say
+
+    _notify_ceo(text)
+
+
+def _tell_old_site_unread(report: object, site_url: str, notify: Callable[[str], None]) -> None:
+    for line in report.splitlines() if isinstance(report, str) else ():
+        text = line.strip().lstrip("-*⚠️ ").replace("**", "")
+        if text.upper().startswith(OLD_SITE_MARKER):
+            reason = text[len(OLD_SITE_MARKER):].strip()[:300]
+            try:
+                notify(f"⚠️ Site Launch: {site_url} se ha escrito sin leer la web anterior del cliente ({reason}). "
+                       "Revisa sus textos.")
+            except Exception:  # health: allow BLE001 -- a lost notice never changes the run's result
+                logger.warning("Site Launch check: the old-site notice did not go out", exc_info=True)
+            return
+
+
 def _remove_token_leftovers(home: Optional[Path]) -> None:
     if home is None:
         return
@@ -112,7 +134,8 @@ def _profile_home() -> Optional[Path]:
 
 
 def checked(job: dict, run: Callable[[], tuple], *, site_url: Optional[Callable[[], str]] = None,
-            get: Callable[[str], object] = _get, home: Optional[Callable[[], Optional[Path]]] = None) -> tuple:
+            get: Callable[[str], object] = _get, home: Optional[Callable[[], Optional[Path]]] = None,
+            notify: Callable[[str], None] = _notify) -> tuple:
     """``run()`` (upstream's ``(success, output_doc, final_response, error)``), judged as above."""
     if not is_site_launch(job):
         return run()
@@ -126,6 +149,7 @@ def checked(job: dict, run: Callable[[], tuple], *, site_url: Optional[Callable[
         return result
     success, output_doc, final_response, error = result
     final_response = unsilenced(final_response)
+    _tell_old_site_unread(final_response, url, notify)
     if success and before is not None:
         after = snapshot(url, get)
         if after is not None and after == before:

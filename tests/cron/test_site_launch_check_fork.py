@@ -91,3 +91,25 @@ def test_the_panel_token_left_in_scratch_is_removed(tmp_path):
     site = FakeSite()
     _run(site, writes=lambda s: s.config.update(page_index_title="x"), home=tmp_path)
     assert not token.exists()
+
+
+def _told(report):
+    site, told = FakeSite(), []
+    checked(JOB, lambda: site.config.update(page_index_title="x") or (True, "doc", report, None),
+            site_url=lambda: SITE, get=site.get, home=lambda: None, notify=told.append)
+    return told
+
+
+def test_a_site_written_without_reading_the_old_one_is_told():
+    [notice] = _told("✅ Web puesta en marcha\n- **WEB ANTERIOR NO LEÍDA:** https://antes.example, HTTP 500\n- Idiomas: es")
+    assert SITE in notice and "https://antes.example, HTTP 500" in notice
+    assert _told("✅ Web puesta en marcha\n- Material de origen: config + web anterior") == []
+
+
+def test_a_notice_that_fails_keeps_the_runs_result():
+    def broken(_text):
+        raise RuntimeError("telegram")
+    site = FakeSite()
+    out = checked(JOB, lambda: site.config.update(page_index_title="x") or (True, "doc", "WEB ANTERIOR NO LEÍDA: x", None),
+                  site_url=lambda: SITE, get=site.get, home=lambda: None, notify=broken)
+    assert out[0] is True

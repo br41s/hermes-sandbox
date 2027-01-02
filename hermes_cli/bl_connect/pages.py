@@ -69,6 +69,11 @@ MESSAGES = {
                               "(razón social, NIF o CIF y domicilio fiscal) son obligatorios."),
     "questionnaire_email": "Ese correo no parece válido. Escribe una sola dirección, por ejemplo hola@tuempresa.es.",
     "questionnaire_url": "La dirección del logo o de tu web anterior debe empezar por https:// y abrirse desde internet.",
+    "questionnaire_whatsapp": "Ese WhatsApp no parece válido. Escribe un solo número, con el prefijo del país: +34 600 00 00 00.",
+    "questionnaire_phone": "Ese teléfono no parece válido. Escribe un solo número, por ejemplo +34 971 00 00 00.",
+    "questionnaire_legal_id": "Ese NIF o CIF no es correcto: la letra o el dígito de control no coincide. Revísalo.",
+    "questionnaire_old_site": ("No hemos podido abrir la web que tienes ahora, y de ella sacamos los textos de la nueva. "
+                               "Revisa la dirección, o deja esa casilla vacía si ya no está en línea."),
     "questionnaire_invalid": "Algún dato no es válido. Revisa el sector y el tipo de negocio y vuelve a intentarlo.",
     "q_required": "Esta pregunta es obligatoria: escribe tu respuesta para seguir.",
     "voice_bad_number": ("Ese número no parece válido. Escríbelo con el prefijo del país, por ejemplo +34 986 123 "
@@ -121,6 +126,11 @@ MESSAGES_EN = {
                               "details (registered name, tax ID and registered address) are required."),
     "questionnaire_email": "That e-mail doesn't look valid. Type one address, for example hello@yourcompany.com.",
     "questionnaire_url": "The address of the logo or of your old site must start with https:// and open from the internet.",
+    "questionnaire_whatsapp": "That WhatsApp number doesn't look valid. Type one number, with its country code: +34 600 00 00 00.",
+    "questionnaire_phone": "That phone number doesn't look valid. Type one number, for example +34 971 00 00 00.",
+    "questionnaire_legal_id": "That Spanish tax ID isn't right: its control letter or digit doesn't match. Please check it.",
+    "questionnaire_old_site": ("We couldn't open your current website, and the new one's text comes from it. Check the "
+                               "address, or leave that field empty if it is no longer online."),
     "questionnaire_invalid": "Some detail isn't valid. Check the sector and the type of business and try again.",
     "q_required": "This question is required: type your answer to go on.",
     "voice_bad_number": ("That number doesn't look valid. Write it with the country code, e.g. +34 986 123 456."),
@@ -176,7 +186,8 @@ _T = {
         "step_password": "Contraseña",
         "password_title": "Crea la contraseña de tu panel",
         "password_intro": ("Primero, la contraseña con la que entrarás en el panel de tu web. Elígela tú y "
-                           "guárdala: no te la enviaremos por correo. Al menos 10 caracteres."),
+                           "guárdala: no te la enviaremos por correo. Al menos 10 caracteres. Para ayudarte, nuestro equipo "
+                           "puede abrir tu panel sin ver tu contraseña, y cada entrada queda registrada."),
         "password_label": "Contraseña", "password2_label": "Repite la contraseña",
         "password_next": "Guardar y seguir",
         "launch_chosen": "Entra con la contraseña que elegiste al empezar.",
@@ -341,7 +352,8 @@ _T = {
         "step_password": "Password",
         "password_title": "Create your panel password",
         "password_intro": ("First, the password you'll sign in to your website's panel with. Choose it and keep "
-                           "it: we won't e-mail it to you. At least 10 characters."),
+                           "it: we won't e-mail it to you. At least 10 characters. To help you, our team can open your panel "
+                           "without seeing your password, and every time is recorded."),
         "password_label": "Password", "password2_label": "Repeat the password",
         "password_next": "Save and continue",
         "launch_chosen": "Sign in with the password you chose at the start.",
@@ -497,26 +509,26 @@ FIELD_LABELS = {
     "es": {
         "company_name": "Nombre de tu empresa", "sector": "Sector",
         "notify_email": "Correo donde recibir los avisos de tu web",
-        "logo_url": "Dirección de tu logo (https, PNG, JPG o WebP)", "whatsapp_number": "WhatsApp",
+        "logo_url": "Dirección de tu logo (PNG, JPG o WebP)", "whatsapp_number": "WhatsApp",
         "biz_type": "Tipo de negocio", "biz_phone": "Teléfono", "biz_street": "Calle y número",
         "biz_city": "Ciudad", "biz_postal_code": "Código postal", "biz_region": "Provincia",
         "biz_country": "País", "biz_hours": "Horario", "biz_price_range": "Rango de precios (por ejemplo, €€)",
         "biz_facebook": "Facebook (dirección de tu página)", "biz_instagram": "Instagram (dirección de tu perfil)",
         "legal_name": "Razón social", "legal_id": "NIF o CIF", "legal_address": "Domicilio fiscal",
-        "legal_email": "Correo para asuntos legales", "old_site_url": "Tu web anterior, si tienes una (https)",
+        "legal_email": "Correo para asuntos legales", "old_site_url": "Tu web actual, si tienes una: de ella sacamos los textos",
         "default_language": "Idioma principal de tu web", "site_languages": "¿Y en qué otros idiomas, además?",
         "site_style": "Apariencia de tu web",
     },
     "en": {
         "company_name": "Your company's name", "sector": "Sector",
         "notify_email": "E-mail for your site's notifications",
-        "logo_url": "Address of your logo (https, PNG, JPG or WebP)", "whatsapp_number": "WhatsApp",
+        "logo_url": "Address of your logo (PNG, JPG or WebP)", "whatsapp_number": "WhatsApp",
         "biz_type": "Type of business", "biz_phone": "Phone", "biz_street": "Street and number",
         "biz_city": "City", "biz_postal_code": "Postcode", "biz_region": "Region",
         "biz_country": "Country", "biz_hours": "Opening hours", "biz_price_range": "Price range (for example, €€)",
         "biz_facebook": "Facebook (your page's address)", "biz_instagram": "Instagram (your profile's address)",
         "legal_name": "Registered company name", "legal_id": "Tax ID", "legal_address": "Registered address",
-        "legal_email": "E-mail for legal matters", "old_site_url": "Your old website, if you have one (https)",
+        "legal_email": "E-mail for legal matters", "old_site_url": "Your current website, if you have one: we write the new text from it",
         "default_language": "Your website's main language", "site_languages": "Which other languages, too?",
         "site_style": "Your website's look",
     },
@@ -594,6 +606,16 @@ BIZ_TYPE_NAMES = {
 }
 _FIELD_TYPES = {"notify_email": "email", "legal_email": "email", "biz_phone": "tel", "whatsapp_number": "tel",
                 "logo_url": "url", "old_site_url": "url", "biz_facebook": "url", "biz_instagram": "url"}
+# What a good answer looks like, in the empty field (bl_site_answers fixes the rest).
+_EXAMPLES = {"whatsapp_number": "+34 600 00 00 00", "biz_phone": "+34 971 00 00 00", "old_site_url": "tuempresa.es",
+             "biz_hours": "L-V 9:00-14:00 y 16:30-20:00", "biz_instagram": "@tuempresa"}
+
+
+def _input_type(key: str) -> str:
+    """A web address is a text field: ``type="url"`` makes the browser refuse «www.shop.es» before
+    we can add its https://."""
+    kind = _FIELD_TYPES.get(key, "text")
+    return 'type="text" inputmode="url" autocapitalize="none"' if kind == "url" else f'type="{kind}"'
 
 
 def text(lang: str, key: str) -> str:
@@ -904,9 +926,9 @@ def _field(t_fields: dict, key: str, value: str, required: bool = False, options
     label = f'<label for="q_{key}">{escape(t_fields[key])}</label>'
     if options:
         return f'<div class="q">{label}<select id="q_{key}" name="{key}"{" required" if required else ""}>{options}</select></div>'
-    kind = _FIELD_TYPES.get(key, "text")
+    placeholder = _EXAMPLES.get(key, placeholder)
     hint = f' placeholder="{escape(placeholder)}"' if placeholder else ""
-    return (f'<div class="q">{label}<input id="q_{key}" name="{key}" type="{kind}" maxlength="300"'
+    return (f'<div class="q">{label}<input id="q_{key}" name="{key}" {_input_type(key)} maxlength="300"'
             f'{" required" if required else ""} value="{escape(value)}"{hint}></div>')
 
 
@@ -977,8 +999,8 @@ def _questionnaire_step(session: dict, notice: Optional[str]) -> str:
         sectors = {s: (SECTOR_NAMES_EN.get(s, s) if lang == "en" else s) for s in SECTORS}
         field = f'<select {attrs}>{_options(sectors, answers.get(key, ""), t["choose"])}</select>'
     else:
-        field = (f'<input {attrs} type="{_FIELD_TYPES.get(key, "text")}" maxlength="300" '
-                 f'placeholder="{escape(t["type_here"])}" value="{escape(answers.get(key, ""))}">')
+        field = (f'<input {attrs} {_input_type(key)} maxlength="300" '
+                 f'placeholder="{escape(_EXAMPLES.get(key, t["type_here"]))}" value="{escape(answers.get(key, ""))}">')
     body = (f'<p class="hint">{escape(hint)}</p>' if hint else "") + form(field, t["q_ok"], enter=key != "sector")
     return _page(question, body, step=step, notice=notice, session=session, kicker=kicker, sub=sub)
 

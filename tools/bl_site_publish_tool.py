@@ -556,8 +556,14 @@ def _site_config(site_url: str) -> str:
     legal and business data, every page field and the languages. Read without the panel token on
     purpose: the authenticated answer adds settings an agent has no use for. Until 2026-12-21 a
     bl-site agent had to fetch this over the shell, so the Site Launch job, which has no terminal,
-    could not read the site it was filling (bl-prueba-smart, nothing published)."""
-    return json.dumps(_http_json("GET", f"{site_url}/api/site/config"))
+    could not read the site it was filling (bl-prueba-smart, nothing published).
+
+    ``old_site_url`` is added from the profile (``OLD_SITE_URL``), "" when the customer has none: an
+    agent with no shell cannot read a variable, and Site Launch guessed another site (2027-01-02)."""
+    from hermes_cli.config import get_env_value  # health: allow PLC0415 -- same lazy import as the site address above, loading the tool stays light
+
+    config = _http_json("GET", f"{site_url}/api/site/config")
+    return json.dumps({**config, "old_site_url": (get_env_value("OLD_SITE_URL") or "").strip()})
 
 
 def _new_post_status() -> tuple[str, str, str]:
@@ -925,7 +931,7 @@ BL_SITE_PUBLISH_SCHEMA = {
         "'inline_svg' and 'test_mode', plus 'publish_mode' ('live' or 'draft'). Read-only. "
         "On a bl-site site, action='site_context' returns its public config: company, sector, legal "
         "and business data, every page_* field (empty = not written yet) and default_language / "
-        "site_languages. Read-only. "
+        "site_languages, plus old_site_url: the website the customer had before ('' = none). Read-only. "
         "On every site, action='site_focus' returns how many new posts this site may still get this week "
         "('pace': one limit shared by all its agents), what the customer wants to be found for ('topics') "
         "and the pages Google already shows with their searches ('google'). Call it before writing or "

@@ -9,8 +9,9 @@ bl-site-package instance:
 
 1. completes the instance's first-run `/setup` (company name, sector, panel
    password, the client's own BYOK OpenRouter key),
-2. writes the identity/legal/business fields **verbatim** from the
-   questionnaire (never invented, never scraped),
+2. writes the identity/legal/business fields from the questionnaire (never
+   invented, never scraped), in the form the site needs
+   (`scripts/bl_site_answers.py`: a pasted wa.me link becomes its number),
 3. uploads the buyer's logo from the URL they supplied,
 4. pins the AI text/image models.
 
@@ -44,12 +45,20 @@ Usage (CLI, for a manual re-apply):
 
 import argparse
 import json
+import logging
 import os
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+
+if __name__ == "__main__":  # run by path: the repo root is not on sys.path yet
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from scripts.bl_site_answers import tidy
+
+_log = logging.getLogger(__name__)
 
 # The sector the questionnaire offers; the site shows it as a chip and accepts any text.
 # It started as a copy of bl-site-package's /setup wizard (web/setup.html), which is
@@ -86,7 +95,7 @@ BIZ_TYPES = (
     "FoodEstablishment",
 )
 
-# Questionnaire answers copied VERBATIM into the site config. Every one of
+# Questionnaire answers copied into the site config, tidied by bl_site_answers. Every one of
 # these is a fact the buyer types about themselves — none of it is a design
 # or scope decision, and none of it is written by a model.
 #
@@ -330,6 +339,13 @@ def _validate_answers(answers: dict) -> dict:
         if not codes or any(c not in LANGUAGES for c in codes) or len(set(codes)) != len(codes):
             raise SiteSetupError(f"site_languages must be codes from {list(LANGUAGES)}, got '{cleaned['site_languages']}'")
         cleaned["site_languages"] = ",".join(codes)
+    # The connect page already asked again for what has no right form. Here (the webhook, a retry of
+    # a stored order) the customer is not in front of us: a broken WhatsApp button is worse than none,
+    # and neither may fail a paid order.
+    cleaned, problems = tidy(cleaned)
+    if "whatsapp_number" in problems:
+        _log.warning("Site questionnaire: whatsapp_number is not a number with its country code; left out")
+        cleaned.pop("whatsapp_number")
     return cleaned
 
 
@@ -482,5 +498,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     sys.exit(main())

@@ -130,5 +130,8 @@ def test_site_context_on_a_bl_site_reads_the_public_config_without_the_token(mon
     monkeypatch.setattr(publish, "_http_json", fake_http)
     out = json.loads(publish._READ_ACTIONS["site_context"]("https://cliente.example", "jwt-token", None))
 
-    assert out["default_language"] == "de"
-    assert calls == [("GET", "https://cliente.example/api/site/config", None)]
+    assert out["default_language"] == "de" and out["old_site_url"] == ""
+    monkeypatch.setattr("hermes_cli.config.get_env_value", {"OLD_SITE_URL": "https://antes.example"}.get)
+    again = json.loads(publish._READ_ACTIONS["site_context"]("https://cliente.example", "jwt-token", None))
+    assert again["old_site_url"] == "https://antes.example"  # an agent with no shell cannot read the variable
+    assert calls[:1] == [("GET", "https://cliente.example/api/site/config", None)]
