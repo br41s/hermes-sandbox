@@ -91,7 +91,8 @@ def main(argv=None):
         print("FAIL  the plate is blank. Regenerate it.")
         return 1
     if cut_at_top(im, ground):
-        print("FAIL  [%s] %s" % CROPPED)
+        code, why = CROPPED
+        print(f"FAIL  [{code}] {why}")
         return 1
     out = cut(im, cut_box(box, sw / sh), ground)
     out.save(args.dst)
