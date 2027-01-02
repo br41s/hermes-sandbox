@@ -93,7 +93,7 @@ from incidents import history
 from incidents.app_drift import app_drift_incidents
 from incidents.backups import hermes_backup_incidents, volume_backup_incidents
 from incidents.session_sources import cron_runs_in, image_extras
-from incidents.common import (DEPLOY_DRIFT_GRACE_HOURS, DependencyAlertBlind,
+from incidents.common import (HERMES_DRIFT_GRACE_HOURS, DependencyAlertBlind,
                               Incident, _BLIND_STATUSES, _BUILD_SHA_FILE,
                               _WATCHER_USER_AGENT, _fetch_deploy_compare, _now,
                               _parse_iso)
@@ -1314,9 +1314,9 @@ def deploy_drift_incidents(*, compare: Optional[dict] = None,
     if grace_hours is None:
         try:
             grace_hours = float(os.environ.get("HERMES_DEPLOY_DRIFT_GRACE_HOURS")
-                                or DEPLOY_DRIFT_GRACE_HOURS)
+                                or HERMES_DRIFT_GRACE_HOURS)
         except ValueError:
-            grace_hours = DEPLOY_DRIFT_GRACE_HOURS
+            grace_hours = HERMES_DRIFT_GRACE_HOURS
 
     if running_sha is None:
         running_sha = _read_build_sha(build_sha_path)
@@ -1407,9 +1407,8 @@ def deploy_drift_incidents(*, compare: Optional[dict] = None,
                 f"oldest undeployed commit: {age} ago\n"
                 "(commits touching only .github/, tasks/ or tests/ do not count "
                 "as runtime-relevant and never raise this on their own)"),
-        handoff=("deploy it: `cd <repo> && git pull --ff-only origin main && "
-                 "scripts/deploy.sh` — the image is already built and published "
-                 "by Actions, so this is a tag move"),
+        handoff=("nothing is broken: deploy when it suits you, with the button on "
+                 "/control/desplegar (or `scripts/deploy.sh` from an updated main)"),
     )]
 
 
