@@ -9,9 +9,10 @@ name: Upstream rehearsal
 # main). It used to be pushed to a scratch branch, but GITHUB_TOKEN may not push commits that touch
 # .github/workflows, and upstream's nearly always do.
 #
-# Telegram only when something NEW broke, when it is all green again, or when the rehearsal
-# itself failed. The weekly Upstream drift message stays the heartbeat. Same secrets as
-# upstream-drift.yml: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional TELEGRAM_THREAD_ID.
+# Telegram the first red night, then at most weekly and only with something NEW (or when the
+# rehearsal itself failed), and when it is all green again. Every night's list is in its run.
+# The weekly Upstream drift message stays the heartbeat. Same secrets as upstream-drift.yml:
+# TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, optional TELEGRAM_THREAD_ID.
 
 on:
   schedule:
@@ -190,7 +191,9 @@ jobs:
     name: Test slice ${{ matrix.slice.index }}
     needs: [merge, generate]
     runs-on: ubuntu-latest
-    timeout-minutes: 45   # tests.yml's slice bound
+    # Twice tests.yml's bound and more: every failing file runs twice (the flake retry), and a merge
+    # with conflicts has hundreds; on 2027-01-02 a slice was at 56% when 45 minutes cut it.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.generate.outputs.matrix) }}

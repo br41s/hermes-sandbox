@@ -182,11 +182,36 @@ class TestReport:
         assert not send
         assert "[NEW" not in text
 
-    def test_one_new_failure_is_sent(self, rehearsal):
-        _, _, remember = rehearsal.report(STATE, LINT_RED, [], None, tests_ran=True)
+    def test_new_failures_every_night_are_sent_once_a_week_with_all_of_them_new(self, rehearsal):
+        remember, sent, failed = None, [], []
+        for night in range(1, 16):
+            failed.append(f"tests/test_{night}.py")
+            text, send, remember = rehearsal.report(STATE, LINT_RED, list(failed), remember, tests_ran=True)
+            if send:
+                sent.append(night)
+                last = text
+        assert sent == [1, 8, 15]
+        assert "tests/test_9.py  [NEW, upstream test]" in last and "tests/test_15.py  [NEW" in last
+        assert "tests/test_8.py  [NEW" not in last
+
+    def test_a_red_week_whose_failures_keep_changing_is_still_one_message(self, rehearsal):
+        clean = {**STATE, "conflicts": []}
+        remember, sent = None, []
+        for night in range(1, 8):
+            _, send, remember = rehearsal.report(clean, LINT_GREEN, [f"tests/test_{night}.py"], remember,
+                                                 tests_ran=True)
+            sent.append(send)
+        assert sent == [True] + [False] * 6
+
+    def test_tests_cut_short_every_night_are_sent_weekly_and_forget_nothing(self, rehearsal):
+        _, _, remember = rehearsal.report(STATE, LINT_RED, ["tests/test_up.py"], None, tests_ran=True)
+        sent = []
+        for night in range(1, 7):
+            _, send, remember = rehearsal.report(STATE, LINT_RED, [], remember, tests_ran=False)
+            sent.append(send)
+        assert sent == [False] * 6
         text, send, _ = rehearsal.report(STATE, LINT_RED, ["tests/test_up.py"], remember, tests_ran=True)
-        assert send
-        assert "tests/test_up.py  [NEW, upstream test]" in text
+        assert not send and "[NEW" not in text
 
     def test_green_after_red_is_sent_once(self, rehearsal):
         clean = {**STATE, "conflicts": []}
@@ -196,7 +221,7 @@ class TestReport:
         _, send_again, _ = rehearsal.report(clean, LINT_GREEN, [], green, tests_ran=True)
         assert not send_again
 
-    def test_a_step_that_did_not_run_is_always_sent(self, rehearsal):
+    def test_a_step_that_did_not_run_is_sent(self, rehearsal):
         text, send, remember = rehearsal.report(STATE, None, [], None, tests_ran=False)
         assert send and "Could not run: lint, tests" in text
         assert remember["broken"]

@@ -20,11 +20,12 @@ WHAT IT DOES (``.github/workflows/upstream-rehearsal.yml`` drives it; nothing re
                 merged tree, one at a time, so the report names the guard that failed.
   3. CI runs the full test suite on the merged tree in slices; ``failed-files`` reads each
      slice's log back into a list of failing test files.
-  4. ``report`` compares tonight with the last night (a cached JSON) and writes the Telegram
-                text. It asks for a message only when something NEW broke, when it is all green
-                again after a red night, or when the rehearsal itself failed (the first night,
-                then weekly): a list that repeats every night until the next merge would be read
-                once and then muted.
+  4. ``report`` compares tonight with the last message sent (a cached JSON) and writes the
+                Telegram text. It asks for a message the first red night, then at most once a week
+                and only when something NEW broke since that message (or the rehearsal itself
+                failed), and at once when it is all green again. Upstream lands hundreds of commits
+                a day, so "new tonight" is true nearly every night, and a daily message nobody acts
+                on until the next merge gets muted. Every night's full list is in its run's summary.
 
 Exit codes: 0 done (whatever the rehearsal found), 2 the step itself failed.
 """
@@ -54,7 +55,7 @@ _TAIL_LINES = 15
 _GIT_TIMEOUT = 600   # a merge of a few thousand upstream commits takes ~10 s
 _CHECK_TIMEOUT = 900  # one guard on the whole tree
 _LIST_LIMIT = 25
-FAILED_REPEAT_NIGHTS = 7
+REPEAT_NIGHTS = 7  # at most one message a week while the rehearsal stays red or keeps failing
 
 
 def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -335,7 +336,7 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
         nights = int((previous or {}).get("failed_nights", 0)) + 1
         since = "" if nights == 1 else f" {nights} nights in a row."
         return ("❌ Upstream rehearsal FAILED: the merge step did not finish — the check itself, "
-                f"not upstream.{since}", nights % FAILED_REPEAT_NIGHTS == 1,
+                f"not upstream.{since}", nights % REPEAT_NIGHTS == 1,
                 {**(previous or {}), "failed_nights": nights})
     label = f"upstream {state['target']} ({state['target_sha'][:11]})"
     if state.get("up_to_date"):
@@ -347,11 +348,15 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
         broken_steps.append("lint")
     if not tests_ran:
         broken_steps.append("tests")
+    unknown = {"tests"} if not tests_ran else set()
+    if lint_result is None:
+        unknown.add("lint")
     prev = (previous or {}).get("problems", {})
     new = {k: set(v) - set(prev.get(k, [])) for k, v in problems.items()}
     # A changed default is news, not a break: it is reported when new but never turns the run red.
     red = any(v for k, v in problems.items() if k != "defaults")
-    was_red = bool(previous) and (any(v for k, v in prev.items() if k != "defaults")
+    was_red = bool(previous) and ((previous or {}).get("red", False)
+                                   or any(v for k, v in prev.items() if k != "defaults")
                                    or bool((previous or {}).get("broken")))
 
     lines = [f"{'🔴' if red else '✅'} Upstream rehearsal: fork main + {label}, "
@@ -384,9 +389,15 @@ def report(state: dict | None, lint_result: dict | None, failed: list[str] | Non
         lines += _bullets(problems["defaults"], new["defaults"])
     if not red and not broken_steps:
         lines.append("Merges clean, lints and the full suite pass: merging now would be routine.")
-    send = bool(broken_steps) or any(new.values()) or (not red and was_red)
-    send = bool(send)
-    remember = {"problems": problems, "broken": bool(broken_steps)}
+    bad = red or bool(broken_steps)
+    nights = int((previous or {}).get("nights_since_sent", REPEAT_NIGHTS - 1)) + 1
+    due = not was_red or nights >= REPEAT_NIGHTS
+    send = (was_red or any(new.values())) if not bad else due and (bool(broken_steps) or any(new.values()))
+    # "New" is counted from the last message, so what a quiet night found is still new in the next one.
+    told = problems if send or not bad else {
+        k: v if k in unknown else [p for p in v if p in problems[k]] for k, v in prev.items()}
+    remember = {"problems": told, "broken": bool(broken_steps), "red": bad,
+                "nights_since_sent": 0 if send else nights}
     return "\n".join(lines), send, remember
 
 
