@@ -1251,7 +1251,9 @@ DEP_ROLLUP_THRESHOLD = 6  # more new packages than this in one sweep -> one roll
 # filtering costs one unnecessary alert, over-filtering costs a missed deploy.
 # `*.md` is NOT here — skill SKILL.md and AGENTS.md are read by the runtime —
 # and neither is `.prompt`, which is the whole subject of Half 2.
-_DEPLOY_INERT_PREFIXES = (".github/", "tasks/", "tests/")
+# The lead bot's code is its own Coolify app, watched by ``app_drift``; only its ``src/`` is inert
+# here, because Hermes reads ``negocio/``.
+_DEPLOY_INERT_PREFIXES = (".github/", "tasks/", "tests/", "scripts/whatsapp-lead-bot/src/")
 
 
 def _deploy_drift_blind(reason: str, detail: str, *,
@@ -1405,7 +1407,7 @@ def deploy_drift_incidents(*, compare: Optional[dict] = None,
                 f"behind by: {ahead_by} commit(s)\n"
                 f"runtime files changed: {n_runtime}\n"
                 f"oldest undeployed commit: {age} ago\n"
-                "(commits touching only .github/, tasks/ or tests/ do not count "
+                "(commits touching only .github/, tasks/, tests/ or the lead bot's code do not count "
                 "as runtime-relevant and never raise this on their own)"),
         handoff=("nothing is broken: deploy when it suits you, with the button on "
                  "/control/desplegar (or `scripts/deploy.sh` from an updated main)"),

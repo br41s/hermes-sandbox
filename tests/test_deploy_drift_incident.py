@@ -79,6 +79,11 @@ class TestCryingWolf:
             "files": ["tasks/deploy-automation-plan.md",
                       "tests/test_deploy_drift_incident.py"]}) == []
 
+    def test_the_lead_bots_code_is_another_app_but_its_texts_are_ours(self):
+        assert _incidents(compare_kw={"files": ["scripts/whatsapp-lead-bot/src/voice.js"]}) == []
+        assert len(_incidents(compare_kw={
+            "files": ["scripts/whatsapp-lead-bot/negocio/demo.md"]})) == 1
+
     def test_a_markdown_change_is_NOT_inert(self):
         # Skill SKILL.md and AGENTS.md are read by the runtime.
         assert len(_incidents(compare_kw={"files": ["skills/foo/SKILL.md"]})) == 1
