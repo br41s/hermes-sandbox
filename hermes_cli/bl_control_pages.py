@@ -5,7 +5,8 @@ costs. Everything on it is a link. A bar of a day opens that day (``/control/dia
 its page, a tile opens its list. The Webapp and the panel show it in a frame, under their own menu
 entry (``plugins/control``).
 
-Read-only, local files only and no JavaScript. It stays behind the panel's login: never add it to
+Read-only but for the button that opens a customer's panel (``bl_control_panel.py``), local files only and no
+JavaScript. It stays behind the panel's login: never add it to
 the dashboard-auth public allowlist.
 """
 
@@ -31,6 +32,7 @@ from hermes_cli import bl_control_days as days
 from hermes_cli import bl_control_deploy as deploy
 from hermes_cli import bl_control_instructions as instructions
 from hermes_cli import bl_control_metrics as metrics
+from hermes_cli import bl_control_panel as panel
 from hermes_cli import bl_control_settings as settings
 from hermes_cli import bl_offboarding as off
 from hermes_cli import bl_site_ops
@@ -52,6 +54,7 @@ router = APIRouter()
 router.include_router(settings.router)
 router.include_router(deploy.router)
 router.include_router(metrics.router)
+router.include_router(panel.router)
 
 PATH = "/control"
 SITES_PATH = f"{PATH}/webs"
@@ -366,7 +369,7 @@ def render_profile(now: float, home: Path, profile: str) -> Optional[str]:
     body = (c._unreadable(f.problems(profile)) + c._count(found) + _panel(*groups)
             + c._agent_table(c._active(found)) + _paused(found))
     if customer:
-        body = metrics.link(str(customer.env.get("BL_SITE_URL") or "")) + body
+        body = metrics.link(str(customer.env.get("BL_SITE_URL") or "")) + panel.section(home, customer) + body
         body += c.section_customers(home, now, f.agents, profile) + c.section_services(home, profile)
     return c.document("", f.name(profile), now, body, _back(PATH, "Control"))
 

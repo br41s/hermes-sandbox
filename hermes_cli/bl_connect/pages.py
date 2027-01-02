@@ -186,7 +186,8 @@ _T = {
         "step_password": "Contraseña",
         "password_title": "Crea la contraseña de tu panel",
         "password_intro": ("Primero, la contraseña con la que entrarás en el panel de tu web. Elígela tú y "
-                           "guárdala: no te la enviaremos por correo. Al menos 10 caracteres."),
+                           "guárdala: no te la enviaremos por correo. Al menos 10 caracteres. Para ayudarte, nuestro equipo "
+                           "puede abrir tu panel sin ver tu contraseña, y cada entrada queda registrada."),
         "password_label": "Contraseña", "password2_label": "Repite la contraseña",
         "password_next": "Guardar y seguir",
         "launch_chosen": "Entra con la contraseña que elegiste al empezar.",
@@ -351,7 +352,8 @@ _T = {
         "step_password": "Password",
         "password_title": "Create your panel password",
         "password_intro": ("First, the password you'll sign in to your website's panel with. Choose it and keep "
-                           "it: we won't e-mail it to you. At least 10 characters."),
+                           "it: we won't e-mail it to you. At least 10 characters. To help you, our team can open your panel "
+                           "without seeing your password, and every time is recorded."),
         "password_label": "Password", "password2_label": "Repeat the password",
         "password_next": "Save and continue",
         "launch_chosen": "Sign in with the password you chose at the start.",
